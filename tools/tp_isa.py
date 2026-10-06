@@ -1,0 +1,150 @@
+"""Transputer instruction-set tables, encoder and decoder (T414/T425/T800 integer set).
+
+Ground truth:
+- Direct function nibbles from the T414 high-level microcode (transputer.net
+  /iset/occ/t414b.occ), cross-checked against devzendo's validated assembler
+  (Apache-2.0; local copies in docs/external/devzendo/).
+- pfix/nfix operand-register semantics (BuildNextInstruction, t414b.occ):
+
+      Oreg := Oreg | (byte & 0xF)
+      pfix: Oreg := Oreg << 4
+      nfix: Oreg := ~(((Oreg << 4) | 0xF))          (32-bit)
+
+  (The .occ sketch's nfix line omits the |0xF; the validated devzendo test
+  vectors pin the exact behaviour:
+      ldc -1  = [nfix 0, ldc 0xf]        ldc -40  = [nfix 2, ldc 0x8]
+      ldc 257 = [pfix 1, pfix 0, ldc 1]  ldc -257 = [nfix 1, pfix 0xf, ldc 0xf])
+"""
+
+M32 = 0xFFFFFFFF
+
+# ---------------------------------------------------------------------------
+# 4-bit direct (primary) functions: nibble value
+F = {
+    'j': 0x0, 'ldlp': 0x1, 'pfix': 0x2, 'ldnl': 0x3, 'ldc': 0x4,
+    'ldnlp': 0x5, 'nfix': 0x6, 'ldl': 0x7, 'adc': 0x8, 'call': 0x9,
+    'cj': 0xA, 'ajw': 0xB, 'eqc': 0xC, 'stl': 0xD, 'stnl': 0xE, 'opr': 0xF,
+}
+FNAMES = {v: k for k, v in F.items()}
+
+F_PFIX, F_NFIX, F_OPR = F['pfix'], F['nfix'], F['opr']
+F_REL = (F['j'], F['cj'], F['call'])          # operand is a byte offset relative to next insn
+
+# ---------------------------------------------------------------------------
+# Secondary (opr) functions: value used as the opr operand.
+# Sources: t414b.occ (T414 set); devzendo parser (later additions).
+SECONDARY = {
+    'rev': 0x00, 'ret': 0x20, 'ldpi': 0x1B, 'gajw': 0x3C, 'gcall': 0x06,
+    'mint': 0x42, 'lend': 0x21, 'csub0': 0x13, 'ccnt1': 0x4D,
+    'testerr': 0x29, 'seterr': 0x10, 'stoperr': 0x55,
+    'clrhalterr': 0x57, 'sethalterr': 0x58, 'testhalterr': 0x59,
+    'bsub': 0x02, 'wsub': 0x0A, 'bcnt': 0x34, 'wcnt': 0x3F,
+    'lb': 0x01, 'sb': 0x3B, 'move': 0x4A,
+    'and': 0x46, 'or': 0x4B, 'xor': 0x33, 'not': 0x32,
+    'shl': 0x41, 'shr': 0x40,
+    'add': 0x05, 'sub': 0x0C, 'mul': 0x53, 'div': 0x2C, 'rem': 0x1F,
+    'gt': 0x09, 'diff': 0x04, 'sum': 0x52, 'prod': 0x08,
+    'startp': 0x0D, 'endp': 0x03, 'runp': 0x39, 'stopp': 0x15, 'ldpri': 0x1E,
+    'in': 0x07, 'out': 0x0B, 'outword': 0x0F, 'outbyte': 0x0E, 'resetch': 0x12,
+    'alt': 0x43, 'altwt': 0x44, 'altend': 0x45, 'enbs': 0x49, 'diss': 0x30,
+    'enbc': 0x48, 'disc': 0x2F, 'ldtimer': 0x22, 'tin': 0x2B,
+    'talt': 0x4E, 'taltwt': 0x51, 'enbt': 0x47, 'dist': 0x2E,
+    'xword': 0x3A, 'cword': 0x56, 'xdble': 0x1D, 'csngl': 0x4C,
+    'ladd': 0x16, 'lsub': 0x38, 'lsum': 0x37, 'ldiff': 0x4F, 'lmul': 0x31,
+    'ldiv': 0x1A, 'lshl': 0x36, 'lshr': 0x35, 'norm': 0x19,
+    'testpranal': 0x2A, 'saveh': 0x3E, 'savel': 0x3D,
+    'sthf': 0x18, 'sthb': 0x50, 'stlf': 0x1C, 'stlb': 0x17, 'sttimer': 0x54,
+    'testhardchan': 0x2D,
+    # --- added after T414 (T425/T800 era; presence per chip finalised in Phase 2) ---
+    'wsubdb': 0x81, 'lddevid': 0x17C, 'fpentry': 0xAB,
+    'move2dall': 0x5C, 'move2dnonzero': 0x5D, 'move2dzero': 0x5E,
+    'crcword': 0x74, 'crcbyte': 0x75, 'bitcnt': 0x76,
+    'bitrevword': 0x77, 'bitrevnbits': 0x78, 'fptesterr': 0x9C,
+}
+SECNAMES = {v: k for k, v in SECONDARY.items()}
+
+
+# ---------------------------------------------------------------------------
+# Encoding
+
+def encode_direct(op_nibble: int, arg: int) -> bytes:
+    """Encode a direct instruction (op_nibble << 4 | operand) with full operand.
+
+    Port of the validated algorithm in devzendo DirectInstructionEncoder
+    (from "The Transputer Handbook", Graham & King, p24). arg is a signed
+    32-bit integer.
+    """
+    if not -0x80000000 <= arg <= 0x7FFFFFFF:
+        raise ValueError(f"operand {arg} out of 32-bit signed range")
+    out = bytearray()
+    if arg < 0:
+        _step(out, (~arg) >> 4, True)     # arithmetic shift; ~arg >= 0 for arg < 0
+    elif arg > 15:
+        _step(out, arg >> 4, False)
+    out.append((op_nibble << 4) | (arg & 0xF))
+    return bytes(out)
+
+
+def _step(out: bytearray, a: int, neg: bool) -> None:
+    if a > 15:
+        _step(out, a >> 4, neg)
+        out.append(0x20 | ((~a if neg else a) & 0xF))
+    else:
+        out.append((0x60 if neg else 0x20) | (a & 0xF))
+
+
+def encode_opr(value: int) -> bytes:
+    """Encode a secondary instruction: pfix* then opr, building `value` in Oreg."""
+    if not 0 <= value <= 0x7FFFFFFF:
+        raise ValueError(f"secondary value {value} out of range")
+    nibbles = []
+    v = value
+    while v:
+        nibbles.append(v & 0xF)
+        v >>= 4
+    if not nibbles:
+        nibbles = [0]
+    out = bytearray(0x20 | n for n in reversed(nibbles[1:]))
+    out.append(0xF0 | nibbles[0])
+    return bytes(out)
+
+
+def encode_secondary(name: str) -> bytes:
+    return encode_opr(SECONDARY[name])
+
+
+def encode_rel(op_nibble: int, addr: int, target: int) -> bytes:
+    """Encode a relative direct instruction (j/cj/call) at `addr` reaching `target`.
+
+    The offset is target - (addr + len(encoding)); length depends on the
+    offset, so iterate to a fixed point (devzendo's convergence approach).
+    """
+    length = 1
+    for _ in range(12):
+        enc = encode_direct(op_nibble, target - (addr + length))
+        if len(enc) == length:
+            return enc
+        length = len(enc)
+    raise ValueError("relative encoding did not converge")
+
+
+# ---------------------------------------------------------------------------
+# Decoding (hardware semantics)
+
+def decode_next(mem, iptr: int):
+    """Decode one instruction at mem[iptr]. Returns (next_iptr, fn_nibble, operand).
+
+    `mem` supports indexing with ints (bytes). Raises IndexError past the end.
+    """
+    oreg = 0
+    while True:
+        b = mem[iptr]
+        iptr += 1
+        oreg = (oreg | (b & 0xF)) & M32
+        fn = (b >> 4) & 0xF
+        if fn == F_PFIX:
+            oreg = (oreg << 4) & M32
+        elif fn == F_NFIX:
+            oreg = (~(((oreg << 4) & M32) | 0xF)) & M32
+        else:
+            return iptr, fn, oreg

@@ -1,0 +1,109 @@
+"""Encoding/decoding tests. Vectors from devzendo TestDirectInstructionEncoder
+(validated against "The Transputer Handbook" p24 algorithm), plus hardware
+semantics round-trips."""
+
+import unittest
+
+from tp_isa import F, SECONDARY, encode_direct, encode_opr, decode_next, encode_rel
+
+
+def ldc(arg):
+    return encode_direct(F['ldc'], arg)
+
+
+class TestDevzendoVectors(unittest.TestCase):
+    def test_positive_nybble(self):
+        self.assertEqual(ldc(0x0C), bytes([0x4C]))
+
+    def test_positive_nybble_max(self):
+        self.assertEqual(ldc(0x0F), bytes([0x4F]))
+
+    def test_positive_double_1(self):
+        self.assertEqual(ldc(0x10), bytes([0x21, 0x40]))
+
+    def test_positive_double_2(self):
+        self.assertEqual(ldc(0x11), bytes([0x21, 0x41]))
+
+    def test_positive_byte(self):
+        self.assertEqual(ldc(0x28), bytes([0x22, 0x48]))
+
+    def test_positive_word(self):
+        self.assertEqual(ldc(257), bytes([0x21, 0x20, 0x41]))
+
+    def test_positive_dword(self):
+        self.assertEqual(ldc(0x1234ABCD),
+                         bytes([0x21, 0x22, 0x23, 0x24, 0x2A, 0x2B, 0x2C, 0x4D]))
+
+    def test_positive_max_dword(self):
+        self.assertEqual(ldc(0x7FFFFFFF),
+                         bytes([0x27, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 0x4F]))
+
+    def test_negative_nybble_minus_two(self):
+        self.assertEqual(ldc(-2), bytes([0x60, 0x4E]))
+
+    def test_negative_nybble_minus_one(self):
+        self.assertEqual(ldc(-1), bytes([0x60, 0x4F]))
+
+    def test_negative_nybble(self):
+        self.assertEqual(ldc(-0x0C), bytes([0x60, 0x44]))
+
+    def test_negative_byte(self):
+        self.assertEqual(ldc(-0x28), bytes([0x62, 0x48]))
+
+    def test_negative_word(self):
+        self.assertEqual(ldc(-257), bytes([0x61, 0x2F, 0x4F]))
+
+    def test_negative_max_dword(self):
+        self.assertEqual(ldc(-0x80000000),
+                         bytes([0x67, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x40]))
+
+
+class TestSecondaryEncoding(unittest.TestCase):
+    def test_single_nibble(self):
+        self.assertEqual(encode_opr(SECONDARY['add']), bytes([0xF5]))
+        self.assertEqual(encode_opr(SECONDARY['rev']), bytes([0xF0]))
+
+    def test_mint(self):
+        self.assertEqual(encode_opr(SECONDARY['mint']), bytes([0x24, 0xF2]))
+
+    def test_lddevid(self):
+        self.assertEqual(encode_opr(SECONDARY['lddevid']),
+                         bytes([0x21, 0x27, 0xFC]))
+
+
+class TestDecodeSemantics(unittest.TestCase):
+    """decode_next must reproduce the Oreg accumulation rules exactly."""
+
+    def decode(self, data, iptr=0):
+        return decode_next(data, iptr)
+
+    def check(self, arg):
+        enc = ldc(arg)
+        _, fn, op = self.decode(enc)
+        self.assertEqual(fn, F['ldc'])
+        self.assertEqual(op, arg & 0xFFFFFFFF if arg >= 0 else arg + (1 << 32) & 0xFFFFFFFF)
+        self.assertEqual(op - (1 << 32) if op & 0x80000000 else op, arg)
+
+    def test_roundtrip_small(self):
+        for v in list(range(-40, 41)) + [0x1234, -0x1234, 0x7FFFFFFF, -0x80000000,
+                                         257, -257, 0x1234ABCD, -0x1234ABCD]:
+            self.check(v)
+
+    def test_pfix_nfix_mixed(self):
+        # ldc -257 = [nfix 1, pfix 0xf, ldc 0xf]:
+        #   nfix 1 -> ~(0x1F) = -32; pfix 0xf -> (-32|0xf)<<4 = -272; ldc 0xf -> -257
+        _, fn, op = self.decode(bytes([0x61, 0x2F, 0x4F]))
+        self.assertEqual(fn, F['ldc'])
+        self.assertEqual(op - (1 << 32), -257)
+
+    def test_rel_encoding(self):
+        # j at addr 0 to target 0x100: offset = 0x100 - (0 + len)
+        for target in (0x10, 0x100, 0x10000, 4, 8):
+            enc = encode_rel(F['j'], 0, target)
+            _, fn, op = self.decode(enc)
+            self.assertEqual(fn, F['j'])
+            self.assertEqual(0 + len(enc) + op, target)
+
+
+if __name__ == '__main__':
+    unittest.main()

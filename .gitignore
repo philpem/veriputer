@@ -1,0 +1,26 @@
+# Project plan: intentionally untracked (per project decision)
+PLAN.md
+
+# External reference material (copyrighted; downloaded locally, never committed)
+docs/external/*
+!docs/external/README.md
+
+# Python
+__pycache__/
+*.pyc
+
+# Verilator / sim build artifacts
+obj_dir/
+sim/build/
+sim/work/
+*.fst
+*.vcd
+*.vcd.gz
+*.wlf
+*.xml
+
+# Editors
+*.swp
+*~
+.vscode/
+.idea/
