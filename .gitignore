@@ -11,7 +11,7 @@ __pycache__/
 *.pyc
 
 # Verilator / sim build artifacts
-obj_dir/
+obj_dir*/
 sim/build/
 sim/work/
 *.fst
