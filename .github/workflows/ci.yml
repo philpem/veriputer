@@ -21,3 +21,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y verilator
       - run: verilator --version
+
+  # Synthesizability gate: the RTL must survive yosys generic synth (Phase 2a+)
+  yosys-synth:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y yosys
+      - run: make synth-check

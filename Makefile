@@ -1,12 +1,21 @@
 PYTHON ?= python3
+YOSYS  ?= $(shell command -v yosys 2>/dev/null)
 
-.PHONY: test lint sim-stub clean
+.PHONY: test lint sim-stub synth-check clean
 
 test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
 
 lint:
 	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py
+
+synth-check:
+ifndef YOSYS
+	@echo "yosys not installed - skipping (see PLAN.md checklist)"
+else
+	@yosys -q -p "read_verilog rtl/t425/t425_ram.v rtl/t425/t425_core.v rtl/t425/t425_top.v; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys synth-check OK"
+endif
 
 sim-stub:
 	PYTHONPATH=tools $(PYTHON) scripts/run_sim.py --top tb_stub \

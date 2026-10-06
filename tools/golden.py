@@ -23,21 +23,37 @@ def s32(v):
 
 
 class SparseMem:
-    """Word-granular sparse memory; reads of untouched cells return 0."""
+    """Word-granular sparse memory; reads of untouched cells return 0.
 
-    def __init__(self):
+    Phase 2a scope: when `ram_range` is set, only that address window is
+    accessible - any other address raises, matching the RTL's fatal-error
+    behaviour (external bus arrives in Phase 2c). None = no check (unit tests).
+    """
+
+    def __init__(self, ram_range=None):
         self.words = {}
+        self.ram_range = ram_range
+
+    def _check(self, addr):
+        if self.ram_range is not None:
+            lo, hi = self.ram_range
+            if not (lo <= (addr & M32) < hi):
+                raise MemoryError(f"access outside on-chip RAM: {addr & M32:#x}")
 
     def r32(self, addr):
+        self._check(addr)
         return self.words.get(addr & ~3 & M32, 0)
 
     def w32(self, addr, val):
+        self._check(addr)
         self.words[addr & ~3 & M32] = val & M32
 
     def r8(self, addr):
+        self._check(addr)
         return (self.words.get(addr & ~3 & M32, 0) >> ((addr & 3) * 8)) & 0xFF
 
     def w8(self, addr, val):
+        self._check(addr)
         a = addr & ~3 & M32
         shift = (addr & 3) * 8
         cur = self.words.get(a, 0)
@@ -49,8 +65,8 @@ class SparseMem:
 
 
 class Machine:
-    def __init__(self, iptr=0, wptr=0):
-        self.mem = SparseMem()
+    def __init__(self, iptr=0, wptr=0, ram_range=None):
+        self.mem = SparseMem(ram_range=ram_range)
         self.A = self.B = self.C = 0
         self.Wptr = wptr & M32
         self.Iptr = iptr & M32

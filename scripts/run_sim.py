@@ -1,60 +1,74 @@
 #!/usr/bin/env python3
-"""run_sim.py - build a Verilator model, run it, diff its trace against golden.
+"""run_sim.py - build a Verilator model, run it, diff its trace against an
+expectation file (stub mode) or a golden-model run (t425 mode).
 
-Usage:
+Stub mode (Phase 1 gate):
   run_sim.py --top tb_stub --expect tests/expected_stub.jsonl
-             [--mem-expect tests/expected_stub_mem.json] [--max-cycles N]
+             [--mem-expect tests/expected_stub_mem.json]
 
-Builds obj_dir/<top>_sim via `verilator --cc --exe --build` (incremental),
-runs it, and compares the JSONL instruction trace (and optional final memory
-image) against the expectation files. Exit 0 on match.
+t425 mode (Phase 2a gate; golden model is the oracle):
+  run_sim.py --top t425_top --prog prog.bin --steps 80 --golden
 """
 
 import argparse
+import glob
 import json
 import os
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 
-def build(top, extra_rtl=()):
-    obj = os.path.join(ROOT, 'obj_dir')
-    exe = os.path.join(obj, f'{top}_sim')
-    rtl = [os.path.join(ROOT, 'rtl', f) for f in
-           (['tb_stub.v'] if top == 'tb_stub' else extra_rtl)]
+def build(top):
+    obj = os.path.join(ROOT, f'obj_dir_{top}')
+    if top == 'tb_stub':
+        rtl = [os.path.join(ROOT, 'rtl', 'tb_stub.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
+    elif top == 't425_top':
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
+    else:
+        raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
            '--top-module', top, '-o', f'{top}_sim', '--Mdir', obj,
-           *rtl, os.path.join(ROOT, 'tb', 'tb_main.cpp'),
-           '-CFLAGS', '-O2 -std=c++17']
+           *rtl, main, '-CFLAGS', '-O2 -std=c++17']
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
     print('$', ' '.join(cmd))
     subprocess.run(cmd, check=True, cwd=ROOT)
-    return exe
+    return os.path.join(obj, f'{top}_sim')
 
 
-def run(exe, workdir, max_cycles):
-    trace = os.path.join(workdir, 'rtl.jsonl')
-    memout = os.path.join(workdir, 'mem.json')
-    fst = os.path.join(workdir, 'waves.fst') if os.environ.get('SIM_WAVES') else None
-    cmd = [exe, '--trace-out', trace, '--mem-out', memout,
-           '--max-cycles', str(max_cycles)]
-    if fst:
-        cmd += ['--fst', fst]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=workdir)
+def run(top, exe, wd, extra):
+    trace = os.path.join(wd, 'rtl.jsonl')
+    memout = os.path.join(wd, 'mem.json')
+    cmd = [exe, '--trace-out', trace, '--mem-out', memout, *extra]
+    if os.environ.get('SIM_WAVES'):
+        cmd += ['--fst', os.path.join(wd, 'waves.fst')]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=wd)
     if r.returncode == 3:
-        print('SIM TIMEOUT (DUT did not signal done)', file=sys.stderr)
+        print('SIM TIMEOUT (DUT did not finish)', file=sys.stderr)
         sys.exit(3)
+    if r.returncode == 5:
+        print('CORE FATAL ERROR (see stderr)', file=sys.stderr)
+        sys.exit(5)
     if r.returncode != 0:
         print(r.stdout + r.stderr, file=sys.stderr)
         sys.exit(r.returncode)
     with open(trace) as f:
         records = [json.loads(line) for line in f if line.strip()]
-    with open(memout) as f:
-        mem = json.load(f)
+    mem = {}
+    if os.path.exists(memout):
+        with open(memout) as f:
+            mem = json.load(f)
     return records, mem
+
+
+def project(records):
+    return [{k: ([list(w) for w in r[k]] if k == 'writes' else r[k])
+             for k in CANON if k in r} for r in records]
 
 
 def diff_traces(got, exp):
@@ -79,24 +93,46 @@ def diff_mem(got, exp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--top', default='tb_stub')
-    ap.add_argument('--expect', required=True)
+    ap.add_argument('--expect')                       # stub mode
     ap.add_argument('--mem-expect')
-    ap.add_argument('--max-cycles', type=int, default=10000)
+    # t425 mode
+    ap.add_argument('--prog')
+    ap.add_argument('--steps', type=int, default=80)
+    ap.add_argument('--entry', default='0x80000000')
+    ap.add_argument('--wptr', default='0x80001000')
+    ap.add_argument('--golden', action='store_true')
     ap.add_argument('--workdir', default=None)
     args = ap.parse_args()
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
-    exe = build(args.top)
-    records, mem = run(exe, wd, args.max_cycles)
 
-    with open(args.expect) as f:
+    if args.top == 't425_top':
+        if not (args.prog and args.golden):
+            raise SystemExit('t425 mode needs --prog and --golden')
+        expect_path = os.path.join(wd, 'golden.jsonl')
+        subprocess.run(
+            [sys.executable, os.path.join(ROOT, 'tools', 'golden_trace.py'),
+             '--bin', args.prog, '--steps', str(args.steps),
+             '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path],
+            check=True, cwd=ROOT)
+        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
+                 '--max-instructions', str(args.steps),
+                 '--max-cycles', str(args.steps * 12 + 200)]
+        exe = build(args.top)
+        records, mem = run(args.top, exe, wd, extra)
+    else:
+        expect_path = args.expect
+        exe = build(args.top)
+        records, mem = run(args.top, exe, wd, [])
+
+    with open(expect_path) as f:
         expected = [json.loads(line) for line in f if line.strip()]
-    problems = diff_traces(records, expected)
+    problems = diff_traces(project(records), project(expected))
 
     if args.mem_expect:
         data = args.mem_expect
-        if data.lstrip().startswith('{'):        # inline JSON (tests)
+        if data.lstrip().startswith('{'):
             problems += diff_mem(mem, json.loads(data))
         else:
             with open(data) as f:

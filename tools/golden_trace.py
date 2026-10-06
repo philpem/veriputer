@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""golden_trace.py - run the golden model over a binary image, emit the trace
+in the exact JSONL format the RTL harness produces (canonical keys only).
+
+  golden_trace.py --bin prog.bin --steps 80 [--entry 0x80000000]
+                  [--wptr 0x80001000] --out golden.jsonl
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from golden import Machine  # noqa: E402
+
+CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--bin', required=True)
+    ap.add_argument('--steps', type=int, required=True)
+    ap.add_argument('--entry', default='0x80000000')
+    ap.add_argument('--wptr', default='0x80001000')
+    ap.add_argument('--out', required=True)
+    args = ap.parse_args()
+
+    m = Machine(iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
+                ram_range=(0x80000000, 0x80001000))
+    with open(args.bin, 'rb') as f:
+        m.mem.load(int(args.entry, 0), f.read())
+    m.run(args.steps)
+
+    with open(args.out, 'w') as f:
+        for rec in m.trace:
+            out = {}
+            for k in CANON:
+                v = rec[k]
+                out[k] = [list(w) for w in v] if k == 'writes' else v
+            f.write(json.dumps(out) + '\n')
+    print(f"golden: {len(m.trace)} records -> {args.out}")
+
+
+if __name__ == '__main__':
+    main()
