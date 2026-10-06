@@ -1,12 +1,16 @@
 PYTHON ?= python3
 
-.PHONY: test lint clean
+.PHONY: test lint sim-stub clean
 
-test:
+test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
 
 lint:
 	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py
+
+sim-stub:
+	PYTHONPATH=tools $(PYTHON) scripts/run_sim.py --top tb_stub \
+	    --expect tests/expected_stub.jsonl --mem-expect tests/expected_stub_mem.json
 
 clean:
 	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj_dir sim/build
