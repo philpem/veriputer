@@ -9,7 +9,8 @@
 // commits; old values come from a software mirror of the RAM (kept in lockstep
 // with every write the core issues).
 //
-// Exit codes: 0 = N instructions committed, 3 = cycle timeout,
+// Exit codes: 0 = N instructions committed or scheduler idle (halted_o),
+//             3 = cycle timeout,
 //             5 = core fatal error (unimplemented op / bad address).
 
 #include "Vt425_top.h"
@@ -151,6 +152,7 @@ int main(int argc, char **argv) {
     for (long cyc = 0; cyc < max_cycles; cyc++) {
         tick();
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
+        if (m->halted_o) { exit_code = 0; break; }   // scheduler idle
         if (records >= max_instructions) { exit_code = 0; break; }
     }
 

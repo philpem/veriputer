@@ -118,7 +118,7 @@ def main():
             check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
-                 '--max-cycles', str(args.steps * 12 + 200)]
+                 '--max-cycles', str(args.steps * 40 + 400)]  # scheduler ops are multi-cycle
         exe = build(args.top)
         records, mem = run(args.top, exe, wd, extra)
     else:

@@ -25,9 +25,6 @@ def verilator_available():
 class TestT425Golden(unittest.TestCase):
     def check(self, asm_path):
         stem = os.path.splitext(os.path.basename(asm_path))[0]
-        if stem.startswith('sched_'):
-            # scheduler corpus runs golden-only until Phase 3b (RTL scheduler)
-            raise unittest.SkipTest('sched_* needs the Phase 3b RTL scheduler')
         with open(asm_path) as f:
             src = f.read()
         m = STEPS_RE.search(src)
@@ -53,9 +50,13 @@ class TestT425Golden(unittest.TestCase):
         self.assertIn('PASS', r.stdout)
 
     def test_corpus(self):
-        for asm_path in sorted(glob.glob(os.path.join(ROOT, 'tests', 'asm', '*.asm'))):
-            with self.subTest(asm=os.path.basename(asm_path)):
-                self.check(asm_path)
+        # tests/asm = integer core; tests/sched = scheduler corpus (Phase 3b)
+        patterns = [os.path.join(ROOT, 'tests', 'asm', '*.asm'),
+                    os.path.join(ROOT, 'tests', 'sched', '*.asm')]
+        for pattern in patterns:
+            for asm_path in sorted(glob.glob(pattern)):
+                with self.subTest(asm=os.path.basename(asm_path)):
+                    self.check(asm_path)
 
 
 if __name__ == '__main__':

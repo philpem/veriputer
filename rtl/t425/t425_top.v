@@ -34,7 +34,8 @@ module t425_top #(
     output wire [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
 
-    output wire        error_o
+    output wire        error_o,
+    output wire        halted_o           // scheduler idle (no runnable process)
 );
 
     wire [31:0] ram_raddr, ram_rdata, ram_waddr, ram_wdata;
@@ -65,7 +66,8 @@ module t425_top #(
         .wr_addr_o  (wr_addr_o),
         .wr_data_o  (wr_data_o),
         .wr_be_o    (wr_be_o),
-        .error_o    (error_o)
+        .error_o    (error_o),
+        .halted_o   (halted_o)
     );
 
     t425_ram ram (
