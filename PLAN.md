@@ -145,8 +145,17 @@ the in-flight-tick convention, per-priority.
   channel-guard enbc/disc/altwt wake order covered by the corpus.
   **Gate: channel corpus trace-equivalent — MET (8 files, 20 prior
   subtests still green).**
-- **4b Hard channels + link engine + parallel link:** reserve RAM `#00..#6F`; decode hard-channel operands in `in`/`out` (operand value `(addr-MinInt)>>2 < 8`); Wdesc store + deschedule + `PerformIO{pri,count,ptr}` hand-off; `link_engine` with per-channel Count/Pointer/Data regs + RAM-master arbitration; CPU↔engine token channels (`RunRequest`/`ReadyRequest` completion, StatusEnquiry for ALT guards); `parallel_link` byte lanes (valid/data[7:0]/ack per direction); two-core sim SoC (smoke: t425_top ×2, Link1↔Link2 cross-wire).
-  **Gate: two occam cores exchange over a cross-wired parallel link with zero glue logic; single-core engine loopback (out→in on one link).**
+- **4b Hard channels + link engine + parallel link — COMPLETE:** golden hard
+  path + `LinkEngine` (55410b3); RTL `link_engine.v` (8 hard channels,
+  Count/Pointer/Data regs, second RAM port, 4×6 flat parallel-link ports) +
+  `t425_core` hard states + boundary pump (c583e4a); two-core SoC
+  `soc2.v` (t425_top ×2, Link1↔Link2 cross-wire, zero glue; other lanes
+  tied off) with `tb_soc2.cpp` + `golden_trace2.py` two-core co-sim
+  (00832c1). Cross-core engine race fixed (committed-byte lane `ch_ov` +
+  ack sampled every clock).
+  **Gate: MET — single-core engine loopback (hard_loopback 32 records) and
+  two-core exchange (core0/core1 15 records each, trace-equivalent, payload
+  0x11223344/0x55667788 visible); 80/80 green, synth OK.**
 - **4c Serial serializer (link_serial):** parallel_link ↔ bit-serial Inmos link: framing, ack tokens, backpressure, oversampled receiver, TX divisor.
   Serial-golden model diffed at bit level vs RTL; loopback at the pins +
   scripted hostile peer; oversample ratio swept.
@@ -312,12 +321,13 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — Phase 4b (hard channels + link engine + parallel link), then
-4c/4d.** Phase 4a is COMPLETE (golden ops f4f6287, RTL states 9bdde79 +
-boot_iptr_i port, corpus tests/channels/ 8 files trace-equivalent; 62/62
-green). Phase 4 order: 4b hard channels + link engine + parallel_link +
-two-core sim SoC, 4c parallel↔serial serializer, 4d boot-from-link.
-Corpus-corrected link model (basis for 4b, verified in t414b.occ + t425.pdf):
+**NEXT — Phase 4c (parallel↔serial serializer), then 4d.** Phases 4a and 4b
+are COMPLETE (4a: golden ops f4f6287, RTL states 9bdde79 + boot_iptr_i port,
+corpus tests/channels/ 8 files trace-equivalent; 4b: golden hard channels +
+LinkEngine 55410b3, RTL hard path + link_engine.v c583e4a, two-core SoC
+00832c1). 80/80 green, synth OK. Phase 4 order remaining: 4c
+parallel↔serial serializer (`link_serial`), 4d boot-from-link.
+Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
 `#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
 OPERAND — `(addr-MinInt)>>2 < 8` → hard: store `Wdesc = Wptr|priority` into
@@ -328,8 +338,10 @@ chanNum 8 takes the soft path (zero event-specific microcode exists).
 Engine = second RAM master with per-channel Count/Pointer/Data regs
 (`o.testhardchan`). Two cores cross-wire parallel byte lanes
 (valid/data[7:0]/ack per direction, no wire headers — the consumer knows
-the count from its pending op); the bit-serial layer is a serializer
-wrapper (4c) and the C011 clone wraps that (Phase 5). Key 4d gotcha (from
+the count from its pending op); the bit-serial layer is the 4c serializer
+`link_serial` (parallel_link ↔ Inmos bit-serial: start+1+8+stop data,
+start+0+stop ack, LSB first, oversampled receiver 4–8×, TX divisor) and the
+C011 clone wraps that (Phase 5). Key 4d gotcha (from
 D7205 codegen):
 plain `in ? x` on a PROC-parameter channel compiles to `call` past
 end-of-text targeting VIRTUAL.IN% — an external virtual-channel linkage
