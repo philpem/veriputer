@@ -31,6 +31,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
+| Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core |
 
 ## 3. Reference corpus
 
@@ -221,6 +222,18 @@ option driving ClockReg per N cycles, trace-invisible).
 0xF0 = 240-byte bootstrap at MemStart, rest via SP protocol; compute.btl
 oracle already builds), **5** (EBAZ4205), **6** (S3A/Cyclone II, FPU,
 multi-core, C011/C012 clone).
+
+**Arithmetic hardware note (post-3b):** mul/prod/lmul moved from a
+combinational 32x32 multiplier to an iterative shift-add unit
+`rtl/t425/t425_mul.v` (~34 cycles, request/done, StMul state) — one
+unsigned 32x32+32→64 unit serves all three ops (two's-complement low 64
+bits are sign-agnostic; mul overflow = high word ≠ sign-extension of low).
+Evidence (same yosys script both trees): core 34,393 → 25,921 + 1,358
+(mul) = 27,279 cells, -20.7%. Corroboration: Gavin Crate's recovered-T425
+microcode reconstruction (t425-arith.tar.gz) uses the same add+shift
+recurrence for LMUL (S = C + (B[0]?A:0), 33-bit) and a signed variant for
+MUL that is provably equivalent on the low 64 bits; its 32-step
+non-restoring divider is the Phase 6 substitute candidate for t425_div.
 
 Working rules: `AGENTS.md` (gates, handoff, agent usage). Hindsight page:
 kp-8c1e56408afa4a4285cc91f86208c3c2.

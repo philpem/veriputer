@@ -111,7 +111,8 @@ module t425_core #(
                      StActR    = 5'd13,  // activate: read new process Iptr
                      StSaveW   = 5'd14,  // SaveRegisters: 6 write cycles
                      StStartp2 = 5'd15,  // startp cycle 2: Run dispatch
-                     StHalt    = 5'd16;  // idle: scheduler has no work
+                     StHalt    = 5'd16,  // idle: scheduler has no work
+                     StMul     = 5'd17;  // mul/prod/lmul: wait for multiplier
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -169,6 +170,12 @@ module t425_core #(
     reg [31:0] div_dv_r;
     reg        div_err_r;               // latched error rule (see StDiv)
 
+    // multiplier (mul/prod/lmul): t425_mul instance, inputs latched at decode
+    reg        mul_start_r;
+    reg [31:0] mul_a_r, mul_b_r, mul_add_r;
+    wire [63:0] mul_product;
+    wire        mul_done;
+
     reg [4:0]  state;
 
     // ------------------------------------------------------------------
@@ -186,9 +193,10 @@ module t425_core #(
 
     // ------------------------------------------------------------------
     // secondary-op datapath (2b). For `opr` instructions op_now carries the
-    // secondary *number*; the data operands are areg/breg/creg. The
-    // dividers and the 64-bit multiplier are combinational for Phase 2b
-    // (correctness first); Phase 6d can retime or resource-share them.
+    // secondary *number*; the data operands are areg/breg/creg. Divide and
+    // multiply are small iterative units (t425_div, t425_mul) with a common
+    // request/done interface; Phase 6 performance work can substitute
+    // faster implementations behind the same interface.
     wire [32:0] add_t  = {breg[31], breg} + {areg[31], areg};
     wire        add_ovf = add_t[32] != add_t[31];
     wire [32:0] sub_t  = {breg[31], breg} - {areg[31], areg};
@@ -204,10 +212,6 @@ module t425_core #(
     wire        ladd_ovf = ladd_t[32] != ladd_t[31];
     wire [32:0] lsub_t = {breg[31], breg} - {areg[31], areg} - {32'b0, creg[0]};
     wire        lsub_ovf = lsub_t[32] != lsub_t[31];
-    wire [63:0] mul64  = breg * areg;
-    wire        mul_ovf = (|mul64[63:32]) &&
-                          (mul64[63:32] != (mul64[31] ? 32'hFFFFFFFF : 32'h0));
-    wire [63:0] lmul_p  = mul64 + {32'b0, creg};             // 32x32+32 -> 64
     wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
@@ -281,9 +285,7 @@ module t425_core #(
             SEC_SUB: begin
                 sec_a = sub_t[31:0]; sec_b = creg; sec_err = sub_ovf; sec_known = 1'b1;
             end
-            SEC_MUL: begin
-                sec_a = mul64[31:0]; sec_b = creg; sec_err = mul_ovf; sec_known = 1'b1;
-            end
+            SEC_MUL: sec_known = 1'b1;     // routed: StMul (iterative unit)
             SEC_GT: begin
                 sec_a = ($signed(breg) > $signed(areg)) ? 32'd1 : 32'd0;
                 sec_b = creg; sec_known = 1'b1;
@@ -294,9 +296,7 @@ module t425_core #(
             SEC_SUM: begin
                 sec_a = breg + areg; sec_b = creg; sec_known = 1'b1;
             end
-            SEC_PROD: begin
-                sec_a = breg * areg; sec_b = creg; sec_known = 1'b1;
-            end
+            SEC_PROD: sec_known = 1'b1;    // routed: StMul (iterative unit)
             SEC_AND: begin
                 sec_a = areg & breg; sec_b = creg; sec_known = 1'b1;
             end
@@ -389,9 +389,7 @@ module t425_core #(
                 end
                 sec_known = 1'b1;
             end
-            SEC_LMUL: begin
-                sec_a = lmul_p[31:0]; sec_b = lmul_p[63:32]; sec_known = 1'b1;
-            end
+            SEC_LMUL: sec_known = 1'b1;    // routed: StMul (iterative unit)
             SEC_LSHL: begin
                 if (lshift_ok) begin
                     sec_a = lshl_r[31:0]; sec_b = lshl_r[63:32];
@@ -509,6 +507,16 @@ module t425_core #(
         .done_o     (div_done)
     );
 
+    t425_mul multiplier (
+        .clk_i     (clk_i),
+        .start_i   (mul_start_r),
+        .a_i       (mul_a_r),
+        .b_i       (mul_b_r),
+        .add_i     (mul_add_r),
+        .product_o (mul_product),
+        .done_o    (mul_done)
+    );
+
     always @(posedge clk_i) begin
         if (rst_i) begin
             state       <= StFetch;
@@ -534,12 +542,14 @@ module t425_core #(
             wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
             div_start_r <= 1'b0;
+            mul_start_r <= 1'b0;
         end else begin
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
+            mul_start_r <= 1'b0;
 
             case (state)
                 // ------------------------------------------------------
@@ -880,7 +890,17 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state  <= StMove;
-                                    end else if (op_now == SEC_LDPI) begin
+                                    end else if ((op_now == SEC_MUL) ||
+                                             (op_now == SEC_PROD) ||
+                                             (op_now == SEC_LMUL)) begin
+                                    // multiply: (B*A [+ C]) via the iterative
+                                    // unit; the low 64 bits are sign-agnostic
+                                    mul_a_r     <= breg;
+                                    mul_b_r     <= areg;
+                                    mul_add_r   <= (op_now == SEC_LMUL) ? creg : 32'h0;
+                                    mul_start_r <= 1'b1;
+                                    state       <= StMul;
+                                end else if (op_now == SEC_LDPI) begin
                                         // ldpi: A := next-insn address + A
                                         areg <= next_now + areg;
                                         oreg <= 32'h0;
@@ -1279,6 +1299,46 @@ module t425_core #(
                                         (div_sign_b ? -div_r : div_r));
                             trace_b_o <= creg;
                             trace_c_o <= creg;
+                        end
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                // ------------------------------------------------------
+                // mul/prod/lmul: iterative unit done; commit per the latched
+                // op. mul: A := low word, B := C, overflow -> error flag;
+                // prod: same without the error rule; lmul: (B:A) := product.
+                StMul: begin
+                    if (mul_done) begin
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (exe_op == SEC_LMUL) begin
+                            areg <= mul_product[31:0];
+                            breg <= mul_product[63:32];
+                            trace_a_o <= mul_product[31:0];
+                            trace_b_o <= mul_product[63:32];
+                            trace_c_o <= creg;
+                        end else begin
+                            areg <= mul_product[31:0];
+                            breg <= creg;
+                            trace_a_o <= mul_product[31:0];
+                            trace_b_o <= creg; trace_c_o <= creg;
+                            if ((exe_op == SEC_MUL) && (|mul_product[63:32]) &&
+                                (mul_product[63:32] !=
+                                 (mul_product[31] ? 32'hFFFFFFFF : 32'h0)))
+                                status_reg[31] <= 1'b1;
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
