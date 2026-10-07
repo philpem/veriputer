@@ -67,14 +67,16 @@ class TestAsmGolden(unittest.TestCase):
         self.assertEqual(s32(m.rword(m.Wptr + 8)), 0)        # slot 2 untouched
 
     def test_call_and_stack_push(self):
-        # call pushes C,B,A,ret at Wptr-4..-16, Wptr := Wptr-16, A := return addr
+        # call pushes C,B,A,ret at Wptr-4..-16, Wptr := Wptr-16, A := return addr;
+        # ret restores Iptr from slot 0 and Wptr += 16.
         prog = """
                 ldc 1
                 call sub
-                stl 3          ; return lands here (addr 2) - stores A (=2) to slot 3
+                stl 0          ; executes after ret: mem[Wptr] = A
                 spin: j spin
                 sub:
-                ret            ; not implemented in golden v0
+                ldc 5
+                ret
         """
         blob, labels = assemble(prog)
         m = Machine()
@@ -86,5 +88,9 @@ class TestAsmGolden(unittest.TestCase):
         self.assertEqual(s32(m.Wptr), s32(-16))    # Wptr pushed by 4 words
         self.assertEqual(s32(m.rword(m.Wptr + 4)), 1)    # saved A (old) at Wptr+4
         self.assertEqual(s32(m.rword(m.Wptr + 0)), 2)    # saved return addr
-        with self.assertRaises(NotImplementedError):
-            m.step()           # call transferred control: sub: ret (Phase 2 implements ret)
+        m.step()               # sub: ldc 5 -> A=5
+        m.step()               # ret -> Iptr=2, Wptr restored
+        self.assertEqual(s32(m.Wptr), 0)
+        rec = m.step()         # stl 0 -> mem[0] = 5
+        self.assertEqual(s32(m.rword(0)), 5)
+        self.assertEqual(rec['pc'], 2)

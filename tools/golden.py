@@ -71,6 +71,7 @@ class Machine:
         self.Wptr = wptr & M32
         self.Iptr = iptr & M32
         self.error = False
+        self.halterr = False
         self.halted = False
         self.trace = []
         self._writes = []
@@ -297,6 +298,123 @@ class Machine:
     def _op_seterr(self):
         self.error = True
 
+    def _op_ret(self):
+        self.Iptr = self.rword(self.Wptr)          # slot 0: return address
+        self.Wptr = (self.Wptr + 16) & M32         # AtWord(Wptr, 4)
+
+    def _op_div(self):
+        if (self.B == MIN_INT and self.A == 0xFFFFFFFF) or self.A == 0:
+            self.error = True                      # A unchanged on error
+        else:
+            q = abs(s32(self.B)) // abs(s32(self.A))
+            if (s32(self.B) < 0) != (s32(self.A) < 0):
+                q = -q
+            self.A = q & M32                       # occam / truncates toward zero
+        self.B = self.C
+
+    def _op_rem(self):
+        if (self.B == MIN_INT and self.A == 0xFFFFFFFF) or self.A == 0:
+            self.error = True
+        else:
+            r = abs(s32(self.B)) % abs(s32(self.A))
+            self.A = (r if s32(self.B) >= 0 else -r) & M32   # sign of dividend
+        self.B = self.C
+
+    def _op_wcnt(self):
+        self.C = self.B
+        self.B = self.A & 3
+        self.A = (s32(self.A) >> 2) & M32          # arithmetic shift
+
+    def _op_ccnt1(self):
+        if self.B == 0 or self.B > self.A:         # unsigned compare
+            self.error = True
+        self.A = self.B
+        self.B = self.C
+
+    def _op_clrhalterr(self):
+        self.halterr = False
+
+    def _op_sethalterr(self):
+        self.halterr = True
+
+    def _op_testhalterr(self):
+        self.push(MACHINE_TRUE if self.halterr else MACHINE_FALSE)
+
+    def _op_xword(self):
+        a = self.A                                  # unsigned bound
+        self.A = (self.B & M32) if (self.B & M32) < a else ((self.B & M32) - 2 * a) & M32
+        self.B = self.C
+
+    def _op_cword(self):
+        # .occ shows OR between the two conditions; AND gives the standard
+        # "valid in [-A, A-1]" check - see FINDINGS.md F2.
+        bu, au = self.B & M32, self.A & M32
+        if bu >= au or bu < ((-au) & M32):
+            self.error = True
+        self.A = self.B
+        self.B = self.C
+
+    def _op_xdble(self):
+        self.C = self.B
+        self.B = 0xFFFFFFFF if s32(self.A) < 0 else 0
+
+    def _op_csngl(self):
+        if (s32(self.A) < 0 and self.B != 0xFFFFFFFF) or \
+           (s32(self.A) >= 0 and self.B != 0):
+            self.error = True
+        self.B = self.C
+
+    def _op_ladd(self):
+        self.A = self._overflow((self.B + self.A + (self.C & 1)) & M32)
+
+    def _op_lsub(self):
+        self.A = self._overflow((self.B - self.A - (self.C & 1)) & M32)
+
+    def _op_lsum(self):
+        total = (self.B & M32) + (self.A & M32) + (self.C & 1)
+        if total > 0x100000000:
+            self.B = 1
+            total -= 0x100000000
+        else:
+            self.B = 0
+        self.A = total & M32
+
+    def _op_ldiff(self):
+        total = (self.B & M32) - (self.A & M32) - (self.C & 1)
+        if total >= 0:
+            self.B = 0
+        else:
+            total += 0x100000000
+            self.B = 1
+        self.A = total & M32
+
+    def _op_lmul(self):
+        prod = (self.B & M32) * (self.A & M32) + (self.C & M32)
+        self.B = (prod >> 32) & M32
+        self.A = prod & M32
+
+    def _op_ldiv(self):
+        au, bu, cu = self.A & M32, self.B & M32, self.C & M32
+        if cu >= au:
+            self.error = True                      # quotient would overflow
+        else:
+            temp = (cu << 32) + bu
+            self.B = (temp % au) & M32
+            self.A = (temp // au) & M32
+
+    def _op_lshl(self):
+        if self.A <= 64:
+            temp = (((self.C & M32) << 32) | (self.B & M32)) << self.A
+            self.A = temp & M32
+            self.B = (temp >> 32) & M32
+
+    def _op_lshr(self):
+        if self.A <= 64:
+            temp = ((self.C & M32) << 32) | (self.B & M32)
+            temp >>= self.A
+            self.A = temp & M32
+            self.B = (temp >> 32) & M32
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -305,4 +423,11 @@ class Machine:
         'sub': _op_sub, 'mul': _op_mul, 'diff': _op_diff, 'sum': _op_sum,
         'prod': _op_prod, 'gt': _op_gt, 'csub0': _op_csub0,
         'testerr': _op_testerr, 'seterr': _op_seterr,
+        'ret': _op_ret, 'div': _op_div, 'rem': _op_rem, 'wcnt': _op_wcnt,
+        'ccnt1': _op_ccnt1, 'clrhalterr': _op_clrhalterr,
+        'sethalterr': _op_sethalterr, 'testhalterr': _op_testhalterr,
+        'xword': _op_xword, 'cword': _op_cword, 'xdble': _op_xdble,
+        'csngl': _op_csngl, 'ladd': _op_ladd, 'lsub': _op_lsub,
+        'lsum': _op_lsum, 'ldiff': _op_ldiff, 'lmul': _op_lmul,
+        'ldiv': _op_ldiv, 'lshl': _op_lshl, 'lshr': _op_lshr,
     }

@@ -77,9 +77,11 @@ immediately.
 | Combinational RAM read (no BRAM mapping yet) | Phase 5 |
 | FPU absent (T805 behaviour) | Phase 6 option |
 
-## Where the reference material lives
+## Reference material
 
-Run `scripts/fetch_docs.sh` to populate `docs/external/` (git-ignored) with
-the datasheets, the ISA guide, the TRAM spec, the microcode listings and the
-T414 occam microcode. See the README there for the full list and the
-copyright note: reference use only, never redistributed.
+The authoritative source list - with links to every original document - is
+on the [References](reference.md) page: the ISA guide, the T414 occam
+microcode, the datasheets, the TRAM spec and the microcode listings.
+`scripts/fetch_docs.sh` mirrors those copyrighted documents into the
+git-ignored `docs/external/` folder for offline use; it is a convenience,
+not the source of truth.

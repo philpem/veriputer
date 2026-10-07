@@ -105,9 +105,8 @@ module t425_core #(
     reg [1:0]  call_idx;
 
     reg [2:0]  state;
-    /* verilator lint_off UNUSEDSIGNAL */
-    reg        err_flag;                    // architectural error flag (read via testerr, 2b)
-    /* verilator lint_on UNUSEDSIGNAL */
+    reg        err_flag;                    // architectural error flag (testerr reads it)
+    reg        halterr;                     // halt-on-error flag (sethalterr family)
 
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
@@ -121,6 +120,25 @@ module t425_core #(
     wire [31:0] tgt_now   = next_now + op_now;           // j/cj/call target
     wire [31:0] a_local   = wptr + (op_now << 2);        // ldl/stl/ldlp
     wire [31:0] a_nonloc  = areg + (op_now << 2);        // ldnl/stnl
+
+    // ------------------------------------------------------------------
+    // secondary-op datapath (2b). The dividers and the 64-bit multiplier
+    // are combinational for Phase 2b (correctness first); Phase 6d can
+    // retime or resource-share them. op_now carries the secondary number.
+    wire        div_err = (breg == 32'h80000000 && op_now == 32'hFFFFFFFF)
+                          || (op_now == 32'h0);
+    wire signed [31:0] sdiv_q = $signed(breg) / $signed(op_now);
+    wire signed [31:0] srem_r = $signed(breg) % $signed(op_now);
+    wire [63:0] lmul_p  = breg * op_now + creg;              // 32x32+32 -> 64
+    wire [63:0] ldiv_t  = {creg, breg};                       // (C:B) / op
+    wire        ldiv_err = (creg >= op_now);                 // unsigned
+    wire [63:0] ldiv_q  = ldiv_t / op_now;
+    wire [63:0] ldiv_r  = ldiv_t % op_now;
+    wire [63:0] lshift_t = {creg, breg};
+    wire [63:0] lshl_r  = lshift_t << op_now[5:0];
+    wire [63:0] lshr_r  = lshift_t >> op_now[5:0];
+    wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, op_now} + {32'b0, creg[0]};
+    wire [32:0] ldiff_t = {1'b0, breg} - {1'b0, op_now} - {32'b0, creg[0]};
 
     // latched values (for multi-cycle exec paths)
     wire [31:0] tgt_latch = exe_next + exe_op;
