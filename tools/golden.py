@@ -46,6 +46,15 @@ SAVE_BASE = 0x8000002C
 TIMER_BASE = 0x80000024                       # TPtr[0] @ ..24, TPtr[1] @ ..28
 NONE_SELECTED = 0xFFFFFFFF                    # NoneSelected.o = -1
 
+# --- hard channels / link engine (Phase 4b; t414b.occ 55-66, 189, 230-235) --
+# Token values exchanged over the CPU<->engine channels: CPU->engine
+# (ToChan[hc]) and engine->CPU (FromChan[hc][pri]) respectively.
+PERFORM_IO, ENABLE, STATUS_ENQUIRY, RESET_REQUEST = 1, 2, 3, 4
+ACK_READY, ACK_RUN = 5, 6
+RUN_REQUEST, READY_REQUEST, READY_FALSE, ACK_RESET = 1, 2, 3, 4
+LINK_CHANS = 8                    # 4 TX (LinkNOut) + 4 RX (LinkNIn)
+PORT_BASE = 0x80000000            # Link0Out=+0..Link3Out=+12, Link0In=+16
+
 
 def s32(v):
     v &= M32
@@ -94,9 +103,192 @@ class SparseMem:
             self.w8(addr + i, b)
 
 
+class HardChan:
+    """One hard channel: a CPU<->engine token channel plus the LinkOut
+    (hc 0..3, links 0..3 TX) or LinkIn (hc 4..7, links 0..3 RX) sub-process
+    state (t414b.occ LinkOut/LinkIn, 264-401).
+
+    The transfer's count/pointer live HERE, not in the parked process's
+    workspace - the microcode's HardChannelInputOutputAction (986-990) only
+    writes the channel word and Iptr.s, then hands {Priority, Creg, Areg}
+    over the token channel (o.testhardchan's DataReg/PointerReg/CountReg
+    show the engine is the DMA unit).
+
+    `evt` is the single pending engine->CPU token (RunRequest/ReadyRequest)
+    per channel; the CPU consumes it at an instruction boundary
+    (HandleChannelRequest, t414b.occ 632) and replies AckRun/AckReady over
+    the same token channel. At most one event is outstanding: the engine
+    blocks until the CPU acks (or a ResetRequest supersedes).
+    """
+
+    def __init__(self, engine, hc):
+        self.engine = engine
+        self.hc = hc
+        self.kind = 'out' if hc < 4 else 'in'
+        self.reset()
+        self.peer = None            # opposite-direction HardChan on the wire
+
+    def reset(self):
+        self.pri = 0                # priority the token exchange targeted
+        self.ptr = 0                # PointerReg: transfer cursor (byte addr)
+        self.cnt = 0                # CountReg: bytes remaining
+        self.evt = None             # pending FromChan token
+        if self.kind == 'out':      # LinkOut locals (t414b.occ 266-270)
+            self.ready = True       # ready to output a byte
+            self.requested = False
+        else:                       # LinkIn locals (t414b.occ 318-324)
+            self.ready = False      # a wire byte is latched, un-acked
+            self.requested = False
+            self.enabled = False
+            self.byte = 0
+
+    # -- wire ends -----------------------------------------------------------
+    def rx_byte(self, byte):
+        """Peer delivered a byte (LinkInData ? byte -> ready := TRUE)."""
+        self.byte = byte & 0xFF
+        self.ready = True
+
+    def got_ack(self):
+        """Peer consumed a byte (LinkOutAck: AckData -> ready := TRUE)."""
+        self.ready = True
+
+    # -- one engine process step; True when it made progress ----------------
+    def pump_one(self):
+        m = self.engine.m
+        if self.evt is not None:
+            return False            # blocked: the CPU must Ack (or reset)
+        if self.kind == 'out':
+            if not (self.requested and self.ready):
+                return False
+            if self.cnt == 0:       # no more data: RunRequest
+                self.requested = False
+                self.evt = RUN_REQUEST
+                return True
+            self.peer.rx_byte(m.mem.r8(self.ptr))    # LinkOutData ! byte
+            self.ptr = (self.ptr + 1) & M32
+            self.cnt = (self.cnt - 1) & M32
+            self.ready = False      # wait for the per-byte acknowledgement
+            return True
+        # LinkIn: PRI ALT order - a pending transfer consumes bytes before
+        # an armed guard can notify (t414b.occ 356-382)
+        if self.requested and self.ready:
+            self.peer.got_ack()     # LinkInAck ! AckData first
+            m.mem.w8(self.ptr, self.byte)   # engine RAM write: not traced
+            self.ptr = (self.ptr + 1) & M32
+            self.cnt = (self.cnt - 1) & M32
+            if self.cnt == 0:
+                self.requested = False
+                self.evt = RUN_REQUEST
+            self.ready = False
+            return True
+        if self.enabled and self.ready:     # armed guard fired
+            self.enabled = False
+            self.evt = READY_REQUEST
+            return True
+        return False
+
+    def cpu_token(self, token, pri=0, ptr=0, cnt=0):
+        """CPU -> engine token (ToChan[hc]). Returns the synchronous reply
+        token, or None for fire-and-forget tokens (PerformIO/Enable have no
+        reply; completions surface later as pending events)."""
+        if token == PERFORM_IO:
+            self.pri = pri
+            self.ptr, self.cnt = ptr & M32, cnt & M32
+            self.requested = True
+            return None
+        if token == ENABLE:
+            self.pri = pri
+            self.enabled = True
+            return None
+        if token == STATUS_ENQUIRY:
+            # The enquiry supersedes any pending wake token (the enbc/disc
+            # handshake reads the FromChan slot itself) and disarms Enable.
+            self.pri = pri
+            self.evt = None
+            self.enabled = False
+            if self.kind == 'in':
+                return READY_REQUEST if self.ready else READY_FALSE
+            # t414b.occ's LinkOut has no StatusEnquiry handler (an enquiry
+            # on an out link deadlocks the occam model); we answer
+            # ReadyFALSE - see FINDINGS.md.
+            return READY_FALSE
+        if token == RESET_REQUEST:
+            self.pri = pri
+            self.evt = None
+            if self.kind == 'out':
+                self.ready = True
+                self.requested = False
+            else:
+                self.ready = False
+                self.requested = False
+                self.enabled = False
+            return ACK_RESET
+        if token in (ACK_RUN, ACK_READY):
+            self.evt = None
+            return None
+        raise ValueError(f"unknown engine token {token}")
+
+
+class LinkEngine:
+    """The link engine (Phase 4b): one instance per core, owning all eight
+    hard channels and the four link lanes (mirrors the single engine of the
+    microcode; links are independent inside it). It is a second RAM master:
+    transfers read/write Machine.mem directly and are invisible to the
+    commit trace (transport-internal), like timer firings. The CPU sees
+    only the pending events, consumed at step() boundaries."""
+
+    def __init__(self, machine):
+        self.m = machine
+        self.chans = [HardChan(self, hc) for hc in range(LINK_CHANS)]
+
+    def loopback(self, links=range(4)):
+        """Wire each given link's out lane back into its own in lane (the
+        single-core engine loopback used by tests and the RTL tb)."""
+        for n in links:
+            self.chans[n].peer = self.chans[4 + n]
+            self.chans[4 + n].peer = self.chans[n]
+
+    def connect(self, peer, links=range(4)):
+        """Cross-wire link i of self to link i of peer (two-core, run 2)."""
+        for n in links:
+            self.chans[n].peer = peer.chans[4 + n]
+            peer.chans[n].peer = self.chans[4 + n]
+
+    def cpu_token(self, hc, token, pri=0, ptr=0, cnt=0):
+        """CPU -> engine token for hard channel hc (ToChan[hc])."""
+        return self.chans[hc].cpu_token(token, pri=pri, ptr=ptr, cnt=cnt)
+
+    def pump(self):
+        """Run every channel's engine process to quiescence (byte-at-a-time
+        with per-byte acks). Called at step() boundaries; completions only
+        raise pending events, which the Machine consumes like timer fires."""
+        progress = True
+        while progress:
+            progress = False
+            for ch in self.chans:
+                if ch.pump_one():
+                    progress = True
+
+    def pending_hc(self, pri):
+        """First hard channel with an unconsumed event targeted at `pri`
+        (the replicated ALT scans hc 0..7, t414b.occ 2172-2188)."""
+        for ch in self.chans:
+            if ch.evt is not None and ch.pri == pri:
+                return ch
+        return None
+
+    def busy(self):
+        """True while a transfer is in flight or an event awaits the CPU:
+        the idle loop must not halt through it."""
+        return any(ch.requested or ch.evt is not None for ch in self.chans)
+
+
 class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None):
         self.mem = SparseMem(ram_range=ram_range)
+        # --- link engine (Phase 4b): second RAM master over self.mem;
+        # loopback()/connect() wire the lanes, nothing is wired by default
+        self.engine = LinkEngine(self)
         self.A = self.B = self.C = 0
         self.Iptr = iptr & M32
         self.halted = False
@@ -365,13 +557,22 @@ class Machine:
 
     # -- execution ----------------------------------------------------------
     def step(self):
-        """Execute one instruction or one idle/timer iteration.
+        """Execute one instruction or one idle/service iteration.
 
         A pending scheduler switch (GotoSNPBit) is serviced first, with no
-        trace record of its own; the same applies to timer expiry - switches
-        and firings are invisible, their memory writes are attributed to the
-        next executed instruction's record (the RTL harness collects
-        wr-channel pulses the same way).
+        trace record of its own; the same applies to timer expiries and
+        link-engine events - switches, firings and event handling are
+        invisible, their memory writes are attributed to the next executed
+        instruction's record (the RTL harness collects wr-channel pulses
+        the same way).
+
+        Boundary service mirrors the microcode main loop's PRI ALT order
+        (t414b.occ 2165-2190): GotoSNP, hi-pri timer, link events targeted
+        at priority 0, lo-pri timer, link events targeted at priority 1,
+        then one instruction. While a process runs every service is
+        tick-free (the RTL re-checks them at each instruction boundary);
+        when idle, each iteration ticks the clocks once and performs at
+        most one service before the halt decision (the RTL StIdle loop).
 
         Clock policy: one tick per committed instruction and per idle
         iteration. Timer expiry is checked at instruction boundaries
@@ -380,35 +581,54 @@ class Machine:
         """
         self._writes = self._carry_writes
         self._carry_writes = []
-        if self.StatusReg & GOTO_SNP_BIT:
-            self._start_next_process()
-        # boundary fire while a process is running: high-priority timers
-        # preempt at any machine priority, low-priority ones only at low
-        if self.Wptr != NOT_PROCESS_P:
-            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
-                self._handle_timer_request(0)
-            elif self.Priority == 1 and self.TEnabled[1] \
-                    and self.ClockReg[1] >= self.TNextReg[1]:
-                self._handle_timer_request(1)
-        if self.Wptr == NOT_PROCESS_P:
-            # idle: one tick per idle iteration, high-priority queue first
-            self._tick_clocks()
-            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
-                self._handle_timer_request(0)
-            elif self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
-                self._handle_timer_request(1)
+        # engine transport: DMA runs to quiescence at every boundary; its
+        # RAM writes are invisible and completions only raise pending
+        # events, consumed below (like timer fires)
+        self.engine.pump()
+        while True:
+            if self.StatusReg & GOTO_SNP_BIT:
+                self._start_next_process()
+                continue
             if self.Wptr == NOT_PROCESS_P:
-                if not (self.TEnabled[0] or self.TEnabled[1]):
-                    # nothing runnable and no timer pending: real hardware
-                    # idles; the model halts
-                    self.halted = True
-                    self._writes = []
-                    self._carry_writes = []
-                else:
-                    # keep accumulated writes for the instruction that
-                    # eventually resumes
-                    self._carry_writes = self._writes
-                return None
+                # idle: one tick, at most one service, then the decision
+                self._tick_clocks()
+                if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+                    self._handle_timer_request(0)
+                elif self._engine_consume(0):
+                    pass
+                elif self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
+                    self._handle_timer_request(1)
+                elif self._engine_consume(1):
+                    pass
+                if self.Wptr == NOT_PROCESS_P:
+                    if not (self.TEnabled[0] or self.TEnabled[1]) \
+                            and not self.engine.busy():
+                        # nothing runnable and nothing pending: real
+                        # hardware idles; the model halts
+                        self.halted = True
+                        self._writes = []
+                        self._carry_writes = []
+                    else:
+                        # keep accumulated writes for the instruction that
+                        # eventually resumes
+                        self._carry_writes = self._writes
+                    return None
+                # a service woke a process: fall into the tick-free
+                # running services below, then execute
+                continue
+            # machine running: tick-free boundary services
+            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+                self._handle_timer_request(0)
+                continue
+            if self._engine_consume(0):
+                continue
+            if self.Priority == 1:
+                if self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
+                    self._handle_timer_request(1)
+                    continue
+                if self._engine_consume(1):
+                    continue
+            break
         pc = self.Iptr
         next_iptr, fn, op = decode_next(self._mem_bytes_view, pc)
         self.Iptr = next_iptr & M32
@@ -912,6 +1132,61 @@ class Machine:
         """ChanOffset: hard-channel decode on the channel OPERAND (<8 = link)."""
         return ((chan - MIN_INT) & M32) >> 2
 
+    def _engine_consume(self, pri):
+        """Drain every pending engine event targeted at `pri` (hc order, the
+        replicated ALT's scan order, t414b.occ 2172-2188) through
+        HandleChannelRequest. Returns True when anything was serviced."""
+        acted = False
+        while True:
+            ch = self.engine.pending_hc(pri)
+            if ch is None:
+                return acted
+            self._handle_channel_request(ch.evt, ch.hc)
+            acted = True
+
+    def _handle_channel_request(self, token, hc):
+        """HandleChannelRequest (t414b.occ 632-665): the scheduler's answer
+        to an engine event. Ack first, then the channel word decides."""
+        word_addr = PORT_BASE + 4 * hc
+        if token == RUN_REQUEST:
+            self.engine.cpu_token(hc, ACK_RUN)
+            content = self.rword(word_addr)
+            if content != NOT_PROCESS_P:      # after Reset: nothing to run
+                self.wword(word_addr, NOT_PROCESS_P)
+                self._run(content)
+        elif token == READY_REQUEST:
+            self.engine.cpu_token(hc, ACK_READY)
+            content = self.rword(word_addr)
+            if content != NOT_PROCESS_P:
+                # (the microcode omits this guard and would read outside
+                # RAM; unreachable in valid programs - see FINDINGS.md)
+                proc_ptr = content & 0xFFFFFFFE
+                status = self.rword(proc_ptr + 4 * POINTER_S)
+                if status == ENABLING_P:
+                    # ALT still between enbc and altwt: guard armed only
+                    self.wword(proc_ptr + 4 * POINTER_S, READY_P)
+                elif status == READY_P:
+                    pass
+                elif status == WAITING_P:
+                    # parked at altwt: mark ready and run the ALT
+                    self.wword(proc_ptr + 4 * POINTER_S, READY_P)
+                    self._run(content)
+        else:
+            raise ValueError(f"unexpected engine event token {token}")
+
+    def _hard_chan_io(self, chan, chan_num):
+        """HardChannelInputOutputAction (t414b.occ 986-990): store this
+        process's Wdesc into the channel word, park Iptr, and hand
+        {priority, pointer, count} to the engine as a PerformIO token. No
+        Pointer.s write: the engine owns the transfer's count/pointer
+        (o.testhardchan's Count/Pointer/Data registers). The caller then
+        deschedules via GotoSNP."""
+        self.wword(chan, self.WdescReg)
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self.engine.cpu_token(chan_num, PERFORM_IO, pri=self.Priority,
+                              ptr=self.C, cnt=self.A)
+        self.StatusReg |= GOTO_SNP_BIT
+
     def _save_soft_io(self, chan):
         """SaveRegsPendingSoftIO: park this process on the channel + deschedule."""
         self.wword(chan, self.WdescReg)
@@ -926,8 +1201,10 @@ class Machine:
 
     def _op_in(self):
         chan = self.B
-        if self._chan_num(chan) < 8:
-            raise NotImplementedError("hard channel input (link) — Phase 4b")
+        chan_num = self._chan_num(chan)
+        if chan_num < LINK_CHANS:
+            self._hard_chan_io(chan, chan_num)      # link channel
+            return
         word = self.rword(chan)
         if word == NOT_PROCESS_P:
             self._save_soft_io(chan)
@@ -942,8 +1219,10 @@ class Machine:
 
     def _op_out(self):
         chan = self.B
-        if self._chan_num(chan) < 8:
-            raise NotImplementedError("hard channel output (link) — Phase 4b")
+        chan_num = self._chan_num(chan)
+        if chan_num < LINK_CHANS:
+            self._hard_chan_io(chan, chan_num)      # link channel
+            return
         word = self.rword(chan)
         if word == NOT_PROCESS_P:
             self._save_soft_io(chan)
@@ -980,22 +1259,48 @@ class Machine:
     def _op_enbc(self):
         if self.A != MACHINE_FALSE:
             chan = self.B
-            if self._chan_num(chan) < 8:
-                raise NotImplementedError("hard channel enable — Phase 4b")
-            word = self.rword(chan)
-            if word == NOT_PROCESS_P:
-                self.wword(chan, self.WdescReg)
-            elif word == self.WdescReg:
-                pass
-            else:                                    # communicator parked
-                self.wword(self.Wptr + 4 * STATE_S, READY_P)
+            chan_num = self._chan_num(chan)
+            if chan_num < LINK_CHANS:
+                # o.enbc hard path (t414b.occ 1617-1629): ask the engine
+                # whether a byte is waiting. ReadyRequest fires the guard
+                # outright; ReadyFALSE arms Enable and claims the channel
+                # word for this ALT (the engine then raises ReadyRequest
+                # asynchronously when a byte arrives).
+                reply = self.engine.cpu_token(chan_num, STATUS_ENQUIRY,
+                                              pri=self.Priority)
+                if reply == READY_REQUEST:
+                    self.wword(self.Wptr + 4 * STATE_S, READY_P)
+                else:
+                    self.engine.cpu_token(chan_num, ENABLE,
+                                          pri=self.Priority)
+                    self.wword(chan, self.WdescReg)
+            else:
+                word = self.rword(chan)
+                if word == NOT_PROCESS_P:
+                    self.wword(chan, self.WdescReg)
+                elif word == self.WdescReg:
+                    pass
+                else:                                # communicator parked
+                    self.wword(self.Wptr + 4 * STATE_S, READY_P)
         self.B = self.C
 
     def _op_disc(self):
         if self.B != MACHINE_FALSE:
             chan = self.C
-            if self._chan_num(chan) < 8:
-                raise NotImplementedError("hard channel disable — Phase 4b")
+            chan_num = self._chan_num(chan)
+            if chan_num < LINK_CHANS:
+                # o.disc hard path (t414b.occ 1654-1666): clear the channel
+                # word FIRST, then ask the engine. A buffered byte means
+                # this guard fired the ALT (ReadyRequest). Breg is NOT
+                # written on the hard path (unlike the soft path below).
+                self.wword(chan, NOT_PROCESS_P)
+                reply = self.engine.cpu_token(chan_num, STATUS_ENQUIRY,
+                                              pri=self.Priority)
+                if reply == READY_REQUEST:
+                    self._is_this_selected_process()
+                else:
+                    self.A = MACHINE_FALSE
+                return
             word = self.rword(chan)
             self.B = word                            # .occ: RIndexWord(Creg, 0, Breg)
             if word == NOT_PROCESS_P:
@@ -1009,10 +1314,14 @@ class Machine:
             self.A = MACHINE_FALSE                   # B unchanged (.occ: no write)
 
     def _op_resetch(self):
-        if self._chan_num(self.A) < 8:
-            raise NotImplementedError("hard channel reset — Phase 4b")
         temp = self.rword(self.A)
         self.wword(self.A, NOT_PROCESS_P)
+        chan_num = self._chan_num(self.A)
+        if chan_num < LINK_CHANS:
+            # o.resetch hard path (t414b.occ 1524-1539): ResetRequest and
+            # the engine's AckReset handshake (priority-blind HandShake)
+            self.engine.cpu_token(chan_num, RESET_REQUEST,
+                                  pri=self.Priority)
         self.A = temp
 
     _SEC_HANDLERS = {
