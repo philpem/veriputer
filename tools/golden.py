@@ -906,6 +906,115 @@ class Machine:
         else:
             self.A = MACHINE_FALSE
 
+    # -- channels (Phase 4a; t414b.occ Input/Output 998-1085) ---------------
+
+    def _chan_num(self, chan):
+        """ChanOffset: hard-channel decode on the channel OPERAND (<8 = link)."""
+        return ((chan - MIN_INT) & M32) >> 2
+
+    def _save_soft_io(self, chan):
+        """SaveRegsPendingSoftIO: park this process on the channel + deschedule."""
+        self.wword(chan, self.WdescReg)
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self.wword(self.Wptr + 4 * POINTER_S, self.C)
+        self.StatusReg |= GOTO_SNP_BIT
+
+    def _block_copy(self, src, dst, count):
+        """BlockMove: byte-sequential (matches _op_move's trace policy)."""
+        for i in range(count):
+            self.wbyte((dst + i) & M32, self.mem.r8((src + i) & M32))
+
+    def _op_in(self):
+        chan = self.B
+        if self._chan_num(chan) < 8:
+            raise NotImplementedError("hard channel input (link) — Phase 4b")
+        word = self.rword(chan)
+        if word == NOT_PROCESS_P:
+            self._save_soft_io(chan)
+        else:
+            self.wword(chan, NOT_PROCESS_P)          # .occ clears word first
+            peer = word & 0xFFFFFFFE
+            source = self.rword(peer + 4 * POINTER_S)
+            self._block_copy(source, self.C, s32(self.A))
+            self.B = self.C                          # .occ: Breg := Creg
+            self.C = source                          # .occ: Creg := sourcePtr
+            self._run(word)                          # BlockMoveFinalStep: Run(Ereg)
+
+    def _op_out(self):
+        chan = self.B
+        if self._chan_num(chan) < 8:
+            raise NotImplementedError("hard channel output (link) — Phase 4b")
+        word = self.rword(chan)
+        if word == NOT_PROCESS_P:
+            self._save_soft_io(chan)
+            return
+        peer = word & 0xFFFFFFFE
+        dest = self.rword(peer + 4 * POINTER_S)
+        if dest == ENABLING_P:
+            self.wword(peer + 4 * POINTER_S, READY_P)
+            self._save_soft_io(chan)                 # word := outputter Wdesc
+        elif dest == WAITING_P:
+            self.wword(peer + 4 * POINTER_S, READY_P)
+            self._save_soft_io(chan)
+            self._run(word)                          # after SaveRegs (order matters)
+        elif dest == READY_P:
+            self._save_soft_io(chan)                 # no Run
+        else:                                        # valid pointer: plain inputter
+            self.wword(chan, NOT_PROCESS_P)
+            self._block_copy(self.C, dest, s32(self.A))
+            self.B = dest                            # .occ: Breg := destPtr (C unchanged)
+            self._run(word)
+
+    def _op_outword(self):
+        self.wword(self.Wptr, self.A)                # datum parked at Wptr[0]
+        self.A = 4                                   # BytesPerWord
+        self.C = self.Wptr
+        self._op_out()
+
+    def _op_outbyte(self):
+        self.wword(self.Wptr, self.A)
+        self.A = 1
+        self.C = self.Wptr
+        self._op_out()
+
+    def _op_enbc(self):
+        if self.A != MACHINE_FALSE:
+            chan = self.B
+            if self._chan_num(chan) < 8:
+                raise NotImplementedError("hard channel enable — Phase 4b")
+            word = self.rword(chan)
+            if word == NOT_PROCESS_P:
+                self.wword(chan, self.WdescReg)
+            elif word == self.WdescReg:
+                pass
+            else:                                    # communicator parked
+                self.wword(self.Wptr + 4 * STATE_S, READY_P)
+        self.B = self.C
+
+    def _op_disc(self):
+        if self.B != MACHINE_FALSE:
+            chan = self.C
+            if self._chan_num(chan) < 8:
+                raise NotImplementedError("hard channel disable — Phase 4b")
+            word = self.rword(chan)
+            self.B = word                            # .occ: RIndexWord(Creg, 0, Breg)
+            if word == NOT_PROCESS_P:
+                self.A = MACHINE_FALSE
+            elif word == self.WdescReg:
+                self.wword(chan, NOT_PROCESS_P)
+                self.A = MACHINE_FALSE
+            else:
+                self._is_this_selected_process()
+        else:
+            self.A = MACHINE_FALSE                   # B unchanged (.occ: no write)
+
+    def _op_resetch(self):
+        if self._chan_num(self.A) < 8:
+            raise NotImplementedError("hard channel reset — Phase 4b")
+        temp = self.rword(self.A)
+        self.wword(self.A, NOT_PROCESS_P)
+        self.A = temp
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -929,4 +1038,7 @@ class Machine:
         'alt': _op_alt, 'altwt': _op_altwt, 'altend': _op_altend,
         'enbs': _op_enbs, 'diss': _op_diss, 'talt': _op_talt,
         'taltwt': _op_taltwt, 'enbt': _op_enbt, 'dist': _op_dist,
+        'in': _op_in, 'out': _op_out,
+        'outword': _op_outword, 'outbyte': _op_outbyte, 'resetch': _op_resetch,
+        'enbc': _op_enbc, 'disc': _op_disc,
     }
