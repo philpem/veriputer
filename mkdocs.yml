@@ -1,0 +1,31 @@
+site_name: Transputer T425 in Verilog
+site_description: Clean-room, instruction-accurate Inmos T425 in synthesizable Verilog-2001
+exclude_docs: |
+  external/
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - toc:
+      permalink: true
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+  - Verification: verification.md
+  - Maintenance: maintenance.md
+  - Glossary: glossary.md
+  - References: reference.md

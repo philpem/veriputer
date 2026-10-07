@@ -1,7 +1,7 @@
 PYTHON ?= python3
 YOSYS  ?= $(shell command -v yosys 2>/dev/null)
 
-.PHONY: test lint sim-stub synth-check clean
+.PHONY: test lint sim-stub synth-check docs docs-serve clean
 
 test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
@@ -20,6 +20,12 @@ endif
 sim-stub:
 	PYTHONPATH=tools $(PYTHON) scripts/run_sim.py --top tb_stub \
 	    --expect tests/expected_stub.jsonl --mem-expect tests/expected_stub_mem.json
+
+docs:
+	python3 -m mkdocs build
+
+docs-serve:
+	python3 -m mkdocs serve
 
 clean:
 	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj_dir sim/build

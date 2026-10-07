@@ -1,0 +1,85 @@
+# Maintenance
+
+This page is the working manual: conventions to follow, the recipe for
+extending the core, and the traps we have already fallen into.
+
+## Ground rules
+
+- Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be
+  able to build this eventually, so no SystemVerilog constructs.
+- Two gates guard every change, and both must pass before you commit:
+
+  ```
+  make test          # golden-model trace equivalence
+  make synth-check   # Yosys generic synthesis
+  ```
+
+- Semantics come from the T414 high-level microcode
+  (`docs/external/t414b.occ`). When a published source disagrees with the
+  independent assembler test vectors, trust the vectors and record the
+  discrepancy in `FINDINGS.md` (uncommitted, like `PLAN.md`). See the nfix
+  errata there for the pattern.
+
+## How to add an instruction (the Phase 2b recipe)
+
+Work in this order; each step has a fast feedback loop:
+
+1. **Read the semantics** in `docs/external/t414b.occ`, in the
+   `Secondary()` procedure. The register conventions matter: for example
+   `add` computes `A := B + A` and shifts the stack (`B := C`), while
+   `ldnl` overwrites `A` without touching `B` or `C`.
+2. **Implement it in the golden model** (`tools/golden.py`): add a handler
+   method and register it in `_SEC_HANDLERS`. Unimplemented operations
+   raise by name, so nothing can silently pass.
+3. **Write a test program** in `tests/asm/`: exercise the instruction with
+   a few data points, store results to workspace slots, and spin at the
+   end. Run `make test` - it fails, because the RTL does not know the
+   operation yet.
+4. **Implement it in the RTL** (`rtl/t425/t425_core.v`): add a case under
+   the `opr` dispatch (Phase 2b replaces the current fatal-error case).
+5. **Re-run `make test`.** If the diff shows mismatches, compare
+   `sim/build/<test>/rtl.jsonl` against `golden.jsonl` record by record.
+6. **Run `make synth-check`** - the new logic must synthesise.
+
+## The commit-path checklist (again, because it bites)
+
+Every RTL path that finishes an instruction must: clear `oreg`; pulse
+`trace_valid` with *post*-execution register values; set `insn_first <= 1`;
+and advance `ibyte` or restart the fetch. Phase 2a debugging found one bug
+of each species, and the trace-diff caught every one of them in seconds.
+If you add a new execution path, copy an existing case and check all four.
+
+Also remember the trace shows *post*-execution values: for a push
+(`ldc`/`ldlp`/`ldl`), `B` and `C` in the record are the shifted stack, not
+the values before the push. Get this wrong and golden will tell you
+immediately.
+
+## Code conventions
+
+- Comments explain *why* and *where the semantics come from* (cite the
+  `.occ` procedure), not what the Verilog does mechanically. A reader who
+  knows the transputer should be able to check an implementation against
+  the microcode without opening the spec.
+- The Python tools live in `tools/`, share `tp_isa.py`, and run on the
+  standard library alone. Tests run with `PYTHONPATH=tools`.
+- Harness C++ lives in `tb/`, one `main` per DUT (`tb_t425.cpp` for the
+  core, `tb_main.cpp` for the Phase 1 stub). Verilator object directories
+  are per-top (`obj_dir_t425_top`, `obj_dir_tb_stub`) and git-ignored.
+
+## Known limitations (deliberate, phase-gated)
+
+| Limitation | Resolved in |
+|------------|-------------|
+| `opr` instructions halt with a fatal error | Phase 2b |
+| `ret`, scheduler, channels, timers unimplemented | Phase 3 |
+| No external memory interface; off-RAM access halts | Phase 2c |
+| No links, DMA, or boot-from-link | Phase 4 |
+| Combinational RAM read (no BRAM mapping yet) | Phase 5 |
+| FPU absent (T805 behaviour) | Phase 6 option |
+
+## Where the reference material lives
+
+Run `scripts/fetch_docs.sh` to populate `docs/external/` (git-ignored) with
+the datasheets, the ISA guide, the TRAM spec, the microcode listings and the
+T414 occam microcode. See the README there for the full list and the
+copyright note: reference use only, never redistributed.

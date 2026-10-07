@@ -14,6 +14,30 @@
 // The commit-trace and write-channel interfaces are the harness contract
 // (see PLAN.md); cycle counts are our own (instruction-accurate, not
 // cycle-exact).
+//
+// STATE MACHINE OVERVIEW
+// ----------------------
+//   reset --> S_FETCH --(word from RAM)--> S_DECODE
+//   S_DECODE: consume byte at ibyte
+//     pfix/nfix --> stay in S_DECODE (or S_FETCH on word boundary)
+//     all others -> latch exe_fn/exe_op, then:
+//       j, cj(taken) --> S_FETCH   (target = next insn addr + operand)
+//       call         --> S_CALLW (4 pushes) --> S_FETCH
+//       ldl/ldnl     --> S_READ  (1 RAM read) --> S_DECODE
+//       stl/stnl     --> S_WRITE (RAM write)  --> S_DECODE
+//       ldc/ldlp/adc/ldnlp/ajw/eqc, cj(not taken) --> S_DECODE
+//       opr, off-RAM address --> S_ERROR (fatal halt, error output high)
+//   Every S_DECODE->exec edge advances ibyte; when ibyte wraps past 3 the
+//   next fetch reads the following word.
+//
+// COMMIT-PATH INVARIANT (each path that ends an instruction MUST):
+//   1. clear oreg
+//   2. pulse trace_valid with POST-execution values (pc = insn_pc,
+//      which holds the instruction's first byte address)
+//   3. set insn_first (so the next decode re-latches insn_pc)
+//   4. advance ibyte, or set fetch_addr/fetch_ibyte and restart S_FETCH
+// The trace-diff regression (make test) enforces all four; Phase 2a
+// debugging found one bug of each species. See docs/maintenance.md.
 
 `default_nettype none
 
@@ -28,7 +52,7 @@ module t425_core #(
     input  wire        reset,
 
     // on-chip RAM (combinational read, sync write)
-    output reg  [31:0] ram_raddr,
+    output wire [31:0] ram_raddr,
     input  wire [31:0] ram_rdata,
     output reg         ram_wr,
     output reg  [31:0] ram_waddr,

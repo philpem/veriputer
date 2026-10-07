@@ -1,0 +1,123 @@
+# Architecture
+
+This page explains how the core fits together. It assumes you know roughly
+what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
+
+## Block diagram
+
+```
+                    +--------------------------------------------------+
+                    |                  t425_top                        |
+                    |                                                  |
+ program image ---> | load_en/load_widx/load_data                      |
+ (harness / boot)   |                                                  |
+                    |   +------------------+     +------------------+  |
+                    |   |   t425_core      |     |    t425_ram      |  |
+                    |   |                  |     |  1K x 32-bit     |  |
+                    |   | fetch/decode/    |---->|  on-chip 4KB     |  |
+                    |   | execute FSM      | r/w |  (0x80000000-    |  |
+                    |   |                  |<----|   0x80000FFF)    |  |
+                    |   +------------------+     +------------------+  |
+                    |        |           |                             |
+                    |   commit trace   write channel                   |
+                    |   (per insn)     (per word write)                |
+                    +--------------------------------------------------+
+```
+
+- `t425_ram` holds the 4KB internal memory. Reads are combinational in
+  Phase 2a; Phase 5 retimes this to an inferred sync-read block RAM so it
+  maps onto FPGA M4K/block-RAM primitives. The load port initialises the
+  image; the future boot-from-link logic (Phase 4) replaces it on hardware.
+- `t425_core` is the machine. Everything below describes it.
+
+## The instruction stream
+
+The transputer instruction stream is a sequence of *bytes*, each holding a
+4-bit function and a 4-bit operand contribution:
+
+```
+byte:  [ function (high nibble) | operand (low nibble) ]
+```
+
+- Fourteen functions execute immediately (j, ldlp, ldnl, ldc, ldnlp, ldl,
+  adc, call, cj, ajw, eqc, stl, stnl) plus `opr`, which executes the
+  *secondary* instruction whose number has accumulated in `Oreg`.
+- Two functions are prefixes: `pfix` shifts `Oreg` left 4 bits after adding
+  its operand; `nfix` does the same but sign-extends, which is how negative
+  operands form. `Oreg` clears after every non-prefix instruction.
+- Bytes fetch lowest-address-first from little-endian words. An instruction
+  may span word boundaries freely.
+
+The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
+(and in `FINDINGS.md` - see the errata for the published microcode sketch).
+
+## The core FSM
+
+`t425_core.v` implements the machine as one state machine:
+
+| State | Role |
+|-------|------|
+| `S_FETCH` | Capture one instruction word from RAM at `fetch_addr` |
+| `S_DECODE` | Consume the next byte: prefix, or latch and execute |
+| `S_READ` | Complete an `ldl`/`ldnl` load (one RAM read cycle) |
+| `S_WRITE` | Complete an `stl`/`stnl` store (RAM write visible this cycle) |
+| `S_CALLW` | `call`: four push cycles (C, B, A, return address) |
+| `S_ERROR` | Fatal halt: unimplemented `opr` in Phase 2a, or an off-RAM access |
+
+Fetch position lives in three registers: `ibase` (word address of `ireg`),
+`ibyte` (next byte within that word, 0-3) and `insn_pc` (the byte address of
+the current instruction's first byte, used for traces and relative jumps).
+The next-instruction address is `ibase + ibyte + 1`; `j`, `cj` (taken) and
+`call` compute their target from it and restart the fetch at the new
+`Iptr`, which may be byte-granular within a word.
+
+### The commit-path checklist
+
+Every path that finishes an instruction must do all of the following. This
+is the invariant that Phase 2a testing kept enforcing - get it wrong and the
+trace-diff catches it immediately:
+
+1. Clear `oreg` (the operand register resets after use).
+2. Assert `trace_valid` for one cycle with the *post*-execution register
+   values, `insn_pc` for `pc`, and the function/operand as executed.
+3. Set `insn_first <= 1`, so the next decode latches a fresh `insn_pc`.
+4. Advance `ibyte`, or restart the fetch on a word boundary or jump target.
+
+## Architectural state
+
+| Register | Meaning |
+|----------|---------|
+| `A`, `B`, `C` | The evaluation stack (A is the top) |
+| `Wptr` | Workspace pointer: the current process's local memory base |
+| `Iptr` | Instruction pointer (implicit in `ibase`/`ibyte`) |
+| `Oreg` | Operand register for prefix chains |
+| `err_flag` | Architectural error flag (set by `adc` overflow; read by `testerr`) |
+
+Entry conventions for Phase 2a simulation: code loads at the RAM base
+`0x80000000`, the entry `Iptr` is `0x80000000`, and `Wptr` starts at the RAM
+top `0x80001000` and grows down. The real boot convention (first workspace
+pushes landing below `MinInt`, in external memory) arrives with
+boot-from-link in Phase 4 - the entry points are parameters, not constants.
+
+## The harness contract
+
+The top level exposes two observation channels that the C++ harness records:
+
+- *Commit trace*: one pulse per executed instruction carrying
+  `pc, fn, op, A, B, C, Wptr`. `op` is the full 32-bit accumulated operand.
+- *Write channel*: one pulse per RAM word write, carrying address and new
+  data. The harness keeps a software mirror of the RAM so it can attach the
+  *old* value to the instruction that caused the write - matching the golden
+  model's trace format exactly.
+
+Phase 2c adds a real external-memory interface behind an internal
+`mem_req` request interface; the plan lists the pluggable backends (BRAM,
+T425-style external bus, SDRAM, Zynq AXI) in `PLAN.md`.
+
+## Multi-core
+
+The end goal runs several cores per FPGA. The architecture supports this by
+construction: each core owns its RAM; the link engine is a standalone module
+(Phase 4) reusable for on-chip "synthetic" links; and the resource budget
+aims at roughly 2-3K LUTs plus eight M4K blocks per core (two cores on an
+EP2C5, three to four on an EP2C8).
