@@ -178,23 +178,49 @@ synth-check green. What landed:
   AFTER startp - put the label (go0:) right after it, not at the resume
   point.
 
-**Phase 3b NEXT - RTL scheduler** (t425_core.v), diffed against golden.
-Spec: docs/design/phase3-scheduler.md. Hints:
-- New state: WdescReg/Priority/FptrReg[2]/BptrReg[2]/StatusReg (+ SaveBase
-  region - the RAM is already loadable, just reserve 0x8000002C..47).
-- StartNextProcess on GotoSNP before fetch (no trace record).
-- New SEC_* ops (check tools/tp_isa.py SECONDARY for values:
-  startp/endp/runp/stopp/ldpri/stoperr/lend), Wptr routing through the
-  descriptor for call/ret/ajw/gajw (gajw/gcall already use next_now - the
-  KNOWN RTL GOTCHAS in the earlier handoff still apply).
-- Multi-cycle ops (Run preemption, queue walks) can be single-cycle in RTL
-  IF the commit trace still matches golden record-for-record - prefer
-  single-cycle commit with a write-channel burst.
+**Phase 3b: COMPLETE** (commit 31667f6). RTL scheduler in t425_core.v,
+trace-equivalent with golden on the full corpus (32 tests + synth-check
+green, sched_* now diffed by test_sim_t425.py). What landed:
 
-**Then 3c** (timers; ALT needs channels), **4** (links/DMA/boot-from-link:
-decode the .btl loader - first byte 0xF0 = 240-byte bootstrap at MemStart,
-rest via SP protocol; compute.btl oracle already builds), **5** (EBAZ4205),
-**6** (S3A/Cyclone II, FPU, multi-core, C011/C012 clone).
+- Wdesc descriptor reg (bit 0 = priority; `wptr`/`pri` are derived wires) -
+  ajw/call/ret/gajw all route through it. Status register replaces
+  err_flag/halterr (bit31 error, bit7 halt-on-error, bit1 GotoSNP).
+- Queue regs Fptr/Bptr per level; 9 new FSM states: StSnp (decision),
+  StSnpD/StSnpDeq (dequeue), StSnpRst/StSnpRstN (restore), StActR
+  (activate: reload fetch, trace only when act_from_op), StSaveW
+  (SaveRegisters, 6 write cycles at SaveBase 0x8000002C), StStartp2
+  (startp Run dispatch), StHalt (idle; new halted_o -> tb exit 0).
+- GotoSNP diverts at the TOP of StFetch AND StDecode (the in-flight byte is
+  discarded - the dying process already saved Iptr.s = next_now).
+- Ops: startp (2-cycle: write Iptr.s = next+Breg, then Run at CURRENT
+  priority), runp (Run dispatch in decode: enqueue single-cycle with
+  commit-tail, or StSaveW->StActR preempt), stopp/stoperr (single-cycle:
+  conditional Iptr.s write + GotoSNP), endp/lend (2-phase via StRead keyed
+  on exe_op + endp_phase/lend_phase), ldpri (generic sec path,
+  sec_a = {31'b0, pri}).
+- Read mux: rd_addr drives RAM reads for StRead AND StSnpRst/StSnpRstN/
+  StSnpDeq/StActR (use_rd_addr wire).
+- Harness: tb_t425.cpp breaks on halted_o (exit 0); run_sim.py max-cycles
+  = steps*40+400; test_sim_t425.py globs tests/asm AND tests/sched.
+- Trace-diff bugs found: (1) new SEC_* ops must be marked sec_known=1 in
+  the effects block or they fall to StError before the dispatch chain;
+  (2) startp's Iptr.s is next_now + BREG (data operand), not op_now (the
+  sec number) - same operands-are-A/B/C rule as every other sec op.
+
+**Phase 3c NEXT - timers + ALT.** Timer queues (TPtr heads in RAM at
+0x80000024/28, TLink.s=-4/Time.s=-5, Later() wrap-safe, incremental
+insert/delete one node per main-loop slot) and the timer ops (ldtimer, tin,
+talt, taltwt, enbt, dist). ALT (alt/altwt/altend/enbs/enbc) is coupled to
+channels - decide whether to do the channel ops (in/out/...) first (they
+are also Phase 4 links prerequisites). Timer CLOCK: needs a tick input or
+counter; golden model needs a ClockReg (currently absent - check how the
+golden should model time before writing RTL; possibly a --timer-tick sim
+option driving ClockReg per N cycles, trace-invisible).
+
+**Then 4** (links/DMA/boot-from-link: decode the .btl loader - first byte
+0xF0 = 240-byte bootstrap at MemStart, rest via SP protocol; compute.btl
+oracle already builds), **5** (EBAZ4205), **6** (S3A/Cyclone II, FPU,
+multi-core, C011/C012 clone).
 
 Working rules: `AGENTS.md` (gates, handoff, agent usage). Hindsight page:
 kp-8c1e56408afa4a4285cc91f86208c3c2.
