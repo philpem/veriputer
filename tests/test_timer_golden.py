@@ -41,15 +41,15 @@ def run_asm(stem, steps=None):
 class TestTimerGolden(unittest.TestCase):
     def test_ldtimer_and_sttimer(self):
         m = run_asm('timer_ldtimer')
-        self.assertEqual(m.rword(MAIN_WPTR - 16), 1)    # clock after ajw tick
-        self.assertEqual(m.rword(MAIN_WPTR - 12), 6)    # after sttimer (its own tick)
+        self.assertEqual(m.rword(MAIN_WPTR - 16), 0)    # lo clock: 1 tick, no rollover yet
+        self.assertEqual(m.rword(MAIN_WPTR - 12), 5)    # sttimer loaded 5 into lo
         self.assertTrue(m.halted)
-        self.assertEqual(m.ClockReg, [10, 10])
+        self.assertEqual(m.ClockReg, [10, 5])           # hi ticks 1/quantum, lo 1/64
 
     def test_tin_waits_and_fires(self):
         m = run_asm('timer_tin_wait')
         self.assertEqual(m.rword(MAIN_WPTR - 16), 99)   # resumed after tin
-        self.assertEqual(m.rword(MAIN_WPTR - 12), 13)   # clock at resume
+        self.assertEqual(m.rword(MAIN_WPTR - 12), 11)   # lo clock at resume (deadline+1)
         self.assertTrue(m.halted)
         self.assertEqual(m.rword(TPTR1), NOT_PROCESS_P)  # queue drained
         self.assertEqual(m.rword(MAIN_WPTR - 32), TIME_SET_P)       # TLink (Wptr-16)

@@ -2,9 +2,12 @@
 ; talt, enbt (first guard: TLink TimeNotSet -> TimeSet, Time.s := deadline),
 ; taltwt inserts the process at deadline+1 and deschedules; the idle loop
 ; fires it; the disable pass (dist) sees the fired guard and selects it.
-; Tick budget: taltwt at 6 (TNext 21), idle 7..21, resume at 22.
+; Boot priority is LOW: the deadline lives in the lo-pri clock domain
+; (1 tick per 64 quanta, Phase 3d). Deadline 20 -> TNext 21 -> fires when
+; the lo clock reaches 21, i.e. after 21*64 = 1344 quanta
+; (taltwt commits at tick 6; ~1338 idle iterations follow).
 ; Expected: slot0 = 42, TPtr[1] empty, TLink (Wptr-16) = TimeSet.p, halted.
-; steps=60
+; steps=1400
         ajw -4
         talt
         ldc 20

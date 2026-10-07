@@ -32,6 +32,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
 | Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
+| Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every quantum; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Virtual/sim mode: quantum = 1 tick per committed instruction / idle iteration (faster than 1 µs, ratio preserved). Real-time mode: 1 µs master clock divided from procClock on the FPGA. Golden gets the same parameterised tick policy so traces stay equivalent |
+| Channel/link layering | The **stable contract is the internal channel bus** (`chanbus`, hard-channel transport), not the serial engine. The core's DMA speaks chanbus; transports are pluggable: `chan_core2core` (two cores on one FPGA, zero glue logic) and `link_engine` (translator: chanbus ↔ bit-serial Inmos link). The **C011/C012 clone wraps the translator** (adds register front-end + host-bus DMA side) |
 
 ## 3. Reference corpus
 
@@ -66,12 +68,16 @@ Web references:
   - `mem_t425bus` (authentic external bus cycles; DRAM-capable config)
   - `mem_sdram` (Cyclone II test board SDRAM)
   - `mem_axi` (Zynq EBAZ4205)
-- `links/link_engine` — standalone bit-serial protocol engine (framing, ack tokens, 10/20 Mbit/s + faster on-chip rates). **Oversampled receiver** (4–8×): sync FFs → majority filter → per-token resync on start bits; no data PLL. TX divides procClock by programmable divisor. Same engine reused by: core DMA, C011/C012 clone, on-chip synthetic links.
+- `chanbus` — **internal hard-channel transport interface; the stable contract** (per-direction unidirectional stream: `data_valid`/credit, channel-id sideband). The core's channel ops / DMA engine speak this; everything else is a transport:
+  - `chan_core2core` — point-to-point wiring between two cores' DMA engines; **zero glue logic** — two transputers on one chip talk without any serial link
+  - `links/link_engine` — **translator: chanbus ↔ bit-serial Inmos link** (framing, ack tokens, 10/20 Mbit/s + faster on-chip rates). **Oversampled receiver** (4–8×): sync FFs → majority filter → per-token resync on start bits; no data PLL. TX divides procClock by programmable divisor. One translator per physical link
+  - `c011_c012_clone` — the translator + adapter register front-end + host-bus DMA side (separate deliverable, not a core dependency)
 - boot FSM (first link byte: 0=ROM, 1=link, else jump-to-address), error/analyse ports
 
 ### 4.2 Clocking
 - Single `procClock` domain. 5MHz ClockIn is accepted (TRAM mode) and multiplied via FPGA PLL; if the Cyclone II PLL can't take 5MHz directly: fabric 2×/4× doubler ahead of the PLL, or treat ClockIn as async reference and use board oscillator. **Verify Cyclone II PLL input range (datasheet) in Phase 0.**
 - `procClockOut` export is optional (TRAMs don't carry it per TN29).
+- Real-time timer master (Phase 7): 1 µs derived by dividing procClock (or a board clock) on the FPGA; the two-clock + phase-divider counter consumes it. In sim the quantum is virtual (1 tick/instruction) — ratio 1:64 always holds.
 - C011/C012 clone: 5MHz input optional; authentic ratio (5MHz → 10Mbit/s) verify from C011/C012 datasheets.
 
 ### 4.3 Resource budgets (gate-count discipline)
@@ -107,11 +113,60 @@ Web references:
 
 **Phase 3 — Scheduler & concurrency (3–5 wks):** startp/endp/runp/stopp, priorities, timers, ALT, preemption. Spec model + dual-emulator diffing before RTL. **Gate: deterministic multi-process occam trace-equivalent.**
 
-**Phase 4 — Links & DMA (3–5 wks):** link engines, ack/backpressure, DMA arbitration, boot-over-link; loopback + scripted hostile peer + occam CHAN tests. **Gate: host boots occam image over link in sim.**
+**Phase 3d — Timer ratio 1:64: COMPLETE.** Two 32-bit clocks + 6-bit phase
+divider in golden **and** RTL (see the §2 decision row and FINDINGS F4 for
+why the 38-bit single counter was rejected): `_tick_clocks` / `phase_r`
+advance every quantum, lo increments on rollover, `sttimer` loads both
+clocks from A. All per-priority views (`ldtimer`/`tin`/fire-checks) read
+the registered clock of the process's own priority. Timer corpus retimed
+for the lo domain (tin_wait 760, alt_timer 1400 steps); hi-pri
+tin_preempt unchanged (1 tick/instruction). RTL gotchas that bit: the
+StIdle tick block must ALSO roll `clk1_r` on `phase_r == 63` (the idle
+loop is the only thing advancing time while descheduled), and the
+boundary fire checks use `clk1_eff = clk1_r + (phase == 63 & pulse)` —
+the in-flight-tick convention, per-priority.
+**Gate: 1:64 ratio observable in traces; timer corpus green — 38/38.**
 
-**Phase 5 — EBAZ4205 bring-up (3–4 wks):** PL BRAM memory backend; AXI-Lite link bridge; PS-side iserver-like host; ILA; Fmax/LUT report. **Gate: real occam programs run on the board.**
+**Phase 4 — Channels, chanbus & links (4a–4d):**
+- **4a Channel semantics (memory channels):** in/out/outword/outbyte,
+  resetch, enbc/disc, dist (DeleteFirstStep queue-link wake), altwt firing
+  via enbc'd guards (completes 3c's ALT half). Golden first, then RTL.
+  **Gate: channel corpus trace-equivalent (rendezvous, copy, wake order).**
+- **4b Hard channels + chanbus:** pin down the internal transport interface;
+  core DMA handoff when the channel word is a hard channel; `chan_core2core`
+  point-to-point wiring; two-core sim SoC (smoke: t425_top ×2 + wires).
+  **Gate: two occam cores exchange over chanbus with zero glue logic;
+  single-core hard-channel loopback.**
+- **4c Link translator (link_engine):** chanbus ↔ bit-serial Inmos link:
+  framing, ack tokens, backpressure, oversampled receiver, TX divisor.
+  Serial-golden model diffed at bit level vs RTL; loopback at the pins +
+  scripted hostile peer; oversample ratio swept.
+  **Gate: protocol-conformance corpus green.**
+- **4d Boot-from-link + occam end-to-end:** iserver-like host peer model in
+  the harness; .btl decode — first byte 0xF0 = 240-byte bootstrap at
+  MemStart, rest via SP protocol; VIRTUAL.IN% handling (D7205 codegen:
+  `in ? x` on PROC-parameter channels `call`s an external virtual-channel
+  routine — decoder must handle it or supply the routine); occam toolchain
+  end-to-end (compute.btl oracle already builds).
+  **Gate: host boots occam image over link in sim; program-level diff
+  (final memory + channel output) RTL vs emulator.**
 
-**Phase 6 — Options (open):** a) Spartan-3A port; b) Cyclone II port + SDRAM backend; c) T805 FPU (behavioral, documented quirks); d) performance track (pipelining, wider fetch, faster links; trace-equivalence invariant); e) multi-core SoC (N cores + synthetic links + host-link boot); f) C011/C012 link-adapter clone; g) optional microcode-fidelity research.
+**Phase 5 — C011/C012 link-adapter clone (sim-verifiable, no board):**
+translator wrapped with the adapter register front-end + host-bus DMA side,
+per c011.pdf/c012.pdf. **Gate: datasheet behaviours reproduced in sim.**
+
+**Phase 6 — Options (open):** a) T805 FPU (behavioral, documented quirks);
+b) multi-core SoC productisation (N cores + synthetic links + host-link
+boot — 4b de-risks this); c) performance track (pipelining, wider fetch,
+faster links, faster arithmetic variants; trace-equivalence invariant);
+d) optional microcode-fidelity research.
+
+**Phase 7 — FPGA bring-up (final; deferred — sim-first until here):**
+EBAZ4205 first: PL BRAM memory backend, AXI-Lite link bridge, PS-side
+iserver-like host, ILA, Fmax/LUT report. Then Spartan-3A XC3S700A /
+Cyclone II ports (mem_sdram; EP2C5-on-TRAM wrapper). Real-time timer
+mode: 1 µs master divided from procClock. **Gate: real occam programs run
+on the board.**
 
 ## 6. Verification strategy
 
@@ -248,39 +303,35 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**Phase 4 NEXT - channels + links + boot-from-link.** The remaining ops
-are channel-driven: in/out/outword/outbyte, resetch, enbc/disc, and the
-dist queue-link branch (DeleteFirstStep machinery - channel wake).
-ALT-with-channels (altwt firing via enbc'd guards) completes Phase 3c's
-ALT half. Then the link protocol engine (standalone module, per the
-locked decision) and .btl boot: first byte 0xF0 = 240-byte bootstrap at
-MemStart, rest via SP protocol; compute.btl oracle already builds.
-NOTE (from D7205 codegen): plain `in ? x` on a PROC-parameter channel
-compiles to `call` past end-of-text targeting VIRTUAL.IN% - an external
-virtual-channel linkage routine supplied at link/config time; the .btl
-decoder must handle it (or supply the routine).
+**NEXT — Phase 4a (channel semantics), then 4b/4c/4d.** Phase 3d is
+complete (two clocks + phase divider, 38/38 green). Phase 4 order: 4a channel
+semantics (memory channels first — the rendezvous/wake machinery is shared
+by every transport), 4b hard channels + chanbus + two-core sim SoC, 4c
+link translator, 4d boot-from-link. Key 4d gotcha (from D7205 codegen):
+plain `in ? x` on a PROC-parameter channel compiles to `call` past
+end-of-text targeting VIRTUAL.IN% — an external virtual-channel linkage
+routine supplied at link/config time; the .btl decoder must handle it (or
+supply the routine). compute.btl oracle already builds.
 
-**Then 4** (links/DMA/boot-from-link: decode the .btl loader - first byte
-0xF0 = 240-byte bootstrap at MemStart, rest via SP protocol; compute.btl
-oracle already builds), **5** (EBAZ4205), **6** (S3A/Cyclone II, FPU,
-multi-core, C011/C012 clone).
+Trace-contract note for Phase 4: DMA transfers collapse into the
+committing instruction's single record (as multi-cycle mul/div already
+do); the peer's resumption is a scheduler switch (no record) — same rule
+that already hides scheduler churn. Two-core runs produce two traces, one
+per core.
 
-**Timer real-time rates (TN51, post-3c):** Phase 3c's clock is a
-VIRTUAL instruction-counted tick (1 per committed instruction + per idle
-iteration, both priorities in lockstep) — instruction-accurate, not
-real-time; no cross-priority timer comparison exists in occam, so the
-trace semantics are unaffected. Per Inmos TN51 (now in the corpus,
-docs/external/tn51.pdf): the HIGH-priority timer increments every 1 us,
-the LOW-priority timer every 64 us (15,625 ticks/s); 32-bit wrap 1.2 h /
-76 h on 32-bit devices. **Phase 6 real-time mode (locked design):** a
-single 38-bit free-running 1-us counter — the core-visible hi-pri timer
-is the bottom 32 bits (wraps 1.2 h), the lo-pri timer the top 32 bits
-(bits 37:6, wraps 76 h; increments when the bottom 6 bits roll over).
-One incrementer + 6 flops gives both rates; sttimer's dual write
-(ClockReg[0]:=A, ClockReg[1]:=A) stays consistent because bits 31:6 are
-shared (write {A[31:26], A}). Selected by parameter (tick policy:
-virtual-for-trace vs cycles-per-us for real time); golden gets the same
-parameterised policy so traces stay equivalent.
+**Timer real-time rates (TN51; implemented in Phase 3d):** earlier phases
+ticked both clocks in LOCKSTEP (1:1). **Decision (user): the 1:64 ratio
+must hold in every mode**, because occam code using both timers expects
+it. Phase 3d implements it with two 32-bit clocks + a 6-bit phase divider
+(a 38-bit single counter cannot honour sttimer's dual write — FINDINGS
+F4): virtual mode advances 1 quantum per committed instruction / idle
+iteration (hi ticks every quantum; lo every 64th — faster than real time,
+ratio exact). Per TN51: hi-pri timer 1 µs, lo-pri 64 µs (15,625 ticks/s);
+32-bit wrap 1.2 h / 76 h. Real-time mode (Phase 7): 1 µs master clock
+divided from procClock on the FPGA feeds the same counter; `sttimer`
+loads both clocks from A and leaves the phase divider alone. Golden and
+RTL share the parameterised tick policy so traces stay equivalent in both
+modes.
 
 **Arithmetic hardware note (post-3b):** mul/prod/lmul moved from a
 combinational 32x32 multiplier to an iterative shift-add unit

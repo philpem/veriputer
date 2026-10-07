@@ -4,6 +4,6 @@
 ; steps=60
         ajw -4
         ldc -4
-        tin            ; clock (2) > -4: SKIP
+        tin            ; lo clock (0) > -4: SKIP
         stl 0
         stopp

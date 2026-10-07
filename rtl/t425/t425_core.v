@@ -197,7 +197,8 @@ module t425_core #(
     localparam [31:0] READY_P       = 32'h80000003;
     localparam [31:0] ENABLING_P    = 32'h80000001;
     localparam [31:0] NONE_SELECTED = 32'hFFFFFFFF;
-    reg [31:0] clk0_r, clk1_r;      // per-priority timer clocks
+    reg [31:0] clk0_r, clk1_r;      // hi clock: 1 tick/quantum; lo: 1/64
+    reg [5:0]  phase_r;             // lo-tick phase divider (rolls every 64)
     reg [31:0] tnext0_r, tnext1_r;  // earliest pending deadline (+1)
     reg        ten0_r, ten1_r;      // timer queue has pending entries
     reg        tm_q, fire_idle;     // firing queue id; fire came from StIdle
@@ -600,9 +601,10 @@ module t425_core #(
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
     // Timer clocks including the in-flight tick from a trace pulse in the
-    // current cycle (used by the boundary fire check).
+    // current cycle (used by the boundary fire check). The lo clock gains a
+    // tick only when the phase divider is about to roll over (TN51 1:64).
     wire [31:0] clk0_eff = clk0_r + {31'b0, trace_valid_o};
-    wire [31:0] clk1_eff = clk1_r + {31'b0, trace_valid_o};
+    wire [31:0] clk1_eff = clk1_r + {31'b0, trace_valid_o & (phase_r == 6'h3F)};
     // current priority's clock
     wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
 
@@ -673,6 +675,7 @@ module t425_core #(
             // head words themselves are initialised by the loader (the
             // reset-hardware convention, invisible to the trace).
             clk0_r      <= 32'h0;           clk1_r <= 32'h0;
+            phase_r     <= 6'h0;
             tnext0_r    <= 32'h0;           tnext1_r <= 32'h0;
             ten0_r      <= 1'b0;            ten1_r <= 1'b0;
             tm_q        <= 1'b0;            fire_idle <= 1'b0;
@@ -696,10 +699,13 @@ module t425_core #(
             // Timer clocks tick once per committed instruction: the pulse
             // read here is the one registered by the previous cycle, so
             // the increment lands one cycle after each commit - matching
-            // the golden model's post-commit tick.
+            // the golden model's post-commit tick. The lo clock ticks on
+            // every 64th quantum (phase rollover) - TN51 1:64 ratio.
             if (trace_valid_o) begin
-                clk0_r <= clk0_r + 32'd1;
-                clk1_r <= clk1_r + 32'd1;
+                clk0_r  <= clk0_r + 32'd1;
+                phase_r <= phase_r + 6'd1;
+                if (phase_r == 6'h3F)
+                    clk1_r <= clk1_r + 32'd1;
             end
 
             case (state)
@@ -2017,13 +2023,16 @@ module t425_core #(
                 // is left. Matches the golden model's idle branch (tick,
                 // fire, re-test).
                 StIdle: begin
-                    clk0_r <= clk0_r + 32'd1;
-                    clk1_r <= clk1_r + 32'd1;
+                    clk0_r  <= clk0_r + 32'd1;
+                    phase_r <= phase_r + 6'd1;
+                    if (phase_r == 6'h3F)
+                        clk1_r <= clk1_r + 32'd1;
                     if (ten0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
-                    end else if (ten1_r && ((clk1_r + 32'd1) >= tnext1_r)) begin
+                    end else if (ten1_r &&
+                                 ((clk1_r + {31'b0, phase_r == 6'h3F}) >= tnext1_r)) begin
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b1;
                         state     <= StFireA;

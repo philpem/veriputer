@@ -115,7 +115,8 @@ class Machine:
         self.halterr = False   # StatusReg bit 7
         self._update_wdesc(self.WdescReg)
         # --- timers (Phase 3c)
-        self.ClockReg = [0, 0]        # per-priority clocks, tick in lockstep
+        self.ClockReg = [0, 0]        # hi-pri clock (1/quantum), lo (1/64)
+        self._phase = 0               # 6-bit lo-tick phase divider
         self.TNextReg = [0, 0]        # next deadline per queue
         self.TEnabled = [False, False]
         # TPtr heads live in RAM; reset-hardware convention starts them
@@ -156,13 +157,20 @@ class Machine:
         return s32((t1 - t2) & M32) > 0
 
     def _tick_clocks(self):
-        """One clock tick per committed instruction and per idle iteration.
+        """One hi-clock tick per committed instruction / idle iteration.
 
-        Instruction-accurate simplification (see PLAN.md): both priority
-        clocks tick in lockstep; no ticks during multi-cycle machinery.
+        TN51 ratio (Phase 3d): hi-pri clock ticks every quantum, lo-pri
+        clock every 64th quantum (a 6-bit phase divider rolls over) —
+        1:64 in every mode, virtual quantum included. sttimer loads both
+        clocks independently (the 38-bit single-counter idea cannot honor
+        its dual write - see FINDINGS.md F3). No ticks during multi-cycle
+        machinery; the phase divider is internal state, untouched by
+        sttimer (deterministic, identical in the RTL).
         """
         self.ClockReg[0] = (self.ClockReg[0] + 1) & M32
-        self.ClockReg[1] = (self.ClockReg[1] + 1) & M32
+        self._phase = (self._phase + 1) & 0x3F
+        if self._phase == 0:
+            self.ClockReg[1] = (self.ClockReg[1] + 1) & M32
 
     def _handle_timer_request(self, queue):
         """HandleTimerRequest: pop queue `queue`'s front and wake it."""
