@@ -7,7 +7,7 @@ test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py
 
 synth-check:
 ifndef YOSYS
@@ -15,6 +15,8 @@ ifndef YOSYS
 else
 	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_engine.v rtl/t425/t425_core.v rtl/t425/t425_top.v; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys synth-check OK"
+	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_engine.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v; hierarchy -check -top soc2; proc; opt; synth -top soc2; stat"
+	@echo "yosys soc2 synth-check OK"
 endif
 
 sim-stub:

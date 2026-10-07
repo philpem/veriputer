@@ -1,0 +1,202 @@
+// soc2 - two T425 cores on one clock, cross-wired by ports alone (Phase 4b).
+//
+// This is the two-core de-risking SoC for PLAN.md section 5 ("two occam
+// cores exchange over a cross-wired parallel link with zero glue logic"):
+// two unmodified t425_top instances, one shared clock/reset, and exactly one
+// parallel-link pair joined port-to-port. The T425's link fabric is designed
+// for grid/ring topologies, which pair link1 of one node with link2 of the
+// next, so the smoke wiring here is core0.Link1 <-> core1.Link2. Nothing
+// else is between the cores: no arbitration, no shared medium, no glue.
+//
+// Direction mapping (per PLAN.md section 2's port encoding):
+//   core0.Link1 out (d+valid) -> core1.Link2 in
+//   core0.Link1 out_ack       <- core1.Link2 in_ack
+//   core1.Link2 out (d+valid) -> core0.Link1 in
+//   core1.Link2 out_ack       <- core0.Link1 in_ack
+//
+// Every other link lane on both cores is tied off, proving the cross-connect
+// is the only path. The per-core trace / write / load / error ports are
+// brought out so the two-core harness can record and diff each core.
+
+`default_nettype none
+
+module soc2 (
+    input  wire        clk_i,
+    input  wire        rst_i,   // synchronous, active-high
+
+    // -------- core 0 --------
+    input  wire [31:0] boot0_iptr_i,
+    input  wire        load0_en_i,
+    input  wire [9:0]  load0_widx_i,
+    input  wire [31:0] load0_data_i,
+
+    output wire        trace0_valid_o,
+    output wire [31:0] trace0_pc_o,
+    output wire [3:0]  trace0_fn_o,
+    output wire [31:0] trace0_op_o,
+    output wire [31:0] trace0_a_o,
+    output wire [31:0] trace0_b_o,
+    output wire [31:0] trace0_c_o,
+    output wire [31:0] trace0_wptr_o,
+
+    output wire        wr0_valid_o,
+    output wire [31:0] wr0_addr_o,
+    output wire [31:0] wr0_data_o,
+    output wire [3:0]  wr0_be_o,
+
+    output wire        error0_o,
+    output wire        halted0_o,
+
+    // -------- core 1 --------
+    input  wire [31:0] boot1_iptr_i,
+    input  wire        load1_en_i,
+    input  wire [9:0]  load1_widx_i,
+    input  wire [31:0] load1_data_i,
+
+    output wire        trace1_valid_o,
+    output wire [31:0] trace1_pc_o,
+    output wire [3:0]  trace1_fn_o,
+    output wire [31:0] trace1_op_o,
+    output wire [31:0] trace1_a_o,
+    output wire [31:0] trace1_b_o,
+    output wire [31:0] trace1_c_o,
+    output wire [31:0] trace1_wptr_o,
+
+    output wire        wr1_valid_o,
+    output wire [31:0] wr1_addr_o,
+    output wire [31:0] wr1_data_o,
+    output wire [3:0]  wr1_be_o,
+
+    output wire        error1_o,
+    output wire        halted1_o
+);
+
+    // active cross-wire: core0.Link1 <-> core1.Link2
+    wire [7:0] c0_l1_out_d,  c0_l1_in_d;
+    wire [7:0] c1_l2_out_d,  c1_l2_in_d;
+    wire       c0_l1_out_valid, c0_l1_out_ack, c0_l1_in_valid, c0_l1_in_ack;
+    wire       c1_l2_out_valid, c1_l2_out_ack, c1_l2_in_valid, c1_l2_in_ack;
+
+    // ---------------------------------------------------------------
+    // core 0: Link1 drives core1's Link2 in-lane, and its own in-lane is
+    // fed by core1's Link2 out-lane. Links 0/2/3 are unused -> tied off.
+    // ---------------------------------------------------------------
+    t425_top u_core0 (
+        .clk_i            (clk_i),
+        .rst_i            (rst_i),
+        .boot_iptr_i      (boot0_iptr_i),
+        .load_en_i        (load0_en_i),
+        .load_widx_i      (load0_widx_i),
+        .load_data_i      (load0_data_i),
+        .trace_valid_o    (trace0_valid_o),
+        .trace_pc_o       (trace0_pc_o),
+        .trace_fn_o       (trace0_fn_o),
+        .trace_op_o       (trace0_op_o),
+        .trace_a_o        (trace0_a_o),
+        .trace_b_o        (trace0_b_o),
+        .trace_c_o        (trace0_c_o),
+        .trace_wptr_o     (trace0_wptr_o),
+        .wr_valid_o       (wr0_valid_o),
+        .wr_addr_o        (wr0_addr_o),
+        .wr_data_o        (wr0_data_o),
+        .wr_be_o          (wr0_be_o),
+        .error_o          (error0_o),
+        .halted_o         (halted0_o),
+
+        .link0_out_d_o    (),            // unused
+        .link0_out_valid_o(),
+        .link0_out_ack_i  (1'b0),
+        .link0_in_d_i     (8'h00),
+        .link0_in_valid_i (1'b0),
+        .link0_in_ack_o   (),
+
+        .link1_out_d_o    (c0_l1_out_d),
+        .link1_out_valid_o(c0_l1_out_valid),
+        .link1_out_ack_i  (c0_l1_out_ack),
+        .link1_in_d_i     (c0_l1_in_d),
+        .link1_in_valid_i (c0_l1_in_valid),
+        .link1_in_ack_o   (c0_l1_in_ack),
+
+        .link2_out_d_o    (),
+        .link2_out_valid_o(),
+        .link2_out_ack_i  (1'b0),
+        .link2_in_d_i     (8'h00),
+        .link2_in_valid_i (1'b0),
+        .link2_in_ack_o   (),
+
+        .link3_out_d_o    (),
+        .link3_out_valid_o(),
+        .link3_out_ack_i  (1'b0),
+        .link3_in_d_i     (8'h00),
+        .link3_in_valid_i (1'b0),
+        .link3_in_ack_o   ()
+    );
+
+    // ---------------------------------------------------------------
+    // core 1: mirror wiring on Link2; links 0/1/3 tied off.
+    // ---------------------------------------------------------------
+    t425_top u_core1 (
+        .clk_i            (clk_i),
+        .rst_i            (rst_i),
+        .boot_iptr_i      (boot1_iptr_i),
+        .load_en_i        (load1_en_i),
+        .load_widx_i      (load1_widx_i),
+        .load_data_i      (load1_data_i),
+        .trace_valid_o    (trace1_valid_o),
+        .trace_pc_o       (trace1_pc_o),
+        .trace_fn_o       (trace1_fn_o),
+        .trace_op_o       (trace1_op_o),
+        .trace_a_o        (trace1_a_o),
+        .trace_b_o        (trace1_b_o),
+        .trace_c_o        (trace1_c_o),
+        .trace_wptr_o     (trace1_wptr_o),
+        .wr_valid_o       (wr1_valid_o),
+        .wr_addr_o        (wr1_addr_o),
+        .wr_data_o        (wr1_data_o),
+        .wr_be_o          (wr1_be_o),
+        .error_o          (error1_o),
+        .halted_o         (halted1_o),
+
+        .link0_out_d_o    (),
+        .link0_out_valid_o(),
+        .link0_out_ack_i  (1'b0),
+        .link0_in_d_i     (8'h00),
+        .link0_in_valid_i (1'b0),
+        .link0_in_ack_o   (),
+
+        .link1_out_d_o    (),
+        .link1_out_valid_o(),
+        .link1_out_ack_i  (1'b0),
+        .link1_in_d_i     (8'h00),
+        .link1_in_valid_i (1'b0),
+        .link1_in_ack_o   (),
+
+        .link2_out_d_o    (c1_l2_out_d),
+        .link2_out_valid_o(c1_l2_out_valid),
+        .link2_out_ack_i  (c1_l2_out_ack),
+        .link2_in_d_i     (c1_l2_in_d),
+        .link2_in_valid_i (c1_l2_in_valid),
+        .link2_in_ack_o   (c1_l2_in_ack),
+
+        .link3_out_d_o    (),
+        .link3_out_valid_o(),
+        .link3_out_ack_i  (1'b0),
+        .link3_in_d_i     (8'h00),
+        .link3_in_valid_i (1'b0),
+        .link3_in_ack_o   ()
+    );
+
+    // -------- zero-glue cross-connect: six nets, one direction each ------
+    // core0 TX -> core1 RX
+    assign c1_l2_in_d     = c0_l1_out_d;
+    assign c1_l2_in_valid = c0_l1_out_valid;
+    assign c0_l1_out_ack  = c1_l2_in_ack;
+
+    // core1 TX -> core0 RX
+    assign c0_l1_in_d     = c1_l2_out_d;
+    assign c0_l1_in_valid = c1_l2_out_valid;
+    assign c1_l2_out_ack  = c0_l1_in_ack;
+
+endmodule
+
+`default_nettype wire

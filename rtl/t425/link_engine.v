@@ -112,9 +112,10 @@ module link_engine (
     reg [31:0] ch_cnt  [0:7];   // CountReg: bytes remaining
     reg [2:0]  ch_evt  [0:7];   // pending engine->CPU event (0=none)
     reg        ch_req  [0:7];   // requested (PerformIO armed)
-    reg        ch_rdy  [0:7];   // out: can send; in: wire byte latched
+    reg        ch_rdy  [0:7];   // out: can initiate a send; in: wire byte latched
     reg        ch_en   [0:7];   // in: armed ALT guard
-    reg [7:0]  ch_byte [0:7];   // in: latched wire byte
+    reg [7:0]  ch_byte [0:7];   // out: byte committed to the wire; in: latched byte
+    reg        ch_ov   [0:7];   // out: a committed byte is on the wire (awaiting ack)
 
     integer    i, k;
 
@@ -199,23 +200,23 @@ module link_engine (
     assign pend1_tok_o   = p1tok;
 
     // ------------------------------------------------------------------
-    // out lane drivers: valid while a byte is pending, data from the RAM
-    // read port (e_raddr points at the selected sender).
+    // out lane drivers: a byte is only exposed once the engine has
+    // committed it (ch_ov set at the send step, ch_byte captured from RAM
+    // then). This is what makes the lane safe across two independent engine
+    // clocks: a peer ack between the sender's steps cannot re-present the
+    // previous byte, because ch_byte/ch_ptr both advanced at send time
+    // (mirrors golden HardChan.pump_one's send+ptr++ atomicity).
     assign e_raddr_o = send_valid ? ch_ptr[send_n] : 32'h0;
 
-    assign link0_out_valid_o = ch_req[0] && ch_rdy[0] && (ch_cnt[0] != 32'd0);
-    assign link1_out_valid_o = ch_req[1] && ch_rdy[1] && (ch_cnt[1] != 32'd0);
-    assign link2_out_valid_o = ch_req[2] && ch_rdy[2] && (ch_cnt[2] != 32'd0);
-    assign link3_out_valid_o = ch_req[3] && ch_rdy[3] && (ch_cnt[3] != 32'd0);
+    assign link0_out_valid_o = ch_ov[0];
+    assign link1_out_valid_o = ch_ov[1];
+    assign link2_out_valid_o = ch_ov[2];
+    assign link3_out_valid_o = ch_ov[3];
 
-    assign link0_out_d_o = (send_valid && (send_n == 3'd0)) ?
-                           e_rdata_i[8*ch_ptr[0][1:0] +: 8] : 8'h00;
-    assign link1_out_d_o = (send_valid && (send_n == 3'd1)) ?
-                           e_rdata_i[8*ch_ptr[1][1:0] +: 8] : 8'h00;
-    assign link2_out_d_o = (send_valid && (send_n == 3'd2)) ?
-                           e_rdata_i[8*ch_ptr[2][1:0] +: 8] : 8'h00;
-    assign link3_out_d_o = (send_valid && (send_n == 3'd3)) ?
-                           e_rdata_i[8*ch_ptr[3][1:0] +: 8] : 8'h00;
+    assign link0_out_d_o = ch_byte[0];
+    assign link1_out_d_o = ch_byte[1];
+    assign link2_out_d_o = ch_byte[2];
+    assign link3_out_d_o = ch_byte[3];
 
     // in acks: asserted in the cycle the byte is consumed from the lane
     assign link0_in_ack_o = step_i && cons_valid && (cons_n == 3'd4);
@@ -234,6 +235,7 @@ module link_engine (
                 ch_req[i]  <= 1'b0;
                 ch_en[i]   <= 1'b0;
                 ch_byte[i] <= 8'h0;
+                ch_ov[i]   <= 1'b0;
                 if (i < 4) ch_rdy[i] <= 1'b1;   // out: ready to send
                 else       ch_rdy[i] <= 1'b0;   // in: no byte latched
             end
@@ -281,6 +283,7 @@ module link_engine (
                             ch_byte[cmd_hc_i] <= 8'h0;
                         end else begin
                             ch_rdy[cmd_hc_i] <= 1'b1;
+                            ch_ov[cmd_hc_i]  <= 1'b0;
                         end
                         cmd_reply_o <= REPLY_ACKRESET;
                     end
@@ -291,24 +294,35 @@ module link_engine (
                 endcase
             end
 
+            // ---- per-byte ack retirement (not gated by our pump) -----
+            // The peer's in_ack is a one-cycle pulse from its own engine
+            // step, which need not align with ours, so sample it every
+            // clock: retire the committed wire byte and re-arm the sender.
+            for (k = 0; k < 4; k = k + 1)
+                if (ch_ov[k] && out_ack[k]) begin
+                    ch_ov[k]  <= 1'b0;
+                    ch_rdy[k] <= 1'b1;
+                end
+
             // ---- transport pass --------------------------------------
             if (step_i) begin
-                // out: finish when the last byte has been acked; ack
-                // re-arms a stalled sender
+                // out: finish when the last byte has been acked (ch_rdy
+                // re-armed with cnt==0) - golden's RunRequest point
                 for (k = 0; k < 4; k = k + 1) begin
-                    if (ch_rdy[k]) begin
-                        if (ch_req[k] && (ch_cnt[k] == 32'd0)) begin
-                            ch_req[k] <= 1'b0;
-                            ch_evt[k] <= EVT_RUN;
-                        end
-                    end else if (out_ack[k]) begin
-                        ch_rdy[k] <= 1'b1;
+                    if (ch_req[k] && ch_rdy[k] && (ch_cnt[k] == 32'd0)) begin
+                        ch_req[k] <= 1'b0;
+                        ch_evt[k] <= EVT_RUN;
                     end
                 end
                 if (send_valid) begin
-                    ch_ptr[send_n] <= ch_ptr[send_n] + 32'd1;
-                    ch_cnt[send_n] <= ch_cnt[send_n] - 32'd1;
-                    ch_rdy[send_n] <= 1'b0;      // wait for the per-byte ack
+                    // capture the byte and advance the cursor together, so
+                    // a later ack can never re-present it (golden pump_one
+                    // does rx_byte + ptr++ atomically)
+                    ch_byte[send_n] <= e_rdata_i[8*ch_ptr[send_n][1:0] +: 8];
+                    ch_ptr[send_n]  <= ch_ptr[send_n] + 32'd1;
+                    ch_cnt[send_n]  <= ch_cnt[send_n] - 32'd1;
+                    ch_rdy[send_n]  <= 1'b0;      // wait for the per-byte ack
+                    ch_ov[send_n]   <= 1'b1;      // byte committed to the wire
                 end
 
                 // in: latch a wire byte into the (empty) buffer

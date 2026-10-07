@@ -51,6 +51,35 @@ bug: it keeps the corpus honest until Phase 2c adds the external bus.
 To add a test: write the `.asm` file, add a `; steps=N` line, and run
 `make test`. The discovery is automatic - no list to update.
 
+## Two-core tests
+
+Phase 4b adds a second, opt-in harness for programs that exchange data over a
+cross-wired parallel link. Its two images live together so the single-core
+discovery never picks one up on its own:
+
+- `tests/channels/soc2_exchange/core0.asm` sends 8 bytes on Link1.
+- `tests/channels/soc2_exchange/core1.asm` receives them on Link2.
+
+`rtl/t425/soc2.v` joins the two cores port-to-port (core0 Link1 to core1
+Link2) with no glue, and `tb/tb_soc2.cpp` records one trace per core. The
+runner builds both images, runs the pair on a shared clock, and diffs each
+trace against `tools/golden_trace2.py`:
+
+```
+python3 scripts/run_sim.py --top soc2 --golden \
+    --prog  sim/build/soc2_core0.bin --prog2 sim/build/soc2_core1.bin \
+    --entry 0x80000070 --entry2 0x80000070 \
+    --steps 400 --workdir sim/build/soc2_exchange
+```
+
+`tests/test_soc2.py` drives this under `make test`. The golden pair co-steps
+round-robin: machine 0, then machine 1, skipping any halted machine, and
+ending when both halt. One step is one committed instruction or one idle
+iteration, and idle iterations emit no trace records, so each core's record
+sequence is independent of the interleaving. Engine DMA writes stay off the
+CPU write channel, so the receiver reads the payload back into its workspace
+to make the transfer visible in its trace.
+
 ## Waveforms
 
 Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then

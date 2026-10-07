@@ -29,6 +29,9 @@ def build(top):
     elif top == 't425_top':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
+    elif top == 'soc2':
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
@@ -64,6 +67,36 @@ def run(top, exe, wd, extra):
         with open(memout) as f:
             mem = json.load(f)
     return records, mem
+
+
+def run_two(exe, wd, extra):
+    """Two-core run: returns (records0, mem0, records1, mem1)."""
+    t0 = os.path.join(wd, 'rtl0.jsonl')
+    t1 = os.path.join(wd, 'rtl1.jsonl')
+    m0 = os.path.join(wd, 'mem0.json')
+    m1 = os.path.join(wd, 'mem1.json')
+    cmd = [exe, '--trace-out', t0, '--trace-out2', t1,
+           '--mem-out', m0, '--mem-out2', m1, *extra]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=wd)
+    if r.returncode == 3:
+        print('SIM TIMEOUT (cores did not finish)', file=sys.stderr)
+        sys.exit(3)
+    if r.returncode == 5:
+        print('CORE FATAL ERROR (see stderr)', file=sys.stderr)
+        sys.exit(5)
+    if r.returncode != 0:
+        print(r.stdout + r.stderr, file=sys.stderr)
+        sys.exit(r.returncode)
+
+    def load(path):
+        with open(path) as f:
+            return [json.loads(line) for line in f if line.strip()]
+    def loadmem(path):
+        if os.path.exists(path):
+            with open(path) as f:
+                return json.load(f)
+        return {}
+    return load(t0), loadmem(m0), load(t1), loadmem(m1)
 
 
 def project(records):
@@ -102,11 +135,48 @@ def main():
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--golden', action='store_true')
     ap.add_argument('--loopback', action='store_true')
+    ap.add_argument('--prog2')          # soc2: second core's image
+    ap.add_argument('--entry2', default='0x80000070')
+    ap.add_argument('--wptr2', default='0x80001000')
     ap.add_argument('--workdir', default=None)
     args = ap.parse_args()
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
+
+    if args.top == 'soc2':
+        # Two-core mode: one image per core, cross-wired Link1<->Link2 in
+        # soc2.v; both per-core traces diffed against the two-core golden.
+        if not (args.prog and args.prog2 and args.golden):
+            raise SystemExit('soc2 mode needs --prog, --prog2 and --golden')
+        g0 = os.path.join(wd, 'golden0.jsonl')
+        g1 = os.path.join(wd, 'golden1.jsonl')
+        gtrace = [sys.executable, os.path.join(ROOT, 'tools', 'golden_trace2.py'),
+                  '--bin0', args.prog, '--bin1', args.prog2,
+                  '--entry0', args.entry, '--entry1', args.entry2,
+                  '--wptr0', args.wptr, '--wptr1', args.wptr2,
+                  '--rounds', str(args.steps), '--out0', g0, '--out1', g1]
+        subprocess.run(gtrace, check=True, cwd=ROOT)
+        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
+                 '--mem-load2', args.prog2, '--mem-base2', args.entry2,
+                 '--max-instructions', str(args.steps),
+                 '--max-cycles', str(args.steps * 40 + 4000)]
+        exe = build(args.top)
+        r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
+        with open(g0) as f:
+            e0 = [json.loads(line) for line in f if line.strip()]
+        with open(g1) as f:
+            e1 = [json.loads(line) for line in f if line.strip()]
+        problems = []
+        problems += [f'core0: {p}' for p in diff_traces(project(r0), project(e0))]
+        problems += [f'core1: {p}' for p in diff_traces(project(r1), project(e1))]
+        if problems:
+            print('TRACE DIFF FAIL:')
+            for p in problems[:20]:
+                print('  ' + p)
+            sys.exit(1)
+        print(f'PASS: core0 {len(r0)} records, core1 {len(r1)} records')
+        return
 
     if args.top == 't425_top':
         if not (args.prog and args.golden):

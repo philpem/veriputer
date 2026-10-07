@@ -248,11 +248,21 @@ class LinkEngine:
             self.chans[n].peer = self.chans[4 + n]
             self.chans[4 + n].peer = self.chans[n]
 
-    def connect(self, peer, links=range(4)):
-        """Cross-wire link i of self to link i of peer (two-core, run 2)."""
-        for n in links:
-            self.chans[n].peer = peer.chans[4 + n]
-            peer.chans[n].peer = self.chans[4 + n]
+    def connect(self, peer, links=range(4), to=None):
+        """Cross-wire link i of self to link i of peer (two-core, run 2).
+
+        `to` optionally remaps the peer side: self's TX link links[k] is wired
+        to peer's RX link to[k] (defaults to identity). The grid/ring topology
+        the T425 is built for pairs link1 of one core with link2 of the next,
+        so callers use connect(peer, [1], [2]). Both directions are wired."""
+        links = list(links)
+        to = list(links) if to is None else list(to)
+        for s, p in zip(links, to):
+            # full duplex: both endpoints of both directions get a peer
+            self.chans[s].peer      = peer.chans[4 + p]   # self TX s -> peer RX p
+            peer.chans[4 + p].peer  = self.chans[s]
+            peer.chans[p].peer      = self.chans[4 + s]   # peer TX p -> self RX s
+            self.chans[4 + s].peer  = peer.chans[p]
 
     def cpu_token(self, hc, token, pri=0, ptr=0, cnt=0):
         """CPU -> engine token for hard channel hc (ToChan[hc])."""
