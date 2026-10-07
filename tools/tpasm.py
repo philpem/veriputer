@@ -56,7 +56,7 @@ def parse_lines(text):
 
 
 def parse_operand(s, labels, lineno):
-    """Evaluate an operand: integer literal or label reference."""
+    """Evaluate an operand: integer literal, label, or label+/-offset."""
     if s is None or s == '':
         raise AsmError(lineno, "missing operand")
     s = s.strip()
@@ -64,6 +64,20 @@ def parse_operand(s, labels, lineno):
         if s in labels:
             return labels[s], True
         return None, True          # unresolved (forward) reference
+    if re.fullmatch(r'[A-Za-z_]\w*\s*[+-]\s*.+', s):
+        # label +/- constant (e.g. frag+0x80000000): absolute address form
+        m = re.fullmatch(r'([A-Za-z_]\w*)\s*([+-])\s*(\S+)', s)
+        name, sign, off = m.groups()
+        if name not in labels:
+            return None, True
+        base = labels[name]
+        delta = int(off, 0)
+        val = base + delta if sign == '+' else base - delta
+        # wrap into the signed 32-bit range, as for literals
+        val &= 0xFFFFFFFF
+        if val >= 0x80000000:
+            val -= 0x100000000
+        return val, True
     try:
         val = int(s, 0)
     except ValueError:

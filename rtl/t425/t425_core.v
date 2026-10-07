@@ -167,9 +167,6 @@ module t425_core #(
     wire        mul_ovf = (|mul64[63:32]) &&
                           (mul64[63:32] != (mul64[31] ? 32'hFFFFFFFF : 32'h0));
     wire [63:0] lmul_p  = mul64 + {32'b0, creg};             // 32x32+32 -> 64
-    // SEC_DIV (0x2C), SEC_REM (0x1F) and SEC_LDIV (0x1A) need iterative
-    // dividers (tranche 2); until then they stay unimplemented
-    // (sec_known=0 -> StError). Their golden-model handlers exist already.
     wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
@@ -214,6 +211,9 @@ module t425_core #(
                       SEC_LDIFF = 32'h4F, SEC_LMUL  = 32'h31,
                       SEC_LSHL  = 32'h36,
                       SEC_LSHR  = 32'h35, SEC_RET   = 32'h20,
+                      SEC_REV   = 32'h00, SEC_LDPI   = 32'h1B,
+                      SEC_GAJW  = 32'h3C, SEC_GCALL  = 32'h06,
+                      SEC_MINT  = 32'h42,
                       SEC_MOVE  = 32'h4A, SEC_NORM   = 32'h19,
                       SEC_LB    = 32'h01, SEC_SB     = 32'h3B,
                       SEC_DIVX  = 32'h2C, SEC_REMX   = 32'h1F,
@@ -358,6 +358,18 @@ module t425_core #(
                 end
                 sec_known = 1'b1;
             end
+            SEC_REV: begin
+                // reverse: swap A and B (via Oreg in the microcode)
+                sec_a = breg; sec_b = areg; sec_known = 1'b1;
+            end
+            SEC_MINT: begin
+                // minimum integer: push 0x80000000
+                sec_c = breg; sec_b = areg; sec_a = 32'h80000000;
+                sec_known = 1'b1;
+            end
+            SEC_LDPI: sec_known = 1'b1;    // routed: A := next insn addr + A
+            SEC_GAJW: sec_known = 1'b1;    // routed: Wptr := A, A := old Wptr
+            SEC_GCALL: sec_known = 1'b1;   // routed: jump to A, A := ret addr
             SEC_RET: begin
                 // multi-cycle: StRead captures mem[Wptr]; its end-jump path
                 // restores Wptr and refetches. Not handled by sec_a/b/c.
@@ -780,6 +792,53 @@ module t425_core #(
                                     exe_fn <= 4'hF;
                                     exe_op <= op_now;
                                     state  <= StMove;
+                                end else if (op_now == SEC_LDPI) begin
+                                    // ldpi: A := next-insn address + A
+                                    areg <= next_now + areg;
+                                    oreg <= 32'h0;
+                                    insn_first <= 1'b1;
+                                    trace_valid_o <= 1'b1;
+                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                    trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                    trace_a_o   <= next_now + areg;
+                                    trace_b_o   <= breg; trace_c_o <= creg;
+                                    trace_wptr_o<= wptr;
+                                    ibyte <= ibyte + 2'd1;
+                                    if (ibyte == 2'd3) begin
+                                        fetch_addr  <= ibase + 32'd4;
+                                        fetch_ibyte <= 2'd0;
+                                        state       <= StFetch;
+                                    end
+                                end else if (op_now == SEC_GAJW) begin
+                                    // gajw: Wptr := A, A := old Wptr
+                                    wptr <= areg;
+                                    areg <= wptr;
+                                    oreg <= 32'h0;
+                                    insn_first <= 1'b1;
+                                    trace_valid_o <= 1'b1;
+                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                    trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                    trace_a_o   <= wptr; trace_b_o <= breg;
+                                    trace_c_o   <= creg; trace_wptr_o <= areg;
+                                    ibyte <= ibyte + 2'd1;
+                                    if (ibyte == 2'd3) begin
+                                        fetch_addr  <= ibase + 32'd4;
+                                        fetch_ibyte <= 2'd0;
+                                        state       <= StFetch;
+                                    end
+                                end else if (op_now == SEC_GCALL) begin
+                                    // gcall: Iptr := A, A := return address
+                                    fetch_addr  <= areg & 32'hFFFFFFFC;
+                                    fetch_ibyte <= areg[1:0];
+                                    areg        <= next_now;
+                                    oreg        <= 32'h0;
+                                    insn_first  <= 1'b1;
+                                    trace_valid_o <= 1'b1;
+                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                    trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                    trace_a_o   <= next_now; trace_b_o <= breg;
+                                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                    state     <= StFetch;
                                 end else begin
                                     areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                     if (sec_err) err_flag <= 1'b1;
