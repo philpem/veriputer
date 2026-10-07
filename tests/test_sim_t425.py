@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
 ENTRY_RE = re.compile(r';\s*entry=(\S+)')
+LOOPBACK_RE = re.compile(r';\s*loopback=(\d+)')
 
 
 def verilator_available():
@@ -36,6 +37,8 @@ class TestT425Golden(unittest.TestCase):
         # loader convention, so they load at MemStart instead)
         e = ENTRY_RE.search(src)
         entry = e.group(1) if e else '0x80000000'
+        lb = LOOPBACK_RE.search(src)
+        loopback = bool(lb and lb.group(1) != '0')
 
         bindir = os.path.join(ROOT, 'sim', 'build')
         os.makedirs(bindir, exist_ok=True)
@@ -46,13 +49,14 @@ class TestT425Golden(unittest.TestCase):
              asm_path, '-o', bin_path, '-l', asm_out],
             check=True, cwd=ROOT, env={**os.environ, 'PYTHONPATH': os.path.join(ROOT, 'tools')})
 
-        r = subprocess.run(
-            [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
-             '--top', 't425_top', '--prog', bin_path,
-             '--steps', str(steps), '--golden',
-             '--entry', entry,
-             '--workdir', os.path.join(ROOT, 'sim', 'build', stem)],
-            capture_output=True, text=True, cwd=ROOT)
+        cmd = [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
+               '--top', 't425_top', '--prog', bin_path,
+               '--steps', str(steps), '--golden',
+               '--entry', entry,
+               '--workdir', os.path.join(ROOT, 'sim', 'build', stem)]
+        if loopback:
+            cmd.append('--loopback')
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0,
                          f'{stem}: {r.stdout}\n{r.stderr}')
         self.assertIn('PASS', r.stdout)

@@ -101,6 +101,7 @@ def main():
     ap.add_argument('--entry', default='0x80000000')
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--golden', action='store_true')
+    ap.add_argument('--loopback', action='store_true')
     ap.add_argument('--workdir', default=None)
     args = ap.parse_args()
 
@@ -111,14 +112,17 @@ def main():
         if not (args.prog and args.golden):
             raise SystemExit('t425 mode needs --prog and --golden')
         expect_path = os.path.join(wd, 'golden.jsonl')
-        subprocess.run(
-            [sys.executable, os.path.join(ROOT, 'tools', 'golden_trace.py'),
-             '--bin', args.prog, '--steps', str(args.steps),
-             '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path],
-            check=True, cwd=ROOT)
+        gtrace = [sys.executable, os.path.join(ROOT, 'tools', 'golden_trace.py'),
+                  '--bin', args.prog, '--steps', str(args.steps),
+                  '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path]
+        if args.loopback:
+            gtrace.append('--loopback')
+        subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 400)]  # scheduler ops are multi-cycle
+        if args.loopback:
+            extra.append('--loopback')
         exe = build(args.top)
         records, mem = run(args.top, exe, wd, extra)
     else:

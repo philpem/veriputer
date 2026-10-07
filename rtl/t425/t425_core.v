@@ -89,7 +89,29 @@ module t425_core #(
     output wire [3:0]  wr_be_o,
 
     output wire        error_o,               // fatal halt (unimplemented op / bad address)
-    output wire        halted_o               // scheduler idle: no runnable process
+    output wire        halted_o,              // scheduler idle: no runnable process
+
+    // link engine token interface (Phase 4b; engine lives in t425_top).
+    // The strobe and payload are combinational so the engine (registered
+    // reply) is answered within the same cycle the core presents it, and the
+    // reply is read by the following state.
+    output wire        eng_cmd_valid_o,
+    output wire [2:0]  eng_cmd_hc_o,
+    output wire [2:0]  eng_cmd_op_o,
+    output wire [31:0] eng_cmd_pri_o,
+    output wire [31:0] eng_cmd_ptr_o,
+    output wire [31:0] eng_cmd_cnt_o,
+    input  wire        eng_cmd_done_i,
+    input  wire [2:0]  eng_cmd_reply_i,
+    output reg         eng_step_o,
+    input  wire        eng_pump_active_i,
+    input  wire        eng_busy_i,
+    input  wire        eng_pend0_valid_i,
+    input  wire [2:0]  eng_pend0_hc_i,
+    input  wire [2:0]  eng_pend0_tok_i,
+    input  wire        eng_pend1_valid_i,
+    input  wire [2:0]  eng_pend1_hc_i,
+    input  wire [2:0]  eng_pend1_tok_i
 );
 
     // ------------------------------------------------------------------
@@ -170,7 +192,23 @@ module t425_core #(
                      StEnbc2   = 7'd64,  // enbc: word in hand
                      StDisc2   = 7'd65,  // disc: word in hand
                      StDisc3   = 7'd66,  // disc: IsThisSelectedProcess
-                     StRst2    = 7'd67;  // resetch: clear + old word to A
+                     StRst2    = 7'd67,  // resetch: clear + old word to A
+                     // hard channels / link engine (Phase 4b)
+                     StEngPump = 7'd68,  // boundary: pump the transport
+                     StEngH0   = 7'd69,  // engine event: ack + read word
+                     StEngH1   = 7'd70,  // engine event: word content dispatch
+                     StEngH2   = 7'd71,  // ReadyRequest: read guard status
+                     StEngRun  = 7'd72,  // engine event: Run() (no trace)
+                     StEngDone = 7'd73,  // engine event: return to boundary/idle
+                     StIdlePump= 7'd74,  // idle: pump the transport
+                     StHardA   = 7'd75,  // hard park: channel word := Wdesc
+                     StHardB   = 7'd76,  // hard park: Iptr.s + PerformIO + go
+                     StEnbcH0  = 7'd77,  // hard enbc: StatusEnquiry
+                     StEnbcH1  = 7'd78,  // hard enbc: reply dispatch + commit
+                     StDiscH0  = 7'd79,  // hard disc: clear word + StatusEnquiry
+                     StDiscH1  = 7'd80,  // hard disc: reply dispatch
+                     StRstH0   = 7'd81,  // hard resetch: clear + ResetRequest
+                     StRstH1   = 7'd82;  // hard resetch: AckReset + commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -208,6 +246,19 @@ module t425_core #(
     localparam [31:0] READY_P       = 32'h80000003;
     localparam [31:0] ENABLING_P    = 32'h80000001;
     localparam [31:0] NONE_SELECTED = 32'hFFFFFFFF;
+    // hard channels / link engine (Phase 4b): the eight link channel words
+    // live at PORT_BASE + 4*hc; the token encodings mirror golden.py
+    localparam [31:0] PORT_BASE     = 32'h80000000;
+    localparam [2:0]  ENG_OP_PERFORM   = 3'd1,
+                      ENG_OP_ENABLE    = 3'd2,
+                      ENG_OP_STATUS    = 3'd3,
+                      ENG_OP_RESET     = 3'd4,
+                      ENG_OP_ACK_RUN   = 3'd5,
+                      ENG_OP_ACK_READY = 3'd6;
+    localparam [2:0]  ENG_EVT_RUN   = 3'd1,
+                      ENG_EVT_READY = 3'd2,
+                      ENG_EVT_FALSE = 3'd3,
+                      ENG_EVT_ACKRST= 3'd4;
     reg [31:0] clk0_r, clk1_r;      // hi clock: 1 tick/quantum; lo: 1/64
     reg [5:0]  phase_r;             // lo-tick phase divider (rolls every 64)
     reg [31:0] tnext0_r, tnext1_r;  // earliest pending deadline (+1)
@@ -244,6 +295,73 @@ module t425_core #(
     reg        ch_isout;                // 1 = out-path semantics
     reg        ch_run_after;            // park, then Run(peer)
     reg [1:0]  ch_cnt;                  // StPark write-cycle index
+
+    // hard channels / link engine (Phase 4b): the token hand-off and engine
+    // event dispatch share these latches
+    reg [2:0]  hard_hc;                 // selected hard channel number (0..7)
+    reg [31:0] hard_chan_addr;          // its channel-word address
+    reg [2:0]  eng_tok;                 // event being handled (Run/ReadyRequest)
+    reg [2:0]  eng_hc;                  // its hard channel
+    reg [31:0] eng_proc;                // the channel word's content
+    reg [31:0] rst_old;                 // resetch: old channel word
+
+    // combinational CPU->engine token strobe/payload: exactly one state
+    // presents a token, consumed at that state's clock edge
+    reg        ecmd_valid;
+    reg [2:0]  ecmd_hc, ecmd_op;
+    reg [31:0] ecmd_ptr, ecmd_cnt;
+    always @* begin
+        ecmd_valid = 1'b0;
+        ecmd_hc    = 3'd0;
+        ecmd_op    = 3'd0;
+        ecmd_ptr   = 32'h0;
+        ecmd_cnt   = 32'h0;
+        case (state)
+            StHardB: begin
+                ecmd_valid = 1'b1;
+                ecmd_hc    = hard_hc;
+                ecmd_op    = ENG_OP_PERFORM;
+                ecmd_ptr   = creg;
+                ecmd_cnt   = areg;
+            end
+            StEnbcH0: begin
+                ecmd_valid = 1'b1;
+                ecmd_hc    = hard_hc;
+                ecmd_op    = ENG_OP_STATUS;
+            end
+            StEnbcH1: begin
+                // ReadyRequest: no Enable; otherwise arm the guard
+                if (eng_cmd_reply_i != ENG_EVT_READY) begin
+                    ecmd_valid = 1'b1;
+                    ecmd_hc    = hard_hc;
+                    ecmd_op    = ENG_OP_ENABLE;
+                end
+            end
+            StDiscH0: begin
+                ecmd_valid = 1'b1;
+                ecmd_hc    = hard_hc;
+                ecmd_op    = ENG_OP_STATUS;
+            end
+            StRstH0: begin
+                ecmd_valid = 1'b1;
+                ecmd_hc    = hard_hc;
+                ecmd_op    = ENG_OP_RESET;
+            end
+            StEngH0: begin
+                ecmd_valid = 1'b1;
+                ecmd_hc    = eng_hc;
+                ecmd_op    = (eng_tok == ENG_EVT_RUN) ?
+                             ENG_OP_ACK_RUN : ENG_OP_ACK_READY;
+            end
+            default: ;
+        endcase
+    end
+    assign eng_cmd_valid_o = ecmd_valid;
+    assign eng_cmd_hc_o    = ecmd_hc;
+    assign eng_cmd_op_o    = ecmd_op;
+    assign eng_cmd_pri_o   = {31'b0, wdesc[0]};
+    assign eng_cmd_ptr_o   = ecmd_ptr;
+    assign eng_cmd_cnt_o   = ecmd_cnt;
 
     // divider (div/rem/ldiv): t425_div instance, inputs latched at decode
     reg        div_start_r;
@@ -615,6 +733,12 @@ module t425_core #(
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 
+    // ChanOffset (t414b.occ 986): hard channels are the eight link words at
+    // MinInt + 4*hc; (chan - MinInt) >> 2 < 8 selects the hard path
+    function [31:0] chan_num(input [31:0] c);
+        chan_num = (c - 32'h80000000) >> 2;
+    endfunction
+
     // wrap-safe timer compare: true when t1 is LATER than t2 (occam AFTER).
     // Equivalent to signed(t1 - t2) > 0: non-zero and below 2^31 (unsigned).
     function later_than(input [31:0] t1, input [31:0] t2);
@@ -660,7 +784,8 @@ module t425_core #(
                        (state == StEnbt5)  || (state == StChanW) ||
                        (state == StIo2)    || (state == StEnbc2) ||
                        (state == StDisc2)  || (state == StDisc3) ||
-                       (state == StRst2);
+                       (state == StRst2)   || (state == StEngH1) ||
+                       (state == StEngH2)  || (state == StRstH0);
     assign ram_raddr_o = use_rd_addr    ? rd_addr  :
                          (state == StMove || state == StChCopy) ? mv_src  : fetch_addr;
     assign error_o     = (state == StError);
@@ -728,6 +853,14 @@ module t425_core #(
             call_idx    <= 2'd0;
             div_start_r <= 1'b0;
             mul_start_r <= 1'b0;
+            // link engine interface
+            eng_step_o      <= 1'b0;
+            hard_hc         <= 3'd0;
+            hard_chan_addr  <= 32'h0;
+            eng_tok         <= 3'd0;
+            eng_hc          <= 3'd0;
+            eng_proc        <= 32'h0;
+            rst_old         <= 32'h0;
         end else begin
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
@@ -735,6 +868,8 @@ module t425_core #(
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
             mul_start_r <= 1'b0;
+            // link engine interface defaults (pulses asserted in the FSM)
+            eng_step_o      <= 1'b0;
             // Timer clocks tick once per committed instruction: the pulse
             // read here is the one registered by the previous cycle, so
             // the increment lands one cycle after each commit - matching
@@ -771,6 +906,10 @@ module t425_core #(
                         // deschedule requested by the previous commit:
                         // drop this decode (the process saved its Iptr)
                         state <= StSnp;
+                    end else if (insn_first && eng_pump_active_i) begin
+                        // transport: pump to quiescence before servicing
+                        // (mirrors golden step()'s engine.pump())
+                        state <= StEngPump;
                     end else if (insn_first && ten0_r &&
                                  (clk0_eff >= tnext0_r)) begin
                         // hi-priority timer due: preempt at the instruction
@@ -779,12 +918,24 @@ module t425_core #(
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b0;
                         state     <= StFireA;
+                    end else if (insn_first && eng_pend0_valid_i &&
+                                 (eng_pend0_tok_i != ENG_EVT_FALSE)) begin
+                        // hi-priority engine event (HandleChannelRequest)
+                        eng_hc  <= eng_pend0_hc_i;
+                        eng_tok <= eng_pend0_tok_i;
+                        state   <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
                                  ten1_r && (clk1_eff >= tnext1_r)) begin
                         // lo-priority timer due, machine running low
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b0;
                         state     <= StFireA;
+                    end else if (insn_first && (wdesc[0] == 1'b1) &&
+                                 eng_pend1_valid_i) begin
+                        // lo-priority engine event (only while running low)
+                        eng_hc  <= eng_pend1_hc_i;
+                        eng_tok <= eng_pend1_tok_i;
+                        state   <= StEngH0;
                     end else begin
                         if (insn_first) begin
                             insn_pc    <= pc_now;
@@ -1455,13 +1606,18 @@ module t425_core #(
                                         end
                                     end else if ((op_now == SEC_IN) ||
                                                  (op_now == SEC_OUT)) begin
-                                        // in/out: read the channel word; the
-                                        // FSM parks or completes the rendezvous
+                                        // in/out: hard link channel -> park and
+                                        // hand the transfer to the engine; else
+                                        // read the channel word and rendezvous
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
-                                            !ram_ok(breg)) begin
-                                            state <= StError;   // hard: Phase 4b
+                                        if (chan_num(breg) < 32'd8) begin
+                                            hard_hc       <= chan_num(breg);
+                                            hard_chan_addr<= breg;
+                                            ch_isout      <= (op_now == SEC_OUT);
+                                            state         <= StHardA;
+                                        end else if (!ram_ok(breg)) begin
+                                            state <= StError;
                                         end else begin
                                             ch_isout <= (op_now == SEC_OUT);
                                             rd_addr  <= breg;
@@ -1473,9 +1629,23 @@ module t425_core #(
                                         // W[0], count := 4/1, buffer := Wptr
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
-                                            !ram_ok(breg) || !ram_ok(wptr)) begin
-                                            state <= StError;   // hard: Phase 4b
+                                        if (chan_num(breg) < 32'd8) begin
+                                            // hard link: datum at Wptr[0], then
+                                            // the engine's PerformIO hand-off
+                                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                            ram_waddr_o <= wptr;
+                                            wr_addr_o   <= wptr;
+                                            ram_wdata_o <= areg;
+                                            wr_data_o   <= areg;
+                                            areg        <= (op_now == SEC_OUTWORD) ?
+                                                           32'd4 : 32'd1;
+                                            creg        <= wptr;
+                                            hard_hc       <= chan_num(breg);
+                                            hard_chan_addr<= breg;
+                                            ch_isout      <= 1'b1;
+                                            state         <= StHardA;
+                                        end else if (!ram_ok(breg) || !ram_ok(wptr)) begin
+                                            state <= StError;
                                         end else begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= wptr;
@@ -1493,9 +1663,13 @@ module t425_core #(
                                         // resetch: clear the channel word
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if ((((areg[30:0]) >> 2) < 3'd8) ||
-                                            !ram_ok(areg)) begin
-                                            state <= StError;   // hard: Phase 4b
+                                        if (chan_num(areg) < 32'd8) begin
+                                            hard_hc        <= chan_num(areg);
+                                            hard_chan_addr <= areg;
+                                            rd_addr        <= areg;  // old word
+                                            state          <= StRstH0;
+                                        end else if (!ram_ok(areg)) begin
+                                            state <= StError;
                                         end else begin
                                             rd_addr <= areg;
                                             state   <= StRst2;
@@ -1506,9 +1680,12 @@ module t425_core #(
                                         // (A == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
-                                            !ram_ok(breg)) begin
-                                            state <= StError;   // hard: Phase 4b
+                                        if (chan_num(breg) < 32'd8) begin
+                                            hard_hc        <= chan_num(breg);
+                                            hard_chan_addr <= breg;
+                                            state          <= StEnbcH0;
+                                        end else if (!ram_ok(breg)) begin
+                                            state <= StError;
                                         end else begin
                                             rd_addr <= breg;
                                             state   <= StEnbc2;
@@ -1519,9 +1696,12 @@ module t425_core #(
                                         // (B == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if ((((creg[30:0]) >> 2) < 3'd8) ||
-                                            !ram_ok(creg) || !ram_ok(wptr)) begin
-                                            state <= StError;   // hard: Phase 4b
+                                        if (chan_num(creg) < 32'd8) begin
+                                            hard_hc        <= chan_num(creg);
+                                            hard_chan_addr <= creg;
+                                            state          <= StDiscH0;
+                                        end else if (!ram_ok(creg) || !ram_ok(wptr)) begin
+                                            state <= StError;
                                         end else begin
                                             rd_addr <= creg;
                                             state   <= StDisc2;
@@ -2180,6 +2360,260 @@ module t425_core #(
                 end
 
                 // ------------------------------------------------------
+                // hard channels / link engine (Phase 4b). The transport is
+                // a second RAM master; only the CPU writes below appear in
+                // the commit trace. See rtl/t425/link_engine.v.
+
+                // hard park (HardChannelInputOutputAction, t414b.occ 986):
+                // channel word := Wdesc, then Iptr.s := next and a PerformIO
+                // token {priority, ptr=C, cnt=A}; no Pointer.s write.
+                StHardA: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= hard_chan_addr;
+                    wr_addr_o   <= hard_chan_addr;
+                    ram_wdata_o <= wdesc;
+                    wr_data_o   <= wdesc;
+                    state       <= StHardB;
+                end
+
+                StHardB: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd4;
+                    wr_addr_o   <= wptr - 32'd4;
+                    ram_wdata_o <= exe_next;
+                    wr_data_o   <= exe_next;
+                    status_reg[1]   <= 1'b1;            // GotoSNP
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // hard enbc (t414b.occ 1617-1629): StatusEnquiry; ReadyRequest
+                // marks State.s := Ready.p, otherwise Enable + claim the word.
+                StEnbcH0: begin
+                    state           <= StEnbcH1;
+                end
+
+                StEnbcH1: begin
+                    if (eng_cmd_reply_i == ENG_EVT_READY) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= wptr - 32'd12;    // State.s
+                        wr_addr_o   <= wptr - 32'd12;
+                        ram_wdata_o <= READY_P;
+                        wr_data_o   <= READY_P;
+                    end else begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= hard_chan_addr;
+                        wr_addr_o   <= hard_chan_addr;
+                        ram_wdata_o <= wdesc;
+                        wr_data_o   <= wdesc;
+                    end
+                    breg <= creg;                        // B := C
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= creg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // hard disc (t414b.occ 1654-1666): clear the word FIRST, then
+                // StatusEnquiry. ReadyRequest -> IsThisSelectedProcess, else
+                // A := FALSE. Breg is NOT written on the hard path.
+                StDiscH0: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= hard_chan_addr;
+                    wr_addr_o   <= hard_chan_addr;
+                    ram_wdata_o <= NOT_PROCESS;
+                    wr_data_o   <= NOT_PROCESS;
+                    state           <= StDiscH1;
+                end
+
+                StDiscH1: begin
+                    if (eng_cmd_reply_i == ENG_EVT_READY) begin
+                        rd_addr <= wptr;                 // IsThisSelectedProcess
+                        state   <= StDisc3;
+                    end else begin
+                        areg <= 32'h0;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= 32'h0; trace_b_o <= breg;
+                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                // hard resetch (t414b.occ 1524-1539): read the old word,
+                // clear it, ResetRequest (AckReset handshake), A := old word.
+                StRstH0: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= hard_chan_addr;
+                    wr_addr_o   <= hard_chan_addr;
+                    ram_wdata_o <= NOT_PROCESS;
+                    wr_data_o   <= NOT_PROCESS;
+                    rst_old     <= ram_rdata_i;
+                    state           <= StRstH1;
+                end
+
+                StRstH1: begin
+                    areg <= rst_old;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= rst_old; trace_b_o <= breg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // engine event handling (HandleChannelRequest, t414b.occ
+                // 632-665). Ack first, then the channel word decides.
+
+                // boundary pump: hold while the transport can progress
+                StEngPump: begin
+                    if (eng_pump_active_i) eng_step_o <= 1'b1;
+                    else                  state        <= StDecode;
+                end
+
+                StEngH0: begin
+                    rd_addr         <= PORT_BASE + {27'b0, eng_hc, 2'b00};
+                    state           <= StEngH1;
+                end
+
+                StEngH1: begin
+                    if (ram_rdata_i == NOT_PROCESS) begin
+                        // after Reset: nothing to run (golden guard)
+                        state <= StEngDone;
+                    end else if (eng_tok == ENG_EVT_RUN) begin
+                        ch_desc <= ram_rdata_i;
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= PORT_BASE + {27'b0, eng_hc, 2'b00};
+                        wr_addr_o   <= PORT_BASE + {27'b0, eng_hc, 2'b00};
+                        ram_wdata_o <= NOT_PROCESS;
+                        wr_data_o   <= NOT_PROCESS;
+                        state       <= StEngRun;
+                    end else begin
+                        eng_proc <= ram_rdata_i;
+                        rd_addr  <= (ram_rdata_i & 32'hFFFFFFFE) + 32'd12;
+                        state    <= StEngH2;
+                    end
+                end
+
+                StEngH2: begin
+                    // ram_rdata_i = status at proc_ptr + 4*Pointer.s
+                    if (ram_rdata_i == ENABLING_P) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        ram_wdata_o <= READY_P;
+                        wr_data_o   <= READY_P;
+                        state       <= StEngDone;
+                    end else if (ram_rdata_i == READY_P) begin
+                        state <= StEngDone;
+                    end else if (ram_rdata_i == WAITING_P) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        ram_wdata_o <= READY_P;
+                        wr_data_o   <= READY_P;
+                        ch_desc     <= eng_proc;
+                        state       <= StEngRun;
+                    end else begin
+                        state <= StEngDone;
+                    end
+                end
+
+                // Run() for an engine event: same three cases as StChRun but
+                // with NO trace record (the resumption is a scheduler switch).
+                StEngRun: begin
+                    if ((wdesc[0] == 1'b0) ||
+                        ((ch_desc[0] == 1'b1) && (wptr != NOT_PROCESS))) begin
+                        if (ch_desc[0] == 1'b0) begin
+                            if (fptr0 != NOT_PROCESS) begin
+                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                ram_waddr_o <= bptr0 - 32'd8;
+                                wr_addr_o   <= bptr0 - 32'd8;
+                                ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
+                                wr_data_o   <= ch_desc & 32'hFFFFFFFE;
+                            end
+                            fptr0 <= (fptr0 == NOT_PROCESS) ?
+                                     (ch_desc & 32'hFFFFFFFE) : fptr0;
+                            bptr0 <= ch_desc & 32'hFFFFFFFE;
+                        end else begin
+                            if (fptr1 != NOT_PROCESS) begin
+                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                ram_waddr_o <= bptr1 - 32'd8;
+                                wr_addr_o   <= bptr1 - 32'd8;
+                                ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
+                                wr_data_o   <= ch_desc & 32'hFFFFFFFE;
+                            end
+                            fptr1 <= (fptr1 == NOT_PROCESS) ?
+                                     (ch_desc & 32'hFFFFFFFE) : fptr1;
+                            bptr1 <= ch_desc & 32'hFFFFFFFE;
+                        end
+                        state <= StFetch;               // no trace
+                    end else if (ch_desc[0] == 1'b0) begin
+                        save_desc    <= ch_desc;
+                        save_fire    <= 1'b0;
+                        act_from_op  <= 1'b0;           // non-tracing activate
+                        save_cnt     <= 3'd0;
+                        state        <= StSaveW;
+                    end else begin
+                        wdesc       <= ch_desc;
+                        rd_addr     <= (ch_desc & 32'hFFFFFFFE) - 32'd4;
+                        act_from_op <= 1'b0;
+                        state       <= StActR;
+                    end
+                end
+
+                StEngDone: begin
+                    state <= (wptr == NOT_PROCESS) ? StIdlePump : StFetch;
+                end
+
+                // ------------------------------------------------------
                 // stl/stnl write complete
                 StWrite: begin
                     oreg <= 32'h0;
@@ -2270,8 +2704,9 @@ module t425_core #(
                             state     <= StSnpD;
                         end else begin
                             wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
-                            // idle: wait for timers if any are pending
-                            state <= (ten0_r | ten1_r) ? StIdle : StHalt;
+                            // idle: wait for timers/transport if pending
+                            state <= (ten0_r | ten1_r | eng_busy_i) ?
+                                     StIdlePump : StHalt;
                         end
                     end
                 end
@@ -2323,9 +2758,10 @@ module t425_core #(
                             deq_level <= 1'b1;
                             state     <= StSnpD;
                         end else begin
-                            // nothing was saved: idle (wait for timers if
-                            // any are pending)
-                            state <= (ten0_r | ten1_r) ? StIdle : StHalt;
+                            // nothing was saved: idle (wait for timers/transport
+                            // if any are pending)
+                            state <= (ten0_r | ten1_r | eng_busy_i) ?
+                                     StIdlePump : StHalt;
                         end
                     end else begin
                         save_cnt <= 3'd1;
@@ -2475,11 +2911,11 @@ module t425_core #(
                     end
                 end
 
-                // Idle loop: the scheduler found nothing runnable but timer
-                // queues are pending. Tick the clocks once per iteration and
-                // fire due queues (high priority first); halt when nothing
-                // is left. Matches the golden model's idle branch (tick,
-                // fire, re-test).
+                // Idle loop: the scheduler found nothing runnable. Each iteration pumps
+                // the transport once (StIdlePump), ticks the clocks once and
+                // performs at most one service in the golden boundary order
+                // (hi timer, engine pri0, lo timer, engine pri1); halt when
+                // nothing is left. Mirrors Machine.step()'s idle branch.
                 StIdle: begin
                     clk0_r  <= clk0_r + 32'd1;
                     phase_r <= phase_r + 6'd1;
@@ -2489,14 +2925,30 @@ module t425_core #(
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
+                    end else if (eng_pend0_valid_i) begin
+                        eng_hc  <= eng_pend0_hc_i;
+                        eng_tok <= eng_pend0_tok_i;
+                        state   <= StEngH0;
                     end else if (ten1_r &&
                                  ((clk1_r + {31'b0, phase_r == 6'h3F}) >= tnext1_r)) begin
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
-                    end else if (!ten0_r && !ten1_r) begin
+                    end else if (eng_pend1_valid_i) begin
+                        eng_hc  <= eng_pend1_hc_i;
+                        eng_tok <= eng_pend1_tok_i;
+                        state   <= StEngH0;
+                    end else if (!ten0_r && !ten1_r && !eng_busy_i) begin
                         state <= StHalt;
+                    end else begin
+                        state <= StIdlePump;
                     end
+                end
+
+                // idle transport pump: hold while the transport can progress
+                StIdlePump: begin
+                    if (eng_pump_active_i) eng_step_o <= 1'b1;
+                    else                  state        <= StIdle;
                 end
 
                 // HandleTimerRequest: disarm the queue, unlink the head,
@@ -2558,7 +3010,7 @@ module t425_core #(
                     end else begin
                         // already ready (ALT raced a channel) or waiting on
                         // a channel: no Run
-                        state <= fire_idle ? StIdle : StFetch;
+                        state <= fire_idle ? StIdlePump : StFetch;
                     end
                 end
 

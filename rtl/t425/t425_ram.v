@@ -22,7 +22,18 @@ module t425_ram (
     /* verilator lint_on UNUSEDSIGNAL */
     input  wire        wr_en_i,
     input  wire [3:0]  wbe_i,             // byte write enables (4'hF = word)
-    input  wire [31:0] wdata_i
+    input  wire [31:0] wdata_i,
+
+    // second (link-engine) master port (Phase 4b): transfers are invisible
+    // to the CPU write-trace channel. Combinational read, sync byte write,
+    // independent of the CPU port (colliding same-address writes are not
+    // used by the design).
+    input  wire [31:0] e_raddr_i,
+    output wire [31:0] e_rdata_o,
+    input  wire        e_we_i,
+    input  wire [31:0] e_waddr_i,
+    input  wire [3:0]  e_wbe_i,
+    input  wire [31:0] e_wdata_i
 );
 
     reg [31:0] mem [0:1023];
@@ -35,14 +46,23 @@ module t425_ram (
     always @(posedge clk_i) begin
         if (load_en_i) begin
             mem[load_widx_i] <= load_data_i;
-        end else if (wr_en_i) begin
-            if (wbe_i[0]) mem[waddr_i[11:2]][7:0]   <= wdata_i[7:0];
-            if (wbe_i[1]) mem[waddr_i[11:2]][15:8]  <= wdata_i[15:8];
-            if (wbe_i[2]) mem[waddr_i[11:2]][23:16] <= wdata_i[23:16];
-            if (wbe_i[3]) mem[waddr_i[11:2]][31:24] <= wdata_i[31:24];
+        end else begin
+            if (wr_en_i) begin
+                if (wbe_i[0]) mem[waddr_i[11:2]][7:0]   <= wdata_i[7:0];
+                if (wbe_i[1]) mem[waddr_i[11:2]][15:8]  <= wdata_i[15:8];
+                if (wbe_i[2]) mem[waddr_i[11:2]][23:16] <= wdata_i[23:16];
+                if (wbe_i[3]) mem[waddr_i[11:2]][31:24] <= wdata_i[31:24];
+            end
+            if (e_we_i) begin
+                if (e_wbe_i[0]) mem[e_waddr_i[11:2]][7:0]   <= e_wdata_i[7:0];
+                if (e_wbe_i[1]) mem[e_waddr_i[11:2]][15:8]  <= e_wdata_i[15:8];
+                if (e_wbe_i[2]) mem[e_waddr_i[11:2]][23:16] <= e_wdata_i[23:16];
+                if (e_wbe_i[3]) mem[e_waddr_i[11:2]][31:24] <= e_wdata_i[31:24];
+            end
         end
     end
 
-    assign rdata_o = mem[raddr_i[11:2]];
+    assign rdata_o  = mem[raddr_i[11:2]];
+    assign e_rdata_o = mem[e_raddr_i[11:2]];
 
 endmodule

@@ -37,6 +37,7 @@ int main(int argc, char **argv) {
     long mem_base = 0x80000000L;
     long max_instructions = 100;
     long max_cycles = 100000;
+    bool loopback = false;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
@@ -46,6 +47,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--fst") && i + 1 < argc) fst_out = argv[++i];
+        else if (!strcmp(argv[i], "--loopback")) loopback = true;
     }
 
     auto *m = new Vt425_top;
@@ -113,6 +115,25 @@ int main(int argc, char **argv) {
     std::vector<uint32_t> wr_addr_q, wr_old_q, wr_new_q;
 
     auto tick = [&]() {
+        if (loopback) {
+            // single-core link loopback: wire each link's out lane back into
+            // its own in lane (engine out -> engine in; engine in-ack ->
+            // engine out-ack). OUTPUTS are read, INPUTS are driven.
+            m->eval();
+            m->link0_in_valid_i = m->link0_out_valid_o;
+            m->link0_in_d_i     = m->link0_out_d_o;
+            m->link0_out_ack_i  = m->link0_in_ack_o;
+            m->link1_in_valid_i = m->link1_out_valid_o;
+            m->link1_in_d_i     = m->link1_out_d_o;
+            m->link1_out_ack_i  = m->link1_in_ack_o;
+            m->link2_in_valid_i = m->link2_out_valid_o;
+            m->link2_in_d_i     = m->link2_out_d_o;
+            m->link2_out_ack_i  = m->link2_in_ack_o;
+            m->link3_in_valid_i = m->link3_out_valid_o;
+            m->link3_in_d_i     = m->link3_out_d_o;
+            m->link3_out_ack_i  = m->link3_in_ack_o;
+            m->eval();
+        }
         m->clk_i = 1; m->eval();
 #ifdef TRACE_FST
         if (tfst) tfst->dump(records + 1);

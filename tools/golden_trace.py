@@ -23,11 +23,15 @@ def main():
     ap.add_argument('--steps', type=int, required=True)
     ap.add_argument('--entry', default='0x80000000')
     ap.add_argument('--wptr', default='0x80001000')
+    ap.add_argument('--loopback', action='store_true',
+                    help='wire the link engine out lanes back to its in lanes')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
     m = Machine(iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
                 ram_range=(0x80000000, 0x80001000))
+    if args.loopback:
+        m.engine.loopback()
     with open(args.bin, 'rb') as f:
         m.mem.load(int(args.entry, 0), f.read())
     m.run(args.steps)

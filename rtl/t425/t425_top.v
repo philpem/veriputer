@@ -1,8 +1,9 @@
-// t425_top - Phase 2a top level: core + on-chip RAM + trace/write channels.
+// t425_top - core + on-chip RAM + link engine + trace/write channels.
 //
 // The commit-trace and write-channel ports are the harness contract shared
 // with the Phase 1 stub (see PLAN.md). External memory interface lands in
-// Phase 2c; link engines in Phase 4.
+// Phase 2c; the Phase 4b link engine is instantiated here so its parallel
+// byte lanes are the top-level transport contract.
 
 `default_nettype none
 
@@ -35,12 +36,52 @@ module t425_top #(
     output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
 
     output wire        error_o,
-    output wire        halted_o           // scheduler idle (no runnable process)
+    output wire        halted_o,          // scheduler idle (no runnable process)
+
+    // parallel link lanes: 4 links x (out data/valid/ack, in data/valid/ack)
+    // (flat ports by design - see PLAN.md section 2 link-model decision)
+    output wire [7:0]  link0_out_d_o,
+    output wire        link0_out_valid_o,
+    input  wire        link0_out_ack_i,
+    input  wire [7:0]  link0_in_d_i,
+    input  wire        link0_in_valid_i,
+    output wire        link0_in_ack_o,
+    output wire [7:0]  link1_out_d_o,
+    output wire        link1_out_valid_o,
+    input  wire        link1_out_ack_i,
+    input  wire [7:0]  link1_in_d_i,
+    input  wire        link1_in_valid_i,
+    output wire        link1_in_ack_o,
+    output wire [7:0]  link2_out_d_o,
+    output wire        link2_out_valid_o,
+    input  wire        link2_out_ack_i,
+    input  wire [7:0]  link2_in_d_i,
+    input  wire        link2_in_valid_i,
+    output wire        link2_in_ack_o,
+    output wire [7:0]  link3_out_d_o,
+    output wire        link3_out_valid_o,
+    input  wire        link3_out_ack_i,
+    input  wire [7:0]  link3_in_d_i,
+    input  wire        link3_in_valid_i,
+    output wire        link3_in_ack_o
 );
 
     wire [31:0] ram_raddr, ram_rdata, ram_waddr, ram_wdata;
     wire        ram_wr;
     wire [3:0]  ram_wbe;
+
+    // engine second RAM master port
+    wire [31:0] eng_raddr, eng_rdata, eng_waddr, eng_wdata;
+    wire        eng_we;
+    wire [3:0]  eng_wbe;
+
+    // core <-> engine token/event interface
+    wire        eng_cmd_valid, eng_cmd_done, eng_step;
+    wire [2:0]  eng_cmd_hc, eng_cmd_op, eng_cmd_reply;
+    wire [31:0] eng_cmd_pri, eng_cmd_ptr, eng_cmd_cnt;
+    wire        eng_pump_active, eng_busy;
+    wire        eng_pend0_valid, eng_pend1_valid;
+    wire [2:0]  eng_pend0_hc, eng_pend0_tok, eng_pend1_hc, eng_pend1_tok;
 
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR)
@@ -67,7 +108,76 @@ module t425_top #(
         .wr_data_o  (wr_data_o),
         .wr_be_o    (wr_be_o),
         .error_o    (error_o),
-        .halted_o   (halted_o)
+        .halted_o   (halted_o),
+        .eng_cmd_valid_o(eng_cmd_valid),
+        .eng_cmd_hc_o   (eng_cmd_hc),
+        .eng_cmd_op_o   (eng_cmd_op),
+        .eng_cmd_pri_o  (eng_cmd_pri),
+        .eng_cmd_ptr_o  (eng_cmd_ptr),
+        .eng_cmd_cnt_o  (eng_cmd_cnt),
+        .eng_cmd_done_i (eng_cmd_done),
+        .eng_cmd_reply_i(eng_cmd_reply),
+        .eng_step_o     (eng_step),
+        .eng_pump_active_i(eng_pump_active),
+        .eng_busy_i     (eng_busy),
+        .eng_pend0_valid_i(eng_pend0_valid),
+        .eng_pend0_hc_i (eng_pend0_hc),
+        .eng_pend0_tok_i(eng_pend0_tok),
+        .eng_pend1_valid_i(eng_pend1_valid),
+        .eng_pend1_hc_i (eng_pend1_hc),
+        .eng_pend1_tok_i(eng_pend1_tok)
+    );
+
+    link_engine engine (
+        .clk_i      (clk_i),
+        .rst_i      (rst_i),
+        .cmd_valid_i(eng_cmd_valid),
+        .cmd_hc_i   (eng_cmd_hc),
+        .cmd_op_i   (eng_cmd_op),
+        .cmd_pri_i  (eng_cmd_pri),
+        .cmd_ptr_i  (eng_cmd_ptr),
+        .cmd_cnt_i  (eng_cmd_cnt),
+        .cmd_done_o (eng_cmd_done),
+        .cmd_reply_o(eng_cmd_reply),
+        .step_i     (eng_step),
+        .active_o   (eng_pump_active),
+        .busy_o     (eng_busy),
+        .pend0_valid_o(eng_pend0_valid),
+        .pend0_hc_o (eng_pend0_hc),
+        .pend0_tok_o(eng_pend0_tok),
+        .pend1_valid_o(eng_pend1_valid),
+        .pend1_hc_o (eng_pend1_hc),
+        .pend1_tok_o(eng_pend1_tok),
+        .e_raddr_o  (eng_raddr),
+        .e_rdata_i  (eng_rdata),
+        .e_we_o     (eng_we),
+        .e_waddr_o  (eng_waddr),
+        .e_wbe_o    (eng_wbe),
+        .e_wdata_o  (eng_wdata),
+        .link0_out_d_o(link0_out_d_o),
+        .link0_out_valid_o(link0_out_valid_o),
+        .link0_out_ack_i(link0_out_ack_i),
+        .link0_in_d_i(link0_in_d_i),
+        .link0_in_valid_i(link0_in_valid_i),
+        .link0_in_ack_o(link0_in_ack_o),
+        .link1_out_d_o(link1_out_d_o),
+        .link1_out_valid_o(link1_out_valid_o),
+        .link1_out_ack_i(link1_out_ack_i),
+        .link1_in_d_i(link1_in_d_i),
+        .link1_in_valid_i(link1_in_valid_i),
+        .link1_in_ack_o(link1_in_ack_o),
+        .link2_out_d_o(link2_out_d_o),
+        .link2_out_valid_o(link2_out_valid_o),
+        .link2_out_ack_i(link2_out_ack_i),
+        .link2_in_d_i(link2_in_d_i),
+        .link2_in_valid_i(link2_in_valid_i),
+        .link2_in_ack_o(link2_in_ack_o),
+        .link3_out_d_o(link3_out_d_o),
+        .link3_out_valid_o(link3_out_valid_o),
+        .link3_out_ack_i(link3_out_ack_i),
+        .link3_in_d_i(link3_in_d_i),
+        .link3_in_valid_i(link3_in_valid_i),
+        .link3_in_ack_o(link3_in_ack_o)
     );
 
     t425_ram ram (
@@ -80,7 +190,13 @@ module t425_top #(
         .wr_en_i    (ram_wr),
         .waddr_i    (ram_waddr),
         .wbe_i      (ram_wbe),
-        .wdata_i    (ram_wdata)
+        .wdata_i    (ram_wdata),
+        .e_raddr_i  (eng_raddr),
+        .e_rdata_o  (eng_rdata),
+        .e_we_i     (eng_we),
+        .e_waddr_i  (eng_waddr),
+        .e_wbe_i    (eng_wbe),
+        .e_wdata_i  (eng_wdata)
     );
 
 endmodule
