@@ -42,6 +42,10 @@ SAVE_BASE = 0x8000002C
 (WDESC_INT_SAVE, IPTR_INT_SAVE, A_INT_SAVE, B_INT_SAVE, C_INT_SAVE,
  STATUS_INT_SAVE, EREG_INT_SAVE) = range(7)
 
+# timer queue heads live in RAM (TimerBase, indexed by priority)
+TIMER_BASE = 0x80000024                       # TPtr[0] @ ..24, TPtr[1] @ ..28
+NONE_SELECTED = 0xFFFFFFFF                    # NoneSelected.o = -1
+
 
 def s32(v):
     v &= M32
@@ -95,21 +99,118 @@ class Machine:
         self.mem = SparseMem(ram_range=ram_range)
         self.A = self.B = self.C = 0
         self.Iptr = iptr & M32
-        self.error = False
-        self.halterr = False
         self.halted = False
         self.trace = []
         self._writes = []
+        self._carry_writes = []
         # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
         self.WdescReg = (wptr | 1) & M32
-        self.Priority = 1
         self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue fronts
         self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue backs
         self.StatusReg = 0
         self.SliceCount = 0    # timer-hardware detail: never incremented in ucode
+        self.error = False     # StatusReg bit 31
+        self.halterr = False   # StatusReg bit 7
         self._update_wdesc(self.WdescReg)
+        # --- timers (Phase 3c)
+        self.ClockReg = [0, 0]        # per-priority clocks, tick in lockstep
+        self.TNextReg = [0, 0]        # next deadline per queue
+        self.TEnabled = [False, False]
+        # TPtr heads live in RAM; reset-hardware convention starts them
+        # empty (invisible to the trace - not written via wword)
+        for tptr_addr in (TIMER_BASE, TIMER_BASE + 4):
+            if self.mem.ram_range is None or \
+                    self.mem.ram_range[0] <= tptr_addr < self.mem.ram_range[1]:
+                self.mem.w32(tptr_addr, NOT_PROCESS_P)
+
+    # -- error flags: unified with StatusReg so save/restore and the Run()
+    # mask see the same bits the RTL keeps in its single status_reg ---------
+    @property
+    def error(self):
+        return bool(self.StatusReg & ERROR_FLAG)
+
+    @error.setter
+    def error(self, val):
+        if val:
+            self.StatusReg |= ERROR_FLAG
+        else:
+            self.StatusReg &= ~ERROR_FLAG & M32
+
+    @property
+    def halterr(self):
+        return bool(self.StatusReg & HALT_ON_ERROR_BIT)
+
+    @halterr.setter
+    def halterr(self, val):
+        if val:
+            self.StatusReg |= HALT_ON_ERROR_BIT
+        else:
+            self.StatusReg &= ~HALT_ON_ERROR_BIT & M32
+
+    # -- timers (t414b.occ 429-435, 602-630, 667-769) ------------------------
+    @staticmethod
+    def _later(t1, t2):
+        """Later: wrap-safe 'T1 is after T2' (s32(T1-T2) > 0)."""
+        return s32((t1 - t2) & M32) > 0
+
+    def _tick_clocks(self):
+        """One clock tick per committed instruction and per idle iteration.
+
+        Instruction-accurate simplification (see PLAN.md): both priority
+        clocks tick in lockstep; no ticks during multi-cycle machinery.
+        """
+        self.ClockReg[0] = (self.ClockReg[0] + 1) & M32
+        self.ClockReg[1] = (self.ClockReg[1] + 1) & M32
+
+    def _handle_timer_request(self, queue):
+        """HandleTimerRequest: pop queue `queue`'s front and wake it."""
+        self.TEnabled[queue] = False
+        front = self.rword(TIMER_BASE + 4 * queue)
+        second = self.rword(front + 4 * TLINK_S)
+        self.wword(front + 4 * TLINK_S, TIME_SET_P)
+        self.wword(TIMER_BASE + 4 * queue, second)
+        if second != NOT_PROCESS_P:
+            self.TNextReg[queue] = self.rword(second + 4 * TIME_S)
+            self.TEnabled[queue] = True
+        status = self.rword(front + 4 * POINTER_S)
+        if status == READY_P:
+            return
+        if status == WAITING_P:
+            self.wword(front + 4 * POINTER_S, READY_P)
+            self._run(front | queue)
+
+    def _insert_timer(self, time):
+        """Atomic timer-queue insert (InsertFirst/Test/Middle/Final merged).
+
+        The microcode links one node per main-loop slot (TimeInsBit) so
+        hi-priority events can preempt mid-insert. Instruction-accurate
+        simplification: perform it atomically - TimeInsBit is transient
+        and the merged writes are identical (see PLAN.md). Leaves
+        A=time, B=new queue head, C=node linked after Wptr (or NotProcess.p).
+        """
+        self.StatusReg |= TIME_INS_BIT
+        self.wword(self.Wptr + 4 * STATE_S, WAITING_P)
+        self.wword(self.Wptr + 4 * TIME_S, time)
+        previous = TIMER_BASE + 4 * self.Priority
+        while True:
+            subsequent = self.rword(previous)
+            if subsequent == NOT_PROCESS_P:
+                break
+            if not self._later(time, self.rword(subsequent + 4 * TIME_S)):
+                break
+            previous = (subsequent + 4 * TLINK_S) & M32
+        # InsertFinalStep
+        self.wword(previous, self.Wptr)
+        self.wword(self.Wptr + 4 * TLINK_S, subsequent)
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self.B = self.rword(TIMER_BASE + 4 * self.Priority)
+        self.TNextReg[self.Priority] = self.rword(self.B + 4 * TIME_S)
+        self.TEnabled[self.Priority] = True
+        self.StatusReg &= ~TIME_INS_BIT & M32
+        self.StatusReg |= GOTO_SNP_BIT
+        self.C = subsequent
 
     # -- scheduler (t414b.occ 472-969) ---------------------------------------
     def _update_wdesc(self, new):
@@ -256,20 +357,49 @@ class Machine:
 
     # -- execution ----------------------------------------------------------
     def step(self):
-        """Execute one instruction. Returns the trace record.
+        """Execute one instruction or one idle/timer iteration.
 
         A pending scheduler switch (GotoSNPBit) is serviced first, with no
-        trace record of its own - switches are invisible; the switch's
-        memory writes are attributed to the next executed instruction's
-        record (the RTL harness collects wr-channel pulses the same way).
+        trace record of its own; the same applies to timer expiry - switches
+        and firings are invisible, their memory writes are attributed to the
+        next executed instruction's record (the RTL harness collects
+        wr-channel pulses the same way).
+
+        Clock policy: one tick per committed instruction and per idle
+        iteration. Timer expiry is checked at instruction boundaries
+        (instruction-accurate simplification of the microcode's mid-op
+        preemption - see PLAN.md).
         """
-        self._writes = []
+        self._writes = self._carry_writes
+        self._carry_writes = []
         if self.StatusReg & GOTO_SNP_BIT:
             self._start_next_process()
+        # boundary fire while a process is running: high-priority timers
+        # preempt at any machine priority, low-priority ones only at low
+        if self.Wptr != NOT_PROCESS_P:
+            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+                self._handle_timer_request(0)
+            elif self.Priority == 1 and self.TEnabled[1] \
+                    and self.ClockReg[1] >= self.TNextReg[1]:
+                self._handle_timer_request(1)
+        if self.Wptr == NOT_PROCESS_P:
+            # idle: one tick per idle iteration, high-priority queue first
+            self._tick_clocks()
+            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+                self._handle_timer_request(0)
+            elif self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
+                self._handle_timer_request(1)
             if self.Wptr == NOT_PROCESS_P:
-                # nothing runnable: real hardware idles; the model halts
-                self.halted = True
-                self._writes = []
+                if not (self.TEnabled[0] or self.TEnabled[1]):
+                    # nothing runnable and no timer pending: real hardware
+                    # idles; the model halts
+                    self.halted = True
+                    self._writes = []
+                    self._carry_writes = []
+                else:
+                    # keep accumulated writes for the instruction that
+                    # eventually resumes
+                    self._carry_writes = self._writes
                 return None
         pc = self.Iptr
         next_iptr, fn, op = decode_next(self._mem_bytes_view, pc)
@@ -286,6 +416,7 @@ class Machine:
             'writes': self._writes,
         }
         self.trace.append(rec)
+        self._tick_clocks()
         return rec
 
     def run(self, steps):
@@ -327,7 +458,9 @@ class Machine:
         elif fn == F['ldc']:
             self.push(op)
         elif fn == F['adc']:
-            self.A = self._overflow(s32(self.A) + op)
+            # operand is sign-extended (RTL: {op[31], op}); unsigned op here
+            # would falsely flag overflow on negative constants
+            self.A = self._overflow(s32(self.A) + s32(op))
         elif fn == F['j']:
             self.Iptr = (self.Iptr + op) & M32
             self._timeslice()
@@ -649,6 +782,122 @@ class Machine:
             self.Iptr = (self.Iptr - s32(self.A)) & M32   # AtByte(Iptr, -Areg)
         self._timeslice()
 
+    # -- timer and ALT ops (t414b.occ 1541-1762, 1971) ------------------------
+    def _op_ldtimer(self):
+        self.C, self.B, self.A = self.B, self.A, self.ClockReg[self.Priority]
+
+    def _op_sttimer(self):
+        self.ClockReg[0] = self.A
+        self.ClockReg[1] = self.A
+        self.A = self.B
+        self.B = self.C               # StartTimer() is a stub in the ucode
+
+    def _op_tin(self):
+        # timer input: wait until the clock exceeds Areg (wrap-safe)
+        if self._later(self.ClockReg[self.Priority], self.A):
+            return                    # deadline already passed: SKIP
+        self.A = (self.A + 1) & M32   # ready when clock EXCEEDS the deadline
+        self._insert_timer(self.A)
+
+    def _op_alt(self):
+        self.wword(self.Wptr + 4 * STATE_S, ENABLING_P)
+
+    def _op_talt(self):
+        self.wword(self.Wptr + 4 * TLINK_S, TIME_NOT_SET_P)
+        self.wword(self.Wptr + 4 * STATE_S, ENABLING_P)
+
+    def _op_altwt(self):
+        self.wword(self.Wptr, NONE_SELECTED)
+        temp = self.rword(self.Wptr + 4 * STATE_S)
+        self.A = temp
+        if temp != READY_P:
+            self._wait()
+
+    def _op_altend(self):
+        temp = self.rword(self.Wptr)
+        self.Iptr = (self.Iptr + s32(temp)) & M32
+
+    def _op_enbs(self):
+        if self.A != MACHINE_FALSE:
+            self.wword(self.Wptr + 4 * STATE_S, READY_P)
+
+    def _op_diss(self):
+        if self.B != MACHINE_FALSE:
+            self._is_this_selected_process()
+        else:
+            self.A = MACHINE_FALSE
+        self.B = self.C
+
+    def _is_this_selected_process(self):
+        # shared by the disable instructions (t414b.occ 775-787)
+        temp = self.rword(self.Wptr)
+        if temp == NONE_SELECTED:
+            self.wword(self.Wptr, self.A)
+            self.A = MACHINE_TRUE
+        else:
+            self.A = MACHINE_FALSE
+
+    def _wait(self):
+        # Wait(): deschedule the current process (t414b.occ 553-558)
+        self.wword(self.Wptr + 4 * STATE_S, WAITING_P)
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self.StatusReg |= GOTO_SNP_BIT
+
+    def _op_taltwt(self):
+        self.wword(self.Wptr, NONE_SELECTED)
+        state = self.rword(self.Wptr + 4 * STATE_S)
+        self.C = state
+        if state == READY_P:
+            # a channel guard is ready: record the wake time
+            self.wword(self.Wptr + 4 * TIME_S, self.ClockReg[self.Priority])
+            return
+        tlink = self.rword(self.Wptr + 4 * TLINK_S)
+        self.B = tlink
+        if tlink == TIME_NOT_SET_P:
+            self._wait()
+        elif tlink == TIME_SET_P:
+            self.A = self.rword(self.Wptr + 4 * TIME_S)
+            if self._later(self.ClockReg[self.Priority], self.A):
+                self.wword(self.Wptr + 4 * STATE_S, READY_P)
+                self.wword(self.Wptr + 4 * TIME_S, self.ClockReg[self.Priority])
+            else:
+                self.A = (self.A + 1) & M32
+                self._insert_timer(self.A)
+        else:
+            raise NotImplementedError("taltwt with TLink queued (mid-insert)")
+
+    def _op_enbt(self):
+        if self.A != MACHINE_FALSE:
+            tlink = self.rword(self.Wptr + 4 * TLINK_S)
+            if tlink == TIME_NOT_SET_P:
+                # first timer guard encountered
+                self.wword(self.Wptr + 4 * TLINK_S, TIME_SET_P)
+                self.wword(self.Wptr + 4 * TIME_S, self.B)
+            elif tlink == TIME_SET_P:
+                temp = self.rword(self.Wptr + 4 * TIME_S)
+                if self._later(temp, self.B):
+                    self.wword(self.Wptr + 4 * TIME_S, self.B)
+        self.B = self.C
+
+    def _op_dist(self):
+        if self.B != MACHINE_FALSE:
+            tlink = self.rword(self.Wptr + 4 * TLINK_S)
+            if tlink == TIME_NOT_SET_P:
+                self.A = MACHINE_FALSE
+            elif tlink == TIME_SET_P:
+                fire_time = self.rword(self.Wptr + 4 * TIME_S)
+                if self._later(fire_time, self.C):
+                    self._is_this_selected_process()
+                else:
+                    self.A = MACHINE_FALSE
+            else:
+                # process is still linked in the timer queue: needs the
+                # incremental delete machinery, reachable only via a channel
+                # wake (Phase 4)
+                raise NotImplementedError("dist on queued timer guard")
+        else:
+            self.A = MACHINE_FALSE
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -668,4 +917,8 @@ class Machine:
         'startp': _op_startp, 'endp': _op_endp, 'runp': _op_runp,
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
+        'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,
+        'alt': _op_alt, 'altwt': _op_altwt, 'altend': _op_altend,
+        'enbs': _op_enbs, 'diss': _op_diss, 'talt': _op_talt,
+        'taltwt': _op_taltwt, 'enbt': _op_enbt, 'dist': _op_dist,
     }

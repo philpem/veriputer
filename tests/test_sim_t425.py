@@ -25,6 +25,8 @@ def verilator_available():
 class TestT425Golden(unittest.TestCase):
     def check(self, asm_path):
         stem = os.path.splitext(os.path.basename(asm_path))[0]
+        if stem.startswith('timer_'):
+            raise unittest.SkipTest('timer_* needs the Phase 3c RTL timers')
         with open(asm_path) as f:
             src = f.read()
         m = STEPS_RE.search(src)
@@ -52,7 +54,8 @@ class TestT425Golden(unittest.TestCase):
     def test_corpus(self):
         # tests/asm = integer core; tests/sched = scheduler corpus (Phase 3b)
         patterns = [os.path.join(ROOT, 'tests', 'asm', '*.asm'),
-                    os.path.join(ROOT, 'tests', 'sched', '*.asm')]
+                    os.path.join(ROOT, 'tests', 'sched', '*.asm'),
+                    os.path.join(ROOT, 'tests', 'timer', '*.asm')]
         for pattern in patterns:
             for asm_path in sorted(glob.glob(pattern)):
                 with self.subTest(asm=os.path.basename(asm_path)):
