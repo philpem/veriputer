@@ -416,6 +416,28 @@ class Machine:
             self.A = temp & M32
             self.B = (temp >> 32) & M32
 
+    def _op_move(self):
+        # copy A bytes from B to C; A/B/C unchanged (params by value).
+        # Byte-sequential; overlapping regions follow the read-as-you-go
+        # order (non-overlapping is the tested case; see FINDINGS.md).
+        length = s32(self.A)
+        src, dst = self.C & M32, self.B & M32   # .occ: source=C, dest=B
+        for i in range(length):
+            b = self.mem.r8((src + i) & M32)
+            self.wbyte((dst + i) & M32, b)
+
+    def _op_norm(self):
+        v = ((self.B & M32) << 32) | (self.A & M32)
+        if v == 0:
+            self.C = 64
+        else:
+            self.C = 0
+            while not (v & 0x8000000000000000):
+                v = (v << 1) & 0xFFFFFFFFFFFFFFFF
+                self.C += 1
+            self.B = (v >> 32) & M32
+            self.A = v & M32
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -431,4 +453,5 @@ class Machine:
         'csngl': _op_csngl, 'ladd': _op_ladd, 'lsub': _op_lsub,
         'lsum': _op_lsum, 'ldiff': _op_ldiff, 'lmul': _op_lmul,
         'ldiv': _op_ldiv, 'lshl': _op_lshl, 'lshr': _op_lshr,
+        'move': _op_move, 'norm': _op_norm,
     }

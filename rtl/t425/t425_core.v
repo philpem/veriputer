@@ -56,6 +56,7 @@ module t425_core #(
     input  wire [31:0] ram_rdata,
     output reg         ram_wr,
     output reg  [31:0] ram_waddr,
+    output wire [3:0]  ram_wbe,
     output reg  [31:0] ram_wdata,
 
     // instruction-commit trace (one pulse per committed instruction)
@@ -68,22 +69,26 @@ module t425_core #(
     output reg  [31:0] trace_c,
     output reg  [31:0] trace_wptr,
 
-    // write channel (one pulse per RAM word write; harness collects)
+    // write channel (one pulse per write; harness collects; wr_be lanes:
+    // 4'hF = word, else a single byte lane - the record granularity follows)
     output reg         wr_valid,
     output reg  [31:0] wr_addr,
     output reg  [31:0] wr_data,
+    output wire [3:0]  wr_be,
 
     output wire        error                 // fatal halt (unimplemented op / bad address)
 );
 
     // ------------------------------------------------------------------
     // states
-    localparam [2:0] S_FETCH  = 3'd0,   // capture instruction word
-                     S_DECODE = 3'd1,   // consume one byte: prefix or exec
-                     S_WRITE  = 3'd2,   // stl/stnl write cycle
-                     S_CALLW  = 3'd3,   // call: 4 write cycles
-                     S_READ   = 3'd4,   // ldl/ldnl read cycle
-                     S_ERROR  = 3'd5;
+    localparam [3:0] S_FETCH  = 4'd0,   // capture instruction word
+                     S_DECODE = 4'd1,   // consume one byte: prefix or exec
+                     S_WRITE  = 4'd2,   // stl/stnl/sb write cycle
+                     S_CALLW  = 4'd3,   // call: 4 write cycles
+                     S_READ   = 4'd4,   // ldl/ldnl/lb/ret read cycle
+                     S_ERROR  = 4'd5,
+                     S_DIV    = 4'd6,   // div/rem/ldiv: wait for the divider
+                     S_MOVE   = 4'd7;   // move: one byte per cycle
 
     // architectural registers
     reg [31:0] areg, breg, creg, wptr, oreg;
@@ -103,8 +108,24 @@ module t425_core #(
     reg [31:0] exe_next;                // next-instruction address (for j/cj/call)
     reg [31:0] rd_addr;
     reg [1:0]  call_idx;
+    reg [3:0]  wr_be_r;                 // lane mask for the current write
 
-    reg [2:0]  state;
+    // move (0x4A): copy A bytes from B to C, one byte per cycle
+    reg [31:0] mv_src, mv_dst, mv_len;
+
+    // divider (div/rem/ldiv): t425_div instance, inputs latched at decode
+    reg        div_start_r;
+    reg        div_sign_b, div_sign_q;  // result sign fixups for div/rem
+    wire       div_done;
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [63:0] div_q;                  // upper bits zero for div/rem
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire [31:0] div_r;
+    reg [63:0] div_dd_r;
+    reg [31:0] div_dv_r;
+    reg        div_err_r;               // latched error rule (see S_DIV)
+
+    reg [3:0]  state;
     reg        err_flag;                    // architectural error flag (testerr reads it)
     reg        halterr;                     // halt-on-error flag (sethalterr family)
 
@@ -130,6 +151,13 @@ module t425_core #(
     wire        add_ovf = add_t[32] != add_t[31];
     wire [32:0] sub_t  = {breg[31], breg} - {areg[31], areg};
     wire        sub_ovf = sub_t[32] != sub_t[31];
+    // norm (0x19): left-shift the 64-bit (B:A) until the MSB is set;
+    // C := shift count, (B:A) := normalised value; (B:A)==0 -> C := 64
+    wire [63:0] norm_v = {breg, areg};
+    wire        norm_zero = (norm_v == 64'h0);
+    wire [5:0]  norm_shift = 6'd63 - msb64(norm_v);
+    wire [63:0] norm_r = norm_v << norm_shift;
+
     wire [32:0] ladd_t = {breg[31], breg} + {areg[31], areg} + {32'b0, creg[0]};
     wire        ladd_ovf = ladd_t[32] != ladd_t[31];
     wire [32:0] lsub_t = {breg[31], breg} - {areg[31], areg} - {32'b0, creg[0]};
@@ -144,6 +172,18 @@ module t425_core #(
     wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
+    // move: source byte (from the src lane of the word being read) placed
+    // at the dst lane of the written word
+    wire [7:0] mv_byte = ram_rdata[8*mv_src[1:0] +: 8];
+
+    // div/rem magnitudes: |MinInt| = 2^31 fits unsigned 32 bits
+    wire [31:0] div_mag = (breg == 32'h80000000) ? 32'h80000000 :
+                          (breg[31] ? (-breg) : breg);
+    wire [31:0] div_dv_mag = (areg == 32'h80000000) ? 32'h80000000 :
+                             (areg[31] ? (-areg) : areg);
+    // div/rem error rule: divisor = 0, or MinInt / -1 (undefined result)
+    wire        div_err_wire = div_dv_mag == 32'h0 ||
+                               (div_mag == 32'h80000000 && div_dv_mag == 32'h1);
     wire        lshift_ok = (areg <= 32'd64);                // >64: no change
     wire [63:0] lshl_r  = lshift_t << areg[6:0];
     wire [63:0] lshr_r  = lshift_t >> areg[6:0];
@@ -173,7 +213,10 @@ module t425_core #(
                       SEC_LDIFF = 32'h4F, SEC_LMUL  = 32'h31,
                       SEC_LSHL  = 32'h36,
                       SEC_LSHR  = 32'h35, SEC_RET   = 32'h20,
-                      SEC_CLRHALTERR = 32'h57,
+                      SEC_MOVE  = 32'h4A, SEC_NORM   = 32'h19,
+                      SEC_LB    = 32'h01, SEC_SB     = 32'h3B,
+                      SEC_DIVX  = 32'h2C, SEC_REMX   = 32'h1F,
+                      SEC_LDIVX = 32'h1A, SEC_CLRHALTERR = 32'h57,
                       SEC_SETHALTERR = 32'h58, SEC_TESTHALTERR = 32'h59;
 
     reg        sec_known;
@@ -319,6 +362,22 @@ module t425_core #(
                 // restores Wptr and refetches. Not handled by sec_a/b/c.
                 sec_known = 1'b1;
             end
+            SEC_MOVE: sec_known = 1'b1;    // S_MOVE byte loop
+            SEC_NORM: begin                // single cycle via norm_* wires
+                if (norm_zero) begin
+                    sec_c = 32'd64;        // A/B unchanged
+                end else begin
+                    sec_c = {26'h0, norm_shift};
+                    sec_a = norm_r[31:0];
+                    sec_b = norm_r[63:32];
+                end
+                sec_known = 1'b1;
+            end
+            SEC_LB: sec_known = 1'b1;      // S_READ byte extract
+            SEC_SB: sec_known = 1'b1;      // single-cycle byte write below
+            SEC_DIVX: sec_known = 1'b1;    // S_DIV (iterative divider)
+            SEC_REMX: sec_known = 1'b1;
+            SEC_LDIVX: sec_known = 1'b1;
             SEC_CLRHALTERR: begin
                 sec_known = 1'b1;   // halterr cleared in the commit (flag reg)
             end
@@ -342,12 +401,35 @@ module t425_core #(
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 
+    function [5:0] msb64(input [63:0] v);  // position of the highest set bit
+        integer i;
+        begin
+            msb64 = 6'd0;
+            for (i = 0; i < 64; i = i + 1)
+                if (v[i]) msb64 = i[5:0];
+        end
+    endfunction
+
     // adc signed-overflow
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
-    assign ram_raddr = (state == S_READ) ? rd_addr : fetch_addr;
+    assign ram_raddr = (state == S_READ)  ? rd_addr  :
+                       (state == S_MOVE)  ? mv_src  : fetch_addr;
     assign error     = (state == S_ERROR);
+
+    assign ram_wbe = wr_be_r;
+    assign wr_be   = wr_be_r;
+
+    t425_div divider (
+        .clk      (clk),
+        .start    (div_start_r),
+        .dividend (div_dd_r),
+        .divisor  (div_dv_r),
+        .quot     (div_q),
+        .rem      (div_r),
+        .done     (div_done)
+    );
 
     always @(posedge clk) begin
         if (reset) begin
@@ -360,12 +442,17 @@ module t425_core #(
             trace_valid <= 1'b0;
             wr_valid    <= 1'b0;
             ram_wr      <= 1'b0;
+            wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
             err_flag    <= 1'b0;
+            halterr     <= 1'b0;
+            div_start_r <= 1'b0;
         end else begin
             trace_valid <= 1'b0;
             wr_valid    <= 1'b0;
             ram_wr      <= 1'b0;
+            wr_be_r     <= 4'hF;    // word write unless a byte path overrides
+            div_start_r <= 1'b0;
 
             case (state)
                 // ------------------------------------------------------
@@ -630,6 +717,68 @@ module t425_core #(
                                     exe_op  <= op_now;
                                     rd_addr <= wptr;    // return address slot
                                     state   <= S_READ;
+                                end else if (op_now == SEC_LB) begin
+                                    // A := zero-extended byte at [A]
+                                    if (!ram_ok(areg)) begin
+                                        state <= S_ERROR;
+                                    end else begin
+                                        exe_fn  <= 4'hF;
+                                        exe_op  <= op_now;
+                                        rd_addr <= areg;
+                                        state   <= S_READ;
+                                    end
+                                end else if (op_now == SEC_SB) begin
+                                    // [A] (byte lane A[1:0]) := B; A := C
+                                    if (!ram_ok(areg)) begin
+                                        state <= S_ERROR;
+                                    end else begin
+                                        ram_wr    <= 1'b1;  wr_valid <= 1'b1;
+                                        ram_waddr <= areg & 32'hFFFFFFFC;
+                                        wr_addr   <= areg & 32'hFFFFFFFC;
+                                        ram_wdata <= breg << (8 * areg[1:0]);
+                                        wr_data   <= breg << (8 * areg[1:0]);
+                                        wr_be_r   <= 4'h1 << areg[1:0];
+                                        areg      <= creg;   // sb: A := C
+                                        oreg      <= 32'h0;
+                                        insn_first<= 1'b1;
+                                        trace_valid <= 1'b1;
+                                        trace_pc  <= insn_first ? pc_now : insn_pc;
+                                        trace_fn  <= 4'hF; trace_op <= op_now;
+                                        trace_a   <= creg; trace_b <= breg; trace_c <= creg;
+                                        trace_wptr<= wptr;
+                                        ibyte <= ibyte + 2'd1;
+                                        if (ibyte == 2'd3) begin
+                                            fetch_addr  <= ibase + 32'd4;
+                                            fetch_ibyte <= 2'd0;
+                                            state       <= S_FETCH;
+                                        end
+                                    end
+                                end else if ((op_now == SEC_DIVX) ||
+                                             (op_now == SEC_REMX) ||
+                                             (op_now == SEC_LDIVX)) begin
+                                    // div/rem: magnitudes with sign fixup after
+                                    // ldiv: unsigned (C:B) / A
+                                    exe_fn   <= 4'hF;
+                                    exe_op   <= op_now;
+                                    div_dd_r <= (op_now == SEC_LDIVX) ?
+                                                {creg, breg} : {32'h0, div_mag};
+                                    div_dv_r <= (op_now == SEC_LDIVX) ? areg : div_dv_mag;
+                                    div_sign_b <= (op_now != SEC_LDIVX) && breg[31];
+                                    div_sign_q <= (op_now == SEC_DIVX) &&
+                                                  (breg[31] != areg[31]);
+                                    div_err_r    <= (op_now == SEC_LDIVX) ?
+                                                    (creg >= areg) : div_err_wire;
+                                    div_start_r  <= 1'b1;
+                                    state        <= S_DIV;
+                                end else if (op_now == SEC_MOVE) begin
+                                    // copy A bytes from C (src) to B (dst),
+                                    // one per cycle (t414b.occ arg order)
+                                    mv_src <= creg;
+                                    mv_dst <= breg;
+                                    mv_len <= areg;
+                                    exe_fn <= 4'hF;
+                                    exe_op <= op_now;
+                                    state  <= S_MOVE;
                                 end else begin
                                     areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                     if (sec_err) err_flag <= 1'b1;
@@ -669,7 +818,19 @@ module t425_core #(
                     trace_op  <= exe_op;
                     trace_wptr<= wptr;
                     ibyte <= ibyte + 2'd1;
-                    if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
+                    if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
+                        // lb: A := zero-extended byte at [A]; B/C unchanged
+                        areg <= (ram_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        trace_a <= (ram_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        trace_b <= breg; trace_c <= creg;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= S_FETCH;
+                        end else begin
+                            state <= S_DECODE;
+                        end
+                    end else if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
                         // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
                         wptr        <= wptr + 32'd16;
                         fetch_addr  <= ram_rdata & 32'hFFFFFFFC;
@@ -692,6 +853,91 @@ module t425_core #(
                         end else begin
                             state <= S_DECODE;
                         end
+                    end
+                end
+
+                // ------------------------------------------------------
+                // div/rem/ldiv: divider done; commit per the latched op
+                //   div: A := signed(B/A), B := C; error -> A unchanged
+                //   rem: A := signed(B rem A) (dividend sign), B := C
+                //   ldiv: A := quotient, B := remainder; error -> unchanged
+                S_DIV: begin
+                    if (div_done) begin
+                        if (div_err_r) err_flag <= 1'b1;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid <= 1'b1;
+                        trace_pc  <= insn_pc;
+                        trace_fn  <= 4'hF;
+                        trace_op  <= exe_op;
+                        trace_wptr<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (exe_op == SEC_LDIVX) begin
+                            if (!div_err_r) begin
+                                areg <= div_q[31:0];
+                                breg <= div_r;
+                            end
+                            trace_a <= div_err_r ? areg : div_q[31:0];
+                            trace_b <= div_err_r ? breg : div_r;
+                            trace_c <= creg;
+                        end else begin
+                            if (!div_err_r) begin
+                                areg <= (exe_op == SEC_DIVX) ?
+                                        (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
+                                        (div_sign_b ? -div_r : div_r);
+                            end
+                            breg <= creg;   // B := C regardless of the error rule
+                            trace_a <= div_err_r ? areg :
+                                       ((exe_op == SEC_DIVX) ?
+                                        (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
+                                        (div_sign_b ? -div_r : div_r));
+                            trace_b <= creg;
+                            trace_c <= creg;
+                        end
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= S_FETCH;
+                        end else begin
+                            state <= S_DECODE;
+                        end
+                    end
+                end
+
+                // ------------------------------------------------------
+                // move: one byte per cycle from mv_src to mv_dst until
+                // mv_len reaches zero; A/B/C unchanged (params by value)
+                S_MOVE: begin
+                    if (mv_len == 32'h0) begin
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid <= 1'b1;
+                        trace_pc  <= insn_pc;
+                        trace_fn  <= 4'hF;
+                        trace_op  <= exe_op;
+                        trace_a   <= areg; trace_b <= breg; trace_c <= creg;
+                        trace_wptr<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= S_FETCH;
+                        end else begin
+                            state <= S_DECODE;
+                        end
+                    end else begin
+                        // ram_rdata holds mem[mv_src & ~3] (see raddr mux);
+                        // extract the source lane, write it to the dst lane
+                        ram_wr    <= 1'b1;
+                        wr_valid  <= 1'b1;
+                        ram_waddr <= mv_dst & 32'hFFFFFFFC;
+                        wr_addr   <= mv_dst & 32'hFFFFFFFC;
+                        ram_wdata <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        wr_data   <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        wr_be_r   <= 4'h1 << mv_dst[1:0];
+                        mv_src    <= mv_src + 32'd1;
+                        mv_dst    <= mv_dst + 32'd1;
+                        mv_len    <= mv_len - 32'd1;
                     end
                 end
 

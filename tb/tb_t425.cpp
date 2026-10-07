@@ -102,12 +102,30 @@ int main(int argc, char **argv) {
         if (tfst) tfst->dump(records + 1);
 #endif
         if (m->wr_valid) {
-            uint32_t a = m->wr_addr, nv = m->wr_data;
-            uint32_t ov = 0;
-            auto it = mirror.find(a);
-            if (it != mirror.end()) ov = it->second;
-            mirror[a] = nv;
-            wr_addr_q.push_back(a); wr_old_q.push_back(ov); wr_new_q.push_back(nv);
+            uint32_t be = m->wr_be;
+            if (be == 0xF) {
+                uint32_t a = m->wr_addr, nv = m->wr_data;
+                uint32_t ov = 0;
+                auto it = mirror.find(a);
+                if (it != mirror.end()) ov = it->second;
+                mirror[a] = nv;
+                wr_addr_q.push_back(a); wr_old_q.push_back(ov); wr_new_q.push_back(nv);
+            } else {
+                // byte-lane write: record at byte granularity (one record)
+                uint32_t base = m->wr_addr & ~3u;
+                int lane = __builtin_ctz(be);
+                uint32_t byte_addr = base + (uint32_t)lane;
+                uint32_t shift = (uint32_t)(8 * lane);
+                uint32_t oldw = 0, a = base;
+                auto it = mirror.find(base);
+                if (it != mirror.end()) oldw = it->second;
+                uint32_t oldb = (oldw >> shift) & 0xFF;
+                uint32_t newb = (m->wr_data >> shift) & 0xFF;
+                uint32_t neww = (oldw & ~(0xFFu << shift)) | (newb << shift);
+                mirror[base] = neww;
+                wr_addr_q.push_back(byte_addr); wr_old_q.push_back(oldb); wr_new_q.push_back(newb);
+                (void)a;
+            }
         }
         if (m->trace_valid && tr) {
             std::string writes = "[";

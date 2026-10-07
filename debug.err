@@ -1,0 +1,24 @@
+WR n=0 addr=80000fe8 data=04030201 be=f
+WR n=0 addr=80000fec data=08070605 be=f
+WR n=0 addr=80000ff0 data=04030201 be=1
+   -> byte n=-1 addr=80000ff0 old=00 new=01
+WR n=0 addr=80000ff0 data=03020100 be=2
+   -> byte n=-1 addr=80000ff1 old=00 new=01
+WR n=0 addr=80000ff0 data=02010000 be=4
+   -> byte n=-1 addr=80000ff2 old=00 new=01
+WR n=0 addr=80000ff0 data=01000000 be=8
+   -> byte n=-1 addr=80000ff3 old=00 new=01
+WR n=0 addr=80000ff4 data=08070605 be=1
+   -> byte n=-1 addr=80000ff4 old=00 new=05
+WR n=0 addr=80000ff4 data=07060500 be=2
+   -> byte n=-1 addr=80000ff5 old=00 new=05
+WR n=0 addr=80000ff4 data=06050000 be=4
+   -> byte n=-1 addr=80000ff6 old=00 new=05
+WR n=0 addr=80000ff4 data=05000000 be=8
+   -> byte n=-1 addr=80000ff7 old=00 new=05
+WR n=0 addr=80000ff8 data=00000001 be=f
+WR n=0 addr=80000fdc data=000000f7 be=1
+   -> byte n=-1 addr=80000fdc old=00 new=f7
+WR n=0 addr=80000ffc data=00000008 be=f
+WR n=0 addr=80000fe0 data=00000000 be=f
+WR n=0 addr=80000fe4 data=a0000000 be=f

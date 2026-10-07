@@ -32,12 +32,14 @@ module t425_top #(
     output wire        wr_valid,
     output wire [31:0] wr_addr,
     output wire [31:0] wr_data,
+    output wire [3:0]  wr_be,          // 4'hF = word; else one byte lane
 
     output wire        error
 );
 
     wire [31:0] ram_raddr, ram_rdata, ram_waddr, ram_wdata;
     wire        ram_wr;
+    wire [3:0]  ram_wbe;
 
     t425_core #(
         .ENTRY_IPTR (ENTRY_IPTR),
@@ -49,6 +51,7 @@ module t425_top #(
         .ram_rdata  (ram_rdata),
         .ram_wr     (ram_wr),
         .ram_waddr  (ram_waddr),
+        .ram_wbe    (ram_wbe),
         .ram_wdata  (ram_wdata),
         .trace_valid(trace_valid),
         .trace_pc   (trace_pc),
@@ -61,6 +64,7 @@ module t425_top #(
         .wr_valid   (wr_valid),
         .wr_addr    (wr_addr),
         .wr_data    (wr_data),
+        .wr_be      (wr_be),
         .error      (error)
     );
 
@@ -73,6 +77,7 @@ module t425_top #(
         .rdata     (ram_rdata),
         .wr_en     (ram_wr),
         .waddr     (ram_waddr),
+        .wbe       (ram_wbe),
         .wdata     (ram_wdata)
     );
 

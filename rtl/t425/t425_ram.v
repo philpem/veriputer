@@ -21,6 +21,7 @@ module t425_ram (
     input  wire [31:0] waddr,
     /* verilator lint_on UNUSEDSIGNAL */
     input  wire        wr_en,
+    input  wire [3:0]  wbe,               // byte write enables (4'hF = word)
     input  wire [31:0] wdata
 );
 
@@ -32,10 +33,14 @@ module t425_ram (
     end
 
     always @(posedge clk) begin
-        if (load_en)
+        if (load_en) begin
             mem[load_widx] <= load_data;
-        else if (wr_en)
-            mem[waddr[11:2]] <= wdata;
+        end else if (wr_en) begin
+            if (wbe[0]) mem[waddr[11:2]][7:0]   <= wdata[7:0];
+            if (wbe[1]) mem[waddr[11:2]][15:8]  <= wdata[15:8];
+            if (wbe[2]) mem[waddr[11:2]][23:16] <= wdata[23:16];
+            if (wbe[3]) mem[waddr[11:2]][31:24] <= wdata[31:24];
+        end
     end
 
     assign rdata = mem[raddr[11:2]];
