@@ -13,6 +13,7 @@ committed or redistributed. Run `scripts/fetch_docs.sh` to populate it.
 | `t425.pdf`, `t805.pdf` | transputer.net/ibooks/dsheets/ | Chip datasheets |
 | `c011.pdf`, `c012.pdf` | transputer.net/ibooks/dsheets/ | Link adapter datasheets (for the standalone link-adapter clone) |
 | `tn29.pdf` | transputer.net/tn/29/ | Dual-In-Line Transputer Modules (TRAMs): Inmos Technical Note 29, 720TCH-029-00 |
+| `tn51.pdf` | transputer.net/tn/51/ | Simpler real-time programming with the transputer (timer rates: hi 1 us, lo 64 us) |
 | `tn61.pdf` | transputer.net/tn/61/ | Debugging/breakpointing support |
 | `ucode.zip` (+ individual `.rom`) | transputer.net/iset/ucode/ | Microcode ROM dumps — **reference/cross-check only, never used in RTL** (Inmos IP) |
 

@@ -265,6 +265,23 @@ decoder must handle it (or supply the routine).
 oracle already builds), **5** (EBAZ4205), **6** (S3A/Cyclone II, FPU,
 multi-core, C011/C012 clone).
 
+**Timer real-time rates (TN51, post-3c):** Phase 3c's clock is a
+VIRTUAL instruction-counted tick (1 per committed instruction + per idle
+iteration, both priorities in lockstep) — instruction-accurate, not
+real-time; no cross-priority timer comparison exists in occam, so the
+trace semantics are unaffected. Per Inmos TN51 (now in the corpus,
+docs/external/tn51.pdf): the HIGH-priority timer increments every 1 us,
+the LOW-priority timer every 64 us (15,625 ticks/s); 32-bit wrap 1.2 h /
+76 h on 32-bit devices. **Phase 6 real-time mode (locked design):** a
+single 38-bit free-running 1-us counter — the core-visible hi-pri timer
+is the bottom 32 bits (wraps 1.2 h), the lo-pri timer the top 32 bits
+(bits 37:6, wraps 76 h; increments when the bottom 6 bits roll over).
+One incrementer + 6 flops gives both rates; sttimer's dual write
+(ClockReg[0]:=A, ClockReg[1]:=A) stays consistent because bits 31:6 are
+shared (write {A[31:26], A}). Selected by parameter (tick policy:
+virtual-for-trace vs cycles-per-us for real time); golden gets the same
+parameterised policy so traces stay equivalent.
+
 **Arithmetic hardware note (post-3b):** mul/prod/lmul moved from a
 combinational 32x32 multiplier to an iterative shift-add unit
 `rtl/t425/t425_mul.v` (~34 cycles, request/done, StMul state) — one

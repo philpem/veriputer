@@ -26,6 +26,7 @@ fetch https://transputer.net/ibooks/dsheets/c012.pdf      c012.pdf
 
 # Technical notes (TRAM spec, debugging)
 fetch https://transputer.net/tn/29/tn29.pdf               tn29.pdf
+fetch https://transputer.net/tn/51/tn51.pdf               tn51.pdf
 fetch https://transputer.net/tn/61/tn61.pdf               tn61.pdf
 
 # Microcode ROM dumps (reference only - never used in RTL)
