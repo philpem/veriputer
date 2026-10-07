@@ -147,41 +147,54 @@ low-nibble sign-extension; corrected rule proven against devzendo vectors.
 
 ## 9. Session handoff (current state)
 
-**Phases 0, 1, 2a, 2b: COMPLETE.** Every T425 integer op is implemented in
+**Phases 0-2b: COMPLETE.** Every T425 integer op is implemented in
 golden+RTL and trace-equivalent (26 tests + lint + synth green). RTL follows
 the LowRISC style guide's Verilog-2001 subset (docs/maintenance.md).
-Phase 2 op-coverage audit: the only remaining ops are the scheduler set
-(startp/endp/runp/stopp/ldpri/stoperr/lend/testpranal/saveh/savel/sth*/stlb/
-sttimer), channels (in/out/.../alt), timers, FPU entry, and misc
-(wsubdb/move2d*/crc*/bit*) - all planned for Phases 3-6.
 
-**Phase 3a IN PROGRESS - golden-model scheduler.** The full extracted spec
-is `docs/design/phase3-scheduler.md` (agent-extracted from t414b.occ; quote
-the .occ when in doubt). Remaining 3a work, in order:
+**Phase 3a: COMPLETE** (commit 9c223ce). Golden-model scheduler, 32 tests +
+synth-check green. What landed:
 
-1. `tools/golden.py`: add scheduler state (WdescReg, Priority, FptrReg[2],
-   BptrReg[2], StatusReg, SliceCount; NotProcess.p sentinels; SaveBase
-   0x8000002C slots 0-6). Grep t414b.occ for the exact status-bit VALs
-   (GotoSNPBit/ErrorFlag/HaltOnErrorBit/MoveBit/TimeInsBit/TimeDelBit).
-2. Helpers as methods: UpdateWdescReg, Enqueue, Dequeue, ActivateProcess,
-   Run, SaveRegisters, RestoreRegisters, StartNextProcess, TimeSlice.
-   Init: queues = NotProcess.p; boot Wdesc = ENTRY_WPTR | 1 (low priority,
-   matching the t4 emulator loader convention `WPtr | LoPriority`).
-3. `step()` preamble: if StatusReg & GotoSNPBit -> StartNextProcess() with
-   NO trace record (scheduler switches are invisible; see AGENTS.md trace
-   contract). Idle (Wptr == NotProcess.p) -> halt, documented.
-4. New ops: startp, endp, runp, stopp, ldpri, stoperr, lend. Read the exact
-   .occ code for each (o.lend ~line 1246-1260; o.stoperr). `j` gains
-   TimeSlice(). call/ret/gajw route Wptr through UpdateWdescReg.
-5. Corpus `tests/sched/*.asm` (startp-preempt/resume, stopp round-robin,
-   endp loop, runp, ldpri) + `tests/test_scheduler_golden.py` (golden-only).
-6. `tests/test_sim_t425.py`: SKIP any `sched_*` corpus until Phase 3b
-   (RTL would StError on scheduler ops).
+- `tools/golden.py`: scheduler state (WdescReg/Priority/FptrReg[2]/
+  BptrReg[2]/StatusReg/SliceCount; boot Wdesc = wptr|1 LOW priority, per
+  the t4 emulator loader). Helpers: _update_wdesc, _enqueue (back),
+  _dequeue (front), _activate, _save/_restore_registers (SaveBase
+  0x8000002C slots 0-6; Ereg save/raise deferred to Phase 4 MoveBit), _run
+  (3-case), _timeslice (SliceCount<2 skip - faithful, never fires),
+  _start_next_process (exact both-priority structure). Status bits:
+  GotoSNPBit=2, IOBit=4, MoveBit=8, TimeDelBit=0x10, TimeInsBit=0x20,
+  DistAndInsBit=0x40, HaltOnErrorBit=0x80, ErrorFlag=0x80000000.
+- Ops: startp (starts at CURRENT priority), endp, runp, stopp, ldpri,
+  stoperr, lend (record at Breg, stride Areg). j/lend call TimeSlice.
+  call/ret/ajw/gajw ALL route Wptr through _update_wdesc - the .occ never
+  mutates Wptr directly (this was a real bug: ajw used to leave WdescReg
+  stale so SaveRegisters captured the pre-ajw descriptor).
+- step() preamble: GotoSNPBit -> StartNextProcess with NO trace record;
+  idle (Wptr==NotProcess.p) -> halted. Switch writes land in the NEXT
+  instruction's record (matches RTL wr-pulse accumulation).
+- tpasm: label-label diffs + label+const operands.
+- Corpus tests/sched/{startp,stopp,endp,runp,ldpri}.asm +
+  test_scheduler_golden.py (golden-only); test_sim_t425.py skips sched_*
+  until 3b. GOTCHA: startp's jump offset is relative to the instruction
+  AFTER startp - put the label (go0:) right after it, not at the resume
+  point.
 
-**Then Phase 3b** (RTL scheduler + trace-diff), **3c** (timers; ALT needs
-channels), **4** (links/DMA/boot-from-link: decode the .btl loader - first
-byte 0xF0 = 240-byte bootstrap at MemStart, rest via SP protocol), **5**
-(EBAZ4205), **6** (S3A/Cyclone II, FPU, multi-core, C011/C012 clone).
+**Phase 3b NEXT - RTL scheduler** (t425_core.v), diffed against golden.
+Spec: docs/design/phase3-scheduler.md. Hints:
+- New state: WdescReg/Priority/FptrReg[2]/BptrReg[2]/StatusReg (+ SaveBase
+  region - the RAM is already loadable, just reserve 0x8000002C..47).
+- StartNextProcess on GotoSNP before fetch (no trace record).
+- New SEC_* ops (check tools/tp_isa.py SECONDARY for values:
+  startp/endp/runp/stopp/ldpri/stoperr/lend), Wptr routing through the
+  descriptor for call/ret/ajw/gajw (gajw/gcall already use next_now - the
+  KNOWN RTL GOTCHAS in the earlier handoff still apply).
+- Multi-cycle ops (Run preemption, queue walks) can be single-cycle in RTL
+  IF the commit trace still matches golden record-for-record - prefer
+  single-cycle commit with a write-channel burst.
+
+**Then 3c** (timers; ALT needs channels), **4** (links/DMA/boot-from-link:
+decode the .btl loader - first byte 0xF0 = 240-byte bootstrap at MemStart,
+rest via SP protocol; compute.btl oracle already builds), **5** (EBAZ4205),
+**6** (S3A/Cyclone II, FPU, multi-core, C011/C012 clone).
 
 Working rules: `AGENTS.md` (gates, handoff, agent usage). Hindsight page:
 kp-8c1e56408afa4a4285cc91f86208c3c2.
