@@ -94,7 +94,7 @@ module t425_core #(
     // ------------------------------------------------------------------
     // states
     // FSM states (LowRISC enum-value naming; the register is a plain reg)
-    localparam [5:0] StFetch   = 6'd0,   // capture instruction word
+    localparam [6:0] StFetch   = 6'd0,   // capture instruction word
                      StDecode  = 6'd1,   // consume one byte: prefix or exec
                      StWrite   = 6'd2,   // stl/stnl/sb write cycle
                      StCallw   = 6'd3,   // call: 4 write cycles
@@ -159,7 +159,17 @@ module t425_core #(
                      StEnbt3   = 6'd55,  // enbt: write TLink := TimeSet
                      StEnbt4   = 6'd56,  // enbt: write Time.s := B
                      StEnbt5   = 6'd57,  // enbt: read Time.s
-                     StEnbt6   = 6'd58;  // enbt: write Time.s := B
+                     StEnbt6   = 6'd58,  // enbt: write Time.s := B
+                     // channels (Phase 4a): t414b.occ Input/Output
+                     StChanW   = 7'd59,  // channel word in hand: park or go
+                     StIo2     = 7'd60,  // second arrival: peer Pointer.s read
+                     StPark    = 7'd61,  // SaveRegsPendingSoftIO (3 writes)
+                     StChCopy  = 7'd62,  // rendezvous block move
+                     StChRun   = 7'd63,  // Run(peer) dispatch + commit
+                     StEnbc2   = 7'd64,  // enbc: word in hand
+                     StDisc2   = 7'd65,  // disc: word in hand
+                     StDisc3   = 7'd66,  // disc: IsThisSelectedProcess
+                     StRst2    = 7'd67;  // resetch: clear + old word to A
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -228,6 +238,12 @@ module t425_core #(
     // move (0x4A): copy A bytes from B to C, one byte per cycle
     reg [31:0] mv_src, mv_dst, mv_len;
 
+    // channels (Phase 4a): rendezvous state shared across the FSM chain
+    reg [31:0] ch_desc;                 // parked peer's Wdesc
+    reg        ch_isout;                // 1 = out-path semantics
+    reg        ch_run_after;            // park, then Run(peer)
+    reg [1:0]  ch_cnt;                  // StPark write-cycle index
+
     // divider (div/rem/ldiv): t425_div instance, inputs latched at decode
     reg        div_start_r;
     reg        div_sign_b, div_sign_q;  // result sign fixups for div/rem
@@ -246,7 +262,7 @@ module t425_core #(
     wire [63:0] mul_product;
     wire        mul_done;
 
-    reg [5:0]  state;
+    reg [6:0]  state;
 
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
@@ -345,7 +361,12 @@ module t425_core #(
                       SEC_ALTWT   = 32'h44, SEC_ALTEND = 32'h45,
                       SEC_ENBS    = 32'h49, SEC_DISS   = 32'h30,
                       SEC_TALT    = 32'h4E, SEC_TALTWT = 32'h51,
-                      SEC_ENBT    = 32'h47, SEC_DIST   = 32'h2E;
+                      SEC_ENBT    = 32'h47, SEC_DIST   = 32'h2E,
+                      // channels (Phase 4a; t414b.occ 92-145)
+                      SEC_IN      = 32'h07, SEC_OUT    = 32'h0B,
+                      SEC_OUTWORD = 32'h0F, SEC_OUTBYTE= 32'h0E,
+                      SEC_RESETCH = 32'h12, SEC_ENBC   = 32'h48,
+                      SEC_DISC    = 32'h2F;
 
     reg        sec_known;
     reg        sec_err;
@@ -562,6 +583,20 @@ module t425_core #(
                 if (breg == 32'h0) sec_a = 32'h0;
                 sec_known = 1'b1;
             end
+            SEC_ENBC: begin
+                sec_b = creg;              // B := C (epilogue, all paths)
+                sec_known = 1'b1;
+            end
+            SEC_DISC: begin
+                // disc: B == 0 -> A := FALSE (B/C unchanged); other paths FSM
+                if (breg == 32'h0) sec_a = 32'h0;
+                sec_known = 1'b1;
+            end
+            SEC_IN:     sec_known = 1'b1;  // routed: StChanW..StChRun
+            SEC_OUT:    sec_known = 1'b1;  // routed: StChanW..StChRun
+            SEC_OUTWORD: sec_known = 1'b1; // routed: W[0] write + StChanW
+            SEC_OUTBYTE: sec_known = 1'b1; // routed: W[0] write + StChanW
+            SEC_RESETCH: sec_known = 1'b1; // routed: StRst2
             default: sec_known = 1'b0;
         endcase
     end
@@ -621,9 +656,12 @@ module t425_core #(
                        (state == StAltend2) || (state == StDiss2) ||
                        (state == StDist2)  || (state == StDist3) ||
                        (state == StDist4)  || (state == StEnbt2) ||
-                       (state == StEnbt5);
+                       (state == StEnbt5)  || (state == StChanW) ||
+                       (state == StIo2)    || (state == StEnbc2) ||
+                       (state == StDisc2)  || (state == StDisc3) ||
+                       (state == StRst2);
     assign ram_raddr_o = use_rd_addr    ? rd_addr  :
-                         (state == StMove) ? mv_src  : fetch_addr;
+                         (state == StMove || state == StChCopy) ? mv_src  : fetch_addr;
     assign error_o     = (state == StError);
     assign halted_o    = (state == StHalt);
 
@@ -1414,6 +1452,79 @@ module t425_core #(
                                             rd_addr <= wptr - 32'd16;
                                             state   <= StDist2;
                                         end
+                                    end else if ((op_now == SEC_IN) ||
+                                                 (op_now == SEC_OUT)) begin
+                                        // in/out: read the channel word; the
+                                        // FSM parks or completes the rendezvous
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
+                                            !ram_ok(breg)) begin
+                                            state <= StError;   // hard: Phase 4b
+                                        end else begin
+                                            ch_isout <= (op_now == SEC_OUT);
+                                            rd_addr  <= breg;
+                                            state    <= StChanW;
+                                        end
+                                    end else if ((op_now == SEC_OUTWORD) ||
+                                                 (op_now == SEC_OUTBYTE)) begin
+                                        // outword/outbyte: park the datum at
+                                        // W[0], count := 4/1, buffer := Wptr
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
+                                            !ram_ok(breg) || !ram_ok(wptr)) begin
+                                            state <= StError;   // hard: Phase 4b
+                                        end else begin
+                                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                            ram_waddr_o <= wptr;
+                                            wr_addr_o   <= wptr;
+                                            ram_wdata_o <= areg;
+                                            wr_data_o   <= areg;
+                                            areg    <= (op_now == SEC_OUTWORD) ?
+                                                        32'd4 : 32'd1;
+                                            creg    <= wptr;
+                                            ch_isout<= 1'b1;
+                                            rd_addr <= breg;
+                                            state   <= StChanW;
+                                        end
+                                    end else if (op_now == SEC_RESETCH) begin
+                                        // resetch: clear the channel word
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        if ((((areg[30:0]) >> 2) < 3'd8) ||
+                                            !ram_ok(areg)) begin
+                                            state <= StError;   // hard: Phase 4b
+                                        end else begin
+                                            rd_addr <= areg;
+                                            state   <= StRst2;
+                                        end
+                                    end else if ((op_now == SEC_ENBC) &&
+                                                 (areg != 32'h0)) begin
+                                        // enbc with the guard enabled
+                                        // (A == 0 falls to the generic path)
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        if ((((breg[30:0]) >> 2) < 3'd8) ||
+                                            !ram_ok(breg)) begin
+                                            state <= StError;   // hard: Phase 4b
+                                        end else begin
+                                            rd_addr <= breg;
+                                            state   <= StEnbc2;
+                                        end
+                                    end else if ((op_now == SEC_DISC) &&
+                                                 (breg != 32'h0)) begin
+                                        // disc with the guard enabled
+                                        // (B == 0 falls to the generic path)
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        if ((((creg[30:0]) >> 2) < 3'd8) ||
+                                            !ram_ok(creg) || !ram_ok(wptr)) begin
+                                            state <= StError;   // hard: Phase 4b
+                                        end else begin
+                                            rd_addr <= creg;
+                                            state   <= StDisc2;
+                                        end
                                     end else begin
                                         areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                         if (sec_err) status_reg[31] <= 1'b1;
@@ -1718,6 +1829,352 @@ module t425_core #(
                         mv_src    <= mv_src + 32'd1;
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
+                    end
+                end
+
+                // ------------------------------------------------------
+                // channels (Phase 4a): t414b.occ Input/Output. The channel
+                // word arrived in StChanW; a rendezvous copy reuses the
+                // move byte-loop registers; Run(peer) dispatch mirrors
+                // StFireH/StFireQ with the peer's descriptor.
+                StChanW: begin
+                    if (ram_rdata_i == NOT_PROCESS) begin
+                        ch_cnt <= 2'd0;
+                        state  <= StPark;       // SaveRegsPendingSoftIO
+                    end else begin
+                        ch_desc <= ram_rdata_i;
+                        rd_addr <= (ram_rdata_i & 32'hFFFFFFFE) - 32'd12;
+                        state   <= StIo2;       // peer Pointer.s next
+                    end
+                end
+
+                StIo2: begin
+                    if (ch_isout) begin
+                        if (ram_rdata_i == ENABLING_P) begin
+                            // ALT-enabling inputter: mark Ready, park self
+                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                            ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
+                            wr_addr_o   <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
+                            ram_wdata_o <= READY_P;
+                            wr_data_o   <= READY_P;
+                            ch_run_after<= 1'b0;
+                            ch_cnt      <= 2'd0;
+                            state       <= StPark;
+                        end else if (ram_rdata_i == WAITING_P) begin
+                            // descheduled ALT: mark Ready, park self, wake
+                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                            ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
+                            wr_addr_o   <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
+                            ram_wdata_o <= READY_P;
+                            wr_data_o   <= READY_P;
+                            ch_run_after<= 1'b1;
+                            ch_cnt      <= 2'd0;
+                            state       <= StPark;
+                        end else if (ram_rdata_i == READY_P) begin
+                            // guard already claimed: park self only
+                            ch_run_after<= 1'b0;
+                            ch_cnt      <= 2'd0;
+                            state       <= StPark;
+                        end else begin
+                            // plain inputter parked: clear word, copy
+                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                            ram_waddr_o <= breg;
+                            wr_addr_o   <= breg;
+                            ram_wdata_o <= NOT_PROCESS;
+                            wr_data_o   <= NOT_PROCESS;
+                            mv_dst      <= ram_rdata_i;      // dest = waiter ptr
+                            mv_src      <= creg;
+                            mv_len      <= areg;
+                            breg        <= ram_rdata_i;      // B := dest
+                            state       <= (areg == 32'h0) ? StChRun : StChCopy;
+                        end
+                    end else begin
+                        // input second arrival: clear word, copy to A-reg buf
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= breg;
+                        wr_addr_o   <= breg;
+                        ram_wdata_o <= NOT_PROCESS;
+                        wr_data_o   <= NOT_PROCESS;
+                        mv_src      <= ram_rdata_i;          // src = peer ptr
+                        mv_dst      <= creg;
+                        mv_len      <= areg;
+                        breg        <= creg;                 // B := old C
+                        creg        <= ram_rdata_i;          // C := source
+                        state       <= (areg == 32'h0) ? StChRun : StChCopy;
+                    end
+                end
+
+                StPark: begin
+                    // SaveRegsPendingSoftIO: channel word, Iptr.s, Pointer.s
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    case (ch_cnt)
+                        2'd0: begin
+                            ram_waddr_o <= breg;
+                            wr_addr_o   <= breg;
+                            ram_wdata_o <= wdesc;
+                            wr_data_o   <= wdesc;
+                        end
+                        2'd1: begin
+                            ram_waddr_o <= wptr - 32'd4;
+                            wr_addr_o   <= wptr - 32'd4;
+                            ram_wdata_o <= exe_next;
+                            wr_data_o   <= exe_next;
+                        end
+                        default: begin
+                            ram_waddr_o <= wptr - 32'd12;
+                            wr_addr_o   <= wptr - 32'd12;
+                            ram_wdata_o <= creg;
+                            wr_data_o   <= creg;
+                        end
+                    endcase
+                    if (ch_cnt == 2'd2) begin
+                        status_reg[1] <= 1'b1;           // GotoSNP
+                        if (ch_run_after) begin
+                            state <= StChRun;
+                        end else begin
+                            oreg <= 32'h0;
+                            insn_first <= 1'b1;
+                            trace_valid_o <= 1'b1;
+                            trace_pc_o  <= insn_pc;
+                            trace_fn_o  <= 4'hF;
+                            trace_op_o  <= exe_op;
+                            trace_a_o   <= areg; trace_b_o <= breg;
+                            trace_c_o   <= creg; trace_wptr_o <= wptr;
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr  <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state       <= StFetch;
+                            end else begin
+                                state <= StDecode;
+                            end
+                        end
+                    end else begin
+                        ch_cnt <= ch_cnt + 2'd1;
+                    end
+                end
+
+                StChCopy: begin
+                    if (mv_len == 32'h0) begin
+                        state <= StChRun;                // copy done: Run(peer)
+                    end else begin
+                        // ram_rdata_i holds mem[mv_src & ~3] (see raddr mux)
+                        ram_wr_o    <= 1'b1;
+                        wr_valid_o  <= 1'b1;
+                        ram_waddr_o <= mv_dst & 32'hFFFFFFFC;
+                        wr_addr_o   <= mv_dst & 32'hFFFFFFFC;
+                        ram_wdata_o <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        wr_data_o   <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        wr_be_r   <= 4'h1 << mv_dst[1:0];
+                        mv_src    <= mv_src + 32'd1;
+                        mv_dst    <= mv_dst + 32'd1;
+                        mv_len    <= mv_len - 32'd1;
+                    end
+                end
+
+                StChRun: begin
+                    if ((wdesc[0] == 1'b0) ||
+                        ((ch_desc[0] == 1'b1) && (wptr != NOT_PROCESS))) begin
+                        // machine high, or machine low + low-pri peer while
+                        // running: enqueue at the peer's level, commit here
+                        if (ch_desc[0] == 1'b0) begin
+                            if (fptr0 != NOT_PROCESS) begin
+                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                ram_waddr_o <= bptr0 - 32'd8;
+                                wr_addr_o   <= bptr0 - 32'd8;
+                                ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
+                                wr_data_o   <= ch_desc & 32'hFFFFFFFE;
+                            end
+                            fptr0 <= (fptr0 == NOT_PROCESS) ?
+                                     (ch_desc & 32'hFFFFFFFE) : fptr0;
+                            bptr0 <= ch_desc & 32'hFFFFFFFE;
+                        end else begin
+                            if (fptr1 != NOT_PROCESS) begin
+                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                ram_waddr_o <= bptr1 - 32'd8;
+                                wr_addr_o   <= bptr1 - 32'd8;
+                                ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
+                                wr_data_o   <= ch_desc & 32'hFFFFFFFE;
+                            end
+                            fptr1 <= (fptr1 == NOT_PROCESS) ?
+                                     (ch_desc & 32'hFFFFFFFE) : fptr1;
+                            bptr1 <= ch_desc & 32'hFFFFFFFE;
+                        end
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg;
+                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else if (ch_desc[0] == 1'b0) begin
+                        // machine low, high-pri peer: preempt inline
+                        save_desc    <= ch_desc;
+                        save_fire    <= 1'b0;
+                        act_from_op  <= 1'b1;
+                        save_cnt     <= 3'd0;
+                        state        <= StSaveW;
+                    end else begin
+                        // machine low, low-pri peer, machine idle: activate
+                        wdesc       <= ch_desc;
+                        rd_addr     <= (ch_desc & 32'hFFFFFFFE) - 32'd4;
+                        act_from_op <= 1'b1;
+                        state       <= StActR;
+                    end
+                end
+
+                StEnbc2: begin
+                    // word in hand: empty -> claim; own -> skip; parked
+                    // communicator -> guard ready
+                    if (ram_rdata_i == NOT_PROCESS) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= breg;
+                        wr_addr_o   <= breg;
+                        ram_wdata_o <= wdesc;
+                        wr_data_o   <= wdesc;
+                    end else if (ram_rdata_i != wdesc) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= wptr - 32'd12;    // State.s
+                        wr_addr_o   <= wptr - 32'd12;
+                        ram_wdata_o <= READY_P;
+                        wr_data_o   <= READY_P;
+                    end
+                    breg <= creg;                        // B := C
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= creg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                StDisc2: begin
+                    // word in hand: B := word, then empty/own/communicator
+                    if (ram_rdata_i == NOT_PROCESS) begin
+                        breg <= ram_rdata_i;
+                        areg <= 32'h0;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= 32'h0; trace_b_o <= ram_rdata_i;
+                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else if (ram_rdata_i == wdesc) begin
+                        // nobody came: clear the word, A := FALSE
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= creg;
+                        wr_addr_o   <= creg;
+                        ram_wdata_o <= NOT_PROCESS;
+                        wr_data_o   <= NOT_PROCESS;
+                        breg <= ram_rdata_i;
+                        areg <= 32'h0;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= 32'h0; trace_b_o <= ram_rdata_i;
+                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else begin
+                        // communicator parked: guard fired; claim selection
+                        breg    <= ram_rdata_i;
+                        rd_addr <= wptr;                 // W[0] next
+                        state   <= StDisc3;
+                    end
+                end
+
+                StDisc3: begin
+                    // IsThisSelectedProcess: W[0] == NoneSelected -> claim
+                    if (ram_rdata_i == NONE_SELECTED) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= wptr;
+                        wr_addr_o   <= wptr;
+                        ram_wdata_o <= areg;
+                        wr_data_o   <= areg;
+                        areg <= 32'h1;
+                    end else begin
+                        areg <= 32'h0;
+                    end
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= (ram_rdata_i == NONE_SELECTED) ? 32'h1 : 32'h0;
+                    trace_b_o   <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                StRst2: begin
+                    // resetch: clear the word, A := old word
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= areg;
+                    wr_addr_o   <= areg;
+                    ram_wdata_o <= NOT_PROCESS;
+                    wr_data_o   <= NOT_PROCESS;
+                    areg <= ram_rdata_i;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= ram_rdata_i; trace_b_o <= breg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
                     end
                 end
 
