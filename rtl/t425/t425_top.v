@@ -7,11 +7,11 @@
 `default_nettype none
 
 module t425_top #(
-    parameter ENTRY_IPTR = 32'h8000_0000,
     parameter ENTRY_WPTR = 32'h8000_1000
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
+    input  wire [31:0] boot_iptr_i,
 
     // memory image load (sim harness / boot aid; superseded by link boot)
     input  wire        load_en_i,
@@ -43,11 +43,11 @@ module t425_top #(
     wire [3:0]  ram_wbe;
 
     t425_core #(
-        .ENTRY_IPTR (ENTRY_IPTR),
         .ENTRY_WPTR (ENTRY_WPTR)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
+        .boot_iptr_i (boot_iptr_i),
         .ram_raddr_o(ram_raddr),
         .ram_rdata_i(ram_rdata),
         .ram_wr_o   (ram_wr),

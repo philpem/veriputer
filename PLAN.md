@@ -129,10 +129,22 @@ the in-flight-tick convention, per-priority.
 **Gate: 1:64 ratio observable in traces; timer corpus green — 38/38.**
 
 **Phase 4 — Channels & links (4a–4d):**
-- **4a Channel semantics (memory channels):** in/out/outword/outbyte,
-  resetch, enbc/disc, dist (DeleteFirstStep queue-link wake), altwt firing
-  via enbc'd guards (completes 3c's ALT half). Golden first, then RTL.
-  **Gate: channel corpus trace-equivalent (rendezvous, copy, wake order).**
+- **4a Channel semantics (memory channels):** COMPLETE (Phase 4a, this
+  tree): golden `_op_in/_op_out/_op_outword/_op_outbyte/_op_enbc/_op_disc/
+  _op_resetch` per t414b.occ 998-1085 (park via SaveRegsPendingSoftIO:
+  chan:=Wdesc, Wptr-1:=Iptr, Wptr-3:=C, GotoSNP — NO State.s write;
+  second-arrival copy + Run(peer); output ALT interlock
+  Enabling/Waiting/Ready; outword/outbyte park datum at Wptr[0]);
+  RTL states StChanW/StIo2/StPark/StChCopy/StChRun/StEnbc2/StDisc2/
+  StDisc3/StRst2 with hard-channel guard (operand <8 → StError, 4b);
+  Run dispatch reuses the runp pattern (enqueue/preempt StSaveW/idle
+  StActR); boot_iptr_i port replaces the ENTRY_IPTR param (harness
+  --entry works for both models); corpus tests/channels/ 8 files
+  (rendezvous both orders + firsts, outword/outbyte, ALT deferred copy,
+  resetch) all trace-equivalent. 62/62 green. dist timer-half was 3c;
+  channel-guard enbc/disc/altwt wake order covered by the corpus.
+  **Gate: channel corpus trace-equivalent — MET (8 files, 20 prior
+  subtests still green).**
 - **4b Hard channels + link engine + parallel link:** reserve RAM `#00..#6F`; decode hard-channel operands in `in`/`out` (operand value `(addr-MinInt)>>2 < 8`); Wdesc store + deschedule + `PerformIO{pri,count,ptr}` hand-off; `link_engine` with per-channel Count/Pointer/Data regs + RAM-master arbitration; CPU↔engine token channels (`RunRequest`/`ReadyRequest` completion, StatusEnquiry for ALT guards); `parallel_link` byte lanes (valid/data[7:0]/ack per direction); two-core sim SoC (smoke: t425_top ×2, Link1↔Link2 cross-wire).
   **Gate: two occam cores exchange over a cross-wired parallel link with zero glue logic; single-core engine loopback (out→in on one link).**
 - **4c Serial serializer (link_serial):** parallel_link ↔ bit-serial Inmos link: framing, ack tokens, backpressure, oversampled receiver, TX divisor.
@@ -300,10 +312,10 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — Phase 4a (channel semantics), then 4b/4c/4d.** Phase 3d is
-complete (two clocks + phase divider, 38/38 green). Phase 4 order: 4a channel
-semantics (memory channels first — the rendezvous/wake machinery is shared
-by every transport), 4b hard channels + link engine + parallel_link +
+**NEXT — Phase 4b (hard channels + link engine + parallel link), then
+4c/4d.** Phase 4a is COMPLETE (golden ops f4f6287, RTL states 9bdde79 +
+boot_iptr_i port, corpus tests/channels/ 8 files trace-equivalent; 62/62
+green). Phase 4 order: 4b hard channels + link engine + parallel_link +
 two-core sim SoC, 4c parallel↔serial serializer, 4d boot-from-link.
 Corpus-corrected link model (basis for 4b, verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at

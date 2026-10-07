@@ -61,6 +61,9 @@ int main(int argc, char **argv) {
     // software mirror of the on-chip RAM (old values + final image)
     std::map<uint32_t, uint32_t> mirror;
 
+    // boot PC = image load base (--entry); drive before reset release
+    m->boot_iptr_i = (uint32_t)mem_base;
+
     // ---- load image via the load port (core held in reset) ----
     std::vector<uint32_t> image;
     if (mem_load) {

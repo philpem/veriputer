@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
+ENTRY_RE = re.compile(r';\s*entry=(\S+)')
 
 
 def verilator_available():
@@ -29,6 +30,12 @@ class TestT425Golden(unittest.TestCase):
             src = f.read()
         m = STEPS_RE.search(src)
         steps = int(m.group(1)) if m else 80
+        # entry= overrides the load/entry address (channel-corpus images
+        # are too big for 0x80000000: they would clobber the reserved
+        # scheduler area incl. TPtrLoc0/1 -- the image wins per the tb
+        # loader convention, so they load at MemStart instead)
+        e = ENTRY_RE.search(src)
+        entry = e.group(1) if e else '0x80000000'
 
         bindir = os.path.join(ROOT, 'sim', 'build')
         os.makedirs(bindir, exist_ok=True)
@@ -43,6 +50,7 @@ class TestT425Golden(unittest.TestCase):
             [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
              '--top', 't425_top', '--prog', bin_path,
              '--steps', str(steps), '--golden',
+             '--entry', entry,
              '--workdir', os.path.join(ROOT, 'sim', 'build', stem)],
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0,
@@ -51,9 +59,12 @@ class TestT425Golden(unittest.TestCase):
 
     def test_corpus(self):
         # tests/asm = integer core; tests/sched = scheduler corpus (Phase 3b)
+        # tests/timer = timer corpus (Phase 3d); tests/channels = channel
+        # semantics corpus (Phase 4a)
         patterns = [os.path.join(ROOT, 'tests', 'asm', '*.asm'),
                     os.path.join(ROOT, 'tests', 'sched', '*.asm'),
-                    os.path.join(ROOT, 'tests', 'timer', '*.asm')]
+                    os.path.join(ROOT, 'tests', 'timer', '*.asm'),
+                    os.path.join(ROOT, 'tests', 'channels', '*.asm')]
         for pattern in patterns:
             for asm_path in sorted(glob.glob(pattern)):
                 with self.subTest(asm=os.path.basename(asm_path)):

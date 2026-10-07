@@ -55,12 +55,13 @@
 module t425_core #(
     // 2a sim entry: code at RAM base, workspace at RAM top growing down.
     // The real boot convention (Wptr := MinInt, pushes land in external
-    // memory) arrives with boot-from-link in Phase 4.
-    parameter ENTRY_IPTR = 32'h8000_0000,
+    // memory) arrives with boot-from-link in Phase 4. The boot PC comes
+    // in on boot_iptr_i (harness/boot-engine override).
     parameter ENTRY_WPTR = 32'h8000_1000
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
+    input  wire [31:0] boot_iptr_i,
 
     // on-chip RAM (combinational read, sync write)
     output wire [31:0] ram_raddr_o,
@@ -691,8 +692,8 @@ module t425_core #(
     always @(posedge clk_i) begin
         if (rst_i) begin
             state       <= StFetch;
-            fetch_addr  <= ENTRY_IPTR & 32'hFFFFFFFC;
-            fetch_ibyte <= ENTRY_IPTR[1:0];
+            fetch_addr  <= boot_iptr_i & 32'hFFFFFFFC;
+            fetch_ibyte <= boot_iptr_i[1:0];
             insn_first  <= 1'b1;
             areg <= 32'h0; breg <= 32'h0; creg <= 32'h0;
             oreg <= 32'h0;
