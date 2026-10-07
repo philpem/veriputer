@@ -33,7 +33,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
 | Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every quantum; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Virtual/sim mode: quantum = 1 tick per committed instruction / idle iteration (faster than 1 µs, ratio preserved). Real-time mode: 1 µs master clock divided from procClock on the FPGA. Golden gets the same parameterised tick policy so traces stay equivalent |
-| Channel/link layering | The **stable contract is the internal channel bus** (`chanbus`, hard-channel transport), not the serial engine. The core's DMA speaks chanbus; transports are pluggable: `chan_core2core` (two cores on one FPGA, zero glue logic) and `link_engine` (translator: chanbus ↔ bit-serial Inmos link). The **C011/C012 clone wraps the translator** (adds register front-end + host-bus DMA side) |
+| Link model (corpus-corrected) | Link channels are **8 ordinary rendezvous words in reserved internal RAM** (`#80000000..#8000001C` = bottom of the 4KB; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0). `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (store Wdesc, deschedule, hand `{pri, count, ptr}` to the link engine); anything else is the ordinary soft path. **Event (`#80000020`) is NOT a hard channel** — chanNum 8 rides the soft path. Data never flows through the CPU: the **link engine is a second RAM master** (per-channel Count/Pointer/Data regs, per `o.testhardchan`). Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
 
 ## 3. Reference corpus
 
@@ -68,11 +68,12 @@ Web references:
   - `mem_t425bus` (authentic external bus cycles; DRAM-capable config)
   - `mem_sdram` (Cyclone II test board SDRAM)
   - `mem_axi` (Zynq EBAZ4205)
-- `chanbus` — **internal hard-channel transport interface; the stable contract** (per-direction unidirectional stream: `data_valid`/credit, channel-id sideband). The core's channel ops / DMA engine speak this; everything else is a transport:
-  - `chan_core2core` — point-to-point wiring between two cores' DMA engines; **zero glue logic** — two transputers on one chip talk without any serial link
-  - `links/link_engine` — **translator: chanbus ↔ bit-serial Inmos link** (framing, ack tokens, 10/20 Mbit/s + faster on-chip rates). **Oversampled receiver** (4–8×): sync FFs → majority filter → per-token resync on start bits; no data PLL. TX divides procClock by programmable divisor. One translator per physical link
-  - `c011_c012_clone` — the translator + adapter register front-end + host-bus DMA side (separate deliverable, not a core dependency)
-- boot FSM (first link byte: 0=ROM, 1=link, else jump-to-address), error/analyse ports
+- `hard channels` — the 8 link channel words live in reserved RAM (`#00..#1C` of the 4KB, same rendezvous datastructure as soft channels). `in`/`out` decode the channel *operand*: `(addr-MinInt)>>2 < 8` → hard path = store Wdesc into the word, deschedule, issue `PerformIO{pri, count, ptr}` on a token channel to the engine; completion is `RunRequest`/`ReadyRequest` back on the return token channel (scheduler ALTs over all 8). No data through the CPU
+- `link_engine` — per-link DMA engine: per-channel Count/Pointer/Data regs (`o.testhardchan`), RAM master port (arbitrated with the CPU), token handshake with the CPU mirroring t414b.occ, boot-from-link receiver (first byte: 0=ROM, 1=link-peek, >1=count → MemStart; poke/peek — lives in the engine, ready 2 cycles after reset; Phase 4d). Transport is pluggable:
+  - `parallel_link` — **engine↔engine byte lanes; the stable transport contract** (per direction: `valid, data[7:0], ack`; unframed byte stream + per-byte acks — the consumer knows the count from its pending op, there are no headers; channel identity is CPU-side, one in/out word per link). Two cores on one FPGA cross-wire `Trans1.LinkN ↔ Trans2.LinkM` with zero glue logic
+  - `link_serial` — **serializer**: parallel_link ↔ Inmos bit-serial (data = start+1+8bits+stop LSB-first, ack = start+0+stop; oversampled receiver 4–8×: sync FFs → majority filter → per-token resync; TX divides procClock by programmable divisor). One per physical link (Phase 4c)
+  - `c011_c012_clone` — `link_serial` + C011 register front-end + host-bus DMA side (Phase 5; separate deliverable, not a core dependency)
+- error/analyse ports
 
 ### 4.2 Clocking
 - Single `procClock` domain. 5MHz ClockIn is accepted (TRAM mode) and multiplied via FPGA PLL; if the Cyclone II PLL can't take 5MHz directly: fabric 2×/4× doubler ahead of the PLL, or treat ClockIn as async reference and use board oscillator. **Verify Cyclone II PLL input range (datasheet) in Phase 0.**
@@ -127,18 +128,14 @@ boundary fire checks use `clk1_eff = clk1_r + (phase == 63 & pulse)` —
 the in-flight-tick convention, per-priority.
 **Gate: 1:64 ratio observable in traces; timer corpus green — 38/38.**
 
-**Phase 4 — Channels, chanbus & links (4a–4d):**
+**Phase 4 — Channels & links (4a–4d):**
 - **4a Channel semantics (memory channels):** in/out/outword/outbyte,
   resetch, enbc/disc, dist (DeleteFirstStep queue-link wake), altwt firing
   via enbc'd guards (completes 3c's ALT half). Golden first, then RTL.
   **Gate: channel corpus trace-equivalent (rendezvous, copy, wake order).**
-- **4b Hard channels + chanbus:** pin down the internal transport interface;
-  core DMA handoff when the channel word is a hard channel; `chan_core2core`
-  point-to-point wiring; two-core sim SoC (smoke: t425_top ×2 + wires).
-  **Gate: two occam cores exchange over chanbus with zero glue logic;
-  single-core hard-channel loopback.**
-- **4c Link translator (link_engine):** chanbus ↔ bit-serial Inmos link:
-  framing, ack tokens, backpressure, oversampled receiver, TX divisor.
+- **4b Hard channels + link engine + parallel link:** reserve RAM `#00..#6F`; decode hard-channel operands in `in`/`out` (operand value `(addr-MinInt)>>2 < 8`); Wdesc store + deschedule + `PerformIO{pri,count,ptr}` hand-off; `link_engine` with per-channel Count/Pointer/Data regs + RAM-master arbitration; CPU↔engine token channels (`RunRequest`/`ReadyRequest` completion, StatusEnquiry for ALT guards); `parallel_link` byte lanes (valid/data[7:0]/ack per direction); two-core sim SoC (smoke: t425_top ×2, Link1↔Link2 cross-wire).
+  **Gate: two occam cores exchange over a cross-wired parallel link with zero glue logic; single-core engine loopback (out→in on one link).**
+- **4c Serial serializer (link_serial):** parallel_link ↔ bit-serial Inmos link: framing, ack tokens, backpressure, oversampled receiver, TX divisor.
   Serial-golden model diffed at bit level vs RTL; loopback at the pins +
   scripted hostile peer; oversample ratio swept.
   **Gate: protocol-conformance corpus green.**
@@ -306,8 +303,22 @@ timer_* now diffed by test_sim_t425.py). What landed:
 **NEXT — Phase 4a (channel semantics), then 4b/4c/4d.** Phase 3d is
 complete (two clocks + phase divider, 38/38 green). Phase 4 order: 4a channel
 semantics (memory channels first — the rendezvous/wake machinery is shared
-by every transport), 4b hard channels + chanbus + two-core sim SoC, 4c
-link translator, 4d boot-from-link. Key 4d gotcha (from D7205 codegen):
+by every transport), 4b hard channels + link engine + parallel_link +
+two-core sim SoC, 4c parallel↔serial serializer, 4d boot-from-link.
+Corpus-corrected link model (basis for 4b, verified in t414b.occ + t425.pdf):
+the 8 link channel words are ordinary RAM rendezvous words at
+`#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
+OPERAND — `(addr-MinInt)>>2 < 8` → hard: store `Wdesc = Wptr|priority` into
+the word, deschedule, `PerformIO{priority, count, ptr}` to the engine;
+completion via `RunRequest`/`ReadyRequest` tokens (scheduler ALTs over the
+8 hard channels, both priorities); `Event #80000020` is NOT hard —
+chanNum 8 takes the soft path (zero event-specific microcode exists).
+Engine = second RAM master with per-channel Count/Pointer/Data regs
+(`o.testhardchan`). Two cores cross-wire parallel byte lanes
+(valid/data[7:0]/ack per direction, no wire headers — the consumer knows
+the count from its pending op); the bit-serial layer is a serializer
+wrapper (4c) and the C011 clone wraps that (Phase 5). Key 4d gotcha (from
+D7205 codegen):
 plain `in ? x` on a PROC-parameter channel compiles to `call` past
 end-of-text targeting VIRTUAL.IN% — an external virtual-channel linkage
 routine supplied at link/config time; the .btl decoder must handle it (or
