@@ -65,13 +65,20 @@ def parse_operand(s, labels, lineno):
             return labels[s], True
         return None, True          # unresolved (forward) reference
     if re.fullmatch(r'[A-Za-z_]\w*\s*[+-]\s*.+', s):
-        # label +/- constant (e.g. frag+0x80000000): absolute address form
+        # label +/- offset, where the offset is a constant (frag+0x80000000
+        # for absolute addresses) or another label (child-go for relative
+        # byte distances); both resolve in the second pass
         m = re.fullmatch(r'([A-Za-z_]\w*)\s*([+-])\s*(\S+)', s)
         name, sign, off = m.groups()
         if name not in labels:
             return None, True
         base = labels[name]
-        delta = int(off, 0)
+        if re.fullmatch(r'[A-Za-z_]\w*', off):
+            if off not in labels:
+                return None, True
+            delta = labels[off]
+        else:
+            delta = int(off, 0)
         val = base + delta if sign == '+' else base - delta
         # wrap into the signed 32-bit range, as for literals
         val &= 0xFFFFFFFF

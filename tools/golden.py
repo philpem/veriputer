@@ -16,6 +16,32 @@ M32 = 0xFFFFFFFF
 MIN_INT = 0x80000000
 MACHINE_TRUE, MACHINE_FALSE = 1, 0
 
+# --- scheduler constants (t414b.occ lines 14-39) ---------------------------
+NOT_PROCESS_P = MIN_INT            # empty queue / idle descriptor / free channel
+ENABLING_P = (MIN_INT + 1) & M32   # State.s: guards being enabled
+WAITING_P = (MIN_INT + 2) & M32    # State.s: descheduled on channel/timer
+READY_P = (MIN_INT + 3) & M32      # State.s: guard fired, not yet requeued
+TIME_SET_P = (MIN_INT + 1) & M32   # TLink: timer guard fired
+TIME_NOT_SET_P = (MIN_INT + 2) & M32  # TLink: no timer guard
+
+GOTO_SNP_BIT = 0x00000002          # request StartNextProcess
+IO_BIT = 0x00000004
+MOVE_BIT = 0x00000008              # block move in flight (interruptable)
+TIME_DEL_BIT = 0x00000010
+TIME_INS_BIT = 0x00000020
+DIST_AND_INS_BIT = 0x00000040
+HALT_ON_ERROR_BIT = 0x00000080
+ERROR_FLAG = 0x80000000
+
+# workspace slots BELOW Wptr, in words (t414b.occ lines 27-32)
+IPTR_S, LINK_S, STATE_S, TLINK_S, TIME_S = -1, -2, -3, -4, -5
+POINTER_S = -3                     # dual-purpose with STATE_S
+
+# processor-register save area (SaveRegisters/RestoreRegisters)
+SAVE_BASE = 0x8000002C
+(WDESC_INT_SAVE, IPTR_INT_SAVE, A_INT_SAVE, B_INT_SAVE, C_INT_SAVE,
+ STATUS_INT_SAVE, EREG_INT_SAVE) = range(7)
+
 
 def s32(v):
     v &= M32
@@ -68,13 +94,138 @@ class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None):
         self.mem = SparseMem(ram_range=ram_range)
         self.A = self.B = self.C = 0
-        self.Wptr = wptr & M32
         self.Iptr = iptr & M32
         self.error = False
         self.halterr = False
         self.halted = False
         self.trace = []
         self._writes = []
+        # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
+        # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
+        # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
+        self.WdescReg = (wptr | 1) & M32
+        self.Priority = 1
+        self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue fronts
+        self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue backs
+        self.StatusReg = 0
+        self.SliceCount = 0    # timer-hardware detail: never incremented in ucode
+        self._update_wdesc(self.WdescReg)
+
+    # -- scheduler (t414b.occ 472-969) ---------------------------------------
+    def _update_wdesc(self, new):
+        """UpdateWdescReg: install a workspace descriptor (bit 0 = priority)."""
+        self.WdescReg = new & M32
+        self.Wptr = self.WdescReg & 0xFFFFFFFE
+        self.Priority = self.WdescReg & 1
+
+    def _enqueue(self, proc, level):
+        """Enqueue: append a process at the BACK of queue `level`."""
+        if self.FptrReg[level] == NOT_PROCESS_P:
+            self.FptrReg[level] = proc
+        else:
+            self.wword(self.BptrReg[level] + 4 * LINK_S, proc)
+        self.BptrReg[level] = proc
+
+    def _dequeue(self, level):
+        """Dequeue: take from the FRONT and install the descriptor."""
+        self._update_wdesc(self.FptrReg[level] | level)
+        if self.FptrReg[level] == self.BptrReg[level]:
+            self.FptrReg[level] = NOT_PROCESS_P
+        else:
+            self.FptrReg[level] = self.rword(self.FptrReg[level] + 4 * LINK_S)
+
+    def _activate(self):
+        """ActivateProcess: Oreg := 0; Iptr := mem[Wptr + Iptr.s]."""
+        self.Oreg = 0
+        self.Iptr = self.rword(self.Wptr + 4 * IPTR_S)
+
+    def _save_registers(self, save_ereg):
+        """SaveRegisters: processor state to the SaveBase area.
+
+        The Wdesc slot is stored unconditionally; the rest only when a real
+        (low-priority) process was interrupted. Ereg exists only for
+        interrupted block moves (Phase 4 MoveBit support).
+        """
+        self.wword(SAVE_BASE + 4 * WDESC_INT_SAVE, self.WdescReg)
+        if self.WdescReg != (NOT_PROCESS_P | 1):
+            self.wword(SAVE_BASE + 4 * IPTR_INT_SAVE, self.Iptr)
+            self.wword(SAVE_BASE + 4 * A_INT_SAVE, self.A)
+            self.wword(SAVE_BASE + 4 * B_INT_SAVE, self.B)
+            self.wword(SAVE_BASE + 4 * C_INT_SAVE, self.C)
+            self.wword(SAVE_BASE + 4 * STATUS_INT_SAVE, self.StatusReg)
+        if save_ereg:
+            raise NotImplementedError("SaveRegisters with MoveBit (Ereg)")
+
+    def _restore_registers(self):
+        """RestoreRegisters: load processor state back from SaveBase."""
+        temp = self.rword(SAVE_BASE + 4 * WDESC_INT_SAVE)
+        self._update_wdesc(temp)
+        if self.WdescReg != (NOT_PROCESS_P | 1):
+            self.Iptr = self.rword(SAVE_BASE + 4 * IPTR_INT_SAVE)
+            self.A = self.rword(SAVE_BASE + 4 * A_INT_SAVE)
+            self.B = self.rword(SAVE_BASE + 4 * B_INT_SAVE)
+            self.C = self.rword(SAVE_BASE + 4 * C_INT_SAVE)
+            self.StatusReg = self.rword(SAVE_BASE + 4 * STATUS_INT_SAVE)
+        if self.StatusReg & MOVE_BIT:
+            raise NotImplementedError("RestoreRegisters with MoveBit (Ereg)")
+
+    def _run(self, proc_desc):
+        """Run: start/queue a process (3 cases; never stores Iptr.s)."""
+        proc_priority = proc_desc & 1
+        proc_ptr = proc_desc & 0xFFFFFFFE
+        if self.Priority == 0:
+            # machine at high priority: queue the newcomer
+            self._enqueue(proc_ptr, proc_priority)
+        else:
+            if proc_priority == 0:
+                # machine low, process high: preempt inline
+                self._save_registers((self.StatusReg & MOVE_BIT) != 0)
+                self._update_wdesc(proc_desc)
+                self.StatusReg &= (ERROR_FLAG | HALT_ON_ERROR_BIT)
+                self._activate()
+            elif self.Wptr == NOT_PROCESS_P:
+                # machine idle: take it directly
+                self._update_wdesc(proc_desc)
+                self._activate()
+            else:
+                self._enqueue(proc_ptr, 1)
+
+    def _timeslice(self):
+        """TimeSlice: requeue the running low-priority process (j/lend only).
+
+        SliceCount is never incremented in the microcode (timer-hardware
+        detail), so this never actually fires - implemented for fidelity.
+        """
+        if self.Priority == 0:
+            return
+        if self.SliceCount < 2:
+            return
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self._enqueue(self.Wptr, 1)
+        self.StatusReg |= GOTO_SNP_BIT
+
+    def _start_next_process(self):
+        """StartNextProcess: dispatch after a deschedule (t414b.occ 932-969)."""
+        self.StatusReg &= ~GOTO_SNP_BIT & M32
+        if self.Priority == 0:
+            if self.FptrReg[0] != NOT_PROCESS_P:
+                self._dequeue(0)
+                self._activate()
+            else:
+                self._restore_registers()
+                if self.Wptr == NOT_PROCESS_P and self.FptrReg[1] != NOT_PROCESS_P:
+                    self._dequeue(1)
+                    self._activate()
+                elif self.Wptr == NOT_PROCESS_P:
+                    pass                      # nothing runnable: idle
+                elif self.StatusReg & MOVE_BIT:
+                    raise NotImplementedError("interrupted block move")
+        else:
+            if self.FptrReg[1] != NOT_PROCESS_P:
+                self._dequeue(1)
+                self._activate()
+            else:
+                self._update_wdesc(NOT_PROCESS_P | 1)   # idle descriptor
 
     # -- memory -------------------------------------------------------------
     def rword(self, addr):
@@ -105,9 +256,22 @@ class Machine:
 
     # -- execution ----------------------------------------------------------
     def step(self):
-        """Execute one instruction. Returns the trace record."""
-        pc = self.Iptr
+        """Execute one instruction. Returns the trace record.
+
+        A pending scheduler switch (GotoSNPBit) is serviced first, with no
+        trace record of its own - switches are invisible; the switch's
+        memory writes are attributed to the next executed instruction's
+        record (the RTL harness collects wr-channel pulses the same way).
+        """
         self._writes = []
+        if self.StatusReg & GOTO_SNP_BIT:
+            self._start_next_process()
+            if self.Wptr == NOT_PROCESS_P:
+                # nothing runnable: real hardware idles; the model halts
+                self.halted = True
+                self._writes = []
+                return None
+        pc = self.Iptr
         next_iptr, fn, op = decode_next(self._mem_bytes_view, pc)
         self.Iptr = next_iptr & M32
         if fn == F_OPR:
@@ -165,7 +329,8 @@ class Machine:
         elif fn == F['adc']:
             self.A = self._overflow(s32(self.A) + op)
         elif fn == F['j']:
-            self.Iptr = (self.Iptr + op) & M32       # + TimeSlice (scheduler: Phase 3)
+            self.Iptr = (self.Iptr + op) & M32
+            self._timeslice()
         elif fn == F['cj']:
             if self.A == 0:
                 self.Iptr = (self.Iptr + op) & M32
@@ -177,10 +342,10 @@ class Machine:
             self.wword(self.Wptr - 12, self.A)
             self.wword(self.Wptr - 16, self.Iptr)
             self.A = self.Iptr
-            self.Wptr = (self.Wptr - 16) & M32
+            self._update_wdesc(((self.Wptr - 16) & M32) | self.Priority)
             self.Iptr = (self.Iptr + op) & M32
         elif fn == F['ajw']:
-            self.Wptr = (self.Wptr + 4 * op) & M32
+            self._update_wdesc(((self.Wptr + 4 * op) & M32) | self.Priority)
         else:
             raise NotImplementedError(f"direct fn {fn:#x} ({FNAMES.get(fn)})")
 
@@ -202,7 +367,7 @@ class Machine:
 
     def _op_gajw(self):
         temp = self.Wptr
-        self.Wptr = self.A
+        self._update_wdesc(self.A | self.Priority)
         self.A = temp
 
     def _op_gcall(self):
@@ -299,7 +464,7 @@ class Machine:
 
     def _op_ret(self):
         self.Iptr = self.rword(self.Wptr)          # slot 0: return address
-        self.Wptr = (self.Wptr + 16) & M32         # AtWord(Wptr, 4)
+        self._update_wdesc(((self.Wptr + 16) & M32) | self.Priority)
 
     def _op_div(self):
         if (self.B == MIN_INT and self.A == 0xFFFFFFFF) or self.A == 0:
@@ -438,6 +603,52 @@ class Machine:
             self.B = (v >> 32) & M32
             self.A = v & M32
 
+    # -- scheduler ops (t414b.occ 1469-1502, 1297-1306, 1239-1253) ----------
+    def _op_startp(self):
+        # start process: A=workspace, B=byte offset from the next instruction
+        temp = (self.Iptr + s32(self.B)) & M32     # AtByte(Iptr, Breg)
+        self.wword(self.A + 4 * IPTR_S, temp)
+        self._run(self.A | self.Priority)
+
+    def _op_endp(self):
+        # end process: A = {loop-Iptr, count} record
+        temp = self.rword(self.A + 4)
+        if temp == 1:
+            self.Iptr = self.rword(self.A)         # continue after the PAR
+            self._update_wdesc(self.A | self.Priority)
+        else:
+            self.wword(self.A + 4, (temp - 1) & M32)
+            self.StatusReg |= GOTO_SNP_BIT         # this process ends
+
+    def _op_runp(self):
+        # run process: A = full descriptor (priority in bit 0)
+        self._run(self.A)
+
+    def _op_stopp(self):
+        # stop process: save Iptr and deschedule
+        self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+        self.StatusReg |= GOTO_SNP_BIT
+
+    def _op_ldpri(self):
+        self.C, self.B, self.A = self.B, self.A, self.Priority
+
+    def _op_stoperr(self):
+        # stop on error: if the error flag is set, behave like stopp
+        if self.error:
+            self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+            self.StatusReg |= GOTO_SNP_BIT
+
+    def _op_lend(self):
+        # loop end: replicated-loop bookkeeping; B = {loop-Iptr, count} record,
+        # A = loop-body byte length. Re-enter the loop while the count stays > 0.
+        creg = (self.rword(self.B + 4) - 1) & M32
+        self.wword(self.B + 4, creg)
+        if s32(creg) > 0:
+            creg = (self.rword(self.B) + 1) & M32
+            self.wword(self.B, creg)
+            self.Iptr = (self.Iptr - s32(self.A)) & M32   # AtByte(Iptr, -Areg)
+        self._timeslice()
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -454,4 +665,7 @@ class Machine:
         'lsum': _op_lsum, 'ldiff': _op_ldiff, 'lmul': _op_lmul,
         'ldiv': _op_ldiv, 'lshl': _op_lshl, 'lshr': _op_lshr,
         'move': _op_move, 'norm': _op_norm,
+        'startp': _op_startp, 'endp': _op_endp, 'runp': _op_runp,
+        'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
+        'lend': _op_lend,
     }
