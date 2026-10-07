@@ -31,7 +31,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
-| Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core |
+| Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 
 ## 3. Reference corpus
 
@@ -208,15 +208,57 @@ green, sched_* now diffed by test_sim_t425.py). What landed:
   (2) startp's Iptr.s is next_now + BREG (data operand), not op_now (the
   sec number) - same operands-are-A/B/C rule as every other sec op.
 
-**Phase 3c NEXT - timers + ALT.** Timer queues (TPtr heads in RAM at
-0x80000024/28, TLink.s=-4/Time.s=-5, Later() wrap-safe, incremental
-insert/delete one node per main-loop slot) and the timer ops (ldtimer, tin,
-talt, taltwt, enbt, dist). ALT (alt/altwt/altend/enbs/enbc) is coupled to
-channels - decide whether to do the channel ops (in/out/...) first (they
-are also Phase 4 links prerequisites). Timer CLOCK: needs a tick input or
-counter; golden model needs a ClockReg (currently absent - check how the
-golden should model time before writing RTL; possibly a --timer-tick sim
-option driving ClockReg per N cycles, trace-invisible).
+**Phase 3c: COMPLETE** (this commit). Timers + the timer half of ALT,
+trace-equivalent on the full corpus (38 tests + synth-check green,
+timer_* now diffed by test_sim_t425.py). What landed:
+
+- RTL (`t425_core.v`, state reg widened to 6 bits, 42 new states):
+  - Timer clocks clk0_r/clk1_r tick once per committed instruction (the
+    registered trace_valid_o pulse = the golden model's post-commit tick)
+    and once per StIdle iteration; TNextReg/TEnabled per queue; TPtr heads
+    at TIMER_BASE 0x80000024 (written by the tb loader BEFORE the image so
+    a program occupying those words wins, matching golden's init order).
+  - Boundary fire divert at StDecode (gated on insn_first = instruction
+    boundaries only; hi queue at any priority, lo queue only when machine
+    low) using clk_eff = clk_r + trace_valid_o. StIdle: idle tick+fire
+    loop (entered from StSnp/StSnpRst idle paths when ten0|ten1; halts
+    when nothing pending). StFireA..H/StFireQ implement
+    HandleTimerRequest with golden's exact write order (TLink, TPtr,
+    Pointer.s).
+  - StInsA..H: atomic timer-queue insert (State.s, Time.s, walk, link,
+    Iptr.s, TNext/TEnabled re-read, GotoSNP) shared by tin and taltwt.
+  - Ops: ldtimer (generic sec path, sec_a = current clock), sttimer
+    (generic + both clocks := A), tin (insert or generic skip), alt
+    (single write), talt (StTalt2/3), altwt (StAltwt2..4: write
+    NoneSelected, read State.s, Wait if not fired), altend (StAltend2
+    jump), enbs (conditional write), diss/dist/enbt (StDiss2, StDist2..4,
+    StEnbt2..6 - queue-link branches = StError, Phase 4), taltwt
+    (StTaltwt2..6: fired -> Ready+Time.s:=clock; not set -> Wait; set ->
+    fire-or-insert).
+  - later_than(t1,t2): wrap-safe AFTER ((t1-t2) != 0 && (t1-t2) < 2^31).
+- Trace-diff bugs found (all fixed): (1) StFireC/StInsH must be in
+  use_rd_addr (they read RAM via ram_rdata_i) - missing entries read the
+  fetch address instead; (2) StSaveW must SKIP slots 1-5 when the saved
+  descriptor is NotProcess|1 (idle-fire saves only the Wdesc slot) and
+  must install save_desc (not areg) as the newcomer descriptor; (3) a
+  boundary-fire save writes the INTERRUPTED instruction's pc (pc_now) not
+  exe_next - the golden model preempts before decode, so the interrupted
+  instruction re-executes after restore (runp-preempt saves still use
+  exe_next; save_fire selects); (4) StFireH must clear act_from_op or
+  StActR emits a spurious trace record with stale pc/fn/op.
+- tb_t425.cpp: TPtr words initialised via the load port before the image.
+
+**Phase 4 NEXT - channels + links + boot-from-link.** The remaining ops
+are channel-driven: in/out/outword/outbyte, resetch, enbc/disc, and the
+dist queue-link branch (DeleteFirstStep machinery - channel wake).
+ALT-with-channels (altwt firing via enbc'd guards) completes Phase 3c's
+ALT half. Then the link protocol engine (standalone module, per the
+locked decision) and .btl boot: first byte 0xF0 = 240-byte bootstrap at
+MemStart, rest via SP protocol; compute.btl oracle already builds.
+NOTE (from D7205 codegen): plain `in ? x` on a PROC-parameter channel
+compiles to `call` past end-of-text targeting VIRTUAL.IN% - an external
+virtual-channel linkage routine supplied at link/config time; the .btl
+decoder must handle it (or supply the routine).
 
 **Then 4** (links/DMA/boot-from-link: decode the .btl loader - first byte
 0xF0 = 240-byte bootstrap at MemStart, rest via SP protocol; compute.btl

@@ -80,6 +80,18 @@ int main(int argc, char **argv) {
     m->rst_i = 1;
     m->load_en_i = 0;
     m->eval();
+    // Timer queue heads (0x80000024/0x80000028) start at NotProcess.p -
+    // the reset-hardware convention. Written BEFORE the image so a program
+    // that occupies those words wins, matching the golden model's loader.
+    for (int ti = 0; ti < 2; ti++) {
+        m->load_en_i = 1;
+        m->load_widx_i = (int)((0x80000024u / 4) + ti);
+        m->load_data_i = 0x80000000u;
+        m->clk_i = 1; m->eval();
+        m->clk_i = 0; m->eval();
+        mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
+    }
+    m->load_en_i = 0;
     for (size_t i = 0; i < image.size(); i++) {
         m->load_en_i = 1;
         m->load_widx_i = (int)((mem_base / 4) + i);

@@ -94,25 +94,72 @@ module t425_core #(
     // ------------------------------------------------------------------
     // states
     // FSM states (LowRISC enum-value naming; the register is a plain reg)
-    localparam [4:0] StFetch   = 5'd0,   // capture instruction word
-                     StDecode  = 5'd1,   // consume one byte: prefix or exec
-                     StWrite   = 5'd2,   // stl/stnl/sb write cycle
-                     StCallw   = 5'd3,   // call: 4 write cycles
-                     StRead    = 5'd4,   // ldl/ldnl/lb/ret/endp/lend read
-                     StError   = 5'd5,   // fatal halt
-                     StDiv     = 5'd6,   // div/rem/ldiv: wait for the divider
-                     StMove    = 5'd7,   // move: one byte per cycle
+    localparam [5:0] StFetch   = 6'd0,   // capture instruction word
+                     StDecode  = 6'd1,   // consume one byte: prefix or exec
+                     StWrite   = 6'd2,   // stl/stnl/sb write cycle
+                     StCallw   = 6'd3,   // call: 4 write cycles
+                     StRead    = 6'd4,   // ldl/ldnl/lb/ret/endp/lend read
+                     StError   = 6'd5,   // fatal halt
+                     StDiv     = 6'd6,   // div/rem/ldiv: wait for the divider
+                     StMove    = 6'd7,   // move: one byte per cycle
                      // scheduler (Phase 3b): StartNextProcess family
-                     StSnp     = 5'd8,   // SNP decision (clears GotoSNP)
-                     StSnpD    = 5'd9,   // SNP dequeue: install descriptor
-                     StSnpDeq  = 5'd10,  // SNP dequeue: read next front
-                     StSnpRst  = 5'd11,  // SNP restore: read saved Wdesc
-                     StSnpRstN = 5'd12,  // SNP restore: slots 1..5
-                     StActR    = 5'd13,  // activate: read new process Iptr
-                     StSaveW   = 5'd14,  // SaveRegisters: 6 write cycles
-                     StStartp2 = 5'd15,  // startp cycle 2: Run dispatch
-                     StHalt    = 5'd16,  // idle: scheduler has no work
-                     StMul     = 5'd17;  // mul/prod/lmul: wait for multiplier
+                     StSnp     = 6'd8,   // SNP decision (clears GotoSNP)
+                     StSnpD    = 6'd9,   // SNP dequeue: install descriptor
+                     StSnpDeq  = 6'd10,  // SNP dequeue: read next front
+                     StSnpRst  = 6'd11,  // SNP restore: read saved Wdesc
+                     StSnpRstN = 6'd12,  // SNP restore: slots 1..5
+                     StActR    = 6'd13,  // activate: read new process Iptr
+                     StSaveW   = 6'd14,  // SaveRegisters: 6 write cycles
+                     StStartp2 = 6'd15,  // startp cycle 2: Run dispatch
+                     StHalt    = 6'd16,  // idle: scheduler has no work
+                     StMul     = 6'd17,  // mul/prod/lmul: wait for multiplier
+                     // timers (Phase 3c): idle loop + HandleTimerRequest
+                     StIdle    = 6'd18,  // idle tick + fire loop
+                     StFireA   = 6'd19,  // fire: read TPtr[queue]
+                     StFireB   = 6'd20,  // fire: read front, arm TLink read
+                     StFireC   = 6'd21,  // fire: write TLink := TimeSet
+                     StFireD   = 6'd22,  // fire: write TPtr := second
+                     StFireE   = 6'd23,  // fire: read second.Time -> TNext
+                     StFireG   = 6'd24,  // fire: read front.Pointer.s
+                     StFireH   = 6'd25,  // fire: write Ready + Run dispatch
+                     StFireQ   = 6'd26,  // fire: enqueue (running machine)
+                     // insert (tin / taltwt): atomic timer-queue insert
+                     StInsA    = 6'd27,  // write State.s := Waiting
+                     StInsB    = 6'd28,  // write Time.s := time
+                     StInsT    = 6'd29,  // walk: test node at rd_addr
+                     StInsC    = 6'd30,  // walk: test node Time
+                     StInsD    = 6'd31,  // final: previous := Wptr
+                     StInsE    = 6'd32,  // final: Wptr.TLink := subsequent
+                     StInsF    = 6'd33,  // final: Wptr.Iptr.s := Iptr
+                     StInsG    = 6'd34,  // final: read new head
+                     StInsH    = 6'd35,  // final: TNext/TEnabled + commit
+                     // altwt: write NoneSelected, read State.s, maybe Wait
+                     StAltwt2  = 6'd36,
+                     StAltwt3  = 6'd37,
+                     StAltwt4  = 6'd38,
+                     // talt: two writes (TLink, State.s)
+                     StTalt2   = 6'd39,
+                     StTalt3   = 6'd40,
+                     // taltwt: fire / wait / insert dispatch
+                     StTaltwt2  = 6'd41,  // read State.s
+                     StTaltwtR  = 6'd42,  // ready: write Time.s := clock
+                     StTaltwt3  = 6'd43,  // read TLink
+                     StTaltwtW1 = 6'd44,  // not set: Wait write 1
+                     StTaltwtW2 = 6'd45,  // not set: Wait write 2
+                     StTaltwt4  = 6'd46,  // set: read Time.s (deadline)
+                     StTaltwt5  = 6'd47,  // set+late: write State.s := Ready
+                     StTaltwt6  = 6'd48,  // set+late: write Time.s := clock
+                     // remaining timer/ALT ops
+                     StAltend2 = 6'd49,  // altend: read the jump offset
+                     StDiss2   = 6'd50,  // diss: read the selection word
+                     StDist2   = 6'd51,  // dist: read TLink
+                     StDist3   = 6'd52,  // dist: read Time.s
+                     StDist4   = 6'd53,  // dist: read the selection word
+                     StEnbt2   = 6'd54,  // enbt: read TLink
+                     StEnbt3   = 6'd55,  // enbt: write TLink := TimeSet
+                     StEnbt4   = 6'd56,  // enbt: write Time.s := B
+                     StEnbt5   = 6'd57,  // enbt: read Time.s
+                     StEnbt6   = 6'd58;  // enbt: write Time.s := B
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -137,6 +184,28 @@ module t425_core #(
     reg        act_from_op;  // StActR: trace the preempting startp/runp
     reg        endp_phase;   // endp: 0 = read count, 1 = read record Iptr
     reg        lend_phase;   // lend: 0 = read count, 1 = read record Iptr
+    reg [31:0] save_desc;    // StSaveW: the newcomer descriptor to install
+    reg        save_fire;    // StSaveW: fire save writes the interrupted pc
+
+    // timer machinery (Phase 3c)
+    // TPtr heads live in RAM at TIMER_BASE + 4*priority. Sentinels reuse
+    // the State.s values (Enabling.p == TimeSet.p etc.).
+    localparam [31:0] TIMER_BASE    = 32'h80000024; // TPtr[0] @ ..24
+    localparam [31:0] TIME_SET      = 32'h80000001; // == Enabling.p
+    localparam [31:0] TIME_NOT_SET  = 32'h80000002; // == Waiting.p
+    localparam [31:0] WAITING_P     = 32'h80000002;
+    localparam [31:0] READY_P       = 32'h80000003;
+    localparam [31:0] ENABLING_P    = 32'h80000001;
+    localparam [31:0] NONE_SELECTED = 32'hFFFFFFFF;
+    reg [31:0] clk0_r, clk1_r;      // per-priority timer clocks
+    reg [31:0] tnext0_r, tnext1_r;  // earliest pending deadline (+1)
+    reg        ten0_r, ten1_r;      // timer queue has pending entries
+    reg        tm_q, fire_idle;     // firing queue id; fire came from StIdle
+    reg [31:0] tm_front, tm_second; // HandleTimerRequest temporaries
+    reg [31:0] ins_time;            // insert: deadline being queued
+    reg [31:0] ins_prev_addr;       // insert: address of the previous link
+    reg [31:0] ins_subsequent;      // insert: node after the insert point
+    reg [31:0] ins_head;            // insert: new queue head descriptor
 
     // fetch state
     reg [31:0] ireg;                    // current instruction word
@@ -176,7 +245,7 @@ module t425_core #(
     wire [63:0] mul_product;
     wire        mul_done;
 
-    reg [4:0]  state;
+    reg [5:0]  state;
 
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
@@ -268,7 +337,14 @@ module t425_core #(
                       SEC_STARTP = 32'h0D, SEC_ENDP   = 32'h03,
                       SEC_RUNP   = 32'h39, SEC_STOPP  = 32'h15,
                       SEC_LDPRI  = 32'h1E, SEC_STOPERR = 32'h55,
-                      SEC_LEND   = 32'h21;
+                      SEC_LEND   = 32'h21,
+                      // timers / ALT (Phase 3c)
+                      SEC_LDTIMER = 32'h22, SEC_TIN    = 32'h2B,
+                      SEC_STTIMER = 32'h54, SEC_ALT    = 32'h43,
+                      SEC_ALTWT   = 32'h44, SEC_ALTEND = 32'h45,
+                      SEC_ENBS    = 32'h49, SEC_DISS   = 32'h30,
+                      SEC_TALT    = 32'h4E, SEC_TALTWT = 32'h51,
+                      SEC_ENBT    = 32'h47, SEC_DIST   = 32'h2E;
 
     reg        sec_known;
     reg        sec_err;
@@ -456,6 +532,35 @@ module t425_core #(
             SEC_RUNP:   sec_known = 1'b1;  // routed: Run dispatch in decode
             SEC_STOPP:  sec_known = 1'b1;  // routed: single-cycle deschedule
             SEC_STOPERR: sec_known = 1'b1; // routed: single-cycle (if error)
+            SEC_LDTIMER: begin
+                // ldtimer: push the current priority's clock
+                sec_c = breg; sec_b = areg; sec_a = clk_now;
+                sec_known = 1'b1;
+            end
+            SEC_STTIMER: begin
+                // sttimer: both clocks := A (done in the commit); A:=B, B:=C
+                sec_c = creg; sec_b = creg; sec_a = breg;
+                sec_known = 1'b1;
+            end
+            SEC_TIN: sec_known = 1'b1;     // routed: insert FSM or generic skip
+            SEC_ALT: sec_known = 1'b1;     // routed: single State.s write
+            SEC_TALT: sec_known = 1'b1;    // routed: StTalt2/3 two writes
+            SEC_ALTWT: sec_known = 1'b1;   // routed: StAltwt2..4
+            SEC_ALTEND: sec_known = 1'b1;  // routed: StAltend2 (jump)
+            SEC_ENBS: sec_known = 1'b1;    // routed: conditional State.s write
+            SEC_DISS: begin
+                // diss: B := C always; A comes from the FSM path or 0
+                sec_b = creg;
+                if (breg == 32'h0) sec_a = 32'h0;   // disabled guard: A := 0
+                sec_known = 1'b1;
+            end
+            SEC_TALTWT: sec_known = 1'b1;  // routed: StTaltwt* family
+            SEC_ENBT: sec_known = 1'b1;    // routed: StEnbt* family (B := C)
+            SEC_DIST: begin
+                // dist: B == 0 -> A := 0; other paths computed in the FSM
+                if (breg == 32'h0) sec_a = 32'h0;
+                sec_known = 1'b1;
+            end
             default: sec_known = 1'b0;
         endcase
     end
@@ -464,12 +569,22 @@ module t425_core #(
     wire [31:0] tgt_latch = exe_next + exe_op;
     // lend: loop-body entry = next-instruction address - Areg (byte stride)
     wire [31:0] lend_target = exe_next - areg;
+    // altend: guard dispatch = next-instruction address + selected offset
+    wire [31:0] altend_target = exe_next + ram_rdata_i;
 
     /* verilator lint_off UNUSEDSIGNAL */
     function ram_ok(input [31:0] a);
         ram_ok = (a[31:12] == 20'h80000);
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
+
+    // wrap-safe timer compare: true when t1 is LATER than t2 (occam AFTER).
+    // Equivalent to signed(t1 - t2) > 0: non-zero and below 2^31 (unsigned).
+    function later_than(input [31:0] t1, input [31:0] t2);
+        begin
+            later_than = ((t1 - t2) != 32'h0) && ((t1 - t2) < 32'h80000000);
+        end
+    endfunction
 
     function [5:0] msb64(input [63:0] v);  // position of the highest set bit
         integer i;
@@ -484,11 +599,27 @@ module t425_core #(
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
-    // states that drive a RAM read through rd_addr (scheduler states use it
-    // for queue-link / save-area / new-Iptr reads)
+    // Timer clocks including the in-flight tick from a trace pulse in the
+    // current cycle (used by the boundary fire check).
+    wire [31:0] clk0_eff = clk0_r + {31'b0, trace_valid_o};
+    wire [31:0] clk1_eff = clk1_r + {31'b0, trace_valid_o};
+    // current priority's clock
+    wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
+
+    // states that drive a RAM read through rd_addr (scheduler and timer
+    // states use it for queue-link / save-area / new-Iptr reads)
     wire use_rd_addr = (state == StRead)   || (state == StSnpRst) ||
                        (state == StSnpRstN) || (state == StSnpDeq) ||
-                       (state == StActR);
+                       (state == StActR)   || (state == StFireB) ||
+                       (state == StFireC)  || (state == StFireE) ||
+                       (state == StFireG)  || (state == StInsT) ||
+                       (state == StInsC)   || (state == StInsG) ||
+                       (state == StInsH)   || (state == StAltwt2) ||
+                       (state == StTaltwt3) || (state == StTaltwt4) ||
+                       (state == StAltend2) || (state == StDiss2) ||
+                       (state == StDist2)  || (state == StDist3) ||
+                       (state == StDist4)  || (state == StEnbt2) ||
+                       (state == StEnbt5);
     assign ram_raddr_o = use_rd_addr    ? rd_addr  :
                          (state == StMove) ? mv_src  : fetch_addr;
     assign error_o     = (state == StError);
@@ -536,6 +667,18 @@ module t425_core #(
             act_from_op <= 1'b0;
             endp_phase  <= 1'b0;
             lend_phase  <= 1'b0;
+            save_desc   <= 32'h0;
+            save_fire   <= 1'b0;
+            // timer state: clocks at zero, no pending queues. The TPtr
+            // head words themselves are initialised by the loader (the
+            // reset-hardware convention, invisible to the trace).
+            clk0_r      <= 32'h0;           clk1_r <= 32'h0;
+            tnext0_r    <= 32'h0;           tnext1_r <= 32'h0;
+            ten0_r      <= 1'b0;            ten1_r <= 1'b0;
+            tm_q        <= 1'b0;            fire_idle <= 1'b0;
+            tm_front    <= 32'h0;           tm_second <= 32'h0;
+            ins_time    <= 32'h0;           ins_prev_addr <= 32'h0;
+            ins_subsequent <= 32'h0;        ins_head <= 32'h0;
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
@@ -550,6 +693,14 @@ module t425_core #(
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
             mul_start_r <= 1'b0;
+            // Timer clocks tick once per committed instruction: the pulse
+            // read here is the one registered by the previous cycle, so
+            // the increment lands one cycle after each commit - matching
+            // the golden model's post-commit tick.
+            if (trace_valid_o) begin
+                clk0_r <= clk0_r + 32'd1;
+                clk1_r <= clk1_r + 32'd1;
+            end
 
             case (state)
                 // ------------------------------------------------------
@@ -575,6 +726,20 @@ module t425_core #(
                         // deschedule requested by the previous commit:
                         // drop this decode (the process saved its Iptr)
                         state <= StSnp;
+                    end else if (insn_first && ten0_r &&
+                                 (clk0_eff >= tnext0_r)) begin
+                        // hi-priority timer due: preempt at the instruction
+                        // boundary (the golden model checks after each
+                        // committed instruction)
+                        tm_q      <= 1'b0;
+                        fire_idle <= 1'b0;
+                        state     <= StFireA;
+                    end else if (insn_first && (wdesc[0] == 1'b1) &&
+                                 ten1_r && (clk1_eff >= tnext1_r)) begin
+                        // lo-priority timer due, machine running low
+                        tm_q      <= 1'b1;
+                        fire_idle <= 1'b0;
+                        state     <= StFireA;
                     end else begin
                         if (insn_first) begin
                             insn_pc    <= pc_now;
@@ -1016,6 +1181,8 @@ module t425_core #(
                                         end else if (areg[0] == 1'b0) begin
                                             // preempt: save the running process, then
                                             // activate the newcomer (StSaveW -> StActR)
+                                            save_desc   <= areg;
+                                            save_fire   <= 1'b0;
                                             act_from_op <= 1'b1;
                                             save_cnt    <= 3'd0;
                                             state       <= StSaveW;
@@ -1085,12 +1252,173 @@ module t425_core #(
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
                                         end
+                                    end else if ((op_now == SEC_TIN) &&
+                                                 !later_than(clk_now, areg)) begin
+                                        // tin: the clock has not passed the
+                                        // deadline yet, so queue it (deadline +
+                                        // 1: ready when the clock EXCEEDS the
+                                        // deadline). A passed deadline makes tin
+                                        // a no-op and falls to the generic path.
+                                        exe_fn   <= 4'hF;
+                                        exe_op   <= op_now;
+                                        ins_time <= areg + 32'd1;
+                                        rd_addr  <= TIMER_BASE + {29'b0, pri, 2'b00};
+                                        state    <= StInsA;
+                                    end else if (op_now == SEC_ALT) begin
+                                        // alt: mark the workspace as enabling
+                                        if (!ram_ok(wptr - 32'd12)) begin
+                                            state <= StError;
+                                        end else begin
+                                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                            ram_waddr_o <= wptr - 32'd12;
+                                            wr_addr_o   <= wptr - 32'd12;
+                                            ram_wdata_o <= ENABLING_P;
+                                            wr_data_o   <= ENABLING_P;
+                                            oreg <= 32'h0;
+                                            insn_first <= 1'b1;
+                                            trace_valid_o <= 1'b1;
+                                            trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            trace_a_o   <= areg; trace_b_o <= breg;
+                                            trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                            ibyte <= ibyte + 2'd1;
+                                            if (ibyte == 2'd3) begin
+                                                fetch_addr  <= ibase + 32'd4;
+                                                fetch_ibyte <= 2'd0;
+                                                state       <= StFetch;
+                                            end
+                                        end
+                                    end else if (op_now == SEC_TALT) begin
+                                        // talt: TLink.s := TimeNotSet, State.s := Enabling
+                                        if (!ram_ok(wptr - 32'd16) ||
+                                            !ram_ok(wptr - 32'd12)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            state  <= StTalt2;
+                                        end
+                                    end else if (op_now == SEC_ALTWT) begin
+                                        // altwt: W[0] := NoneSelected, then read
+                                        // State.s to see if a guard already fired
+                                        if (!ram_ok(wptr) || !ram_ok(wptr - 32'd12)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                            ram_waddr_o <= wptr;
+                                            wr_addr_o   <= wptr;
+                                            ram_wdata_o <= NONE_SELECTED;
+                                            wr_data_o   <= NONE_SELECTED;
+                                            rd_addr     <= wptr - 32'd12;
+                                            state       <= StAltwt2;
+                                        end
+                                    end else if (op_now == SEC_ALTEND) begin
+                                        // altend: Iptr += mem[Wptr] (guard offset)
+                                        if (!ram_ok(wptr)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            rd_addr <= wptr;
+                                            state   <= StAltend2;
+                                        end
+                                    end else if (op_now == SEC_ENBS) begin
+                                        // enable a SKIP guard: State.s := Ready
+                                        if ((areg != 32'h0) &&
+                                            !ram_ok(wptr - 32'd12)) begin
+                                            state <= StError;
+                                        end else begin
+                                            if (areg != 32'h0) begin
+                                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                                ram_waddr_o <= wptr - 32'd12;
+                                                wr_addr_o   <= wptr - 32'd12;
+                                                ram_wdata_o <= READY_P;
+                                                wr_data_o   <= READY_P;
+                                            end
+                                            oreg <= 32'h0;
+                                            insn_first <= 1'b1;
+                                            trace_valid_o <= 1'b1;
+                                            trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            trace_a_o   <= areg; trace_b_o <= breg;
+                                            trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                            ibyte <= ibyte + 2'd1;
+                                            if (ibyte == 2'd3) begin
+                                                fetch_addr  <= ibase + 32'd4;
+                                                fetch_ibyte <= 2'd0;
+                                                state       <= StFetch;
+                                            end
+                                        end
+                                    end else if ((op_now == SEC_DISS) &&
+                                                 (breg != 32'h0)) begin
+                                        // diss with an enabled guard: read the
+                                        // selection word (a disabled guard falls
+                                        // to the generic path, A := 0)
+                                        if (!ram_ok(wptr)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            rd_addr <= wptr;
+                                            state   <= StDiss2;
+                                        end
+                                    end else if (op_now == SEC_TALTWT) begin
+                                        // taltwt: W[0] := NoneSelected, then
+                                        // dispatch on State.s / TLink.s
+                                        if (!ram_ok(wptr) || !ram_ok(wptr - 32'd12) ||
+                                            !ram_ok(wptr - 32'd16) ||
+                                            !ram_ok(wptr - 32'd20)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                            ram_waddr_o <= wptr;
+                                            wr_addr_o   <= wptr;
+                                            ram_wdata_o <= NONE_SELECTED;
+                                            wr_data_o   <= NONE_SELECTED;
+                                            rd_addr     <= wptr - 32'd12;
+                                            state       <= StTaltwt2;
+                                        end
+                                    end else if ((op_now == SEC_ENBT) &&
+                                                 (areg != 32'h0)) begin
+                                        // enbt with A != 0: enable a timer guard
+                                        // (A == 0 falls to the generic path)
+                                        if (!ram_ok(wptr - 32'd16) ||
+                                            !ram_ok(wptr - 32'd20)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            rd_addr <= wptr - 32'd16;
+                                            state   <= StEnbt2;
+                                        end
+                                    end else if ((op_now == SEC_DIST) &&
+                                                 (breg != 32'h0)) begin
+                                        // dist with B != 0: disable a timer guard
+                                        // (B == 0 falls to the generic path)
+                                        if (!ram_ok(wptr - 32'd16) ||
+                                            !ram_ok(wptr - 32'd20) || !ram_ok(wptr)) begin
+                                            state <= StError;
+                                        end else begin
+                                            exe_fn <= 4'hF;
+                                            exe_op <= op_now;
+                                            rd_addr <= wptr - 32'd16;
+                                            state   <= StDist2;
+                                        end
                                     end else begin
                                         areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                         if (sec_err) status_reg[31] <= 1'b1;
                                         if (op_now == SEC_SETHALTERR) status_reg[7] <= 1'b1;
                                         if (op_now == SEC_CLRHALTERR) status_reg[7] <= 1'b0;
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
+                                        if (op_now == SEC_STTIMER) begin
+                                            // sttimer: both timer clocks := A
+                                            clk0_r <= areg;
+                                            clk1_r <= areg;
+                                        end
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
                                         trace_valid_o <= 1'b1;
@@ -1478,7 +1806,8 @@ module t425_core #(
                             state     <= StSnpD;
                         end else begin
                             wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
-                            state <= StHalt;
+                            // idle: wait for timers if any are pending
+                            state <= (ten0_r | ten1_r) ? StIdle : StHalt;
                         end
                     end
                 end
@@ -1530,7 +1859,9 @@ module t425_core #(
                             deq_level <= 1'b1;
                             state     <= StSnpD;
                         end else begin
-                            state <= StHalt;
+                            // nothing was saved: idle (wait for timers if
+                            // any are pending)
+                            state <= (ten0_r | ten1_r) ? StIdle : StHalt;
                         end
                     end else begin
                         save_cnt <= 3'd1;
@@ -1579,30 +1910,47 @@ module t425_core #(
                     state <= StFetch;
                 end
 
-                // SaveRegisters: six write cycles (Wdesc, Iptr, A, B, C,
-                // Status). The last cycle installs the newcomer's descriptor
-                // and keeps only ErrorFlag | HaltOnError in the status.
+                // SaveRegisters: write cycles for the Wdesc slot plus the
+                // five register slots. Slots 1..5 are skipped when nothing
+                // was running (saved descriptor == NotProcess | 1), matching
+                // the golden model. The final cycle installs the newcomer's
+                // descriptor and keeps only ErrorFlag | HaltOnError in the
+                // status.
                 StSaveW: begin
-                    wr_valid_o  <= 1'b1;
-                    ram_wr_o    <= 1'b1;
-                    ram_waddr_o <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
-                    wr_addr_o   <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
-                    case (save_cnt)
-                        3'd0: begin ram_wdata_o <= wdesc;    wr_data_o <= wdesc; end
-                        3'd1: begin ram_wdata_o <= exe_next; wr_data_o <= exe_next; end
-                        3'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
-                        3'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
-                        3'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
-                        default: begin
-                            ram_wdata_o <= status_reg;
-                            wr_data_o   <= status_reg;
-                            wdesc       <= areg;    // newcomer (high) descriptor
-                            status_reg  <= status_reg & 32'h80000080;
-                            rd_addr     <= (areg & 32'hFFFFFFFE) - 32'd4;
-                            state       <= StActR;
-                        end
-                    endcase
-                    if (save_cnt != 3'd5) save_cnt <= save_cnt + 3'd1;
+                    if ((save_cnt == 3'd0) ||
+                        (wdesc != (NOT_PROCESS | 32'h1))) begin
+                        wr_valid_o  <= 1'b1;
+                        ram_wr_o    <= 1'b1;
+                        ram_waddr_o <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
+                        wr_addr_o   <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
+                        case (save_cnt)
+                            3'd0: begin ram_wdata_o <= wdesc;    wr_data_o <= wdesc; end
+                            // fire saves re-execute the interrupted
+                            // instruction: its pc, not the next one
+                            3'd1: begin
+                                ram_wdata_o <= save_fire ? pc_now : exe_next;
+                                wr_data_o   <= save_fire ? pc_now : exe_next;
+                            end
+                            3'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
+                            3'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
+                            3'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
+                            default: begin
+                                ram_wdata_o <= status_reg;
+                                wr_data_o   <= status_reg;
+                            end
+                        endcase
+                    end
+                    if ((save_cnt == 3'd5) ||
+                        ((save_cnt == 3'd0) &&
+                         (wdesc == (NOT_PROCESS | 32'h1)))) begin
+                        // nothing left to save: activate the newcomer
+                        wdesc       <= save_desc;
+                        status_reg  <= status_reg & 32'h80000080;
+                        rd_addr     <= (save_desc & 32'hFFFFFFFE) - 32'd4;
+                        state       <= StActR;
+                    end else begin
+                        save_cnt <= save_cnt + 3'd1;
+                    end
                 end
 
                 // startp cycle 2: the child's Iptr.s is written; now Run() it
@@ -1663,8 +2011,728 @@ module t425_core #(
                     end
                 end
 
-                // idle: the scheduler found nothing runnable; stay halted
-                // (Phase 4 adds event wake-ups from links and timers).
+                // Idle loop: the scheduler found nothing runnable but timer
+                // queues are pending. Tick the clocks once per iteration and
+                // fire due queues (high priority first); halt when nothing
+                // is left. Matches the golden model's idle branch (tick,
+                // fire, re-test).
+                StIdle: begin
+                    clk0_r <= clk0_r + 32'd1;
+                    clk1_r <= clk1_r + 32'd1;
+                    if (ten0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
+                        tm_q      <= 1'b0;
+                        fire_idle <= 1'b1;
+                        state     <= StFireA;
+                    end else if (ten1_r && ((clk1_r + 32'd1) >= tnext1_r)) begin
+                        tm_q      <= 1'b1;
+                        fire_idle <= 1'b1;
+                        state     <= StFireA;
+                    end else if (!ten0_r && !ten1_r) begin
+                        state <= StHalt;
+                    end
+                end
+
+                // HandleTimerRequest: disarm the queue, unlink the head,
+                // mark it TimeSet, then run it. Write order (TLink, TPtr,
+                // Pointer.s) matches the golden model's record order.
+                StFireA: begin
+                    if (tm_q == 1'b0) ten0_r <= 1'b0;
+                    else              ten1_r <= 1'b0;
+                    rd_addr <= TIMER_BASE + {29'b0, tm_q, 2'b00};
+                    state   <= StFireB;
+                end
+
+                StFireB: begin
+                    tm_front <= ram_rdata_i;                 // front process
+                    rd_addr  <= ram_rdata_i - 32'd16;        // its TLink.s
+                    state    <= StFireC;
+                end
+
+                StFireC: begin
+                    tm_second <= ram_rdata_i;
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= tm_front - 32'd16;
+                    wr_addr_o   <= tm_front - 32'd16;
+                    ram_wdata_o <= TIME_SET;
+                    wr_data_o   <= TIME_SET;
+                    state       <= StFireD;
+                end
+
+                StFireD: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= TIMER_BASE + {29'b0, tm_q, 2'b00};
+                    wr_addr_o   <= TIMER_BASE + {29'b0, tm_q, 2'b00};
+                    ram_wdata_o <= tm_second;
+                    wr_data_o   <= tm_second;
+                    if (tm_second != NOT_PROCESS) begin
+                        rd_addr <= tm_second - 32'd20;       // second.Time.s
+                        state   <= StFireE;
+                    end else begin
+                        rd_addr <= tm_front - 32'd12;        // Pointer.s
+                        state   <= StFireG;
+                    end
+                end
+
+                StFireE: begin
+                    if (tm_q == 1'b0) begin
+                        tnext0_r <= ram_rdata_i;
+                        ten0_r   <= 1'b1;
+                    end else begin
+                        tnext1_r <= ram_rdata_i;
+                        ten1_r   <= 1'b1;
+                    end
+                    rd_addr <= tm_front - 32'd12;
+                    state   <= StFireG;
+                end
+
+                StFireG: begin
+                    if (ram_rdata_i == WAITING_P) begin
+                        state <= StFireH;
+                    end else begin
+                        // already ready (ALT raced a channel) or waiting on
+                        // a channel: no Run
+                        state <= fire_idle ? StIdle : StFetch;
+                    end
+                end
+
+                StFireH: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= tm_front - 32'd12;
+                    wr_addr_o   <= tm_front - 32'd12;
+                    ram_wdata_o <= READY_P;
+                    wr_data_o   <= READY_P;
+                    // Run(front | queue id): machine low + high process
+                    // preempts via SaveRegisters; low + low takes or queues.
+                    save_desc <= tm_front | {31'b0, tm_q};
+                    save_fire  <= 1'b1;
+                    if (wdesc[0] == 1'b0) begin
+                        state <= StFireQ;                    // machine high
+                    end else if (tm_q == 1'b0) begin
+                        save_cnt    <= 3'd0;
+                        act_from_op <= 1'b0;
+                        state       <= StSaveW;              // preempt
+                    end else if (wptr == NOT_PROCESS) begin
+                        wdesc       <= tm_front | 32'h1;     // idle: take
+                        rd_addr     <= (tm_front & 32'hFFFFFFFE) - 32'd4;
+                        act_from_op <= 1'b0;
+                        state       <= StActR;
+                    end else begin
+                        state <= StFireQ;                    // queue at 1
+                    end
+                end
+
+                // Enqueue the fired process (only reachable while running).
+                StFireQ: begin
+                    if (tm_q == 1'b0) begin
+                        if (fptr0 != NOT_PROCESS) begin
+                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                            ram_waddr_o <= bptr0 - 32'd8;
+                            wr_addr_o   <= bptr0 - 32'd8;
+                            ram_wdata_o <= tm_front & 32'hFFFFFFFE;
+                            wr_data_o   <= tm_front & 32'hFFFFFFFE;
+                        end
+                        fptr0 <= (fptr0 == NOT_PROCESS) ?
+                                 (tm_front & 32'hFFFFFFFE) : fptr0;
+                        bptr0 <= tm_front & 32'hFFFFFFFE;
+                    end else begin
+                        if (fptr1 != NOT_PROCESS) begin
+                            ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                            ram_waddr_o <= bptr1 - 32'd8;
+                            wr_addr_o   <= bptr1 - 32'd8;
+                            ram_wdata_o <= tm_front & 32'hFFFFFFFE;
+                            wr_data_o   <= tm_front & 32'hFFFFFFFE;
+                        end
+                        fptr1 <= (fptr1 == NOT_PROCESS) ?
+                                 (tm_front & 32'hFFFFFFFE) : fptr1;
+                        bptr1 <= tm_front & 32'hFFFFFFFE;
+                    end
+                    state <= StFetch;
+                end
+
+                // Atomic timer-queue insert (tin / taltwt): write State.s
+                // and Time.s, walk the queue comparing deadlines, then link
+                // the workspace in front of the first node whose deadline is
+                // not later. The golden model performs the same sequence
+                // atomically, so all writes land in one trace record.
+                StInsA: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd12;            // State.s
+                    wr_addr_o   <= wptr - 32'd12;
+                    ram_wdata_o <= WAITING_P;
+                    wr_data_o   <= WAITING_P;
+                    rd_addr     <= wptr - 32'd20;            // Time.s
+                    state       <= StInsB;
+                end
+
+                StInsB: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd20;
+                    wr_addr_o   <= wptr - 32'd20;
+                    ram_wdata_o <= ins_time;
+                    wr_data_o   <= ins_time;
+                    rd_addr     <= TIMER_BASE + {29'b0, pri, 2'b00}; // walk start
+                    state       <= StInsT;
+                end
+
+                // Walk step: test the node whose link word just arrived.
+                StInsT: begin
+                    ins_prev_addr  <= rd_addr;
+                    ins_subsequent <= ram_rdata_i;
+                    if (ram_rdata_i == NOT_PROCESS) begin
+                        state <= StInsD;                     // append at end
+                    end else begin
+                        rd_addr <= ram_rdata_i - 32'd20;     // node Time.s
+                        state   <= StInsC;
+                    end
+                end
+
+                StInsC: begin
+                    // insert BEFORE the first node whose deadline is not
+                    // later than ours
+                    if (!later_than(ins_time, ram_rdata_i)) begin
+                        state <= StInsD;
+                    end else begin
+                        ins_prev_addr <= ins_subsequent - 32'd16; // next TLink
+                        rd_addr       <= ins_subsequent - 32'd16;
+                        state         <= StInsT;
+                    end
+                end
+
+                StInsD: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= ins_prev_addr;
+                    wr_addr_o   <= ins_prev_addr;
+                    ram_wdata_o <= wptr;
+                    wr_data_o   <= wptr;
+                    state       <= StInsE;
+                end
+
+                StInsE: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd16;            // TLink.s
+                    wr_addr_o   <= wptr - 32'd16;
+                    ram_wdata_o <= ins_subsequent;
+                    wr_data_o   <= ins_subsequent;
+                    rd_addr     <= wptr - 32'd4;             // Iptr.s
+                    state       <= StInsF;
+                end
+
+                StInsF: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd4;
+                    wr_addr_o   <= wptr - 32'd4;
+                    ram_wdata_o <= exe_next;
+                    wr_data_o   <= exe_next;
+                    rd_addr     <= TIMER_BASE + {29'b0, pri, 2'b00}; // new head
+                    state       <= StInsG;
+                end
+
+                StInsG: begin
+                    ins_head <= ram_rdata_i;
+                    rd_addr  <= ram_rdata_i - 32'd20;        // head Time.s
+                    state    <= StInsH;
+                end
+
+                StInsH: begin
+                    if (pri) begin
+                        tnext1_r <= ram_rdata_i;
+                        ten1_r   <= 1'b1;
+                    end else begin
+                        tnext0_r <= ram_rdata_i;
+                        ten0_r   <= 1'b1;
+                    end
+                    status_reg[1] <= 1'b1;                   // GotoSNP
+                    // commit: A := deadline, B := new head, C := subsequent
+                    areg <= ins_time;
+                    breg <= ins_head;
+                    creg <= ins_subsequent;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= ins_time; trace_b_o <= ins_head;
+                    trace_c_o   <= ins_subsequent; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // altwt continued: A := the old State.s; if no guard has
+                // fired yet, deschedule via Wait().
+                StAltwt2: begin
+                    areg <= ram_rdata_i;
+                    trace_a_o <= ram_rdata_i;
+                    if (ram_rdata_i == READY_P) begin
+                        // a guard already fired: commit immediately
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_b_o   <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else begin
+                        state <= StAltwt3;
+                    end
+                end
+
+                StAltwt3: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd12;
+                    wr_addr_o   <= wptr - 32'd12;
+                    ram_wdata_o <= WAITING_P;
+                    wr_data_o   <= WAITING_P;
+                    state       <= StAltwt4;
+                end
+
+                StAltwt4: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd4;
+                    wr_addr_o   <= wptr - 32'd4;
+                    ram_wdata_o <= exe_next;
+                    wr_data_o   <= exe_next;
+                    status_reg[1] <= 1'b1;                   // GotoSNP
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_b_o   <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // talt: TLink.s := TimeNotSet, State.s := Enabling.
+                StTalt2: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd16;
+                    wr_addr_o   <= wptr - 32'd16;
+                    ram_wdata_o <= TIME_NOT_SET;
+                    wr_data_o   <= TIME_NOT_SET;
+                    state       <= StTalt3;
+                end
+
+                StTalt3: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd12;
+                    wr_addr_o   <= wptr - 32'd12;
+                    ram_wdata_o <= ENABLING_P;
+                    wr_data_o   <= ENABLING_P;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // taltwt continued: dispatch on State.s (a guard fired?),
+                // then on TLink.s (deadline queued?).
+                StTaltwt2: begin
+                    creg <= ram_rdata_i;                     // C := State.s
+                    if (ram_rdata_i == READY_P) begin
+                        state <= StTaltwtR;
+                    end else begin
+                        rd_addr <= wptr - 32'd16;            // TLink.s
+                        state   <= StTaltwt3;
+                    end
+                end
+
+                StTaltwtR: begin
+                    // a guard already fired: Time.s := the fire time
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd20;
+                    wr_addr_o   <= wptr - 32'd20;
+                    ram_wdata_o <= clk_now;
+                    wr_data_o   <= clk_now;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                StTaltwt3: begin
+                    breg <= ram_rdata_i;                     // B := TLink.s
+                    if (ram_rdata_i == TIME_NOT_SET) begin
+                        state <= StTaltwtW1;                 // no guard: wait
+                    end else if (ram_rdata_i == TIME_SET) begin
+                        rd_addr <= wptr - 32'd20;            // fired: deadline
+                        state   <= StTaltwt4;
+                    end else begin
+                        state <= StError;                    // queued: Phase 4
+                    end
+                end
+
+                StTaltwtW1: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd12;
+                    wr_addr_o   <= wptr - 32'd12;
+                    ram_wdata_o <= WAITING_P;
+                    wr_data_o   <= WAITING_P;
+                    state       <= StTaltwtW2;
+                end
+
+                StTaltwtW2: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd4;
+                    wr_addr_o   <= wptr - 32'd4;
+                    ram_wdata_o <= exe_next;
+                    wr_data_o   <= exe_next;
+                    status_reg[1] <= 1'b1;                   // GotoSNP
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= TIME_NOT_SET;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                StTaltwt4: begin
+                    areg <= ram_rdata_i;                     // A := deadline
+                    if (later_than(clk_now, ram_rdata_i)) begin
+                        // fired: mark ready with the fire time
+                        state <= StTaltwt5;
+                    end else begin
+                        // not fired: (re-)queue with deadline + 1
+                        ins_time <= ram_rdata_i + 32'd1;
+                        rd_addr  <= TIMER_BASE + {29'b0, pri, 2'b00};
+                        state    <= StInsA;
+                    end
+                end
+
+                StTaltwt5: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd12;
+                    wr_addr_o   <= wptr - 32'd12;
+                    ram_wdata_o <= READY_P;
+                    wr_data_o   <= READY_P;
+                    state       <= StTaltwt6;
+                end
+
+                StTaltwt6: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd20;
+                    wr_addr_o   <= wptr - 32'd20;
+                    ram_wdata_o <= clk_now;
+                    wr_data_o   <= clk_now;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= TIME_SET;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // altend: Iptr += the selected guard offset (jump commit,
+                // no register changes).
+                StAltend2: begin
+                    fetch_addr  <= altend_target & 32'hFFFFFFFC;
+                    fetch_ibyte <= altend_target[1:0];
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    state <= StFetch;
+                end
+
+                // diss continued: the selection word decides whether this
+                // guard was the selected one (B := C in both paths).
+                StDiss2: begin
+                    if (ram_rdata_i == NONE_SELECTED) begin
+                        // selected: store the guard offset, A := 1
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= wptr;
+                        wr_addr_o   <= wptr;
+                        ram_wdata_o <= areg;
+                        wr_data_o   <= areg;
+                        areg <= 32'd1;
+                        trace_a_o <= 32'd1;
+                    end else begin
+                        areg <= 32'd0;
+                        trace_a_o <= 32'd0;
+                    end
+                    breg <= creg;
+                    trace_b_o <= creg;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // dist continued: TLink.s picks the path. TimeNotSet means
+                // the guard never fired (A := 0); TimeSet compares the fire
+                // time against the deadline in C; a queue link would need
+                // channel wake-up machinery (Phase 4).
+                StDist2: begin
+                    if (ram_rdata_i == TIME_NOT_SET) begin
+                        areg <= 32'd0;
+                        trace_a_o <= 32'd0;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_b_o   <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else if (ram_rdata_i == TIME_SET) begin
+                        rd_addr <= wptr - 32'd20;
+                        state   <= StDist3;
+                    end else begin
+                        state <= StError;                    // Phase 4
+                    end
+                end
+
+                StDist3: begin
+                    if (later_than(ram_rdata_i, creg)) begin
+                        // fired: check the selection word
+                        rd_addr <= wptr;
+                        state   <= StDist4;
+                    end else begin
+                        areg <= 32'd0;
+                        trace_a_o <= 32'd0;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_b_o   <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                StDist4: begin
+                    if (ram_rdata_i == NONE_SELECTED) begin
+                        // this guard was selected: store the offset, A := 1
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= wptr;
+                        wr_addr_o   <= wptr;
+                        ram_wdata_o <= areg;
+                        wr_data_o   <= areg;
+                        areg <= 32'd1;
+                        trace_a_o <= 32'd1;
+                    end else begin
+                        areg <= 32'd0;
+                        trace_a_o <= 32'd0;
+                    end
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_b_o   <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // enbt continued: TLink.s says whether a deadline is queued.
+                StEnbt2: begin
+                    if (ram_rdata_i == TIME_NOT_SET) begin
+                        state <= StEnbt3;                    // first enable
+                    end else if (ram_rdata_i == TIME_SET) begin
+                        rd_addr <= wptr - 32'd20;
+                        state   <= StEnbt5;                  // tighten?
+                    end else begin
+                        state <= StError;                    // queued: Phase 4
+                    end
+                end
+
+                StEnbt3: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd16;
+                    wr_addr_o   <= wptr - 32'd16;
+                    ram_wdata_o <= TIME_SET;
+                    wr_data_o   <= TIME_SET;
+                    state       <= StEnbt4;
+                end
+
+                StEnbt4: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd20;
+                    wr_addr_o   <= wptr - 32'd20;
+                    ram_wdata_o <= breg;                     // deadline
+                    wr_data_o   <= breg;
+                    breg <= creg;                            // B := C
+                    trace_b_o <= creg;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                StEnbt5: begin
+                    // keep the earliest deadline
+                    if (later_than(ram_rdata_i, breg)) begin
+                        state <= StEnbt6;
+                    end else begin
+                        breg <= creg;
+                        trace_b_o <= creg;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                StEnbt6: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd20;
+                    wr_addr_o   <= wptr - 32'd20;
+                    ram_wdata_o <= breg;                     // new deadline
+                    wr_data_o   <= breg;
+                    breg <= creg;                            // B := C
+                    trace_b_o <= creg;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // idle: the scheduler found nothing runnable and no timer
+                // queues are pending; stay halted (Phase 4 adds event
+                // wake-ups from links).
                 StHalt: begin
                     state <= StHalt;
                 end

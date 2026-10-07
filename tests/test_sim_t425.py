@@ -25,8 +25,6 @@ def verilator_available():
 class TestT425Golden(unittest.TestCase):
     def check(self, asm_path):
         stem = os.path.splitext(os.path.basename(asm_path))[0]
-        if stem.startswith('timer_'):
-            raise unittest.SkipTest('timer_* needs the Phase 3c RTL timers')
         with open(asm_path) as f:
             src = f.read()
         m = STEPS_RE.search(src)
