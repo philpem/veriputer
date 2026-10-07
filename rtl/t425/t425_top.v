@@ -10,31 +10,31 @@ module t425_top #(
     parameter ENTRY_IPTR = 32'h8000_0000,
     parameter ENTRY_WPTR = 32'h8000_1000
 )(
-    input  wire        clk,
-    input  wire        reset,
+    input  wire        clk_i,
+    input  wire        rst_i,   // synchronous, active-high (see header note)
 
     // memory image load (sim harness / boot aid; superseded by link boot)
-    input  wire        load_en,
-    input  wire [9:0]  load_widx,
-    input  wire [31:0] load_data,
+    input  wire        load_en_i,
+    input  wire [9:0]  load_widx_i,
+    input  wire [31:0] load_data_i,
 
     // instruction-commit trace
-    output wire        trace_valid,
-    output wire [31:0] trace_pc,
-    output wire [3:0]  trace_fn,
-    output wire [31:0] trace_op,
-    output wire [31:0] trace_a,
-    output wire [31:0] trace_b,
-    output wire [31:0] trace_c,
-    output wire [31:0] trace_wptr,
+    output wire        trace_valid_o,
+    output wire [31:0] trace_pc_o,
+    output wire [3:0]  trace_fn_o,
+    output wire [31:0] trace_op_o,
+    output wire [31:0] trace_a_o,
+    output wire [31:0] trace_b_o,
+    output wire [31:0] trace_c_o,
+    output wire [31:0] trace_wptr_o,
 
     // write channel
-    output wire        wr_valid,
-    output wire [31:0] wr_addr,
-    output wire [31:0] wr_data,
-    output wire [3:0]  wr_be,          // 4'hF = word; else one byte lane
+    output wire        wr_valid_o,
+    output wire [31:0] wr_addr_o,
+    output wire [31:0] wr_data_o,
+    output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
 
-    output wire        error
+    output wire        error_o
 );
 
     wire [31:0] ram_raddr, ram_rdata, ram_waddr, ram_wdata;
@@ -45,40 +45,40 @@ module t425_top #(
         .ENTRY_IPTR (ENTRY_IPTR),
         .ENTRY_WPTR (ENTRY_WPTR)
     ) core (
-        .clk        (clk),
-        .reset      (reset),
-        .ram_raddr  (ram_raddr),
-        .ram_rdata  (ram_rdata),
-        .ram_wr     (ram_wr),
-        .ram_waddr  (ram_waddr),
-        .ram_wbe    (ram_wbe),
-        .ram_wdata  (ram_wdata),
-        .trace_valid(trace_valid),
-        .trace_pc   (trace_pc),
-        .trace_fn   (trace_fn),
-        .trace_op   (trace_op),
-        .trace_a    (trace_a),
-        .trace_b    (trace_b),
-        .trace_c    (trace_c),
-        .trace_wptr (trace_wptr),
-        .wr_valid   (wr_valid),
-        .wr_addr    (wr_addr),
-        .wr_data    (wr_data),
-        .wr_be      (wr_be),
-        .error      (error)
+        .clk_i      (clk_i),
+        .rst_i      (rst_i),
+        .ram_raddr_o(ram_raddr),
+        .ram_rdata_i(ram_rdata),
+        .ram_wr_o   (ram_wr),
+        .ram_waddr_o(ram_waddr),
+        .ram_wbe_o  (ram_wbe),
+        .ram_wdata_o(ram_wdata),
+        .trace_valid_o(trace_valid_o),
+        .trace_pc_o (trace_pc_o),
+        .trace_fn_o (trace_fn_o),
+        .trace_op_o (trace_op_o),
+        .trace_a_o  (trace_a_o),
+        .trace_b_o  (trace_b_o),
+        .trace_c_o  (trace_c_o),
+        .trace_wptr_o(trace_wptr_o),
+        .wr_valid_o (wr_valid_o),
+        .wr_addr_o  (wr_addr_o),
+        .wr_data_o  (wr_data_o),
+        .wr_be_o    (wr_be_o),
+        .error_o    (error_o)
     );
 
     t425_ram ram (
-        .clk       (clk),
-        .load_en   (load_en),
-        .load_widx (load_widx),
-        .load_data (load_data),
-        .raddr     (ram_raddr),
-        .rdata     (ram_rdata),
-        .wr_en     (ram_wr),
-        .waddr     (ram_waddr),
-        .wbe       (ram_wbe),
-        .wdata     (ram_wdata)
+        .clk_i      (clk_i),
+        .load_en_i  (load_en_i),
+        .load_widx_i(load_widx_i),
+        .load_data_i(load_data_i),
+        .raddr_i    (ram_raddr),
+        .rdata_o    (ram_rdata),
+        .wr_en_i    (ram_wr),
+        .waddr_i    (ram_waddr),
+        .wbe_i      (ram_wbe),
+        .wdata_i    (ram_wdata)
     );
 
 endmodule

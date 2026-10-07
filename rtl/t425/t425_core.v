@@ -17,25 +17,25 @@
 //
 // STATE MACHINE OVERVIEW
 // ----------------------
-//   reset --> S_FETCH --(word from RAM)--> S_DECODE
-//   S_DECODE: consume byte at ibyte
-//     pfix/nfix --> stay in S_DECODE (or S_FETCH on word boundary)
+//   reset --> StFetch --(word from RAM)--> StDecode
+//   StDecode: consume byte at ibyte
+//     pfix/nfix --> stay in StDecode (or StFetch on word boundary)
 //     all others -> latch exe_fn/exe_op, then:
-//       j, cj(taken) --> S_FETCH   (target = next insn addr + operand)
-//       call         --> S_CALLW (4 pushes) --> S_FETCH
-//       ldl/ldnl     --> S_READ  (1 RAM read) --> S_DECODE
-//       stl/stnl     --> S_WRITE (RAM write)  --> S_DECODE
-//       ldc/ldlp/adc/ldnlp/ajw/eqc, cj(not taken) --> S_DECODE
-//       opr, off-RAM address --> S_ERROR (fatal halt, error output high)
-//   Every S_DECODE->exec edge advances ibyte; when ibyte wraps past 3 the
+//       j, cj(taken) --> StFetch   (target = next insn addr + operand)
+//       call         --> StCallw (4 pushes) --> StFetch
+//       ldl/ldnl     --> StRead  (1 RAM read) --> StDecode
+//       stl/stnl     --> StWrite (RAM write)  --> StDecode
+//       ldc/ldlp/adc/ldnlp/ajw/eqc, cj(not taken) --> StDecode
+//       opr, off-RAM address --> StError (fatal halt, error output high)
+//   Every StDecode->exec edge advances ibyte; when ibyte wraps past 3 the
 //   next fetch reads the following word.
 //
 // COMMIT-PATH INVARIANT (each path that ends an instruction MUST):
 //   1. clear oreg
-//   2. pulse trace_valid with POST-execution values (pc = insn_pc,
+//   2. pulse trace_valid_o with POST-execution values (pc = insn_pc,
 //      which holds the instruction's first byte address)
 //   3. set insn_first (so the next decode re-latches insn_pc)
-//   4. advance ibyte, or set fetch_addr/fetch_ibyte and restart S_FETCH
+//   4. advance ibyte, or set fetch_addr/fetch_ibyte and restart StFetch
 // The trace-diff regression (make test) enforces all four; Phase 2a
 // debugging found one bug of each species. See docs/maintenance.md.
 
@@ -48,47 +48,48 @@ module t425_core #(
     parameter ENTRY_IPTR = 32'h8000_0000,
     parameter ENTRY_WPTR = 32'h8000_1000
 )(
-    input  wire        clk,
-    input  wire        reset,
+    input  wire        clk_i,
+    input  wire        rst_i,   // synchronous, active-high (see header note)
 
     // on-chip RAM (combinational read, sync write)
-    output wire [31:0] ram_raddr,
-    input  wire [31:0] ram_rdata,
-    output reg         ram_wr,
-    output reg  [31:0] ram_waddr,
-    output wire [3:0]  ram_wbe,
-    output reg  [31:0] ram_wdata,
+    output wire [31:0] ram_raddr_o,
+    input  wire [31:0] ram_rdata_i,
+    output reg         ram_wr_o,
+    output reg  [31:0] ram_waddr_o,
+    output wire [3:0]  ram_wbe_o,
+    output reg  [31:0] ram_wdata_o,
 
     // instruction-commit trace (one pulse per committed instruction)
-    output reg         trace_valid,
-    output reg  [31:0] trace_pc,
-    output reg  [3:0]  trace_fn,
-    output reg  [31:0] trace_op,
-    output reg  [31:0] trace_a,
-    output reg  [31:0] trace_b,
-    output reg  [31:0] trace_c,
-    output reg  [31:0] trace_wptr,
+    output reg         trace_valid_o,
+    output reg  [31:0] trace_pc_o,
+    output reg  [3:0]  trace_fn_o,
+    output reg  [31:0] trace_op_o,
+    output reg  [31:0] trace_a_o,
+    output reg  [31:0] trace_b_o,
+    output reg  [31:0] trace_c_o,
+    output reg  [31:0] trace_wptr_o,
 
     // write channel (one pulse per write; harness collects; wr_be lanes:
     // 4'hF = word, else a single byte lane - the record granularity follows)
-    output reg         wr_valid,
-    output reg  [31:0] wr_addr,
-    output reg  [31:0] wr_data,
-    output wire [3:0]  wr_be,
+    output reg         wr_valid_o,
+    output reg  [31:0] wr_addr_o,
+    output reg  [31:0] wr_data_o,
+    output wire [3:0]  wr_be_o,
 
-    output wire        error                 // fatal halt (unimplemented op / bad address)
+    output wire        error_o                // fatal halt (unimplemented op / bad address)
 );
 
     // ------------------------------------------------------------------
     // states
-    localparam [3:0] S_FETCH  = 4'd0,   // capture instruction word
-                     S_DECODE = 4'd1,   // consume one byte: prefix or exec
-                     S_WRITE  = 4'd2,   // stl/stnl/sb write cycle
-                     S_CALLW  = 4'd3,   // call: 4 write cycles
-                     S_READ   = 4'd4,   // ldl/ldnl/lb/ret read cycle
-                     S_ERROR  = 4'd5,
-                     S_DIV    = 4'd6,   // div/rem/ldiv: wait for the divider
-                     S_MOVE   = 4'd7;   // move: one byte per cycle
+    // FSM states (LowRISC enum-value naming; the register is a plain reg)
+    localparam [3:0] StFetch  = 4'd0,   // capture instruction word
+                     StDecode = 4'd1,   // consume one byte: prefix or exec
+                     StWrite  = 4'd2,   // stl/stnl/sb write cycle
+                     StCallw  = 4'd3,   // call: 4 write cycles
+                     StRead   = 4'd4,   // ldl/ldnl/lb/ret read cycle
+                     StError  = 4'd5,   // fatal halt
+                     StDiv    = 4'd6,   // div/rem/ldiv: wait for the divider
+                     StMove   = 4'd7;   // move: one byte per cycle
 
     // architectural registers
     reg [31:0] areg, breg, creg, wptr, oreg;
@@ -123,7 +124,7 @@ module t425_core #(
     wire [31:0] div_r;
     reg [63:0] div_dd_r;
     reg [31:0] div_dv_r;
-    reg        div_err_r;               // latched error rule (see S_DIV)
+    reg        div_err_r;               // latched error rule (see StDiv)
 
     reg [3:0]  state;
     reg        err_flag;                    // architectural error flag (testerr reads it)
@@ -168,13 +169,13 @@ module t425_core #(
     wire [63:0] lmul_p  = mul64 + {32'b0, creg};             // 32x32+32 -> 64
     // SEC_DIV (0x2C), SEC_REM (0x1F) and SEC_LDIV (0x1A) need iterative
     // dividers (tranche 2); until then they stay unimplemented
-    // (sec_known=0 -> S_ERROR). Their golden-model handlers exist already.
+    // (sec_known=0 -> StError). Their golden-model handlers exist already.
     wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
     // move: source byte (from the src lane of the word being read) placed
     // at the dst lane of the written word
-    wire [7:0] mv_byte = ram_rdata[8*mv_src[1:0] +: 8];
+    wire [7:0] mv_byte = ram_rdata_i[8*mv_src[1:0] +: 8];
 
     // div/rem magnitudes: |MinInt| = 2^31 fits unsigned 32 bits
     wire [31:0] div_mag = (breg == 32'h80000000) ? 32'h80000000 :
@@ -193,9 +194,9 @@ module t425_core #(
     // ------------------------------------------------------------------
     // secondary instruction effects (dfn == opr): next register values.
     // Semantics per t414b.occ Secondary(); defaults keep the stack. The
-    // shared commit in S_DECODE applies these and pulses the trace once.
+    // shared commit in StDecode applies these and pulses the trace once.
     // Unimplemented secondary numbers (move, norm, scheduler/channel ops,
-    // lb/sb/ret - those need extra cycles) leave sec_known low -> S_ERROR.
+    // lb/sb/ret - those need extra cycles) leave sec_known low -> StError.
     localparam [31:0] SEC_ADD   = 32'h05, SEC_SUB   = 32'h0C,
                       SEC_MUL   = 32'h53, SEC_GT    = 32'h09,
                       SEC_DIFF  = 32'h04, SEC_SUM   = 32'h52,
@@ -358,11 +359,11 @@ module t425_core #(
                 sec_known = 1'b1;
             end
             SEC_RET: begin
-                // multi-cycle: S_READ captures mem[Wptr]; its end-jump path
+                // multi-cycle: StRead captures mem[Wptr]; its end-jump path
                 // restores Wptr and refetches. Not handled by sec_a/b/c.
                 sec_known = 1'b1;
             end
-            SEC_MOVE: sec_known = 1'b1;    // S_MOVE byte loop
+            SEC_MOVE: sec_known = 1'b1;    // StMove byte loop
             SEC_NORM: begin                // single cycle via norm_* wires
                 if (norm_zero) begin
                     sec_c = 32'd64;        // A/B unchanged
@@ -373,9 +374,9 @@ module t425_core #(
                 end
                 sec_known = 1'b1;
             end
-            SEC_LB: sec_known = 1'b1;      // S_READ byte extract
+            SEC_LB: sec_known = 1'b1;      // StRead byte extract
             SEC_SB: sec_known = 1'b1;      // single-cycle byte write below
-            SEC_DIVX: sec_known = 1'b1;    // S_DIV (iterative divider)
+            SEC_DIVX: sec_known = 1'b1;    // StDiv (iterative divider)
             SEC_REMX: sec_known = 1'b1;
             SEC_LDIVX: sec_known = 1'b1;
             SEC_CLRHALTERR: begin
@@ -414,57 +415,57 @@ module t425_core #(
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
-    assign ram_raddr = (state == S_READ)  ? rd_addr  :
-                       (state == S_MOVE)  ? mv_src  : fetch_addr;
-    assign error     = (state == S_ERROR);
+    assign ram_raddr_o = (state == StRead)  ? rd_addr  :
+                         (state == StMove)  ? mv_src  : fetch_addr;
+    assign error_o     = (state == StError);
 
-    assign ram_wbe = wr_be_r;
-    assign wr_be   = wr_be_r;
+    assign ram_wbe_o = wr_be_r;
+    assign wr_be_o   = wr_be_r;
 
     t425_div divider (
-        .clk      (clk),
-        .start    (div_start_r),
-        .dividend (div_dd_r),
-        .divisor  (div_dv_r),
-        .quot     (div_q),
-        .rem      (div_r),
-        .done     (div_done)
+        .clk_i      (clk_i),
+        .start_i    (div_start_r),
+        .dividend_i (div_dd_r),
+        .divisor_i  (div_dv_r),
+        .quot_o     (div_q),
+        .rem_o      (div_r),
+        .done_o     (div_done)
     );
 
-    always @(posedge clk) begin
-        if (reset) begin
-            state       <= S_FETCH;
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            state       <= StFetch;
             fetch_addr  <= ENTRY_IPTR & 32'hFFFFFFFC;
             fetch_ibyte <= ENTRY_IPTR[1:0];
             insn_first  <= 1'b1;
             areg <= 32'h0; breg <= 32'h0; creg <= 32'h0;
             oreg <= 32'h0; wptr <= ENTRY_WPTR;
-            trace_valid <= 1'b0;
-            wr_valid    <= 1'b0;
-            ram_wr      <= 1'b0;
+            trace_valid_o <= 1'b0;
+            wr_valid_o    <= 1'b0;
+            ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
             err_flag    <= 1'b0;
             halterr     <= 1'b0;
             div_start_r <= 1'b0;
         end else begin
-            trace_valid <= 1'b0;
-            wr_valid    <= 1'b0;
-            ram_wr      <= 1'b0;
+            trace_valid_o <= 1'b0;
+            wr_valid_o    <= 1'b0;
+            ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
 
             case (state)
                 // ------------------------------------------------------
-                S_FETCH: begin
-                    ireg  <= ram_rdata;
+                StFetch: begin
+                    ireg  <= ram_rdata_i;
                     ibase <= fetch_addr;
                     ibyte <= fetch_ibyte;
-                    state <= S_DECODE;
+                    state <= StDecode;
                 end
 
                 // ------------------------------------------------------
-                S_DECODE: begin
+                StDecode: begin
                     if (insn_first) begin
                         insn_pc    <= pc_now;
                         insn_first <= 1'b0;
@@ -477,7 +478,7 @@ module t425_core #(
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end
                     end else if (dfn == 4'h6) begin            // nfix
                         oreg  <= ~(((op_now << 4) & 32'hFFFFFFFF) | 32'h0000000F);
@@ -485,7 +486,7 @@ module t425_core #(
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end
 
                     end else begin                             // execute
@@ -494,17 +495,17 @@ module t425_core #(
                         case (dfn)
                             // j: unconditional jump (timeslice: Phase 3)
                             4'h0: begin
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn;
-                                trace_op  <= op_now;
-                                trace_a   <= areg; trace_b <= breg;
-                                trace_c   <= creg; trace_wptr <= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn;
+                                trace_op_o  <= op_now;
+                                trace_a_o   <= areg; trace_b_o <= breg;
+                                trace_c_o   <= creg; trace_wptr_o <= wptr;
                                 oreg        <= 32'h0;
                                 fetch_addr  <= tgt_now & 32'hFFFFFFFC;
                                 fetch_ibyte <= tgt_now[1:0];
                                 insn_first  <= 1'b1;
-                                state       <= S_FETCH;
+                                state       <= StFetch;
                             end
 
                             // ldc: push constant
@@ -512,16 +513,16 @@ module t425_core #(
                                 creg <= breg; breg <= areg; areg <= op_now;
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= op_now; trace_b <= areg; trace_c <= breg;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= op_now; trace_b_o <= areg; trace_c_o <= breg;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -530,16 +531,16 @@ module t425_core #(
                                 creg <= breg; breg <= areg; areg <= a_local;
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= a_local; trace_b <= areg; trace_c <= breg;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= a_local; trace_b_o <= areg; trace_c_o <= breg;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -549,16 +550,16 @@ module t425_core #(
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
                                 if (adc_ovf) err_flag <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= adc_sum[31:0]; trace_b <= breg; trace_c <= creg;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= adc_sum[31:0]; trace_b_o <= breg; trace_c_o <= creg;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -567,17 +568,17 @@ module t425_core #(
                                 areg <= areg + (op_now << 2);
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= areg + (op_now << 2);
-                                trace_b   <= breg; trace_c <= creg;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= areg + (op_now << 2);
+                                trace_b_o   <= breg; trace_c_o <= creg;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -586,16 +587,16 @@ module t425_core #(
                                 wptr <= wptr + (op_now << 2);
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= areg; trace_b <= breg; trace_c <= creg;
-                                trace_wptr<= wptr + (op_now << 2);
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                                trace_wptr_o<= wptr + (op_now << 2);
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -604,17 +605,17 @@ module t425_core #(
                                 areg <= (areg == op_now) ? 32'd1 : 32'd0;
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_a   <= (areg == op_now) ? 32'd1 : 32'd0;
-                                trace_b   <= breg; trace_c <= creg;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_a_o   <= (areg == op_now) ? 32'd1 : 32'd0;
+                                trace_b_o   <= breg; trace_c_o <= creg;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end
                             end
 
@@ -622,25 +623,25 @@ module t425_core #(
                             4'hA: begin
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid <= 1'b1;
-                                trace_pc  <= insn_first ? pc_now : insn_pc;
-                                trace_fn  <= dfn; trace_op <= op_now;
-                                trace_wptr<= wptr;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                trace_wptr_o<= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (areg == 32'h0) begin
-                                    trace_a   <= areg; trace_b <= breg; trace_c <= creg;
+                                    trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                                     fetch_addr  <= tgt_now & 32'hFFFFFFFC;
                                     fetch_ibyte <= tgt_now[1:0];
                                     insn_first  <= 1'b1;
-                                    state       <= S_FETCH;
+                                    state       <= StFetch;
                                 end else begin
                                     areg <= breg; breg <= creg;    // pop
-                                    trace_a   <= breg; trace_b <= creg; trace_c <= creg;
+                                    trace_a_o   <= breg; trace_b_o <= creg; trace_c_o <= creg;
                                     insn_first <= 1'b1;
                                     if (ibyte == 2'd3) begin
                                         fetch_addr  <= ibase + 32'd4;
                                         fetch_ibyte <= 2'd0;
-                                        state       <= S_FETCH;
+                                        state       <= StFetch;
                                     end
                                 end
                             end
@@ -648,61 +649,61 @@ module t425_core #(
                             // ldl: push mem[Wptr + 4*op]
                             4'h7: begin
                                 if (!ram_ok(a_local)) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else begin
                                     rd_addr <= a_local;
-                                    state   <= S_READ;
+                                    state   <= StRead;
                                 end
                             end
 
                             // ldnl: A := mem[A + 4*op]
                             4'h3: begin
                                 if (!ram_ok(a_nonloc)) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else begin
                                     rd_addr <= a_nonloc;
-                                    state   <= S_READ;
+                                    state   <= StRead;
                                 end
                             end
 
                             // stl: mem[Wptr + 4*op] := A
                             4'hD: begin
                                 if (!ram_ok(a_local)) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else begin
-                                    ram_wr    <= 1'b1;  wr_valid <= 1'b1;
-                                    ram_waddr <= a_local; wr_addr <= a_local;
-                                    ram_wdata <= areg;    wr_data <= areg;
-                                    state     <= S_WRITE;
+                                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                    ram_waddr_o <= a_local; wr_addr_o <= a_local;
+                                    ram_wdata_o <= areg;    wr_data_o <= areg;
+                                    state     <= StWrite;
                                 end
                             end
 
                             // stnl: mem[A + 4*op] := B
                             4'hE: begin
                                 if (!ram_ok(a_nonloc)) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else begin
-                                    ram_wr    <= 1'b1;  wr_valid <= 1'b1;
-                                    ram_waddr <= a_nonloc; wr_addr <= a_nonloc;
-                                    ram_wdata <= breg;     wr_data <= breg;
-                                    state     <= S_WRITE;
+                                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                    ram_waddr_o <= a_nonloc; wr_addr_o <= a_nonloc;
+                                    ram_wdata_o <= breg;     wr_data_o <= breg;
+                                    state     <= StWrite;
                                 end
                             end
 
                             // ret: Iptr := mem[Wptr]; Wptr += 16
-                            // (handled as a read; special end path in S_READ)
+                            // (handled as a read; special end path in StRead)
                             // NOTE: SEC_RET case above marks it known.
 
                             // call: push C,B,A,ret; Wptr -= 16; A := ret; jump
                             4'h9: begin
                                 if (!ram_ok(wptr - 32'd4)) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else begin
-                                    ram_wr    <= 1'b1;  wr_valid <= 1'b1;
-                                    ram_waddr <= wptr - 32'd4;  wr_addr <= wptr - 32'd4;
-                                    ram_wdata <= creg;          wr_data <= creg;
+                                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                    ram_waddr_o <= wptr - 32'd4;  wr_addr_o <= wptr - 32'd4;
+                                    ram_wdata_o <= creg;          wr_data_o <= creg;
                                     call_idx  <= 2'd0;
-                                    state     <= S_CALLW;
+                                    state     <= StCallw;
                                 end
                             end
 
@@ -711,46 +712,46 @@ module t425_core #(
                             // unimplemented (sec_known=0) is a fatal error.
                             4'hF: begin
                                 if (!sec_known) begin
-                                    state <= S_ERROR;
+                                    state <= StError;
                                 end else if (op_now == SEC_RET) begin
                                     exe_fn  <= 4'hF;
                                     exe_op  <= op_now;
                                     rd_addr <= wptr;    // return address slot
-                                    state   <= S_READ;
+                                    state   <= StRead;
                                 end else if (op_now == SEC_LB) begin
                                     // A := zero-extended byte at [A]
                                     if (!ram_ok(areg)) begin
-                                        state <= S_ERROR;
+                                        state <= StError;
                                     end else begin
                                         exe_fn  <= 4'hF;
                                         exe_op  <= op_now;
                                         rd_addr <= areg;
-                                        state   <= S_READ;
+                                        state   <= StRead;
                                     end
                                 end else if (op_now == SEC_SB) begin
                                     // [A] (byte lane A[1:0]) := B; A := C
                                     if (!ram_ok(areg)) begin
-                                        state <= S_ERROR;
+                                        state <= StError;
                                     end else begin
-                                        ram_wr    <= 1'b1;  wr_valid <= 1'b1;
-                                        ram_waddr <= areg & 32'hFFFFFFFC;
-                                        wr_addr   <= areg & 32'hFFFFFFFC;
-                                        ram_wdata <= breg << (8 * areg[1:0]);
-                                        wr_data   <= breg << (8 * areg[1:0]);
+                                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                        ram_waddr_o <= areg & 32'hFFFFFFFC;
+                                        wr_addr_o   <= areg & 32'hFFFFFFFC;
+                                        ram_wdata_o <= breg << (8 * areg[1:0]);
+                                        wr_data_o   <= breg << (8 * areg[1:0]);
                                         wr_be_r   <= 4'h1 << areg[1:0];
                                         areg      <= creg;   // sb: A := C
                                         oreg      <= 32'h0;
                                         insn_first<= 1'b1;
-                                        trace_valid <= 1'b1;
-                                        trace_pc  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn  <= 4'hF; trace_op <= op_now;
-                                        trace_a   <= creg; trace_b <= breg; trace_c <= creg;
-                                        trace_wptr<= wptr;
+                                        trace_valid_o <= 1'b1;
+                                        trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                        trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                        trace_a_o   <= creg; trace_b_o <= breg; trace_c_o <= creg;
+                                        trace_wptr_o<= wptr;
                                         ibyte <= ibyte + 2'd1;
                                         if (ibyte == 2'd3) begin
                                             fetch_addr  <= ibase + 32'd4;
                                             fetch_ibyte <= 2'd0;
-                                            state       <= S_FETCH;
+                                            state       <= StFetch;
                                         end
                                     end
                                 end else if ((op_now == SEC_DIVX) ||
@@ -769,7 +770,7 @@ module t425_core #(
                                     div_err_r    <= (op_now == SEC_LDIVX) ?
                                                     (creg >= areg) : div_err_wire;
                                     div_start_r  <= 1'b1;
-                                    state        <= S_DIV;
+                                    state        <= StDiv;
                                 end else if (op_now == SEC_MOVE) begin
                                     // copy A bytes from C (src) to B (dst),
                                     // one per cycle (t414b.occ arg order)
@@ -778,7 +779,7 @@ module t425_core #(
                                     mv_len <= areg;
                                     exe_fn <= 4'hF;
                                     exe_op <= op_now;
-                                    state  <= S_MOVE;
+                                    state  <= StMove;
                                 end else begin
                                     areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                     if (sec_err) err_flag <= 1'b1;
@@ -787,71 +788,71 @@ module t425_core #(
                                     if (op_now == SEC_TESTERR)     err_flag <= 1'b0;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid <= 1'b1;
-                                    trace_pc  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn  <= 4'hF;
-                                    trace_op  <= op_now;
-                                    trace_a   <= sec_a; trace_b <= sec_b;
-                                    trace_c   <= sec_c; trace_wptr <= wptr;
+                                    trace_valid_o <= 1'b1;
+                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                    trace_fn_o  <= 4'hF;
+                                    trace_op_o  <= op_now;
+                                    trace_a_o   <= sec_a; trace_b_o <= sec_b;
+                                    trace_c_o   <= sec_c; trace_wptr_o <= wptr;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
                                         fetch_addr  <= ibase + 32'd4;
                                         fetch_ibyte <= 2'd0;
-                                        state       <= S_FETCH;
+                                        state       <= StFetch;
                                     end
                                 end
                             end
 
-                            default: state <= S_ERROR;
+                            default: state <= StError;
                         endcase
                     end
                 end
 
                 // ------------------------------------------------------
                 // ldl/ldnl/ret read complete
-                S_READ: begin
+                StRead: begin
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid <= 1'b1;
-                    trace_pc  <= insn_pc;
-                    trace_fn  <= exe_fn;
-                    trace_op  <= exe_op;
-                    trace_wptr<= wptr;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
                     if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
                         // lb: A := zero-extended byte at [A]; B/C unchanged
-                        areg <= (ram_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
-                        trace_a <= (ram_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
-                        trace_b <= breg; trace_c <= creg;
+                        areg <= (ram_rdata_i >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        trace_a_o <= (ram_rdata_i >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        trace_b_o <= breg; trace_c_o <= creg;
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end else begin
-                            state <= S_DECODE;
+                            state <= StDecode;
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
                         // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
                         wptr        <= wptr + 32'd16;
-                        fetch_addr  <= ram_rdata & 32'hFFFFFFFC;
-                        fetch_ibyte <= ram_rdata[1:0];
-                        trace_a     <= areg; trace_b <= breg; trace_c <= creg;
-                        trace_wptr  <= wptr + 32'd16;
-                        state       <= S_FETCH;
+                        fetch_addr  <= ram_rdata_i & 32'hFFFFFFFC;
+                        fetch_ibyte <= ram_rdata_i[1:0];
+                        trace_a_o     <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                        trace_wptr_o  <= wptr + 32'd16;
+                        state       <= StFetch;
                     end else begin
                         if (exe_fn == 4'h7) begin              // ldl: push
-                            creg <= breg; breg <= areg; areg <= ram_rdata;
-                            trace_a <= ram_rdata; trace_b <= areg; trace_c <= breg;
+                            creg <= breg; breg <= areg; areg <= ram_rdata_i;
+                            trace_a_o <= ram_rdata_i; trace_b_o <= areg; trace_c_o <= breg;
                         end else begin                         // ldnl: overwrite A
-                            areg <= ram_rdata;
-                            trace_a <= ram_rdata; trace_b <= breg; trace_c <= creg;
+                            areg <= ram_rdata_i;
+                            trace_a_o <= ram_rdata_i; trace_b_o <= breg; trace_c_o <= creg;
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end else begin
-                            state <= S_DECODE;
+                            state <= StDecode;
                         end
                     end
                 end
@@ -861,25 +862,25 @@ module t425_core #(
                 //   div: A := signed(B/A), B := C; error -> A unchanged
                 //   rem: A := signed(B rem A) (dividend sign), B := C
                 //   ldiv: A := quotient, B := remainder; error -> unchanged
-                S_DIV: begin
+                StDiv: begin
                     if (div_done) begin
                         if (div_err_r) err_flag <= 1'b1;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid <= 1'b1;
-                        trace_pc  <= insn_pc;
-                        trace_fn  <= 4'hF;
-                        trace_op  <= exe_op;
-                        trace_wptr<= wptr;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LDIVX) begin
                             if (!div_err_r) begin
                                 areg <= div_q[31:0];
                                 breg <= div_r;
                             end
-                            trace_a <= div_err_r ? areg : div_q[31:0];
-                            trace_b <= div_err_r ? breg : div_r;
-                            trace_c <= creg;
+                            trace_a_o <= div_err_r ? areg : div_q[31:0];
+                            trace_b_o <= div_err_r ? breg : div_r;
+                            trace_c_o <= creg;
                         end else begin
                             if (!div_err_r) begin
                                 areg <= (exe_op == SEC_DIVX) ?
@@ -887,19 +888,19 @@ module t425_core #(
                                         (div_sign_b ? -div_r : div_r);
                             end
                             breg <= creg;   // B := C regardless of the error rule
-                            trace_a <= div_err_r ? areg :
+                            trace_a_o <= div_err_r ? areg :
                                        ((exe_op == SEC_DIVX) ?
                                         (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
                                         (div_sign_b ? -div_r : div_r));
-                            trace_b <= creg;
-                            trace_c <= creg;
+                            trace_b_o <= creg;
+                            trace_c_o <= creg;
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end else begin
-                            state <= S_DECODE;
+                            state <= StDecode;
                         end
                     end
                 end
@@ -907,33 +908,33 @@ module t425_core #(
                 // ------------------------------------------------------
                 // move: one byte per cycle from mv_src to mv_dst until
                 // mv_len reaches zero; A/B/C unchanged (params by value)
-                S_MOVE: begin
+                StMove: begin
                     if (mv_len == 32'h0) begin
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid <= 1'b1;
-                        trace_pc  <= insn_pc;
-                        trace_fn  <= 4'hF;
-                        trace_op  <= exe_op;
-                        trace_a   <= areg; trace_b <= breg; trace_c <= creg;
-                        trace_wptr<= wptr;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
                             fetch_ibyte <= 2'd0;
-                            state       <= S_FETCH;
+                            state       <= StFetch;
                         end else begin
-                            state <= S_DECODE;
+                            state <= StDecode;
                         end
                     end else begin
-                        // ram_rdata holds mem[mv_src & ~3] (see raddr mux);
+                        // ram_rdata_i holds mem[mv_src & ~3] (see raddr mux);
                         // extract the source lane, write it to the dst lane
-                        ram_wr    <= 1'b1;
-                        wr_valid  <= 1'b1;
-                        ram_waddr <= mv_dst & 32'hFFFFFFFC;
-                        wr_addr   <= mv_dst & 32'hFFFFFFFC;
-                        ram_wdata <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
-                        wr_data   <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        ram_wr_o    <= 1'b1;
+                        wr_valid_o  <= 1'b1;
+                        ram_waddr_o <= mv_dst & 32'hFFFFFFFC;
+                        wr_addr_o   <= mv_dst & 32'hFFFFFFFC;
+                        ram_wdata_o <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+                        wr_data_o   <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
                         wr_be_r   <= 4'h1 << mv_dst[1:0];
                         mv_src    <= mv_src + 32'd1;
                         mv_dst    <= mv_dst + 32'd1;
@@ -943,73 +944,73 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 // stl/stnl write complete
-                S_WRITE: begin
+                StWrite: begin
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid <= 1'b1;
-                    trace_pc  <= insn_pc;
-                    trace_fn  <= exe_fn;
-                    trace_op  <= exe_op;
-                    trace_wptr<= wptr;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (exe_fn == 4'hD) begin                  // stl: pop
                         areg <= breg; breg <= creg;
-                        trace_a <= breg; trace_b <= creg; trace_c <= creg;
+                        trace_a_o <= breg; trace_b_o <= creg; trace_c_o <= creg;
                     end else begin                             // stnl: A := C
                         areg <= creg;
-                        trace_a <= creg; trace_b <= breg; trace_c <= creg;
+                        trace_a_o <= creg; trace_b_o <= breg; trace_c_o <= creg;
                     end
                     if (ibyte == 2'd3) begin
                         fetch_addr  <= ibase + 32'd4;
                         fetch_ibyte <= 2'd0;
-                        state       <= S_FETCH;
+                        state       <= StFetch;
                     end else begin
-                        state <= S_DECODE;
+                        state <= StDecode;
                     end
                 end
 
                 // ------------------------------------------------------
                 // call: four pushes, then jump
-                S_CALLW: begin
+                StCallw: begin
                     if (call_idx == 2'd3) begin
                         wptr <= wptr - 32'd16;
                         areg <= exe_next;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid <= 1'b1;
-                        trace_pc  <= insn_pc;
-                        trace_fn  <= exe_fn;
-                        trace_op  <= exe_op;
-                        trace_a   <= exe_next;
-                        trace_b   <= breg; trace_c <= creg;
-                        trace_wptr<= wptr - 32'd16;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= exe_next;
+                        trace_b_o   <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr - 32'd16;
                         fetch_addr  <= tgt_latch & 32'hFFFFFFFC;
                         fetch_ibyte <= tgt_latch[1:0];
                         insn_first  <= 1'b1;
-                        state       <= S_FETCH;
+                        state       <= StFetch;
                     end else begin
                         call_idx <= call_idx + 2'd1;
-                        wr_valid <= 1'b1;
-                        ram_wr   <= 1'b1;
+                        wr_valid_o <= 1'b1;
+                        ram_wr_o   <= 1'b1;
                         case (call_idx)
                             2'd0: begin                        // push B @ Wptr-8
-                                ram_waddr <= wptr - 32'd8;   wr_addr <= wptr - 32'd8;
-                                ram_wdata <= breg;           wr_data <= breg;
+                                ram_waddr_o <= wptr - 32'd8;   wr_addr_o <= wptr - 32'd8;
+                                ram_wdata_o <= breg;           wr_data_o <= breg;
                             end
                             2'd1: begin                        // push A @ Wptr-12
-                                ram_waddr <= wptr - 32'd12;  wr_addr <= wptr - 32'd12;
-                                ram_wdata <= areg;           wr_data <= areg;
+                                ram_waddr_o <= wptr - 32'd12;  wr_addr_o <= wptr - 32'd12;
+                                ram_wdata_o <= areg;           wr_data_o <= areg;
                             end
                             default: begin                     // push ret @ Wptr-16
-                                ram_waddr <= wptr - 32'd16;  wr_addr <= wptr - 32'd16;
-                                ram_wdata <= exe_next;       wr_data <= exe_next;
+                                ram_waddr_o <= wptr - 32'd16;  wr_addr_o <= wptr - 32'd16;
+                                ram_wdata_o <= exe_next;       wr_data_o <= exe_next;
                             end
                         endcase
                     end
                 end
 
                 // ------------------------------------------------------
-                default: state <= S_ERROR;
+                default: state <= StError;
             endcase
         end
     end

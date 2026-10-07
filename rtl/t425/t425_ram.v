@@ -9,20 +9,20 @@
 // image (harness / future boot ROM); it takes priority over core writes.
 
 module t425_ram (
-    input  wire        clk,
+    input  wire        clk_i,
 
-    input  wire        load_en,
-    input  wire [9:0]  load_widx,
-    input  wire [31:0] load_data,
+    input  wire        load_en_i,
+    input  wire [9:0]  load_widx_i,
+    input  wire [31:0] load_data_i,
 
     /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [31:0] raddr,             // word-indexed via [11:2]
-    output wire [31:0] rdata,
-    input  wire [31:0] waddr,
+    input  wire [31:0] raddr_i,           // word-indexed via [11:2]
+    output wire [31:0] rdata_o,
+    input  wire [31:0] waddr_i,
     /* verilator lint_on UNUSEDSIGNAL */
-    input  wire        wr_en,
-    input  wire [3:0]  wbe,               // byte write enables (4'hF = word)
-    input  wire [31:0] wdata
+    input  wire        wr_en_i,
+    input  wire [3:0]  wbe_i,             // byte write enables (4'hF = word)
+    input  wire [31:0] wdata_i
 );
 
     reg [31:0] mem [0:1023];
@@ -32,17 +32,17 @@ module t425_ram (
         for (i = 0; i < 1024; i = i + 1) mem[i] = 32'h0;
     end
 
-    always @(posedge clk) begin
-        if (load_en) begin
-            mem[load_widx] <= load_data;
-        end else if (wr_en) begin
-            if (wbe[0]) mem[waddr[11:2]][7:0]   <= wdata[7:0];
-            if (wbe[1]) mem[waddr[11:2]][15:8]  <= wdata[15:8];
-            if (wbe[2]) mem[waddr[11:2]][23:16] <= wdata[23:16];
-            if (wbe[3]) mem[waddr[11:2]][31:24] <= wdata[31:24];
+    always @(posedge clk_i) begin
+        if (load_en_i) begin
+            mem[load_widx_i] <= load_data_i;
+        end else if (wr_en_i) begin
+            if (wbe_i[0]) mem[waddr_i[11:2]][7:0]   <= wdata_i[7:0];
+            if (wbe_i[1]) mem[waddr_i[11:2]][15:8]  <= wdata_i[15:8];
+            if (wbe_i[2]) mem[waddr_i[11:2]][23:16] <= wdata_i[23:16];
+            if (wbe_i[3]) mem[waddr_i[11:2]][31:24] <= wdata_i[31:24];
         end
     end
 
-    assign rdata = mem[raddr[11:2]];
+    assign rdata_o = mem[raddr_i[11:2]];
 
 endmodule

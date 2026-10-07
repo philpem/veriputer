@@ -14,13 +14,14 @@ jobs:
           python-version: '3.11'
       - run: make lint test
 
-  # RTL lint + sim gates land here once Verilator is in the toolchain (Phase 1)
+  # Full regression incl. the Verilator corpus (installs the same tools as dev)
   verilator:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y verilator
       - run: verilator --version
+      - run: make test
 
   # Synthesizability gate: the RTL must survive yosys generic synth (Phase 2a+)
   yosys-synth:

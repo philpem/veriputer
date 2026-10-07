@@ -1,0 +1,19 @@
+CAPI=2:
+name: philpem:t425:top:0.1.0
+description: T425 transputer core (clean-room Verilog-2001)
+filesets:
+  rtl:
+    files:
+      - rtl/t425/t425_div.v
+      - rtl/t425/t425_ram.v
+      - rtl/t425/t425_core.v
+      - rtl/t425/t425_top.v
+    file_type: verilogSource
+targets:
+  default:
+    filesets: [rtl]
+    toplevel: t425_top
+  synth:
+    default_tool: yosys
+    filesets: [rtl]
+    toplevel: t425_top

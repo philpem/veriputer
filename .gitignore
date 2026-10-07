@@ -25,3 +25,6 @@ sim/work/
 *~
 .vscode/
 .idea/
+
+# Generated FuseSoC outputs
+/build/

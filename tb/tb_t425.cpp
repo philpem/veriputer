@@ -75,20 +75,20 @@ int main(int argc, char **argv) {
             image.push_back((uint32_t)bytes[i] | ((uint32_t)bytes[i + 1] << 8) |
                             ((uint32_t)bytes[i + 2] << 16) | ((uint32_t)bytes[i + 3] << 24));
     }
-    m->clk = 0;
-    m->reset = 1;
-    m->load_en = 0;
+    m->clk_i = 0;
+    m->rst_i = 1;
+    m->load_en_i = 0;
     m->eval();
     for (size_t i = 0; i < image.size(); i++) {
-        m->load_en = 1;
-        m->load_widx = (int)((mem_base / 4) + i);
-        m->load_data = image[i];
-        m->clk = 1; m->eval();
-        m->clk = 0; m->eval();
+        m->load_en_i = 1;
+        m->load_widx_i = (int)((mem_base / 4) + i);
+        m->load_data_i = image[i];
+        m->clk_i = 1; m->eval();
+        m->clk_i = 0; m->eval();
         mirror[(uint32_t)(mem_base + 4 * i)] = image[i];
     }
-    m->load_en = 0;
-    m->reset = 0;   // release reset; core fetches from ENTRY next cycle
+    m->load_en_i = 0;
+    m->rst_i = 0;   // release reset; core fetches from ENTRY next cycle
 
     // ---- run ----
     FILE *tr = trace_out ? fopen(trace_out, "w") : nullptr;
@@ -97,14 +97,14 @@ int main(int argc, char **argv) {
     std::vector<uint32_t> wr_addr_q, wr_old_q, wr_new_q;
 
     auto tick = [&]() {
-        m->clk = 1; m->eval();
+        m->clk_i = 1; m->eval();
 #ifdef TRACE_FST
         if (tfst) tfst->dump(records + 1);
 #endif
-        if (m->wr_valid) {
-            uint32_t be = m->wr_be;
+        if (m->wr_valid_o) {
+            uint32_t be = m->wr_be_o;
             if (be == 0xF) {
-                uint32_t a = m->wr_addr, nv = m->wr_data;
+                uint32_t a = m->wr_addr_o, nv = m->wr_data_o;
                 uint32_t ov = 0;
                 auto it = mirror.find(a);
                 if (it != mirror.end()) ov = it->second;
@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
                 wr_addr_q.push_back(a); wr_old_q.push_back(ov); wr_new_q.push_back(nv);
             } else {
                 // byte-lane write: record at byte granularity (one record)
-                uint32_t base = m->wr_addr & ~3u;
+                uint32_t base = m->wr_addr_o & ~3u;
                 int lane = __builtin_ctz(be);
                 uint32_t byte_addr = base + (uint32_t)lane;
                 uint32_t shift = (uint32_t)(8 * lane);
@@ -120,14 +120,14 @@ int main(int argc, char **argv) {
                 auto it = mirror.find(base);
                 if (it != mirror.end()) oldw = it->second;
                 uint32_t oldb = (oldw >> shift) & 0xFF;
-                uint32_t newb = (m->wr_data >> shift) & 0xFF;
+                uint32_t newb = (m->wr_data_o >> shift) & 0xFF;
                 uint32_t neww = (oldw & ~(0xFFu << shift)) | (newb << shift);
                 mirror[base] = neww;
                 wr_addr_q.push_back(byte_addr); wr_old_q.push_back(oldb); wr_new_q.push_back(newb);
                 (void)a;
             }
         }
-        if (m->trace_valid && tr) {
+        if (m->trace_valid_o && tr) {
             std::string writes = "[";
             for (size_t i = 0; i < wr_addr_q.size(); i++) {
                 char buf[80];
@@ -139,18 +139,18 @@ int main(int argc, char **argv) {
             fprintf(tr,
                     "{\"pc\":%u,\"fn\":%u,\"op\":%u,\"A\":%u,\"B\":%u,\"C\":%u,"
                     "\"Wptr\":%u,\"writes\":%s}\n",
-                    m->trace_pc, (unsigned)m->trace_fn, m->trace_op,
-                    m->trace_a, m->trace_b, m->trace_c, m->trace_wptr,
+                    m->trace_pc_o, (unsigned)m->trace_fn_o, m->trace_op_o,
+                    m->trace_a_o, m->trace_b_o, m->trace_c_o, m->trace_wptr_o,
                     writes.c_str());
             wr_addr_q.clear(); wr_old_q.clear(); wr_new_q.clear();
             if (++records >= max_instructions) exit_code = 0;
         }
-        m->clk = 0; m->eval();
+        m->clk_i = 0; m->eval();
     };
 
     for (long cyc = 0; cyc < max_cycles; cyc++) {
         tick();
-        if (m->error) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
+        if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
         if (records >= max_instructions) { exit_code = 0; break; }
     }
 

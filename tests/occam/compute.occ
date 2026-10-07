@@ -1,0 +1,17 @@
+-- compute.occ - pure-computation occam program for RTL program-level tests.
+-- No host I/O: results land in a private array; the final value spins in a
+-- counted loop so the machine state is deterministic when tracing stops.
+PROC compute ()
+  [8]INT r :
+  SEQ
+    r[0] := 21
+    r[1] := r[0] * 2
+    r[2] := r[0] + r[1]
+    r[3] := r[0] - 1
+    r[4] := 100
+    r[5] := r[4] / 7
+    r[6] := r[4] \ 7
+    r[7] := 0
+    SEQ k = 1 FOR 1000
+      r[7] := r[7] + k
+:

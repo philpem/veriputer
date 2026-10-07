@@ -54,6 +54,24 @@ Also remember the trace shows *post*-execution values: for a push
 the values before the push. Get this wrong and golden will tell you
 immediately.
 
+## Verilog style: LowRISC, Verilog-2001 subset
+
+The RTL follows the [LowRISC Verilog style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md)'s
+rules that plain Verilog-2001 can express: file headers, `lower_snake_case`
+signals with `_i`/`_o` port suffixes, `UpperCamelCase` parameters,
+`ALL_CAPS` constants, `StX` FSM states, two-space indent, explicit literal
+widths, `default:` in every case, blocking assigns in combinational blocks
+and non-blocking in sequential ones. Three documented deviations:
+
+1. **No `logic`/`always_ff`/`always_comb`** - ISE 14.7 and Quartus II
+   13.0sp1 must build this; use `reg`/`wire`, `always @(posedge clk_i)`,
+   `always @*`.
+2. **Reset is synchronous, active-high (`rst_i`)** - not the guide's
+   asynchronous active-low default. Chosen so register init stays
+   BRAM-friendly on the target FPGAs.
+3. **No SVA assertions** - behavioural checks live in the golden-model
+   trace-diff instead, which catches strictly more.
+
 ## Code conventions
 
 - Comments explain *why* and *where the semantics come from* (cite the
