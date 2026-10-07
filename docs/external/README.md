@@ -12,7 +12,7 @@ committed or redistributed. Run `scripts/fetch_docs.sh` to populate it.
 | `appendix.pdf` / `appendix.html` | transputer.net/iset/appendix/ | *Transputer Instruction Set: Appendix* (1988) |
 | `t425.pdf`, `t805.pdf` | transputer.net/ibooks/dsheets/ | Chip datasheets |
 | `c011.pdf`, `c012.pdf` | transputer.net/ibooks/dsheets/ | Link adapter datasheets (for the standalone link-adapter clone) |
-| `tn29.pdf` | transputer.net/tn/29/ | TRAM specification (pinout: 4x links, notError, Reset, Analyse, ClockIn 5MHz, LinkSpeedA/B) |
+| `tn29.pdf` | transputer.net/tn/29/ | Dual-In-Line Transputer Modules (TRAMs): Inmos Technical Note 29, 720TCH-029-00 |
 | `tn61.pdf` | transputer.net/tn/61/ | Debugging/breakpointing support |
 | `ucode.zip` (+ individual `.rom`) | transputer.net/iset/ucode/ | Microcode ROM dumps — **reference/cross-check only, never used in RTL** (Inmos IP) |
 

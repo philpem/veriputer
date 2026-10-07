@@ -50,10 +50,10 @@ Link adapter (C011, C012)
     engine to build a compatible clone as a separate deliverable.
 
 TRAM
-:   TRAMputer RAM module - the standard plug-in transputer module (Inmos
-    technical note 29). A size-1 TRAM exposes four links, `notError`,
-    `Reset`, `Analyse`, a 5MHz `ClockIn`, and `LinkSpeedA/B`. Our EP2C5
-    TRAM wrapper targets exactly this pinout.
+:   TRansputer RAM module - the standard plug-in transputer module, fully
+    specified in Inmos technical note 29 (see
+    [References](reference.md)). We plan to fit an EP2C5 FPGA into this
+    format in a later phase.
 
 Secondary instruction
 :   Anything executed via `opr`, numbered 0x00-0xff (and beyond via

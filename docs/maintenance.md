@@ -81,7 +81,8 @@ immediately.
 
 The authoritative source list - with links to every original document - is
 on the [References](reference.md) page: the ISA guide, the T414 occam
-microcode, the datasheets, the TRAM spec and the microcode listings.
+microcode, the datasheets, the TRAM module specification (technical note
+29) and the microcode listings.
 `scripts/fetch_docs.sh` mirrors those copyrighted documents into the
 git-ignored `docs/external/` folder for offline use; it is a convenience,
 not the source of truth.

@@ -122,23 +122,223 @@ module t425_core #(
     wire [31:0] a_nonloc  = areg + (op_now << 2);        // ldnl/stnl
 
     // ------------------------------------------------------------------
-    // secondary-op datapath (2b). The dividers and the 64-bit multiplier
-    // are combinational for Phase 2b (correctness first); Phase 6d can
-    // retime or resource-share them. op_now carries the secondary number.
-    wire        div_err = (breg == 32'h80000000 && op_now == 32'hFFFFFFFF)
-                          || (op_now == 32'h0);
-    wire signed [31:0] sdiv_q = $signed(breg) / $signed(op_now);
-    wire signed [31:0] srem_r = $signed(breg) % $signed(op_now);
-    wire [63:0] lmul_p  = breg * op_now + creg;              // 32x32+32 -> 64
-    wire [63:0] ldiv_t  = {creg, breg};                       // (C:B) / op
-    wire        ldiv_err = (creg >= op_now);                 // unsigned
-    wire [63:0] ldiv_q  = ldiv_t / op_now;
-    wire [63:0] ldiv_r  = ldiv_t % op_now;
+    // secondary-op datapath (2b). For `opr` instructions op_now carries the
+    // secondary *number*; the data operands are areg/breg/creg. The
+    // dividers and the 64-bit multiplier are combinational for Phase 2b
+    // (correctness first); Phase 6d can retime or resource-share them.
+    wire        div_err = (breg == 32'h80000000 && areg == 32'hFFFFFFFF)
+                          || (areg == 32'h0);
+    wire signed [31:0] sdiv_q = $signed(breg) / $signed(areg);
+    wire signed [31:0] srem_r = $signed(breg) % $signed(areg);
+    wire [32:0] add_t  = {breg[31], breg} + {areg[31], areg};
+    wire        add_ovf = add_t[32] != add_t[31];
+    wire [32:0] sub_t  = {breg[31], breg} - {areg[31], areg};
+    wire        sub_ovf = sub_t[32] != sub_t[31];
+    wire [63:0] mul64  = breg * areg;
+    wire        mul_ovf = (|mul64[63:32]) &&
+                          (mul64[63:32] != (mul64[31] ? 32'hFFFFFFFF : 32'h0));
+    wire [63:0] lmul_p  = mul64 + {32'b0, creg};             // 32x32+32 -> 64
+    wire [63:0] ldiv_t  = {creg, breg};                       // (C:B) / A
+    wire        ldiv_err = (creg >= areg);                   // unsigned
+    wire [63:0] ldiv_q  = ldiv_t / areg;
+    wire [63:0] ldiv_r  = ldiv_t % areg;
     wire [63:0] lshift_t = {creg, breg};
-    wire [63:0] lshl_r  = lshift_t << op_now[5:0];
-    wire [63:0] lshr_r  = lshift_t >> op_now[5:0];
-    wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, op_now} + {32'b0, creg[0]};
-    wire [32:0] ldiff_t = {1'b0, breg} - {1'b0, op_now} - {32'b0, creg[0]};
+    wire        lshift_ok = (areg <= 32'd64);                // >64: no change
+    wire [63:0] lshl_r  = lshift_t << areg[6:0];
+    wire [63:0] lshr_r  = lshift_t >> areg[6:0];
+    wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, areg} + {32'b0, creg[0]};
+    wire [32:0] ldiff_t = {1'b0, breg} - {1'b0, areg} - {32'b0, creg[0]};
+
+    // ------------------------------------------------------------------
+    // secondary instruction effects (dfn == opr): next register values.
+    // Semantics per t414b.occ Secondary(); defaults keep the stack. The
+    // shared commit in S_DECODE applies these and pulses the trace once.
+    // Unimplemented secondary numbers (move, norm, scheduler/channel ops,
+    // lb/sb/ret - those need extra cycles) leave sec_known low -> S_ERROR.
+    localparam [31:0] SEC_ADD   = 32'h05, SEC_SUB   = 32'h0C,
+                      SEC_MUL   = 32'h53, SEC_DIV   = 32'h2C,
+                      SEC_REM   = 32'h1F, SEC_GT    = 32'h09,
+                      SEC_DIFF  = 32'h04, SEC_SUM   = 32'h52,
+                      SEC_PROD  = 32'h08, SEC_AND   = 32'h46,
+                      SEC_OR    = 32'h4B, SEC_XOR   = 32'h33,
+                      SEC_NOT   = 32'h32, SEC_SHL   = 32'h41,
+                      SEC_SHR   = 32'h40, SEC_BSUB  = 32'h02,
+                      SEC_WSUB  = 32'h0A, SEC_BCNT  = 32'h34,
+                      SEC_WCNT  = 32'h3F, SEC_CSUB0 = 32'h13,
+                      SEC_CCNT1 = 32'h4D, SEC_SETERR = 32'h10,
+                      SEC_TESTERR = 32'h29, SEC_XWORD = 32'h3A,
+                      SEC_CWORD = 32'h56, SEC_XDBLE = 32'h1D,
+                      SEC_CSNGL = 32'h4C, SEC_LADD  = 32'h16,
+                      SEC_LSUB  = 32'h38, SEC_LSUM  = 32'h37,
+                      SEC_LDIFF = 32'h4F, SEC_LMUL  = 32'h31,
+                      SEC_LDIV  = 32'h1A, SEC_LSHL  = 32'h36,
+                      SEC_LSHR  = 32'h35, SEC_CLRHALTERR = 32'h57,
+                      SEC_SETHALTERR = 32'h58, SEC_TESTHALTERR = 32'h59;
+
+    reg        sec_known;
+    reg        sec_err;
+    reg [31:0] sec_a, sec_b, sec_c;
+
+    always @* begin
+        sec_known = 1'b0;
+        sec_err   = 1'b0;
+        sec_a = areg; sec_b = breg; sec_c = creg;
+        case (op_now)
+            SEC_ADD: begin
+                sec_a = add_t[31:0]; sec_b = creg; sec_err = add_ovf; sec_known = 1'b1;
+            end
+            SEC_SUB: begin
+                sec_a = sub_t[31:0]; sec_b = creg; sec_err = sub_ovf; sec_known = 1'b1;
+            end
+            SEC_MUL: begin
+                sec_a = mul64[31:0]; sec_b = creg; sec_err = mul_ovf; sec_known = 1'b1;
+            end
+            SEC_DIV: begin
+                if (!div_err) sec_a = sdiv_q;
+                sec_b = creg; sec_err = div_err; sec_known = 1'b1;
+            end
+            SEC_REM: begin
+                if (!div_err) sec_a = srem_r;
+                sec_b = creg; sec_err = div_err; sec_known = 1'b1;
+            end
+            SEC_GT: begin
+                sec_a = ($signed(breg) > $signed(areg)) ? 32'd1 : 32'd0;
+                sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_DIFF: begin
+                sec_a = breg - areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_SUM: begin
+                sec_a = breg + areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_PROD: begin
+                sec_a = breg * areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_AND: begin
+                sec_a = areg & breg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_OR: begin
+                sec_a = breg | areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_XOR: begin
+                sec_a = breg ^ areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_NOT: begin
+                sec_a = ~areg; sec_known = 1'b1;
+            end
+            SEC_SHL: begin
+                sec_a = (areg <= 32'd32) ? (breg << op_now[0] + areg[4:0]) : 32'h0;
+                sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_SHR: begin
+                sec_a = (areg <= 32'd32) ? ($signed(breg) >>> op_now[0] + areg[4:0]) : 32'h0;
+                sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_BSUB: begin
+                sec_a = areg + breg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_WSUB: begin
+                sec_a = areg + (breg << 2); sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_BCNT: begin
+                sec_a = areg << 2; sec_known = 1'b1;
+            end
+            SEC_WCNT: begin
+                sec_c = breg; sec_b = areg & 32'h3;
+                sec_a = $signed(areg) >>> 2; sec_known = 1'b1;
+            end
+            SEC_CSUB0: begin
+                if (breg >= areg) sec_err = 1'b1;          // unsigned compare
+                sec_a = breg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_CCNT1: begin
+                if ((breg == 32'h0) || (breg > areg)) sec_err = 1'b1;   // unsigned
+                sec_a = breg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_SETERR: begin
+                sec_err = 1'b1; sec_known = 1'b1;
+            end
+            SEC_TESTERR: begin
+                sec_a = err_flag ? 32'd0 : 32'd1;          // FALSE if set
+                sec_b = areg; sec_c = breg; sec_known = 1'b1;
+            end
+            SEC_XWORD: begin
+                sec_a = ((areg & M32) < op_now[31:0]) ? areg
+                                                      : ((areg & M32) - 2 * op_now);
+                sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_CWORD: begin
+                // AND-shape range check; see FINDINGS.md F2
+                if (((areg & M32) >= op_now) && ((areg & M32) < (-op_now)))
+                    sec_err = 1'b1;
+                sec_a = areg; sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_XDBLE: begin
+                sec_c = breg;
+                sec_b = areg[31] ? 32'hFFFFFFFF : 32'h0; sec_known = 1'b1;
+            end
+            SEC_CSNGL: begin
+                if ((areg[31] && (breg != 32'hFFFFFFFF)) ||
+                    (!areg[31] && (breg != 32'h0)))
+                    sec_err = 1'b1;
+                sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_LADD: begin
+                sec_a = add_t[31:0]; sec_err = add_ovf; sec_known = 1'b1;
+            end
+            SEC_LSUB: begin
+                sec_a = sub_t[31:0]; sec_err = sub_ovf; sec_known = 1'b1;
+            end
+            SEC_LSUM: begin
+                if (lsum_t > 33'h100000000) begin
+                    sec_b = 32'h1; sec_a = lsum_t[31:0] - 32'h1;
+                end else begin
+                    sec_b = 32'h0; sec_a = lsum_t[31:0];
+                end
+                sec_known = 1'b1;
+            end
+            SEC_LDIFF: begin
+                if (ldiff_t[32] == 1'b0) begin
+                    sec_b = 32'h0; sec_a = ldiff_t[31:0];
+                end else begin
+                    sec_b = 32'h1; sec_a = ldiff_t[31:0] + 32'h1;
+                end
+                sec_known = 1'b1;
+            end
+            SEC_LMUL: begin
+                sec_a = lmul_p[31:0]; sec_b = lmul_p[63:32]; sec_known = 1'b1;
+            end
+            SEC_LDIV: begin
+                if (!ldiv_err) begin
+                    sec_a = ldiv_q[31:0]; sec_b = ldiv_r[31:0];
+                end
+                sec_err = ldiv_err; sec_known = 1'b1;
+            end
+            SEC_LSHL: begin
+                if (lshift_ok) begin
+                    sec_a = lshl_r[31:0]; sec_b = lshl_r[63:32];
+                end
+                sec_known = 1'b1;
+            end
+            SEC_LSHR: begin
+                if (lshift_ok) begin
+                    sec_a = lshr_r[31:0]; sec_b = lshr_r[63:32];
+                end
+                sec_known = 1'b1;
+            end
+            SEC_CLRHALTERR: begin
+                sec_known = 1'b1;   // halterr cleared in the commit (flag reg)
+            end
+            SEC_SETHALTERR: begin
+                sec_known = 1'b1;   // halterr set in the commit
+            end
+            SEC_TESTHALTERR: begin
+                sec_a = halterr ? 32'd1 : 32'd0;
+                sec_b = areg; sec_c = breg; sec_known = 1'b1;
+            end
+            default: sec_known = 1'b0;
+        endcase
+    end
 
     // latched values (for multi-cycle exec paths)
     wire [31:0] tgt_latch = exe_next + exe_op;

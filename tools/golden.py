@@ -285,8 +285,7 @@ class Machine:
         self.B = self.C
 
     def _op_csub0(self):
-        ua, ub = self.A, self.B
-        if ua == 0 or ub >= ua:                    # unsigned compare, T414 form
+        if self.B >= self.A:                       # unsigned compare (t414b.occ)
             self.error = True
         self.A = self.B
         self.B = self.C

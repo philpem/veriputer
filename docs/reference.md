@@ -45,10 +45,10 @@ calling/boot conventions.
    [transputer.net](https://transputer.net/ibooks/dsheets/t805.pdf)
    (Accessed: October 2026). Local copy: `docs/external/t805.pdf`.
 
-7. Inmos (1989) *The TRAM specification*. Technical note 29.
+7. Inmos (1989) *Dual-In-Line Transputer Modules (TRAMs): Inmos Technical
+   Note 29*. 720TCH-029-00.
    [transputer.net](https://transputer.net/tn/29/tn29.pdf) (Accessed:
-   October 2026). Defines the TRAM pinout used for the EP2C5 wrapper: four
-   links, `notError`, `Reset`, `Analyse`, 5MHz `ClockIn`, `LinkSpeedA/B`.
+   October 2026).
 
 8. Inmos (1989) *Support for debugging and breakpointing in transputers*.
    Technical note 61 (72-TCH-061).
@@ -134,13 +134,14 @@ calling/boot conventions.
 
 ## Acknowledgements
 
-- The transputer documentation archive ([transputer.net](https://transputer.net))
-  and the [classiccmp mirror](https://transputer.classiccmp.org) preserve
-  the primary documents this project could not exist without.
+- Michael Brüstle maintains the transputer documentation archive
+  ([transputer.net](https://transputer.net)) whose mirror at
+  [classiccmp](https://transputer.classiccmp.org) preserves the primary
+  documents this project could not exist without.
 - Matt Gumbley (DevZendo) published the encoding test vectors and open
   sources that pinned down the instruction encodings, including the nfix
   behaviour recorded in `FINDINGS.md` (F1).
-- Claus Meder, Gavin Crate and Michael Bruestle's microcode analyses
+- Claus Meder, Gavin Crate and Michael Brüstle's microcode analyses
   (item 16, item 11's host) document the microinstruction sequences the
   clean-room design is checked against.
 
