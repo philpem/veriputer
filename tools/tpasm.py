@@ -65,9 +65,14 @@ def parse_operand(s, labels, lineno):
             return labels[s], True
         return None, True          # unresolved (forward) reference
     try:
-        return int(s, 0), False
+        val = int(s, 0)
     except ValueError:
         raise AsmError(lineno, f"bad operand '{s}'")
+    # wrap into the signed 32-bit range (0xFFFFFFFF == -1, as the hardware sees it)
+    val &= 0xFFFFFFFF
+    if val >= 0x80000000:
+        val -= 0x100000000
+    return val, False
 
 
 def assemble(text, org=0):

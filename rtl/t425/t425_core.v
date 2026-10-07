@@ -126,22 +126,23 @@ module t425_core #(
     // secondary *number*; the data operands are areg/breg/creg. The
     // dividers and the 64-bit multiplier are combinational for Phase 2b
     // (correctness first); Phase 6d can retime or resource-share them.
-    wire        div_err = (breg == 32'h80000000 && areg == 32'hFFFFFFFF)
-                          || (areg == 32'h0);
-    wire signed [31:0] sdiv_q = $signed(breg) / $signed(areg);
-    wire signed [31:0] srem_r = $signed(breg) % $signed(areg);
     wire [32:0] add_t  = {breg[31], breg} + {areg[31], areg};
     wire        add_ovf = add_t[32] != add_t[31];
     wire [32:0] sub_t  = {breg[31], breg} - {areg[31], areg};
     wire        sub_ovf = sub_t[32] != sub_t[31];
+    wire [32:0] ladd_t = {breg[31], breg} + {areg[31], areg} + {32'b0, creg[0]};
+    wire        ladd_ovf = ladd_t[32] != ladd_t[31];
+    wire [32:0] lsub_t = {breg[31], breg} - {areg[31], areg} - {32'b0, creg[0]};
+    wire        lsub_ovf = lsub_t[32] != lsub_t[31];
     wire [63:0] mul64  = breg * areg;
     wire        mul_ovf = (|mul64[63:32]) &&
                           (mul64[63:32] != (mul64[31] ? 32'hFFFFFFFF : 32'h0));
     wire [63:0] lmul_p  = mul64 + {32'b0, creg};             // 32x32+32 -> 64
-    wire [63:0] ldiv_t  = {creg, breg};                       // (C:B) / A
-    wire        ldiv_err = (creg >= areg);                   // unsigned
-    wire [63:0] ldiv_q  = ldiv_t / areg;
-    wire [63:0] ldiv_r  = ldiv_t % areg;
+    // SEC_DIV (0x2C), SEC_REM (0x1F) and SEC_LDIV (0x1A) need iterative
+    // dividers (tranche 2); until then they stay unimplemented
+    // (sec_known=0 -> S_ERROR). Their golden-model handlers exist already.
+    wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
+    wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
     wire        lshift_ok = (areg <= 32'd64);                // >64: no change
     wire [63:0] lshl_r  = lshift_t << areg[6:0];
@@ -156,8 +157,7 @@ module t425_core #(
     // Unimplemented secondary numbers (move, norm, scheduler/channel ops,
     // lb/sb/ret - those need extra cycles) leave sec_known low -> S_ERROR.
     localparam [31:0] SEC_ADD   = 32'h05, SEC_SUB   = 32'h0C,
-                      SEC_MUL   = 32'h53, SEC_DIV   = 32'h2C,
-                      SEC_REM   = 32'h1F, SEC_GT    = 32'h09,
+                      SEC_MUL   = 32'h53, SEC_GT    = 32'h09,
                       SEC_DIFF  = 32'h04, SEC_SUM   = 32'h52,
                       SEC_PROD  = 32'h08, SEC_AND   = 32'h46,
                       SEC_OR    = 32'h4B, SEC_XOR   = 32'h33,
@@ -171,8 +171,9 @@ module t425_core #(
                       SEC_CSNGL = 32'h4C, SEC_LADD  = 32'h16,
                       SEC_LSUB  = 32'h38, SEC_LSUM  = 32'h37,
                       SEC_LDIFF = 32'h4F, SEC_LMUL  = 32'h31,
-                      SEC_LDIV  = 32'h1A, SEC_LSHL  = 32'h36,
-                      SEC_LSHR  = 32'h35, SEC_CLRHALTERR = 32'h57,
+                      SEC_LSHL  = 32'h36,
+                      SEC_LSHR  = 32'h35, SEC_RET   = 32'h20,
+                      SEC_CLRHALTERR = 32'h57,
                       SEC_SETHALTERR = 32'h58, SEC_TESTHALTERR = 32'h59;
 
     reg        sec_known;
@@ -192,14 +193,6 @@ module t425_core #(
             end
             SEC_MUL: begin
                 sec_a = mul64[31:0]; sec_b = creg; sec_err = mul_ovf; sec_known = 1'b1;
-            end
-            SEC_DIV: begin
-                if (!div_err) sec_a = sdiv_q;
-                sec_b = creg; sec_err = div_err; sec_known = 1'b1;
-            end
-            SEC_REM: begin
-                if (!div_err) sec_a = srem_r;
-                sec_b = creg; sec_err = div_err; sec_known = 1'b1;
             end
             SEC_GT: begin
                 sec_a = ($signed(breg) > $signed(areg)) ? 32'd1 : 32'd0;
@@ -227,11 +220,11 @@ module t425_core #(
                 sec_a = ~areg; sec_known = 1'b1;
             end
             SEC_SHL: begin
-                sec_a = (areg <= 32'd32) ? (breg << op_now[0] + areg[4:0]) : 32'h0;
+                sec_a = (areg <= 32'd32) ? (breg << areg[5:0]) : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_SHR: begin
-                sec_a = (areg <= 32'd32) ? ($signed(breg) >>> op_now[0] + areg[4:0]) : 32'h0;
+                sec_a = (areg <= 32'd32) ? shr_v : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_BSUB: begin
@@ -245,7 +238,7 @@ module t425_core #(
             end
             SEC_WCNT: begin
                 sec_c = breg; sec_b = areg & 32'h3;
-                sec_a = $signed(areg) >>> 2; sec_known = 1'b1;
+                sec_a = wcnt_v; sec_known = 1'b1;
             end
             SEC_CSUB0: begin
                 if (breg >= areg) sec_err = 1'b1;          // unsigned compare
@@ -263,13 +256,14 @@ module t425_core #(
                 sec_b = areg; sec_c = breg; sec_known = 1'b1;
             end
             SEC_XWORD: begin
-                sec_a = ((areg & M32) < op_now[31:0]) ? areg
-                                                      : ((areg & M32) - 2 * op_now);
+                sec_a = ((areg & 32'hFFFFFFFF) < op_now) ? areg
+                                                        : ((areg & 32'hFFFFFFFF) - 2 * op_now);
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_CWORD: begin
                 // AND-shape range check; see FINDINGS.md F2
-                if (((areg & M32) >= op_now) && ((areg & M32) < (-op_now)))
+                if (((areg & 32'hFFFFFFFF) >= op_now) &&
+                    ((areg & 32'hFFFFFFFF) < (-op_now)))
                     sec_err = 1'b1;
                 sec_a = areg; sec_b = creg; sec_known = 1'b1;
             end
@@ -284,14 +278,14 @@ module t425_core #(
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_LADD: begin
-                sec_a = add_t[31:0]; sec_err = add_ovf; sec_known = 1'b1;
+                sec_a = ladd_t[31:0]; sec_err = ladd_ovf; sec_known = 1'b1;
             end
             SEC_LSUB: begin
-                sec_a = sub_t[31:0]; sec_err = sub_ovf; sec_known = 1'b1;
+                sec_a = lsub_t[31:0]; sec_err = lsub_ovf; sec_known = 1'b1;
             end
             SEC_LSUM: begin
                 if (lsum_t > 33'h100000000) begin
-                    sec_b = 32'h1; sec_a = lsum_t[31:0] - 32'h1;
+                    sec_b = 32'h1; sec_a = lsum_t[31:0];
                 end else begin
                     sec_b = 32'h0; sec_a = lsum_t[31:0];
                 end
@@ -301,18 +295,12 @@ module t425_core #(
                 if (ldiff_t[32] == 1'b0) begin
                     sec_b = 32'h0; sec_a = ldiff_t[31:0];
                 end else begin
-                    sec_b = 32'h1; sec_a = ldiff_t[31:0] + 32'h1;
+                    sec_b = 32'h1; sec_a = ldiff_t[31:0];
                 end
                 sec_known = 1'b1;
             end
             SEC_LMUL: begin
                 sec_a = lmul_p[31:0]; sec_b = lmul_p[63:32]; sec_known = 1'b1;
-            end
-            SEC_LDIV: begin
-                if (!ldiv_err) begin
-                    sec_a = ldiv_q[31:0]; sec_b = ldiv_r[31:0];
-                end
-                sec_err = ldiv_err; sec_known = 1'b1;
             end
             SEC_LSHL: begin
                 if (lshift_ok) begin
@@ -324,6 +312,11 @@ module t425_core #(
                 if (lshift_ok) begin
                     sec_a = lshr_r[31:0]; sec_b = lshr_r[63:32];
                 end
+                sec_known = 1'b1;
+            end
+            SEC_RET: begin
+                // multi-cycle: S_READ captures mem[Wptr]; its end-jump path
+                // restores Wptr and refetches. Not handled by sec_a/b/c.
                 sec_known = 1'b1;
             end
             SEC_CLRHALTERR: begin
@@ -609,6 +602,10 @@ module t425_core #(
                                 end
                             end
 
+                            // ret: Iptr := mem[Wptr]; Wptr += 16
+                            // (handled as a read; special end path in S_READ)
+                            // NOTE: SEC_RET case above marks it known.
+
                             // call: push C,B,A,ret; Wptr -= 16; A := ret; jump
                             4'h9: begin
                                 if (!ram_ok(wptr - 32'd4)) begin
@@ -622,14 +619,47 @@ module t425_core #(
                                 end
                             end
 
-                            // opr and anything else: not implemented in 2a
+                            // opr: secondary instructions. Single-cycle ops
+                            // commit through the shared path below; anything
+                            // unimplemented (sec_known=0) is a fatal error.
+                            4'hF: begin
+                                if (!sec_known) begin
+                                    state <= S_ERROR;
+                                end else if (op_now == SEC_RET) begin
+                                    exe_fn  <= 4'hF;
+                                    exe_op  <= op_now;
+                                    rd_addr <= wptr;    // return address slot
+                                    state   <= S_READ;
+                                end else begin
+                                    areg <= sec_a; breg <= sec_b; creg <= sec_c;
+                                    if (sec_err) err_flag <= 1'b1;
+                                    if (op_now == SEC_SETHALTERR)   halterr <= 1'b1;
+                                    if (op_now == SEC_CLRHALTERR)   halterr <= 1'b0;
+                                    if (op_now == SEC_TESTERR)     err_flag <= 1'b0;
+                                    oreg <= 32'h0;
+                                    insn_first <= 1'b1;
+                                    trace_valid <= 1'b1;
+                                    trace_pc  <= insn_first ? pc_now : insn_pc;
+                                    trace_fn  <= 4'hF;
+                                    trace_op  <= op_now;
+                                    trace_a   <= sec_a; trace_b <= sec_b;
+                                    trace_c   <= sec_c; trace_wptr <= wptr;
+                                    ibyte <= ibyte + 2'd1;
+                                    if (ibyte == 2'd3) begin
+                                        fetch_addr  <= ibase + 32'd4;
+                                        fetch_ibyte <= 2'd0;
+                                        state       <= S_FETCH;
+                                    end
+                                end
+                            end
+
                             default: state <= S_ERROR;
                         endcase
                     end
                 end
 
                 // ------------------------------------------------------
-                // ldl/ldnl read complete
+                // ldl/ldnl/ret read complete
                 S_READ: begin
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
@@ -639,19 +669,29 @@ module t425_core #(
                     trace_op  <= exe_op;
                     trace_wptr<= wptr;
                     ibyte <= ibyte + 2'd1;
-                    if (exe_fn == 4'h7) begin                  // ldl: push
-                        creg <= breg; breg <= areg; areg <= ram_rdata;
-                        trace_a <= ram_rdata; trace_b <= areg; trace_c <= breg;
-                    end else begin                             // ldnl: overwrite A
-                        areg <= ram_rdata;
-                        trace_a <= ram_rdata; trace_b <= breg; trace_c <= creg;
-                    end
-                    if (ibyte == 2'd3) begin
-                        fetch_addr  <= ibase + 32'd4;
-                        fetch_ibyte <= 2'd0;
+                    if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
+                        // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
+                        wptr        <= wptr + 32'd16;
+                        fetch_addr  <= ram_rdata & 32'hFFFFFFFC;
+                        fetch_ibyte <= ram_rdata[1:0];
+                        trace_a     <= areg; trace_b <= breg; trace_c <= creg;
+                        trace_wptr  <= wptr + 32'd16;
                         state       <= S_FETCH;
                     end else begin
-                        state <= S_DECODE;
+                        if (exe_fn == 4'h7) begin              // ldl: push
+                            creg <= breg; breg <= areg; areg <= ram_rdata;
+                            trace_a <= ram_rdata; trace_b <= areg; trace_c <= breg;
+                        end else begin                         // ldnl: overwrite A
+                            areg <= ram_rdata;
+                            trace_a <= ram_rdata; trace_b <= breg; trace_c <= creg;
+                        end
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= S_FETCH;
+                        end else begin
+                            state <= S_DECODE;
+                        end
                     end
                 end
 

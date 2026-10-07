@@ -364,10 +364,12 @@ class Machine:
         self.B = self.C
 
     def _op_ladd(self):
-        self.A = self._overflow((self.B + self.A + (self.C & 1)) & M32)
+        t = s32(self.B) + s32(self.A) + (self.C & 1)
+        self.A = self._overflow(t)
 
     def _op_lsub(self):
-        self.A = self._overflow((self.B - self.A - (self.C & 1)) & M32)
+        t = s32(self.B) - s32(self.A) - (self.C & 1)
+        self.A = self._overflow(t)
 
     def _op_lsum(self):
         total = (self.B & M32) + (self.A & M32) + (self.C & 1)
