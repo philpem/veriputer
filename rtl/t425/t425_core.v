@@ -57,7 +57,11 @@ module t425_core #(
     // The real boot convention (Wptr := MinInt, pushes land in external
     // memory) arrives with boot-from-link in Phase 4. The boot PC comes
     // in on boot_iptr_i (harness/boot-engine override).
-    parameter ENTRY_WPTR = 32'h8000_1000
+    parameter ENTRY_WPTR = 32'h8000_1000,
+    // lddevid product identity (t425.pdf table 11.3: the IMS T425 is
+    // allocated identity numbers 0..9 inclusive). Parameterised so a variant
+    // or a different product revision can override it at elaboration.
+    parameter [31:0] DEVICE_ID = 32'h0000_0000
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -572,7 +576,10 @@ module t425_core #(
                       SEC_STHB    = 32'h50,  // store high priority back ptr
                       SEC_STLF    = 32'h1C,  // store low priority front ptr
                       SEC_STLB    = 32'h17,  // store low priority back ptr
-                      SEC_FPTESTERR = 32'h9C; // T425: load TRUE (no FPU)
+                      SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
+                      // processor initialisation (t425.pdf table 11.10)
+                      SEC_LDDEVID  = 32'h17C, // load device identity
+                      SEC_LDMEMSTARTVAL = 32'h7E; // load MemStart value
 
     reg        sec_known;
     reg        sec_err;
@@ -770,6 +777,19 @@ module t425_core #(
                 // T425 (no FPU): fptesterr pushes TRUE (t425.pdf table 11.30
                 // "load value true (FPU not present)").
                 sec_c = breg; sec_b = areg; sec_a = 32'd1;
+                sec_known = 1'b1;
+            end
+            SEC_LDDEVID: begin
+                // lddevid: push the product identity (t425.pdf table 11.10).
+                // The T425 is allocated identities 0..9 (table 11.3); the
+                // exact value is the DEVICE_ID parameter.
+                sec_c = breg; sec_b = areg; sec_a = DEVICE_ID;
+                sec_known = 1'b1;
+            end
+            SEC_LDMEMSTARTVAL: begin
+                // ldmemstartval: push MemStart = #80000070, the first user
+                // memory word (t425.pdf 4 and table 11.10).
+                sec_c = breg; sec_b = areg; sec_a = 32'h80000070;
                 sec_known = 1'b1;
             end
             SEC_LDTIMER: begin

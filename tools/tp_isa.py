@@ -54,6 +54,7 @@ SECONDARY = {
     'ldiv': 0x1A, 'lshl': 0x36, 'lshr': 0x35, 'norm': 0x19,
     'testpranal': 0x2A, 'saveh': 0x3E, 'savel': 0x3D,
     'sthf': 0x18, 'sthb': 0x50, 'stlf': 0x1C, 'stlb': 0x17, 'sttimer': 0x54,
+    'ldmemstartval': 0x7E,
     'testhardchan': 0x2D,
     # --- added after T414 (T425/T800 era; presence per chip finalised in Phase 2) ---
     'wsubdb': 0x81, 'lddevid': 0x17C, 'fpentry': 0xAB,

@@ -16,6 +16,16 @@ M32 = 0xFFFFFFFF
 MIN_INT = 0x80000000
 MACHINE_TRUE, MACHINE_FALSE = 1, 0
 
+# --- processor initialisation constants -----------------------------------
+# MemStart: first user-memory word on the T425 (t425.pdf 4: user memory
+# begins at #80000070; the reserved low page #00..#6F holds registers).
+MEM_START = 0x80000070
+# Product identity returned by lddevid (tn61 "Other instructions" / t425.pdf
+# table 11.3): the T425 is allocated identities 0..9 inclusive. 0 is the
+# "product with a device identifier" answer to the T800 probe sequence;
+# parameterised in the RTL as DEVICE_ID.
+DEVICE_ID = 0
+
 # --- scheduler constants (t414b.occ lines 14-39) ---------------------------
 NOT_PROCESS_P = MIN_INT            # empty queue / idle descriptor / free channel
 ENABLING_P = (MIN_INT + 1) & M32   # State.s: guards being enabled
@@ -297,11 +307,12 @@ class LinkEngine:
 
 
 class Machine:
-    def __init__(self, iptr=0, wptr=0, ram_range=None):
+    def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
         self.engine = LinkEngine(self)
+        self.device_id = device_id & M32   # lddevid identity (t425.pdf 11.3)
         self.A = self.B = self.C = 0
         self.Iptr = iptr & M32
         self.halted = False
@@ -1052,6 +1063,16 @@ class Machine:
         matching the pahihu emulator case 0x9c (A := 1; C := B; B := A)."""
         self.push(MACHINE_TRUE)
 
+    def _op_lddevid(self):
+        """lddevid (0x17C): push the product identity (t425.pdf table 11.10;
+        tn61). T425 identities are 0..9 inclusive (table 11.3)."""
+        self.push(self.device_id)
+
+    def _op_ldmemstartval(self):
+        """ldmemstartval (0x7E): push MemStart = #80000070 (t425.pdf 4 and
+        table 11.10)."""
+        self.push(MEM_START)
+
     # -- timer and ALT ops (t414b.occ 1541-1762, 1971) ------------------------
     def _op_ldtimer(self):
         self.C, self.B, self.A = self.B, self.A, self.ClockReg[self.Priority]
@@ -1387,6 +1408,7 @@ class Machine:
         'lend': _op_lend,
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
         'fptesterr': _op_fptesterr,
+        'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,
         'alt': _op_alt, 'altwt': _op_altwt, 'altend': _op_altend,
         'enbs': _op_enbs, 'diss': _op_diss, 'talt': _op_talt,

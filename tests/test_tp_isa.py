@@ -70,6 +70,11 @@ class TestSecondaryEncoding(unittest.TestCase):
         self.assertEqual(encode_opr(SECONDARY['lddevid']),
                          bytes([0x21, 0x27, 0xFC]))
 
+    def test_ldmemstartval(self):
+        # t425.pdf table 11.10 memory code 27FE
+        self.assertEqual(encode_opr(SECONDARY['ldmemstartval']),
+                         bytes([0x27, 0xFE]))
+
 
 class TestDecodeSemantics(unittest.TestCase):
     """decode_next must reproduce the Oreg accumulation rules exactly."""
