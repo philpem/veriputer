@@ -89,6 +89,11 @@ module t425_top #(
     // count-load completes and supplies the workspace descriptor it computed
     wire        eng_boot_done;
     wire [31:0] eng_boot_wptr;
+    wire [1:0]  eng_boot_link;
+    // The boot process's C register is the bootstrapping link's input-channel
+    // word: 0x80000000 + 4*(4 + link) = 0x80000010 + 4*link (FINDINGS F12;
+    // Link0In = 0x80000010). A = B = 0.
+    wire [31:0] eng_boot_c = 32'h80000010 + {29'b0, eng_boot_link, 2'b00};
     wire        core_boot_hold = boot_en_i & ~eng_boot_done;
     assign boot_done_o = eng_boot_done;
 
@@ -100,6 +105,7 @@ module t425_top #(
         .boot_iptr_i (boot_iptr_i),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
+        .boot_c_i    (eng_boot_c),
         .ram_raddr_o(ram_raddr),
         .ram_rdata_i(ram_rdata),
         .ram_wr_o   (ram_wr),
@@ -156,6 +162,7 @@ module t425_top #(
         .boot_en_i  (boot_en_i),
         .boot_done_o(eng_boot_done),
         .boot_wptr_o(eng_boot_wptr),
+        .boot_link_o(eng_boot_link),
         .pend0_valid_o(eng_pend0_valid),
         .pend0_hc_o (eng_pend0_hc),
         .pend0_tok_o(eng_pend0_tok),

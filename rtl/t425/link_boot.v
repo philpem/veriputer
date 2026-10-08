@@ -12,7 +12,8 @@
 //   * control > 1 : the number N of bytes to load; the next N bytes are
 //       written to internal memory starting at MemStart (0x80000070). The
 //       transputer then starts executing at MemStart as a LOW priority
-//       process with A=B=C=0, workspace immediately above the loaded code.
+//       process with A = B = 0 and C = the bootstrapping link's input-channel
+//       word (FINDINGS F12); workspace immediately above the loaded code.
 //   * control == 0: poke - four little-endian address bytes then four
 //       little-endian data bytes; the word is written, then the receiver
 //       returns to waiting.
@@ -39,6 +40,7 @@ module link_boot #(
     input  wire        boot_en_i,    // link-boot mode selected
     output reg         boot_done_o,  // count-load completed (sticky)
     output reg  [31:0] boot_wptr_o,  // workspace base for the boot process
+    output wire [1:0]  boot_link_o,  // bootstrapping link (latched at byte 0)
 
     // RX lanes (one group per link): data + valid in, ack out
     input  wire [7:0]  in_d0_i,
@@ -127,6 +129,11 @@ module link_boot #(
 
     assign ret_valid_o = ret_valid;
     assign ret_d_o     = {ret_d3, ret_d2, ret_d1, ret_d0};
+
+    // The bootstrapping link, latched when the first control byte commits.
+    // The core uses it to set C to the boot link's input-channel word
+    // (FINDINGS F12: C = 0x80000010 + 4*link, the pahihu t4 convention).
+    assign boot_link_o = cur_link;
 
     // one latch term per link: a non-winning inbound byte is captured with no
     // ack while boot is committed; the simultaneous-loser case is caught in

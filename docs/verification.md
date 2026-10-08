@@ -243,12 +243,48 @@ python3 scripts/run_sim.py --top boot_serial --golden \
     --entry 0x80000070 --steps 12 --workdir "$PWD/sim/build/boot_serial_exec"
 ```
 
-The harness also has a `--raw-prog` mode that streams a whole file (for
-example a real `.btl`) onto the link with per-byte flow control, for
-investigating real bootstrap images. Running a real occam `.btl` to completion
-is not yet supported by the core — see FINDINGS F12-F15 for the boot register
-convention, the T425 floating-point store ops the primary bootstrap uses, and
-the VIRTUAL.IN% linkage that the `.btl` already resolves at link time.
+### Booting a real occam `.btl` end to end (Phase 4d-2b)
+
+The `--raw-prog` mode streams a whole file onto the link with per-byte flow
+control. Streaming a real `.btl` runs the Inmos loading protocol itself: the
+engine boot receiver count-loads the 240-byte primary bootstrap to `MemStart`,
+the CPU starts it with `C` set to the boot link's input-channel word
+(`Link0In`, `0x80000010` — FINDINGS F12), and the primary bootstrap loads the
+rest of the image through the hard in-channel.
+
+`tests/test_occam_btl.py` builds `tests/occam/compute.btl` with the D7205A
+toolset and asserts program-level equivalence:
+
+- the RTL halts at the same instruction count as the golden model (11231 on
+  `compute.btl`);
+- the final on-chip RAM matches the golden model word for word, including the
+  eight computed results of `compute.occ`. The loaded program arrives by
+  engine DMA, so the CPU-write mirror cannot reconstruct final memory; for
+  this the testbench dumps `t425_ram.mem` directly (exposed to the C++
+  harness with `/*verilator public*/`, a no-op for synthesis);
+- every commit record's pc/fn/op/A/B/C/Wptr and write *new* values match the
+  golden model. Write *old* values are excluded because the loader's DMA
+  writes never touch the CPU write channel (FINDINGS F15);
+- when the pahihu t4 emulator is installed, its final processor state is
+  compared against the golden model. The emulator boots at
+  `MemStart = 0x80000048`, which contradicts the datasheet's `0x80000070`
+  (FINDINGS F17), so the golden is re-run at the emulator's base; the final
+  `IPtr`, `WPtr`, `AReg`, `BReg` and the four queue pointers then agree
+  exactly.
+
+The emulator has no non-interactive memory-dump path: `save_dump` only fires
+on a real `Error` flag, and the `sp_core` SP request needs analyse mode plus
+an iserver client. The final-memory comparison is therefore RTL against the
+golden model; the emulator cross-check covers the register and queue-pointer
+state.
+
+Run the raw stream directly with:
+
+```
+python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
+    --raw-prog "$PWD/sim/build/occam/compute.btl" \
+    --entry 0x80000070 --steps 20000
+```
 
 
 The stub and the core have separate Verilator object directories

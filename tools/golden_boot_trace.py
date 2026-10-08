@@ -17,24 +17,36 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from golden import Machine          # noqa: E402
-from boot import boot_program       # noqa: E402
+from boot import boot_program, boot_btl   # noqa: E402
 
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--bin', required=True)
+    ap.add_argument('--bin', required=False)
+    ap.add_argument('--btl', required=False,
+                    help='raw .btl: engine count-load + primary-bootstrap stream')
     ap.add_argument('--steps', type=int, required=True)
     ap.add_argument('--entry', default='0x80000070')
     ap.add_argument('--link', type=int, default=0)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
+    if not args.bin and not args.btl:
+        ap.error('one of --bin or --btl is required')
+
     m = Machine(iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
-    with open(args.bin, 'rb') as f:
-        program = f.read()
-    boot_program(m, program, link=args.link, mem_start=int(args.entry, 0))
+    if args.btl:
+        with open(args.btl, 'rb') as f:
+            btl = f.read()
+        boot_btl(m, btl, link=args.link, mem_start=int(args.entry, 0))
+        desc = f'{len(btl)}-byte .btl'
+    else:
+        with open(args.bin, 'rb') as f:
+            program = f.read()
+        boot_program(m, program, link=args.link, mem_start=int(args.entry, 0))
+        desc = f'{len(program)}-byte image'
     m.run(args.steps)
 
     with open(args.out, 'w') as f:
@@ -44,7 +56,7 @@ def main():
                 v = rec[k]
                 out[k] = [list(w) for w in v] if k == 'writes' else v
             f.write(json.dumps(out) + '\n')
-    print(f"golden: booted {len(program)} bytes, {len(m.trace)} records -> {args.out}")
+    print(f"golden: booted {desc}, {len(m.trace)} records -> {args.out}")
 
 
 if __name__ == '__main__':

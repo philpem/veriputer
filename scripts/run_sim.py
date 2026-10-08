@@ -228,14 +228,18 @@ def main():
             extra += ['--peek-out', args.peek_out]
         expect_path = None
         if args.golden:
-            if not args.prog:
-                raise SystemExit('boot_serial --golden needs --prog')
+            if not (args.prog or args.raw_prog):
+                raise SystemExit('boot_serial --golden needs --prog or --raw-prog')
             expect_path = os.path.join(wd, 'golden.jsonl')
             gtrace = [sys.executable,
                       os.path.join(ROOT, 'tools', 'golden_boot_trace.py'),
-                      '--bin', args.prog, '--steps', str(args.steps),
+                      '--steps', str(args.steps),
                       '--entry', args.entry, '--link', args.link,
                       '--out', expect_path]
+            if args.raw_prog:
+                gtrace += ['--btl', args.raw_prog]
+            else:
+                gtrace += ['--bin', args.prog]
             subprocess.run(gtrace, check=True, cwd=ROOT)
         exe = build(args.top)
         records, mem = run(args.top, exe, wd, extra)

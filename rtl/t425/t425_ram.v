@@ -36,7 +36,10 @@ module t425_ram (
     input  wire [31:0] e_wdata_i
 );
 
-    reg [31:0] mem [0:1023];
+    // /*verilator public*/ exposes the array to the C++ testbench only (a
+    // comment to synthesis tools) so the harness can dump final RAM for
+    // program-level RTL-vs-golden diffs, including engine DMA writes.
+    reg [31:0] mem [0:1023] /*verilator public*/;
 
     integer i;
     initial begin

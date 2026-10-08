@@ -68,6 +68,10 @@ module t425_core #(
     // begins executing at boot_iptr_i (MemStart), low priority.
     input  wire        boot_hold_i,
     input  wire [31:0] boot_wptr_i,
+    // boot-from-link register convention (FINDINGS F12): C is the
+    // bootstrapping link's input-channel word (0x80000010 + 4*link), latched
+    // with the workspace descriptor when the engine releases the hold.
+    input  wire [31:0] boot_c_i,
 
     // on-chip RAM (combinational read, sync write)
     output wire [31:0] ram_raddr_o,
@@ -492,7 +496,14 @@ module t425_core #(
                       SEC_IN      = 32'h07, SEC_OUT    = 32'h0B,
                       SEC_OUTWORD = 32'h0F, SEC_OUTBYTE= 32'h0E,
                       SEC_RESETCH = 32'h12, SEC_ENBC   = 32'h48,
-                      SEC_DISC    = 32'h2F;
+                      SEC_DISC    = 32'h2F,
+                      // queue-pointer stores (t425.pdf table 11.10) + the
+                      // T425 no-FPU error test (table 11.30); see FINDINGS F13
+                      SEC_STHF    = 32'h18,  // store high priority front ptr
+                      SEC_STHB    = 32'h50,  // store high priority back ptr
+                      SEC_STLF    = 32'h1C,  // store low priority front ptr
+                      SEC_STLB    = 32'h17,  // store low priority back ptr
+                      SEC_FPTESTERR = 32'h9C; // T425: load TRUE (no FPU)
 
     reg        sec_known;
     reg        sec_err;
@@ -680,6 +691,18 @@ module t425_core #(
             SEC_RUNP:   sec_known = 1'b1;  // routed: Run dispatch in decode
             SEC_STOPP:  sec_known = 1'b1;  // routed: single-cycle deschedule
             SEC_STOPERR: sec_known = 1'b1; // routed: single-cycle (if error)
+            SEC_STHF, SEC_STHB, SEC_STLF, SEC_STLB: begin
+                // store a queue pointer: pop the stack, A := B, B := C. The
+                // register file write is done in the commit block below.
+                sec_a = breg; sec_b = creg; sec_c = creg;
+                sec_known = 1'b1;
+            end
+            SEC_FPTESTERR: begin
+                // T425 (no FPU): fptesterr pushes TRUE (t425.pdf table 11.30
+                // "load value true (FPU not present)").
+                sec_c = breg; sec_b = areg; sec_a = 32'd1;
+                sec_known = 1'b1;
+            end
             SEC_LDTIMER: begin
                 // ldtimer: push the current priority's clock
                 sec_c = breg; sec_b = areg; sec_a = clk_now;
@@ -883,8 +906,10 @@ module t425_core #(
             // overrides only the reset-time ENTRY_WPTR; no FSM state writes
             // wdesc in the same cycle (the core is still in StFetch).
             boot_hold_r <= boot_hold_i;
-            if (!boot_hold_i && boot_hold_r)
+            if (!boot_hold_i && boot_hold_r) begin
                 wdesc <= boot_wptr_i | 32'h1;
+                creg  <= boot_c_i;   // C = the boot link's input channel (F12)
+            end
             // Timer clocks tick once per committed instruction: the pulse
             // read here is the one registered by the previous cycle, so
             // the increment lands one cycle after each commit - matching
@@ -1736,6 +1761,12 @@ module t425_core #(
                                             clk0_r <= areg;
                                             clk1_r <= areg;
                                         end
+                                        // queue-pointer stores (F13): write the
+                                        // selected front/back register from A
+                                        if (op_now == SEC_STHF)      fptr0 <= areg;
+                                        else if (op_now == SEC_STHB) bptr0 <= areg;
+                                        else if (op_now == SEC_STLF) fptr1 <= areg;
+                                        else if (op_now == SEC_STLB) bptr1 <= areg;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
                                         trace_valid_o <= 1'b1;
@@ -1827,9 +1858,11 @@ module t425_core #(
                                 lend_phase <= 1'b1;
                                 rd_addr    <= breg;
                             end else begin
-                                // loop finished: Iptr := next - Areg
-                                fetch_addr  <= lend_target & 32'hFFFFFFFC;
-                                fetch_ibyte <= lend_target[1:0];
+                                // loop finished (count <= 0): Iptr stays at
+                                // the next instruction - t414b.occ o.lend's
+                                // TRUE branch is SKIP (do not jump back)
+                                fetch_addr  <= exe_next & 32'hFFFFFFFC;
+                                fetch_ibyte <= exe_next[1:0];
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
                                 trace_valid_o <= 1'b1;

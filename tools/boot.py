@@ -13,7 +13,8 @@ Protocol (as implemented here, verified against t425.pdf 3.5/3.6):
   * control > 1  : it is the quantity N of bytes to load. The next N bytes
       are written to internal memory starting at MemStart (0x80000070),
       and the transputer then starts executing at MemStart as a LOW
-      priority process with A = B = C = 0. The memory immediately above
+      priority process with A = B = 0 and C = the bootstrapping link's
+      input-channel word (FINDINGS F12). The memory immediately above
       the loaded code is used as work space (Wptr = MemStart + N, rounded
       up to a word boundary).
   * control == 0 : poke. Eight more bytes follow: the first four are a
@@ -37,6 +38,12 @@ machine at MemStart.
 M32 = 0xFFFFFFFF
 MEM_START = 0x80000070
 NOT_PROCESS_P = 0x80000000
+PORT_BASE = 0x80000000
+
+
+def link_in_word(link):
+    """The boot link's input-channel word: 0x80000000 + 4*(4 + link)."""
+    return (PORT_BASE + 4 * (4 + link)) & M32
 
 
 def _align4(x):
@@ -66,10 +73,12 @@ class BootReceiver:
         self.mem_start = mem_start
         self.booted = False
         self.workspace = None      # set by a completed count-load
+        self.link = 0              # bootstrapping link (set by control())
 
     def control(self, link, ctrl, payload):
         if self.booted:
             raise ValueError('boot receiver already completed a count-load')
+        self.link = link
         if ctrl == 0:                                   # poke
             if len(payload) < 8:
                 raise ValueError('poke needs 8 payload bytes')
@@ -92,12 +101,16 @@ class BootReceiver:
         return None
 
     def apply(self):
-        """Start the loaded image: Iptr = MemStart, low priority, A=B=C=0,
-        workspace above the loaded code (t425.pdf 3.5/table 3.3)."""
+        """Start the loaded image: Iptr = MemStart, low priority,
+        workspace above the loaded code, A = B = 0 and C = the boot link's
+        input-channel word (t425.pdf 3.5/table 3.3; the pahihu t4 emulator
+        resolves the ambiguous 'C = the ID of the bootstrapping link' as
+        CReg = Link0In - FINDINGS F12)."""
         if not self.booted:
             raise ValueError('no count-load has completed')
         self.m.Iptr = self.mem_start & M32
-        self.m.A = self.m.B = self.m.C = 0
+        self.m.A = self.m.B = 0
+        self.m.C = link_in_word(self.link)
         self.m._update_wdesc(self.workspace | 1)
 
 
@@ -139,3 +152,65 @@ def boot_program(machine, program, link=0, receiver=None, mem_start=MEM_START):
     host.count_load(program)
     rx.apply()
     return rx
+
+
+class StreamHost:
+    """Host peer that owns the wire on a boot link and streams a raw byte
+    sequence into the core's in-channel transport, throttled by the per-byte
+    ack (the same handshake RTL link_port uses).
+
+    This is the golden-side equivalent of tb_boot_serial.cpp's raw mode: after
+    the count-load the primary bootstrap reads the rest of the stream with
+    ordinary `in` operations on the boot link. `pump()` is called by
+    LinkEngine.pump() at every scheduler boundary, so bytes arrive at exactly
+    the rate the loader consumes them.
+    """
+
+    def __init__(self, engine, data, link=0):
+        self.ch = engine.chans[4 + link]     # the link's in channel
+        self.data = bytes(data)
+        self.pos = 0
+        self.acked = 0
+        self.ch.peer = self                  # in-channel consume acks us
+        engine.host = self
+
+    def got_ack(self):
+        """The core consumed a byte (LinkOutAck equivalent in the model)."""
+        self.acked += 1
+
+    def pump(self):
+        """Deliver one byte if the in channel can accept it; True if it did."""
+        if self.pos >= len(self.data):
+            return False
+        if self.ch.ready or self.ch.evt is not None:
+            return False
+        self.ch.rx_byte(self.data[self.pos])
+        self.pos += 1
+        return True
+
+    def remaining(self):
+        return len(self.data) - self.pos
+
+
+def boot_btl(machine, btl, link=0, mem_start=MEM_START):
+    """Boot a raw .btl stream (t425.pdf 3.5): byte 0 is the count byte, the
+    next `count` bytes are loaded to MemStart by the engine boot receiver, and
+    the remainder is streamed to the running primary bootstrap through the
+    boot link's in channel. Starts the CPU exactly as `BootReceiver.apply`.
+
+    Returns the StreamHost for the remainder so the caller can observe it.
+    """
+    btl = bytes(btl)
+    if len(btl) < 2:
+        raise ValueError('empty .btl')
+    count = btl[0]
+    if count <= 1:
+        raise ValueError(f'.btl first byte must be a count > 1, got {count}')
+    primary = btl[1:1 + count]
+    for i, b in enumerate(primary):
+        machine.mem.w8((mem_start + i) & M32, b)
+    machine.Iptr = mem_start & M32
+    machine.A = machine.B = 0
+    machine.C = link_in_word(link)
+    machine._update_wdesc((_align4(mem_start + count)) | 1)
+    return StreamHost(machine.engine, btl[1 + count:], link=link)

@@ -240,6 +240,7 @@ class LinkEngine:
     def __init__(self, machine):
         self.m = machine
         self.chans = [HardChan(self, hc) for hc in range(LINK_CHANS)]
+        self.host = None            # StreamHost peer, if a raw boot is active
 
     def loopback(self, links=range(4)):
         """Wire each given link's out lane back into its own in lane (the
@@ -275,6 +276,8 @@ class LinkEngine:
         progress = True
         while progress:
             progress = False
+            if self.host is not None and self.host.pump():
+                progress = True
             for ch in self.chans:
                 if ch.pump_one():
                     progress = True
@@ -1020,6 +1023,35 @@ class Machine:
             self.Iptr = (self.Iptr - s32(self.A)) & M32   # AtByte(Iptr, -Areg)
         self._timeslice()
 
+    # -- queue-pointer stores (t425.pdf table 11.10 "Processor initialisation
+    # operation codes"). Despite FINDINGS F13's "FP register" naming, these
+    # store A into the scheduler queue front/back registers and pop the stack:
+    #   sthf (0x18) = store high-priority front, sthb (0x50) = high back,
+    #   stlf (0x1C) = store low-priority front,  stlb (0x17) = low back.
+    # Verified against the pahihu t4 emulator (p.c cases 0x17/0x18/0x1c/0x50:
+    # FPtrReg[0|1] = A / BPtrReg[0|1] = A; A := B; B := C).
+    def _op_sthf(self):
+        self.FptrReg[0] = self.A
+        self.pop()
+
+    def _op_sthb(self):
+        self.BptrReg[0] = self.A
+        self.pop()
+
+    def _op_stlf(self):
+        self.FptrReg[1] = self.A
+        self.pop()
+
+    def _op_stlb(self):
+        self.BptrReg[1] = self.A
+        self.pop()
+
+    def _op_fptesterr(self):
+        """fptesterr (0x9C): on the T425 (no FPU) this loads TRUE
+        (t425.pdf table 11.30 "load value true (FPU not present)"). Push,
+        matching the pahihu emulator case 0x9c (A := 1; C := B; B := A)."""
+        self.push(MACHINE_TRUE)
+
     # -- timer and ALT ops (t414b.occ 1541-1762, 1971) ------------------------
     def _op_ldtimer(self):
         self.C, self.B, self.A = self.B, self.A, self.ClockReg[self.Priority]
@@ -1353,6 +1385,8 @@ class Machine:
         'startp': _op_startp, 'endp': _op_endp, 'runp': _op_runp,
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
+        'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
+        'fptesterr': _op_fptesterr,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,
         'alt': _op_alt, 'altwt': _op_altwt, 'altend': _op_altend,
         'enbs': _op_enbs, 'diss': _op_diss, 'talt': _op_talt,

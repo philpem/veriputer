@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 from golden import Machine          # noqa: E402
 from boot import (MEM_START, BootReceiver, HostPeer,  # noqa: E402
-                  boot_program, _align4)
+                  boot_program, link_in_word, _align4)
 
 
 def verilator_available():
@@ -45,7 +45,9 @@ class TestBootGolden(unittest.TestCase):
         self.assertEqual(m.Iptr, MEM_START)
         self.assertEqual((m.Wptr & 0xFFFFFFFE), _align4(MEM_START + len(program)))
         self.assertEqual(m.WdescReg & 1, 1)          # low priority
-        self.assertEqual((m.A, m.B, m.C), (0, 0, 0))
+        # F12: C is the boot link's input-channel word, A = B = 0
+        self.assertEqual((m.A, m.B), (0, 0))
+        self.assertEqual(m.C, link_in_word(0))       # Link0In = 0x80000010
         for i, b in enumerate(program):
             self.assertEqual(m.mem.r8(MEM_START + i), b)
 

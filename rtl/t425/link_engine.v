@@ -69,6 +69,7 @@ module link_engine (
     input  wire        boot_en_i,
     output wire        boot_done_o,
     output wire [31:0] boot_wptr_o,
+    output wire [1:0]  boot_link_o,  // bootstrapping link (FINDINGS F12)
 
     // pending engine -> CPU events, per priority
     output wire        pend0_valid_o,
@@ -341,6 +342,7 @@ module link_engine (
         .boot_en_i   (boot_en_i),
         .boot_done_o (boot_done_o),
         .boot_wptr_o (boot_wptr_o),
+        .boot_link_o (boot_link_o),
         .in_d0_i     (link0_in_d_i),   .in_valid0_i (link0_in_valid_i),
         .in_ack0_o   (b_in_ack[0]),
         .in_d1_i     (link1_in_d_i),   .in_valid1_i (link1_in_valid_i),
