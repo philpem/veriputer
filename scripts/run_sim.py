@@ -52,6 +52,21 @@ def build(top, genvars=None, tag=''):
                os.path.join(ROOT, 'tb', 'link_serial_pair.v')]
         main = os.path.join(ROOT, 'tb', 'tb_link_serial.cpp')
         cflags += ' -DLS_TOP_PAIR'
+    elif top == 'c011_mode1':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'c011_mode1.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_c011.cpp')
+        cflags += ' -DC011_MODE1'
+    elif top == 'c011_mode2':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'c011_mode2.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_c011.cpp')
+        cflags += ' -DC011_MODE2'
+    elif top == 'c011_pair':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
+               os.path.join(ROOT, 'rtl', 't425', 'c011_mode1.v'),
+               os.path.join(ROOT, 'rtl', 't425', 'c011_mode2.v'),
+               os.path.join(ROOT, 'rtl', 't425', 'c011_serial.v'),
+               os.path.join(ROOT, 'tb', 'c011_pair.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_c011_pair.cpp')
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',

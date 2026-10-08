@@ -125,6 +125,48 @@ The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4),
 (8,8), (10,10), and (40,8). The build directory is `sim/build/link_serial/`,
 and the Verilator models are cached per parameter set under `obj_dir_*`.
 
+## C011/C012 link adaptor tests
+
+Phase 5 wraps the Phase 4c serializer in an IMS C011/C012 link adaptor. The
+C011 has two modes, and the C012 is the C011 in Mode 2. Mode is a static pin on
+the real part, so the design chooses it when elaborated, not at run time.
+`rtl/t425/c011_serial.v` is the complete adaptor: it instantiates
+`link_serial` and one of two front ends, selected by its `MODE` parameter.
+`rtl/t425/c011_mode1.v` is the Mode 1 peripheral interface (I0-7/IValid/IAck
+and Q0-7/QValid/QAck); `rtl/t425/c011_mode2.v` is the Mode 2 bus interface (the
+register file, D0-7, RS0-1, RnotW, notCS and the two interrupts).
+`rtl/t425/c012.v` is a thin pin wrapper over the Mode 2 core that adds the
+bidirectional D0-7 bus and the LinkSpeed pin.
+
+`tools/c011.py` is an independent, cycle-accurate model of the two front ends,
+written from the behaviour in c011.pdf rather than from the RTL.
+`tb/tb_c011.cpp` drives one front end from a per-cycle stimulus file and dumps
+its pre-edge outputs, so the golden model can be replayed and diffed cycle for
+cycle. The front ends are tested without the serializer, which the earlier
+serial-link tests already cover on its own, so a failure points at the front
+end rather than the wire.
+
+`tests/test_c011.py` covers:
+
+- the Mode 1 input handshake: IValid, the DATA frame, the returned
+  acknowledge, then IAck;
+- the Mode 1 output handshake: a DATA frame, QValid, QAck, then the
+  acknowledge out;
+- Mode 2 register reads and writes for all four registers, including the
+  Invalid selectors;
+- the data-present and output-ready transitions, and the InputInt and
+  OutputInt outputs;
+- the Reset state;
+- a round trip between a Mode 1 adaptor and a Mode 2 adaptor over a real
+  bit-serial engine (`tb/c011_pair.v`).
+
+The round-trip build writes to `sim/build/c011/`; the front-end models are
+cached under `obj_dir_c011_*`.
+
+`FINDINGS.md` F19 records the readings chosen where c011.pdf is silent, in
+particular the status-register write rule and the static handling of the
+LinkSpeed pin.
+
 
 
 Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then

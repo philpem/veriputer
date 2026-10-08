@@ -7,10 +7,18 @@ test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
 	@if command -v verilator >/dev/null 2>&1; then \
 	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v \
 	        && echo "verilator lint OK (link_serial)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_mode1 rtl/t425/c011_mode1.v \
+	        && echo "verilator lint OK (c011_mode1)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_mode2 rtl/t425/c011_mode2.v \
+	        && echo "verilator lint OK (c011_mode2)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_serial rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v \
+	        && echo "verilator lint OK (c011_serial)"; \
+	    verilator --lint-only -Wno-fatal --top-module c012 rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v \
+	        && echo "verilator lint OK (c012)"; \
 	fi
 
 synth-check:
@@ -23,6 +31,12 @@ else
 	@echo "yosys soc2 synth-check OK"
 	@yosys -q -p "read_verilog rtl/t425/link_serial.v; hierarchy -check -top link_serial; proc; opt; synth -top link_serial; stat"
 	@echo "yosys link_serial synth-check OK"
+	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
+	@echo "yosys c011_serial (MODE 2) synth-check OK"
+	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v; chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
+	@echo "yosys c011_serial (MODE 1) synth-check OK"
+	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
+	@echo "yosys c012 synth-check OK"
 endif
 
 sim-stub:
