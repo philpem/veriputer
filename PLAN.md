@@ -188,9 +188,18 @@ the in-flight-tick convention, per-priority.
   non-interactive dump). VIRTUAL.IN% is a linker-supplied library routine
   resolved by ilink — no decoder change (pinned by tests/test_occam_virtual.py).
 
-**Phase 5 — C011/C012 link-adapter clone (sim-verifiable, no board):**
-translator wrapped with the adapter register front-end + host-bus DMA side,
-per c011.pdf/c012.pdf. **Gate: datasheet behaviours reproduced in sim.**
+**Phase 5 — C011/C012 link-adapter clone (COMPLETE, ff493cd; sim-verified, no board):**
+`link_serial` wrapped with both adapter front ends, per c011.pdf/c012.pdf:
+**Mode 1** peripheral (`c011_mode1.v` — I0-7/IValid/IAck input port +
+Q0-7/QValid/QAck output port handshakes); **Mode 2** bus (`c011_mode2.v` —
+memory-mapped 4-register file: input/output data + input/output status, with
+data-present/output-ready flags + interrupt-enable, InputInt/OutputInt),
+combined in `c011_serial.v` (`parameter MODE=1|2`); `c012.v` = Mode 2 pin
+wrapper (C012 ≡ C011 Mode 2). Mode/link-speed are elaboration parameters
+(mode must not change dynamically, c011.pdf §3.4); runtime mode switching is a
+deliberate stretch goal, deferred. Cycle-accurate golden `tools/c011.py` +
+per-front-end replay + Mode 1 ↔ Mode 2 round-trip over real serial pins.
+**Gate MET: datasheet behaviours reproduced in sim — 119/119 green, synth OK.**
 
 **Phase 6 — Options (open):** a) T805 FPU (behavioral, documented quirks);
 b) multi-core SoC productisation (N cores + synthetic links + host-link
@@ -340,17 +349,20 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — Phase 5 (C011/C012 clone).** Phases 4a–4d are COMPLETE (4a: golden
-ops f4f6287, RTL states 9bdde79 + boot_iptr_i port, corpus tests/channels/
-8 files trace-equivalent; 4b: golden hard channels + LinkEngine 55410b3, RTL
-hard path + link_engine.v c583e4a, two-core SoC 00832c1; 4c: `link_serial`
-datasheet-polarity serializer + bit-level golden/tb d56f47b; 4d: boot-from-link
-+ link_port×4 + arbitration efd0048, serial integration c68fc11, occam
-`compute.btl` end-to-end e59986f). 112/112 green, synth OK. NEXT: Phase 5 — wrap
-`link_serial` with the C011/C012 adapter register front-end + host-bus DMA side
-per c011.pdf/c012.pdf; then Phase 6 options / Phase 7 FPGA bring-up. (Only known
-4d gap: a full emulator *memory* diff, blocked on the emulator lacking a
-non-interactive dump — memory equivalence is RTL-vs-golden.)
+**NEXT — adversarial review, then Phase 6 options / Phase 7 bring-up.** Phases
+4a–4d and Phase 5 are COMPLETE (4a: golden ops f4f6287, RTL states 9bdde79 +
+boot_iptr_i port, corpus tests/channels/ 8 files trace-equivalent; 4b: golden
+hard channels + LinkEngine 55410b3, RTL hard path + link_engine.v c583e4a,
+two-core SoC 00832c1; 4c: `link_serial` datasheet-polarity serializer +
+bit-level golden/tb d56f47b; 4d: boot-from-link + link_port×4 + arbitration
+efd0048, serial integration c68fc11, occam `compute.btl` end-to-end e59986f;
+5: C011/C012 clone ff493cd — Mode 1 peripheral + Mode 2 bus, c012 ≡ Mode 2).
+119/119 green, synth OK. NEXT: an adversarial review pass (top-level
+architecture → design → style) over the accumulated RTL, then Phase 6 options
+(T805 FPU / multi-core productisation / performance variants / microcode
+research) or Phase 7 FPGA bring-up. Known gaps: a full emulator *memory* diff
+(blocked — the emulator lacks a non-interactive dump; memory equivalence is
+RTL-vs-golden); C011 runtime mode switching (stretch goal, deferred).
 Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
 `#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
