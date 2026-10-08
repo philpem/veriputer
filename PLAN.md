@@ -62,14 +62,13 @@ Web references:
 - `decode` — direct decode (pfix/nfix/opr); no microsequencer
 - `datapath` — A/B/C stack, Wptr, Iptr, Oreg, Treg, status/error; ALU + shifter
 - `scheduler` — 2-priority process queues, timer queues, ALT
-- `ram` — 4KB on-chip RAM (1-cycle) per core
-- `memif` — internal `mem_req` interface (addr / R-W / byte-enables) with **pluggable backends**:
-  - `mem_bram` (default; per-core, multi-core friendly)
-  - `mem_t425bus` (authentic external bus cycles; DRAM-capable config)
-  - `mem_sdram` (Cyclone II test board SDRAM)
-  - `mem_axi` (Zynq EBAZ4205)
+- `ram` — internal **Fast RAM**, address-decoded **2-cycle block RAM** (registered address → data next cycle); size **parameterised** `INT_RAM_WORDS` (default 4096 = 4K T425; 0 = no user RAM). The reserved low page `#80000000..#6F` (link/event channel words + scheduler state) is **always in-core** regardless of the parameter, so the link/event special registers stay part of the core
+- `memif` — native **single-outstanding** memory interface: `mem_req_o`, `mem_addr_o[31:0]`, `mem_wr_o`, `mem_wbe_o[3:0]`, `mem_wdata_o` → `mem_ready_i`, `mem_rdata_i[31:0]` (data valid in the ready cycle). **Unified port with arbitration**: the CPU (+ its instruction prefetch) has **higher priority than link-engine DMA** — evidence for shared, prioritised memory access rather than independent ports is the T425-20A contention measurements in *The Parallel Protocol Engine* (concurrent link activity costs the processor ≲10%). Internal-range → `mem_bram`; outside → the external backend (address decode, **not** the old fatal `ram_ok`). **ZWS = the 2-cycle req→ready transfer** (Wishbone-Classic shape); extra `ready` delays = wait states. Trace stays cycle-agnostic (latency invisible). Backends:
+  - `mem_bram` (default; address-decoded 2-cycle block RAM, per-core)
+  - `mem_t425bus` (authentic T-states/`notMemS0-4`/`MemWait`/refresh/`MemConfig`; **synthesizable**; **deferred to Phase 7** — also the natural home for `MemConfig`-from-ROM and BootFromROM)
+  - `mem_sdram` (Cyclone II test board) / `mem_axi` (Zynq EBAZ4205) — adapter targets, Phase 6/7
 - `hard channels` — the 8 link channel words live in reserved RAM (`#00..#1C` of the 4KB, same rendezvous datastructure as soft channels). `in`/`out` decode the channel *operand*: `(addr-MinInt)>>2 < 8` → hard path = store Wdesc into the word, deschedule, issue `PerformIO{pri, count, ptr}` on a token channel to the engine; completion is `RunRequest`/`ReadyRequest` back on the return token channel (scheduler ALTs over all 8). No data through the CPU
-- `link_engine` — per-link DMA engine: per-channel Count/Pointer/Data regs (`o.testhardchan`), RAM master port (arbitrated with the CPU), token handshake with the CPU mirroring t414b.occ, boot-from-link receiver (first byte: 0=ROM, 1=link-peek, >1=count → MemStart; poke/peek — lives in the engine, ready 2 cycles after reset; Phase 4d). Transport is pluggable:
+- `link_engine` — per-link DMA engine: per-channel Count/Pointer/Data regs (`o.testhardchan`), a **master port on the unified `memif`** (arbitrated with the CPU; CPU/prefetch wins, engine DMA is lower priority so links can DMA to **any** memory — internal Fast RAM or external), token handshake with the CPU mirroring t414b.occ, boot-from-link receiver (first byte: 0=ROM, 1=link-peek, >1=count → MemStart; poke/peek — lives in the engine, ready 2 cycles after reset; Phase 4d). Transport is pluggable:
   - `parallel_link` — **engine↔engine per-link ports; the stable transport contract**. Topology: **four independent 8-bit lanes** (one per link) — point-to-point, **no arbitration**: real link engines run concurrently (occam routers rely on it) and a shared medium would need owner election = glue + a cross-core deadlock surface. **Port encoding (user decision): four separate link ports, NOT packed vectors, and NO {valid,data} bundling — flat signals** — grid/ring/pipeline topologies cross-pair links (link1 on core N ↔ link2 on core N+1), so per-link hookup must be the trivial case; whole-vector hookup is the rare topology, and merging VALID into the data bus obscures the bus's function. Per link, 6 ports: `linkN_out_d[7:0]` + `linkN_out_valid` (out), `linkN_out_ack` (in), `linkN_in_d[7:0]` + `linkN_in_valid` (in), `linkN_in_ack` (out) — 24 ports/core; cross-wire = direct port-to-port wiring, 6 nets per connection. Unframed byte stream + per-byte acks — the consumer knows the count from its pending op, there are no headers; channel identity is CPU-side, one in/out word per link
   - `link_serial` — **serializer** (COMMITTED d56f47b): parallel_link ↔ Inmos bit-serial per t425.pdf §7 — quiescent **LOW**; DATA = start(high)+marker(1)+8 data bits LSB-first+stop(low); ACK = start(high)+marker(0)+stop(low). Oversampled receiver (2–3 stage sync FFs → centre/majority sample → per-token resync on the rising start edge); parameters `CLKS_PER_BIT` (reference clocks per bit) + `OVERSAMPLE` (default = CLKS_PER_BIT). 10 Mbit/s standard (5/20 also legal; links are phase-insensitive, not synced to ClockIn). Bit-level golden `tools/serial_link.py` + `tb/tb_link_serial.cpp` (replay + pair loopback) diffed cycle-for-cycle; hostile peers rejected. One per physical link (Phase 4c)
   - `c011_c012_clone` — `link_serial` + C011 register front-end + host-bus DMA side (Phase 5; separate deliverable, not a core dependency)
@@ -206,13 +205,24 @@ b) multi-core SoC productisation (N cores + synthetic links + host-link
 boot — 4b de-risks this); c) performance track (pipelining, wider fetch,
 faster links, faster arithmetic variants; trace-equivalence invariant);
 d) optional microcode-fidelity research.
+**Phase 6 work in progress (post-review):** the memory-interface refactor —
+native single-outstanding `mem_req`/`mem_ready` core↔backend contract (D1),
+internal Fast RAM as an address-decoded **2-cycle block RAM** (the real M6
+fix), parameterised `INT_RAM_WORDS` (default 4K; reserved page always
+in-core), and a **unified arbitrated port** with CPU/prefetch priority over
+link DMA (so the engine can DMA to any memory) — see §4.1. Replaces the
+rejected falling-edge half-clock read.
 
 **Phase 7 — FPGA bring-up (final; deferred — sim-first until here):**
 EBAZ4205 first: PL BRAM memory backend, AXI-Lite link bridge, PS-side
 iserver-like host, ILA, Fmax/LUT report. Then Spartan-3A XC3S700A /
 Cyclone II ports (mem_sdram; EP2C5-on-TRAM wrapper). Real-time timer
-mode: 1 µs master divided from procClock. **Gate: real occam programs run
-on the board.**
+mode: 1 µs master divided from procClock. Also here: `mem_t425bus`
+(synthesizable authentic external bus — T-states/`notMemS0-4`/`MemWait`/
+refresh/`MemConfig`) and `mem_rom` + **BootFromROM** (native word-wide ROM
+at `#7FFFFFFE`; `MemConfig` may also load its configuration from external
+ROM at reset). `mem_t425bus` must hold the CPU core in reset and take over
+the bus (or arbitrate). **Gate: real occam programs run on the board.**
 
 ## 6. Verification strategy
 
@@ -357,12 +367,21 @@ two-core SoC 00832c1; 4c: `link_serial` datasheet-polarity serializer +
 bit-level golden/tb d56f47b; 4d: boot-from-link + link_port×4 + arbitration
 efd0048, serial integration c68fc11, occam `compute.btl` end-to-end e59986f;
 5: C011/C012 clone ff493cd — Mode 1 peripheral + Mode 2 bus, c012 ≡ Mode 2).
-119/119 green, synth OK. NEXT: an adversarial review pass (top-level
-architecture → design → style) over the accumulated RTL, then Phase 6 options
-(T805 FPU / multi-core productisation / performance variants / microcode
-research) or Phase 7 FPGA bring-up. Known gaps: a full emulator *memory* diff
-(blocked — the emulator lacks a non-interactive dump; memory equivalence is
-RTL-vs-golden); C011 runtime mode switching (stretch goal, deferred).
+119/119 green, synth OK. The adversarial review pass is DONE and its Fix-Now
+findings are committed (c635829: C011 Mode1 output byte-loss, full-hierarchy
+lint to zero warnings, boot-base single source, tb DMA mirror, div/mul reset,
+core reset completeness, docs). NEXT (Phase 6 work in progress): the
+**memory-interface refactor** — native `mem_req`/`mem_ready`, internal Fast
+RAM as a 2-cycle block RAM, parameterised `INT_RAM_WORDS`, unified
+arbitrated port (CPU/prefetch > link DMA) so links can DMA to any memory
+(§4.1); plus a **BootFromROM** research pass. Then Phase 6 options (T805 FPU /
+multi-core productisation / performance variants / microcode research) and
+Phase 7 bring-up (`mem_t425bus` + `mem_rom` + BootFromROM + real DRAM).
+Known gaps: a full emulator *memory* diff (blocked — the emulator lacks a
+non-interactive dump; memory equivalence is RTL-vs-golden); C011 runtime mode
+switching (stretch goal, deferred); BootFromROM / `mem_t425bus` / `mem_rom`
+(deferred to Phase 7); L11 zero-length hard `in` (reference gap, FINDINGS F20);
+link_serial hostile-peer robustness (L12, Phase 7).
 Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
 `#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
