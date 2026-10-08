@@ -80,7 +80,52 @@ sequence is independent of the interleaving. Engine DMA writes stay off the
 CPU write channel, so the receiver reads the payload back into its workspace
 to make the transfer visible in its trace.
 
-## Waveforms
+## Serial link tests
+
+Phase 4c adds `rtl/t425/link_serial.v`, the serializer that converts between
+the core's parallel link lane and the Inmos bit-serial wire. Its framing,
+acknowledgement, and backpressure rules are checked at bit resolution against
+an independent Python oracle, `tools/serial_link.py`, rather than at
+instruction level.
+
+The wire protocol follows the Inmos datasheet (t425.pdf section 7). The
+quiescent line is low. A data byte is sent as a high start bit, a one marker
+bit, eight data bits least-significant-bit first, and a low stop bit. An
+acknowledge is a high start bit followed by a zero bit. The marker bit selects
+the frame length: one starts an 11-bit data frame, zero a 3-bit acknowledge
+frame.
+
+The wire timing is defined by two parameters:
+
+- `CLKS_PER_BIT` sets the bit rate as a division of the reference clock. A
+  40MHz reference with `CLKS_PER_BIT = 4` gives 10Mbit/s; `CLKS_PER_BIT = 10`
+  gives 10Mbit/s at 100MHz.
+- `OVERSAMPLE` sets how many times per bit the receiver samples the line. It
+  must divide `CLKS_PER_BIT`. The receiver samples the centre of each bit, or
+  takes a three-sample majority when `OVERSAMPLE` is 3 or more.
+
+`tb/tb_link_serial.cpp` is a bit-level harness with two builds. The single
+build drives one serializer from a per-cycle stimulus file and dumps its
+pre-edge outputs, so the golden model can be replayed and diffed cycle for
+cycle. The pair build (`tb/link_serial_pair.v`) cross-wires two serializers at
+the pins and drives both parallel TX sides, auto-acknowledging received bytes.
+
+`tests/test_link_serial.py` builds both, and covers:
+
+- framing round-trip, both directions, with per-byte acknowledgement;
+- a pin loopback of two serializers, checked for byte identity and completion;
+- a scripted hostile peer: a missing stop bit, a spurious start glitch, a
+  flipped marker bit, and an ACK where data was expected. Each must produce no
+  spurious byte and must resync in time to accept a following valid frame;
+- an oversample and bit-rate sweep, including the 40MHz / 10Mbit/s case
+  (`CLKS_PER_BIT = 4`) and 100MHz / 10Mbit/s with `OVERSAMPLE = 10`.
+
+The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4),
+(8,8), (10,10), (16,8), (16,16), and (40,8); the loopback runs over (4,4),
+(8,8), (10,10), and (40,8). The build directory is `sim/build/link_serial/`,
+and the Verilator models are cached per parameter set under `obj_dir_*`.
+
+
 
 Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then
 writes `sim/build/<test>/waves.fst`, which GTKWave opens directly:

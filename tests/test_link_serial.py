@@ -1,0 +1,256 @@
+"""Phase 4c gate: link_serial bit-level protocol conformance.
+
+Builds the bit-level Verilator harness (tb/tb_link_serial.cpp) against
+rtl/t425/link_serial.v and diffs it against the Python golden model
+(tools/serial_link.py) cycle-for-cycle at bit resolution. Covers:
+
+  * framing round-trip: DATA frames on ser_in -> bytes delivered to the
+    engine (with auto-ack backpressure and an ACK frame emitted); bytes on
+    the parallel TX side -> correct DATA frames on ser_out (with an injected
+    ACK completing the byte);
+  * pin loopback: two serializers cross-wired, both directions;
+  * a scripted hostile peer: missing stop bit, spurious start glitch, wrong
+    marker, an ACK where data was expected -- each must be rejected without a
+    spurious byte and must resync in time to accept a following valid frame;
+  * an oversample / bit-rate sweep (including 40 MHz / 10 Mbit/s = CLKS 4 and
+    the 100 MHz / 10 Mbit/s 10x-oversampled case).
+
+The bit-level golden is the oracle for the single-serializer scenarios; the
+loopback scenario is checked for byte identity and completion.
+"""
+
+import os
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+
+from serial_link import LinkSerial, data_frame_bits, ack_frame_bits  # noqa: E402
+
+try:
+    import run_sim  # noqa: E402
+except Exception:  # pragma: no cover
+    run_sim = None
+
+
+def verilator_available():
+    import shutil
+    return shutil.which('verilator') is not None
+
+
+# (CLKS_PER_BIT, OVERSAMPLE)
+SWEEP = [(4, 4), (4, 2), (8, 4), (8, 8), (10, 10), (16, 8), (16, 16), (40, 8)]
+LOOPBACK_SWEEP = [(4, 4), (8, 8), (10, 10), (40, 8)]
+
+_build_cache = {}
+
+
+def build(top, c, o):
+    key = (top, c, o)
+    if key not in _build_cache:
+        _build_cache[key] = run_sim.build(
+            top, [f'-GCLKS_PER_BIT={c}', f'-GOVERSAMPLE={o}'], tag=f'_c{c}o{o}')
+    return _build_cache[key]
+
+
+def idle(n):
+    return [(0, 0, 0, 0)] * n
+
+
+def frame_rows(bits, c):
+    rows = []
+    for b in bits:
+        rows += [(b, 0, 0, 0)] * c
+    return rows
+
+
+def run_replay(exe, rows, workdir, name):
+    stim = os.path.join(workdir, name + '.stim')
+    out = os.path.join(workdir, name + '.out')
+    with open(stim, 'w') as f:
+        for si, tv, td, ra in rows:
+            f.write(f'{si} {tv} {td} {ra}\n')
+    r = subprocess.run([exe, '--mode', 'replay', '--stim', stim,
+                        '--out', out, '--auto-ack'],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise AssertionError(f'{name}: harness rc={r.returncode}: {r.stderr}')
+    with open(out) as f:
+        return [list(map(int, line.split())) for line in f if line.strip()]
+
+
+def diff_golden(rtl, c, o, name):
+    # Replay the inputs as actually applied by the harness (the auto-ack
+    # column row[8] is an output-driven stimulus, so it is read back from the
+    # RTL trace rather than taken from `rows`).
+    g = LinkSerial(c, o)
+    for i, row in enumerate(rtl):
+        go = g.step(row[1], row[3], row[4], row[8])
+        if (row[2], row[5], row[6], row[7]) != (go['so'], go['ta'],
+                                                go['rv'], go['rd']):
+            raise AssertionError(
+                f'{name}: cycle {i} RTL(so={row[2]} ta={row[5]} rv={row[6]} '
+                f'rd={row[7]}) != golden(so={go["so"]} ta={go["ta"]} '
+                f'rv={go["rv"]} rd={go["rd"]})')
+
+
+def delivered(rtl):
+    return [row[7] for row in rtl if row[6]]
+
+
+def tx_ack_cycles(rtl):
+    return [i for i, row in enumerate(rtl) if row[5]]
+
+
+def decode_ser_frames(rtl, c):
+    """Decode the ser_out bit stream into (type, value) frames at the wire
+    bit period. Assumes the stream starts idle-low and frames are aligned to
+    bit periods (the RTL's own contract)."""
+    bits = [row[2] for row in rtl]
+    frames = []
+    i = 0
+    n = len(bits)
+    while i < n:
+        # find a start bit (high for at least one bit period, but the exact
+        # alignment is the RTL's; scan for the rising edge then sample at
+        # bit centres using the known period)
+        if bits[i] == 0:
+            i += 1
+            continue
+        # i is the first cycle of a start bit region; assume centre at i+c//2
+        start = i
+        # align: move to the centre of the start bit using c//2 + 2 latency
+        centre = start + c // 2
+        def sample(k):
+            return bits[centre + k * c] if 0 <= centre + k * c < n else 0
+        marker = sample(1)
+        if marker == 1:
+            val = 0
+            for k in range(8):
+                val |= sample(2 + k) << k
+            frames.append(('data', val))
+            i = centre + 11 * c
+        else:
+            frames.append(('ack', None))
+            i = centre + 3 * c
+    return frames
+
+
+@unittest.skipUnless(verilator_available(), 'verilator not installed')
+class TestLinkSerial(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.wd = os.path.join(ROOT, 'sim', 'build', 'link_serial')
+        os.makedirs(cls.wd, exist_ok=True)
+
+    def test_rx_roundtrip_and_ack(self):
+        for (c, o) in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            for byte in (0x00, 0xA5, 0x3C, 0xFF):
+                rows = idle(3) + frame_rows(data_frame_bits(byte), c) + idle(4 * c + 8)
+                rtl = run_replay(exe, rows, self.wd, f'rx_c{c}o{o}_{byte}')
+                diff_golden(rtl, c, o, f'rx c={c} o={o} byte={byte}')
+                self.assertEqual(delivered(rtl), [byte],
+                                 f'RX c={c} o={o} byte={byte}')
+
+    def test_tx_framing_and_backpressure(self):
+        for (c, o) in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            for byte in (0x5A, 0xC3):
+                n = 16 * c + 120
+                si = [0] * n
+                tv = [0] * n
+                td = [0] * n
+                ra = [0] * n
+                for i in range(2, n):
+                    tv[i] = 1
+                    td[i] = byte
+                # drop valid once the frame is out (honour the valid/ack
+                # credit: no second byte is requested)
+                for i in range(2 + 11 * c + 8, n):
+                    tv[i] = 0
+                # inject an ACK frame after the data frame would have finished
+                p = 2 + 11 * c + 4
+                for b in ack_frame_bits():
+                    for k in range(c):
+                        if p < n:
+                            si[p] = b
+                        p += 1
+                rows = list(zip(si, tv, td, ra))
+                rtl = run_replay(exe, rows, self.wd, f'tx_c{c}o{o}_{byte}')
+                diff_golden(rtl, c, o, f'tx c={c} o={o} byte={byte}')
+                frames = decode_ser_frames(rtl, c)
+                datas = [v for (t, v) in frames if t == 'data']
+                self.assertIn(byte, datas,
+                              f'TX c={c} o={o}: no data frame for {byte:#x} '
+                              f'(frames={frames})')
+                self.assertGreaterEqual(len(tx_ack_cycles(rtl)), 1,
+                                        f'TX c={c} o={o}: no par_tx_ack')
+
+    def _hostile_case(self, name, bad_rows, c, o, valid_byte=0x69):
+        exe = build('link_serial_dut', c, o)
+        rows = idle(2) + bad_rows + idle(4 * c) + \
+            frame_rows(data_frame_bits(valid_byte), c) + idle(4 * c + 8)
+        rtl = run_replay(exe, rows, self.wd, f'{name}_c{c}o{o}')
+        diff_golden(rtl, c, o, f'{name} c={c} o={o}')
+        got = delivered(rtl)
+        self.assertEqual(got, [valid_byte],
+                         f'{name} c={c} o={o}: expected only the valid byte, '
+                         f'got {got}')
+
+    def test_hostile_missing_stop(self):
+        for (c, o) in SWEEP:
+            bad = data_frame_bits(0xAA)[:-1] + [1]   # stop bit forced high
+            self._hostile_case('badstop', frame_rows(bad, c), c, o)
+
+    def test_hostile_spurious_start_glitch(self):
+        for (c, o) in SWEEP:
+            # a short high glitch while idle must not be taken as a start bit
+            bad = [(1, 0, 0, 0)] + idle(6)
+            self._hostile_case('glitch', bad, c, o)
+
+    def test_hostile_wrong_marker(self):
+        for (c, o) in SWEEP:
+            # A DATA frame whose marker bit is flipped to 0 is interpreted as
+            # an ACK of length 3 and must not be delivered as data. Use an
+            # all-zeros payload so the corrupt tail is idle-like (the protocol
+            # has no delimiter that could reject an arbitrary tail).
+            bad = data_frame_bits(0x00)
+            bad = [bad[0], 0] + bad[2:]
+            self._hostile_case('marker', frame_rows(bad, c), c, o)
+
+    def test_hostile_ack_not_data(self):
+        for (c, o) in SWEEP:
+            self._hostile_case('ackonly', frame_rows(ack_frame_bits(), c), c, o)
+
+    def test_loopback(self):
+        for (c, o) in LOOPBACK_SWEEP:
+            exe = build('link_serial_pair', c, o)
+            out = os.path.join(self.wd, f'lb_c{c}o{o}.json')
+            abytes = [1, 2, 3, 165, 255, 0]
+            bbytes = [16, 32, 48, 7]
+            r = subprocess.run(
+                [exe, '--mode', 'loopback',
+                 '--abytes', ','.join(map(str, abytes)),
+                 '--bbytes', ','.join(map(str, bbytes)),
+                 '--out', out, '--max-cycles', '40000'],
+                capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            import json
+            with open(out) as f:
+                res = json.load(f)
+            self.assertEqual(res['b_rx'], abytes,
+                             f'loopback c={c} o={o}: A->B payload')
+            self.assertEqual(res['a_rx'], bbytes,
+                             f'loopback c={c} o={o}: B->A payload')
+            self.assertEqual(res['a_acks'], len(abytes),
+                             f'loopback c={c} o={o}: A acks')
+            self.assertEqual(res['b_acks'], len(bbytes),
+                             f'loopback c={c} o={o}: B acks')
+
+
+if __name__ == '__main__':
+    unittest.main()

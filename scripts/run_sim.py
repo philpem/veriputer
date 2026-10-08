@@ -21,8 +21,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 
-def build(top):
-    obj = os.path.join(ROOT, f'obj_dir_{top}')
+def build(top, genvars=None, tag=''):
+    obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
+    cflags = '-O2 -std=c++17'
     if top == 'tb_stub':
         rtl = [os.path.join(ROOT, 'rtl', 'tb_stub.v')]
         main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
@@ -32,11 +33,20 @@ def build(top):
     elif top == 'soc2':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
+    elif top == 'link_serial_dut':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
+               os.path.join(ROOT, 'tb', 'link_serial_dut.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_link_serial.cpp')
+    elif top == 'link_serial_pair':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
+               os.path.join(ROOT, 'tb', 'link_serial_pair.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_link_serial.cpp')
+        cflags += ' -DLS_TOP_PAIR'
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
            '--top-module', top, '-o', f'{top}_sim', '--Mdir', obj,
-           *rtl, main, '-CFLAGS', '-O2 -std=c++17']
+           *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
     print('$', ' '.join(cmd))
