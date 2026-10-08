@@ -71,7 +71,7 @@ Web references:
 - `hard channels` — the 8 link channel words live in reserved RAM (`#00..#1C` of the 4KB, same rendezvous datastructure as soft channels). `in`/`out` decode the channel *operand*: `(addr-MinInt)>>2 < 8` → hard path = store Wdesc into the word, deschedule, issue `PerformIO{pri, count, ptr}` on a token channel to the engine; completion is `RunRequest`/`ReadyRequest` back on the return token channel (scheduler ALTs over all 8). No data through the CPU
 - `link_engine` — per-link DMA engine: per-channel Count/Pointer/Data regs (`o.testhardchan`), RAM master port (arbitrated with the CPU), token handshake with the CPU mirroring t414b.occ, boot-from-link receiver (first byte: 0=ROM, 1=link-peek, >1=count → MemStart; poke/peek — lives in the engine, ready 2 cycles after reset; Phase 4d). Transport is pluggable:
   - `parallel_link` — **engine↔engine per-link ports; the stable transport contract**. Topology: **four independent 8-bit lanes** (one per link) — point-to-point, **no arbitration**: real link engines run concurrently (occam routers rely on it) and a shared medium would need owner election = glue + a cross-core deadlock surface. **Port encoding (user decision): four separate link ports, NOT packed vectors, and NO {valid,data} bundling — flat signals** — grid/ring/pipeline topologies cross-pair links (link1 on core N ↔ link2 on core N+1), so per-link hookup must be the trivial case; whole-vector hookup is the rare topology, and merging VALID into the data bus obscures the bus's function. Per link, 6 ports: `linkN_out_d[7:0]` + `linkN_out_valid` (out), `linkN_out_ack` (in), `linkN_in_d[7:0]` + `linkN_in_valid` (in), `linkN_in_ack` (out) — 24 ports/core; cross-wire = direct port-to-port wiring, 6 nets per connection. Unframed byte stream + per-byte acks — the consumer knows the count from its pending op, there are no headers; channel identity is CPU-side, one in/out word per link
-  - `link_serial` — **serializer**: parallel_link ↔ Inmos bit-serial (data = start+1+8bits+stop LSB-first, ack = start+0+stop; oversampled receiver 4–8×: sync FFs → majority filter → per-token resync; TX divides procClock by programmable divisor). One per physical link (Phase 4c)
+  - `link_serial` — **serializer** (COMMITTED d56f47b): parallel_link ↔ Inmos bit-serial per t425.pdf §7 — quiescent **LOW**; DATA = start(high)+marker(1)+8 data bits LSB-first+stop(low); ACK = start(high)+marker(0)+stop(low). Oversampled receiver (2–3 stage sync FFs → centre/majority sample → per-token resync on the rising start edge); parameters `CLKS_PER_BIT` (reference clocks per bit) + `OVERSAMPLE` (default = CLKS_PER_BIT). 10 Mbit/s standard (5/20 also legal; links are phase-insensitive, not synced to ClockIn). Bit-level golden `tools/serial_link.py` + `tb/tb_link_serial.cpp` (replay + pair loopback) diffed cycle-for-cycle; hostile peers rejected. One per physical link (Phase 4c)
   - `c011_c012_clone` — `link_serial` + C011 register front-end + host-bus DMA side (Phase 5; separate deliverable, not a core dependency)
 - error/analyse ports
 
@@ -156,10 +156,17 @@ the in-flight-tick convention, per-priority.
   **Gate: MET — single-core engine loopback (hard_loopback 32 records) and
   two-core exchange (core0/core1 15 records each, trace-equivalent, payload
   0x11223344/0x55667788 visible); 80/80 green, synth OK.**
-- **4c Serial serializer (link_serial):** parallel_link ↔ bit-serial Inmos link: framing, ack tokens, backpressure, oversampled receiver, TX divisor.
-  Serial-golden model diffed at bit level vs RTL; loopback at the pins +
-  scripted hostile peer; oversample ratio swept.
-  **Gate: protocol-conformance corpus green.**
+- **4c Serial serializer (link_serial) — COMPLETE (d56f47b):** parallel_link
+  ↔ bit-serial Inmos link per t425.pdf §7: quiescent LOW, DATA =
+  start(1)+marker(1)+8 bits LSB-first+stop(0), ACK = start(1)+marker(0)+stop(0);
+  parameterised `CLKS_PER_BIT`/`OVERSAMPLE` from a reference clock; oversampled
+  receiver + per-token resync. Bit-level golden (tools/serial_link.py) diffed
+  cycle-for-cycle vs RTL; pin loopback + hostile peer; oversample/bitrate swept
+  over (4,4),(4,2),(8,4),(8,8),(10,10),(16,8),(16,16),(40,8) incl. 40 MHz/10 Mbit/s.
+  **Gate: MET — protocol-conformance corpus green (7 link_serial tests); 87/87
+  green, synth OK. Polarity corrected to datasheet (FINDINGS F10: the initial
+  brief stated it inverted; not a blanket inversion — marker and data bits are
+  shared, only idle/start/stop flip).**
 - **4d Boot-from-link + occam end-to-end:** iserver-like host peer model in
   the harness; .btl decode — first byte 0xF0 = 240-byte bootstrap at
   MemStart, rest via SP protocol; VIRTUAL.IN% handling (D7205 codegen:
@@ -321,12 +328,12 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — Phase 4c (parallel↔serial serializer), then 4d.** Phases 4a and 4b
-are COMPLETE (4a: golden ops f4f6287, RTL states 9bdde79 + boot_iptr_i port,
-corpus tests/channels/ 8 files trace-equivalent; 4b: golden hard channels +
-LinkEngine 55410b3, RTL hard path + link_engine.v c583e4a, two-core SoC
-00832c1). 80/80 green, synth OK. Phase 4 order remaining: 4c
-parallel↔serial serializer (`link_serial`), 4d boot-from-link.
+**NEXT — Phase 4d (boot-from-link).** Phases 4a–4c are COMPLETE (4a: golden
+ops f4f6287, RTL states 9bdde79 + boot_iptr_i port, corpus tests/channels/
+8 files trace-equivalent; 4b: golden hard channels + LinkEngine 55410b3, RTL
+hard path + link_engine.v c583e4a, two-core SoC 00832c1; 4c: `link_serial`
+datasheet-polarity serializer + bit-level golden/tb d56f47b). 87/87 green,
+synth OK. Phase 4 order remaining: 4d boot-from-link.
 Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
 `#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
@@ -339,8 +346,9 @@ Engine = second RAM master with per-channel Count/Pointer/Data regs
 (`o.testhardchan`). Two cores cross-wire parallel byte lanes
 (valid/data[7:0]/ack per direction, no wire headers — the consumer knows
 the count from its pending op); the bit-serial layer is the 4c serializer
-`link_serial` (parallel_link ↔ Inmos bit-serial: start+1+8+stop data,
-start+0+stop ack, LSB first, oversampled receiver 4–8×, TX divisor) and the
+`link_serial` (parallel_link ↔ Inmos bit-serial: quiescent LOW, DATA =
+start(1)+marker(1)+8 bits LSB-first+stop(0), ACK = start(1)+marker(0)+stop(0),
+oversampled receiver, reference-clock `CLKS_PER_BIT`/`OVERSAMPLE`) and the
 C011 clone wraps that (Phase 5). Key 4d gotcha (from
 D7205 codegen):
 plain `in ? x` on a PROC-parameter channel compiles to `call` past
