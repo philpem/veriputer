@@ -20,7 +20,7 @@
         gajw               ; Wptr = &slot2, A = old Wptr
         stl 2              ; stores old Wptr at newWptr+8
         ; gcall: Iptr := A, A := return address (no stack push)
-        ldc frag+0x80000000   ; A = absolute address of frag
+        ldc frag+0x80000070   ; A = absolute address of frag
         gcall             ; jump there; A = next-insn address here
         spin:
         j spin            ; unreachable (frag spins)

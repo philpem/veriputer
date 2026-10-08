@@ -33,7 +33,9 @@ module mem_bram #(
     // 12-bit word index: covers the default 4096-word array; t425_top
     // zero-extends its existing 10-bit load_widx_i port onto this.
     input  wire        load_en_i,
-    input  wire [11:0] load_widx_i,
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [11:0] load_widx_i,   // wide for parameterised arrays; only INT_RAM_WORDS bits used
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [31:0] load_data_i,
 
     // CPU native memory interface
@@ -97,7 +99,9 @@ module mem_bram #(
         if (load_en_i) begin
             // image load overrides any in-flight CPU/engine access
             cpu_pend <= 1'b0;
+            /* verilator lint_off WIDTHTRUNC */
             mem[load_widx_i] <= load_data_i;
+            /* verilator lint_on WIDTHTRUNC */
         end else begin
             if (mem_req_i && !cpu_pend) begin
                 cpu_pend <= 1'b1;

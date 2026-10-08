@@ -114,6 +114,20 @@ module t425_top #(
     wire        eng_pend0_valid, eng_pend1_valid;
     wire [2:0]  eng_pend0_hc, eng_pend0_tok, eng_pend1_hc, eng_pend1_tok;
 
+    // reserved low-page register ports (stage B1; PLAN.md 4.1)
+    wire        cpu_eng_valid, cpu_eng_wr;
+    wire [2:0]  cpu_eng_hc;
+    wire [31:0] cpu_eng_wdata, cpu_eng_rdata;
+    wire        eng_reg_we;
+    wire [31:0] eng_reg_addr, eng_reg_wdata, eng_reg_rdata;
+    wire [3:0]  eng_reg_wbe;
+
+    // sim image-load decode: word indices 0..7 are the link pages (#00..#1C),
+    // 8..27 the core bank (#20..#6F); 28+ is user RAM. The harness truncates
+    // the absolute address / 4 onto the 10-bit load port, so decode on the
+    // index directly.
+    wire load_is_core = (load_widx_i >= 10'd8) && (load_widx_i <= 10'd27);
+
     // boot-from-link handshake: the engine releases the CPU hold when the
     // count-load completes and supplies the workspace descriptor it computed
     wire        eng_boot_done;
@@ -186,7 +200,20 @@ module t425_top #(
         .eng_pend0_tok_i(eng_pend0_tok),
         .eng_pend1_valid_i(eng_pend1_valid),
         .eng_pend1_hc_i (eng_pend1_hc),
-        .eng_pend1_tok_i(eng_pend1_tok)
+        .eng_pend1_tok_i(eng_pend1_tok),
+        .cpu_eng_valid_o(cpu_eng_valid),
+        .cpu_eng_wr_o   (cpu_eng_wr),
+        .cpu_eng_hc_o   (cpu_eng_hc),
+        .cpu_eng_wdata_o(cpu_eng_wdata),
+        .cpu_eng_rdata_i(cpu_eng_rdata),
+        .eng_reg_we_i   (eng_reg_we),
+        .eng_reg_addr_i (eng_reg_addr),
+        .eng_reg_wbe_i  (eng_reg_wbe),
+        .eng_reg_wdata_i(eng_reg_wdata),
+        .eng_reg_rdata_o(eng_reg_rdata),
+        .reg_load_en_i  (load_en_i && load_is_core),
+        .reg_load_idx_i (load_widx_i[4:0] - 5'd8),
+        .reg_load_data_i(load_data_i)
     );
 
     link_engine engine (
@@ -214,6 +241,16 @@ module t425_top #(
         .pend1_valid_o(eng_pend1_valid),
         .pend1_hc_o (eng_pend1_hc),
         .pend1_tok_o(eng_pend1_tok),
+        .reg_valid_i (cpu_eng_valid),
+        .reg_wr_i    (cpu_eng_wr),
+        .reg_hc_i    (cpu_eng_hc),
+        .reg_wdata_i (cpu_eng_wdata),
+        .reg_rdata_o (cpu_eng_rdata),
+        .core_reg_we_o   (eng_reg_we),
+        .core_reg_addr_o (eng_reg_addr),
+        .core_reg_wbe_o  (eng_reg_wbe),
+        .core_reg_wdata_o(eng_reg_wdata),
+        .core_reg_rdata_i(eng_reg_rdata),
         .e_raddr_o  (eng_raddr),
         .e_rdata_i  (eng_rdata),
         .e_we_o     (eng_we),
@@ -251,7 +288,7 @@ module t425_top #(
         .INT_RAM_WORDS (INT_RAM_WORDS)
     ) bram (
         .clk_i      (clk_i),
-        .load_en_i  (load_en_i),
+        .load_en_i  (load_en_i && !load_is_core),
         .load_widx_i({2'b00, load_widx_i}),
         .load_data_i(load_data_i),
         .mem_req_i  (bram_req),

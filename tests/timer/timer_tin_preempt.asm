@@ -9,7 +9,7 @@
 ; not halted, both process queues empty.
 ; steps=60
         ajw -12
-        ldc child+0x80000000
+        ldc child+0x80000070
         ldlp 8
         adc -4
         stnl 0         ; child Iptr.s

@@ -31,12 +31,13 @@ class TestT425Golden(unittest.TestCase):
             src = f.read()
         m = STEPS_RE.search(src)
         steps = int(m.group(1)) if m else 80
-        # entry= overrides the load/entry address (channel-corpus images
-        # are too big for 0x80000000: they would clobber the reserved
-        # scheduler area incl. TPtrLoc0/1 -- the image wins per the tb
-        # loader convention, so they load at MemStart instead)
+        # entry= overrides the load/entry address. Images load at MemStart
+        # (0x80000070) by default: since stage B the reserved low page
+        # (0x80000000..0x8000006F) is registers, not RAM, so code must not
+        # occupy it. A few tests rebase their absolute code-label references
+        # on 0x80000070 accordingly.
         e = ENTRY_RE.search(src)
-        entry = e.group(1) if e else '0x80000000'
+        entry = e.group(1) if e else '0x80000070'
         lb = LOOPBACK_RE.search(src)
         loopback = bool(lb and lb.group(1) != '0')
 

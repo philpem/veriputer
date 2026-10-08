@@ -115,8 +115,14 @@ class TestOccamBtlEndToEnd(unittest.TestCase):
         self.assertTrue(self.golden_m.halted)
 
     def test_final_memory_matches_golden(self):
-        # word-for-word equivalence of the final RAM (engine DMA included)
-        self.assertEqual(self.rtl_ram, self.golden_ram)
+        # word-for-word equivalence of the final user RAM (engine DMA
+        # included). The reserved low page (0x80000000..0x8000006F) is not
+        # RAM since stage B (it is the core/link register banks), so the
+        # comparison starts at MemStart.
+        lo = 0x80000070
+        rtl = {a: v for a, v in self.rtl_ram.items() if a >= lo}
+        gold = {a: v for a, v in self.golden_ram.items() if a >= lo}
+        self.assertEqual(rtl, gold)
         for i, want in enumerate(EXPECTED_RESULTS):
             a = RESULTS_ADDR + 4 * i
             self.assertEqual(self.rtl_ram.get(a), want,

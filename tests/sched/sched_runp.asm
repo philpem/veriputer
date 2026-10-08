@@ -6,7 +6,7 @@
 ; Wptr = NotProcess.p, Wdesc = NotProcess.p|1.
 ; steps=200
         ajw -6
-        ldc child+0x80000000
+        ldc child+0x80000070
         ldlp 4
         adc -4
         stnl 0          ; child's Iptr.s

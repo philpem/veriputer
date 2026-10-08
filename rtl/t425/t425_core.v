@@ -129,7 +129,33 @@ module t425_core #(
     input  wire [2:0]  eng_pend0_tok_i,
     input  wire        eng_pend1_valid_i,
     input  wire [2:0]  eng_pend1_hc_i,
-    input  wire [2:0]  eng_pend1_tok_i
+    input  wire [2:0]  eng_pend1_tok_i,
+
+    // ------------------------------------------------------------------
+    // reserved low-page register ports (stage B1; PLAN.md 4.1). The link
+    // channel words (#00..#1C) live in the engine, the Event + scheduler
+    // words (#20..#6F) live in the core bank below. Both are single-cycle,
+    // no ready handshake, and are decoded before memif so a low-page
+    // address never asserts mem_req_o.
+    //
+    // CPU -> engine: the FSM's hard-channel/engine-event handling reads and
+    // writes the eight link words through this port.
+    output wire        cpu_eng_valid_o,
+    output wire        cpu_eng_wr_o,
+    output wire [2:0]  cpu_eng_hc_o,
+    output wire [31:0] cpu_eng_wdata_o,
+    input  wire [31:0] cpu_eng_rdata_i,
+    // engine -> core: the engine's boot peek/poke of #20..#6F reaches the
+    // core bank through this port.
+    input  wire        eng_reg_we_i,
+    input  wire [31:0] eng_reg_addr_i,
+    input  wire [3:0]  eng_reg_wbe_i,
+    input  wire [31:0] eng_reg_wdata_i,
+    output wire [31:0] eng_reg_rdata_o,
+    // sim-only core-bank image load (reset-convention timer-queue heads)
+    input  wire        reg_load_en_i,
+    input  wire [4:0]  reg_load_idx_i,
+    input  wire [31:0] reg_load_data_i
 );
 
     // ------------------------------------------------------------------
@@ -435,7 +461,7 @@ module t425_core #(
     // completion cycle, else the register captured earlier (read+write step).
     // Defined here (before mv_byte) because the body's byte-move and
     // altend-target wires also consume it.
-    wire [31:0] body_rdata = mem_rdone ? mem_rdata_r : mem_rdata_i;
+    wire [31:0] body_rdata = mem_rdone ? mem_rdata_r : rdata_xfer;
 
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
@@ -816,6 +842,21 @@ module t425_core #(
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 
+    // reserved low-page decode (stage B1; PLAN.md 4.1): #80000000..#1C are
+    // the eight link channel words (engine register bank), #20..#6F are the
+    // Event + scheduler/timer words (core register bank). Both are decoded
+    // before memif so a low-page address never reaches mem_bram/mem_ext.
+    localparam [31:0] LINK_PAGE_BASE = 32'h80000000;
+    localparam [31:0] CORE_PAGE_BASE = 32'h80000020;
+    /* verilator lint_off UNUSEDSIGNAL */
+    function is_link_adr(input [31:0] a);   // #00..#1C inclusive
+        is_link_adr = ((a - LINK_PAGE_BASE) < 32'h20);
+    endfunction
+    function is_core_adr(input [31:0] a);   // #20..#6F inclusive
+        is_core_adr = ((a - CORE_PAGE_BASE) < 32'h50);
+    endfunction
+    /* verilator lint_on UNUSEDSIGNAL */
+
     // wrap-safe timer compare: true when t1 is LATER than t2 (occam AFTER).
     // Equivalent to signed(t1 - t2) > 0: non-zero and below 2^31 (unsigned).
     function later_than(input [31:0] t1, input [31:0] t2);
@@ -880,20 +921,76 @@ module t425_core #(
     wire mem_start   = !rst_i && !mem_busy && (rd_act || wr_act);
     wire read_phase  =  mem_busy && !mem_xwr && !mem_gap;
     wire write_phase =  mem_busy &&  mem_xwr;
+
+    // ------------------------------------------------------------------
+    // Low-page register transfer view (stage B1). Exactly one transfer is in
+    // flight; x_* is the transfer being serviced this cycle (the start
+    // address on the request cycle, the latched payload afterwards). A
+    // low-page transfer is answered by the engine/core register bank with no
+    // ready handshake: a register write is always ready, a register read
+    // ready the cycle after it is requested.
+    wire [31:0] start_addr = rd_act ? rd_addr_mux : ram_waddr_o;
+    wire [31:0] x_addr  = mem_busy ? mem_xaddr  : start_addr;
+    wire        x_wr    = mem_busy ? mem_xwr    : ~rd_act;
+    wire [3:0]  x_wbe   = mem_busy ? mem_xwbe   : wr_be_r;
+    wire [31:0] x_wdata = mem_busy ? mem_xwdata : ram_wdata_o;
+    wire        x_low   = is_link_adr(x_addr) || is_core_adr(x_addr);
+    wire        x_req   = (mem_start || mem_busy) && !mem_gap;
+
+    // register read: one-cycle pending-ready after the request
+    reg reg_pend;
+    always @(posedge clk_i) begin
+        if (rst_i) reg_pend <= 1'b0;
+        else       reg_pend <= mem_start && x_low && !x_wr;
+    end
+    // register write: applied on the request cycle, or on the write phase of
+    // a read+write step (a repeated write of the same value is harmless)
+    wire reg_we = x_low && x_req && x_wr;
+
+    // register read data, combinational from the transfer address
+    wire [31:0] core_rdata;
+    wire [31:0] reg_rdata = is_link_adr(x_addr) ? cpu_eng_rdata_i : core_rdata;
+    wire        reg_ready = (mem_busy && mem_xwr) ? 1'b1 : reg_pend;
+
+    wire        ready_xfer = x_low ? reg_ready : mem_ready_i;
+    wire [31:0] rdata_xfer = x_low ? reg_rdata : mem_rdata_i;
+
     // the FSM body runs on a cycle with no memory work, or on the cycle that
     // completes the last transfer of a step
     wire body_en = (!mem_busy && !mem_start) ||
-                   (read_phase  && mem_ready_i && !mem_wr_pend) ||
-                   (write_phase && mem_ready_i);
+                   (read_phase  && ready_xfer && !mem_wr_pend) ||
+                   (write_phase && ready_xfer);
 
-    // memif payload: drive the step's own read/write on the start cycle so
-    // the backend registers it immediately, then the latched transfer
-    wire [31:0] start_addr = rd_act ? rd_addr_mux : ram_waddr_o;
-    assign mem_req_o   = (mem_start || mem_busy) && !mem_gap;
-    assign mem_addr_o  = mem_busy ? mem_xaddr : start_addr;
-    assign mem_wr_o    = mem_busy ? mem_xwr   : ~rd_act;
-    assign mem_wbe_o   = mem_busy ? mem_xwbe  : wr_be_r;
-    assign mem_wdata_o = mem_busy ? mem_xwdata: ram_wdata_o;
+    // memif: a low-page address never reaches the bus
+    assign mem_req_o   = x_req && !x_low;
+    assign mem_addr_o  = x_addr;
+    assign mem_wr_o    = x_wr;
+    assign mem_wbe_o   = x_wbe;
+    assign mem_wdata_o = x_wdata;
+
+    // CPU -> engine link-word register port (single-cycle, no ready)
+    assign cpu_eng_valid_o = x_req && is_link_adr(x_addr);
+    assign cpu_eng_wr_o    = x_wr;
+    assign cpu_eng_hc_o    = x_addr[4:2];
+    assign cpu_eng_wdata_o = x_wdata;
+
+    // core register bank (#20..#6F): CPU port + engine boot peek/poke port
+    core_regs core_bank (
+        .clk_i      (clk_i),
+        .cpu_addr_i (x_addr),
+        .cpu_we_i   (reg_we && is_core_adr(x_addr)),
+        .cpu_wbe_i  (x_wbe),
+        .cpu_wdata_i(x_wdata),
+        .cpu_rdata_o(core_rdata),
+        .eng_addr_i (eng_reg_addr_i),
+        .eng_we_i   (eng_reg_we_i),
+        .eng_wbe_i  (eng_reg_wbe_i),
+        .eng_wdata_i(eng_reg_wdata_i),
+        .eng_rdata_o(eng_reg_rdata_o),
+        .load_en_i  (reg_load_en_i),
+        .load_idx_i (reg_load_idx_i),
+        .load_data_i(reg_load_data_i)
+    );
 
     assign error_o     = (state == StError);
     assign halted_o    = (state == StHalt);
@@ -1082,14 +1179,14 @@ module t425_core #(
                 mem_xwdata  <= mem_wr_data;
                 mem_gap     <= 1'b0;
             end else if (!mem_xwr) begin
-                if (mem_ready_i) begin
-                    mem_rdata_r <= mem_rdata_i;
+                if (ready_xfer) begin
+                    mem_rdata_r <= rdata_xfer;
                     mem_rdone   <= 1'b1;
                     if (mem_wr_pend) mem_gap    <= 1'b1;
                     else             mem_busy   <= 1'b0;
                 end
             end else begin
-                if (mem_ready_i)
+                if (ready_xfer)
                     mem_busy <= 1'b0;
             end
 

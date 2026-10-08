@@ -31,9 +31,9 @@ def run_asm(stem, steps=None):
     m = STEPS_RE.search(src)
     steps = steps or (int(m.group(1)) if m else 120)
     blob, _labels = assemble(src)
-    mach = Machine(iptr=0x80000000, wptr=MAIN_WPTR,
+    mach = Machine(iptr=0x80000070, wptr=MAIN_WPTR,
                    ram_range=(0x80000000, 0x80001000))
-    mach.mem.load(0x80000000, blob)
+    mach.mem.load(0x80000070, blob)
     mach.run(steps)
     return mach
 

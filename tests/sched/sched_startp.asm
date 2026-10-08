@@ -7,7 +7,7 @@
 ; steps=120
         ajw -6
         ; child's Iptr.s slot: mem[child_ws - 4] = child entry
-        ldc child+0x80000000
+        ldc child+0x80000070
         ldlp 4
         adc -4
         stnl 0

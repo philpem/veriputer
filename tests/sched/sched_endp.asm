@@ -5,7 +5,7 @@
 ; count slot = 1, queues empty, running Wptr = 0x80000FF0.
 ; steps=200
         ajw -6
-        ldc after+0x80000000
+        ldc after+0x80000070
         stl 4           ; rec[0] = continuation address
         ldc 2
         stl 5           ; rec[1] = process count

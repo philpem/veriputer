@@ -80,6 +80,23 @@ module link_engine (
     output wire [2:0]  pend1_hc_o,
     output wire [2:0]  pend1_tok_o,
 
+    // reserved low-page register ports (stage B1; PLAN.md 4.1).
+    // CPU -> engine: the core FSM reads/writes the eight link channel words
+    // (#00..#1C) here; single-cycle, no ready handshake (combinational read,
+    // synchronous write). reg_valid_i qualifies any access this cycle.
+    input  wire        reg_valid_i,
+    input  wire        reg_wr_i,
+    input  wire [2:0]  reg_hc_i,
+    input  wire [31:0] reg_wdata_i,
+    output wire [31:0] reg_rdata_o,
+    // engine -> core: the boot receiver's peek/poke of the core bank
+    // (#20..#6F) is routed out through this port.
+    output wire        core_reg_we_o,
+    output wire [31:0] core_reg_addr_o,
+    output wire [3:0]  core_reg_wbe_o,
+    output wire [31:0] core_reg_wdata_o,
+    input  wire [31:0] core_reg_rdata_i,
+
     // second RAM master port (muxed between the boot receiver and the
     // hard-channel transport; only one is active at a time)
     output wire [31:0] e_raddr_o,
@@ -119,6 +136,22 @@ module link_engine (
     localparam [2:0] EVT_NONE = 3'd0;
 
     integer k;
+
+    // ------------------------------------------------------------------
+    // link-channel word bank (#80000000..#8000001C, stage B1). These eight
+    // rendezvous words are owned by the engine and never appear on the CPU
+    // memory bus: the core FSM reaches them through reg_* (CPU -> engine),
+    // and the boot receiver's peek/poke reaches them locally. Layout matches
+    // the hard-channel numbering: hc 0..3 = LinkN Out (+0), hc 4..7 = LinkN
+    // In (+16); idle is NotProcess.p (0x80000000).
+    reg [31:0] link_word [0:7];
+
+    integer lwi;
+    initial begin
+        for (lwi = 0; lwi < 8; lwi = lwi + 1) link_word[lwi] = 32'h80000000;
+    end
+
+    assign reg_rdata_o = link_word[reg_hc_i];
 
     // ------------------------------------------------------------------
     // flat link ports into arrays
@@ -335,6 +368,30 @@ module link_engine (
     assign boot_ret_ack[2] = lp_ret_ack[2];
     assign boot_ret_ack[3] = lp_ret_ack[3];
 
+    // boot peek/poke low-page decode (stage B1): #00..#1C are the engine's
+    // own link words, #20..#6F the core register bank. Both bypass the
+    // engine RAM port; everything else (>= MemStart) keeps the private e_*
+    // path until stage B2 unifies the masters.
+    wire [31:0] b_a    = b_we ? b_waddr : b_raddr;
+    wire        b_link = ((b_a - 32'h80000000) < 32'h20);
+    wire        b_core = ((b_a - 32'h80000020) < 32'h50);
+    wire        b_low  = b_link | b_core;
+    assign core_reg_we_o    = boot_active & b_core & b_we;
+    assign core_reg_addr_o  = b_a;
+    assign core_reg_wbe_o   = b_wbe;
+    assign core_reg_wdata_o = b_wdata;
+    wire [31:0] b_rdata = b_core ? core_reg_rdata_i
+                        : b_link ? link_word[b_a[4:2]]
+                                 : e_rdata_i;
+
+    // link-word register writes: CPU -> engine port first, then a boot poke
+    always @(posedge clk_i) begin
+        if (reg_valid_i && reg_wr_i)
+            link_word[reg_hc_i] <= reg_wdata_i;
+        else if (boot_active && b_link && b_we)
+            link_word[b_a[4:2]] <= b_wdata;
+    end
+
     link_boot #(
         .MEM_START (32'h80000070)
     ) boot (
@@ -362,7 +419,7 @@ module link_engine (
         .out_d3_o    (b_out_d[3]),     .out_valid3_o(b_out_v[3]),
         .out_ack3_i  (link3_out_ack_i),
         .raddr_o     (b_raddr),
-        .rdata_i     (e_rdata_i),
+        .rdata_i     (b_rdata),
         .we_o        (b_we),
         .waddr_o     (b_waddr),
         .wbe_o       (b_wbe),
@@ -402,7 +459,9 @@ module link_engine (
 
     assign e_raddr_o = boot_active ? b_raddr :
                        (send_valid ? lp_send_ptr[send_sel] : 32'h0);
-    assign e_we_o    = boot_active ? b_we    : eng_we_r;
+    // a low-page boot poke is answered by the link/core register banks, not
+    // the engine RAM port (the read address is harmless; suppress the write)
+    assign e_we_o    = boot_active ? (b_low ? 1'b0 : b_we) : eng_we_r;
     assign e_waddr_o = boot_active ? b_waddr : eng_waddr_r;
     assign e_wbe_o   = boot_active ? b_wbe   : eng_wbe_r;
     assign e_wdata_o = boot_active ? b_wdata : eng_wdata_r;
