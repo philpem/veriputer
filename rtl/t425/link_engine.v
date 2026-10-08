@@ -97,14 +97,16 @@ module link_engine (
     output wire [31:0] core_reg_wdata_o,
     input  wire [31:0] core_reg_rdata_i,
 
-    // second RAM master port (muxed between the boot receiver and the
-    // hard-channel transport; only one is active at a time)
-    output wire [31:0] e_raddr_o,
-    input  wire [31:0] e_rdata_i,
-    output wire        e_we_o,
-    output wire [31:0] e_waddr_o,
-    output wire [3:0]  e_wbe_o,
-    output wire [31:0] e_wdata_o,
+    // shared memif master port (stage B2). The boot receiver and the
+    // hard-channel transport are muxed onto it; a low-page (#00..#6F)
+    // boot access is answered locally and never presented to the bus.
+    output wire        mem_req_o,
+    output wire [31:0] mem_addr_o,
+    output wire        mem_wr_o,
+    output wire [3:0]  mem_wbe_o,
+    output wire [31:0] mem_wdata_o,
+    input  wire        mem_ready_i,
+    input  wire [31:0] mem_rdata_i,
 
     // parallel link lanes (flat, one group per physical link)
     output wire [7:0]  link0_out_d_o,
@@ -240,7 +242,7 @@ module link_engine (
             .send_req_o      (lp_send_req[gi]),
             .send_ptr_o      (lp_send_ptr[gi]),
             .send_grant_i    (lp_send_grant[gi]),
-            .ram_rdata_i     (e_rdata_i),
+            .ram_rdata_i     (mem_rdata_i),
             .cons_req_o      (lp_cons_req[gi]),
             .cons_grant_i    (lp_cons_grant[gi]),
             .cons_waddr_o    (lp_cons_waddr[gi]),
@@ -265,7 +267,10 @@ module link_engine (
     end
     endgenerate
 
-    assign active_o = lp_active[0] | lp_active[1] | lp_active[2] | lp_active[3];
+    // active while any link can progress, or while a transport memif
+    // transfer is still in flight (so the CPU keeps pumping it to ready)
+    assign active_o = lp_active[0] | lp_active[1] | lp_active[2] | lp_active[3] |
+                      (ts != TS_IDLE);
     assign busy_o   = lp_busy[0]   | lp_busy[1]   | lp_busy[2]   | lp_busy[3];
 
     // ------------------------------------------------------------------
@@ -292,14 +297,90 @@ module link_engine (
             end
     end
 
-    assign lp_send_grant[0] = send_valid && (send_sel == 2'd0);
-    assign lp_send_grant[1] = send_valid && (send_sel == 2'd1);
-    assign lp_send_grant[2] = send_valid && (send_sel == 2'd2);
-    assign lp_send_grant[3] = send_valid && (send_sel == 2'd3);
-    assign lp_cons_grant[0] = cons_valid && (cons_sel == 2'd0);
-    assign lp_cons_grant[1] = cons_valid && (cons_sel == 2'd1);
-    assign lp_cons_grant[2] = cons_valid && (cons_sel == 2'd2);
-    assign lp_cons_grant[3] = cons_valid && (cons_sel == 2'd3);
+    // ------------------------------------------------------------------
+    // transport memif master (stage B2): one single-outstanding transfer at
+    // a time. A send read is issued first, then a pending in-channel write.
+    // The FSM only starts a transfer on a step_i pulse, so every grant lands
+    // on a step cycle (the CPU pumps the engine with step_i held high while
+    // active); the memif request/address are latched and held until ready.
+    localparam [1:0] TS_IDLE = 2'd0,
+                     TS_SEND = 2'd1,
+                     TS_CONS = 2'd2;
+    reg [1:0]  ts;
+    reg        t_wr_r;
+    reg [31:0] t_addr_r;
+    reg [3:0]  t_wbe_r;
+    reg [31:0] t_wdata_r;
+    reg [1:0]  t_sel_r;
+
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            ts      <= TS_IDLE;
+            t_wr_r  <= 1'b0;
+            t_addr_r<= 32'h0;
+            t_wbe_r <= 4'h0;
+            t_wdata_r<= 32'h0;
+            t_sel_r <= 2'd0;
+        end else begin
+            case (ts)
+                TS_IDLE: begin
+                    if (step_i && !boot_active && send_valid) begin
+                        ts       <= TS_SEND;
+                        t_wr_r   <= 1'b0;
+                        t_addr_r <= lp_send_ptr[send_sel];
+                        t_wbe_r  <= 4'h0;
+                        t_wdata_r<= 32'h0;
+                        t_sel_r  <= send_sel;
+                    end else if (step_i && !boot_active && cons_valid) begin
+                        ts       <= TS_CONS;
+                        t_wr_r   <= 1'b1;
+                        t_addr_r <= lp_cons_waddr[cons_sel];
+                        t_wbe_r  <= lp_cons_wbe[cons_sel];
+                        t_wdata_r<= lp_cons_wdata[cons_sel];
+                        t_sel_r  <= cons_sel;
+                    end
+                end
+                TS_SEND: begin
+                    if (mem_ready_i) begin
+                        // a pending in-channel write is serviced next
+                        if (cons_valid) begin
+                            ts       <= TS_CONS;
+                            t_wr_r   <= 1'b1;
+                            t_addr_r <= lp_cons_waddr[cons_sel];
+                            t_wbe_r  <= lp_cons_wbe[cons_sel];
+                            t_wdata_r<= lp_cons_wdata[cons_sel];
+                            t_sel_r  <= cons_sel;
+                        end else begin
+                            ts <= TS_IDLE;
+                        end
+                    end
+                end
+                TS_CONS: begin
+                    if (mem_ready_i) ts <= TS_IDLE;
+                end
+                default: ts <= TS_IDLE;
+            endcase
+        end
+    end
+
+    // the FSM drives the bus only for the transport; the boot receiver
+    // overrides it below while boot_active.
+    wire        t_req   = (ts != TS_IDLE);
+    wire        t_wr    = t_wr_r;
+    wire [31:0] t_addr  = t_addr_r;
+    wire [3:0]  t_wbe   = t_wbe_r;
+    wire [31:0] t_wdata = t_wdata_r;
+
+    // a grant returns to the owning link port on the ready cycle, so the
+    // port captures the read byte / advances its cursor exactly once.
+    assign lp_send_grant[0] = (ts == TS_SEND) && (t_sel_r == 2'd0) && mem_ready_i;
+    assign lp_send_grant[1] = (ts == TS_SEND) && (t_sel_r == 2'd1) && mem_ready_i;
+    assign lp_send_grant[2] = (ts == TS_SEND) && (t_sel_r == 2'd2) && mem_ready_i;
+    assign lp_send_grant[3] = (ts == TS_SEND) && (t_sel_r == 2'd3) && mem_ready_i;
+    assign lp_cons_grant[0] = (ts == TS_CONS) && (t_sel_r == 2'd0) && mem_ready_i;
+    assign lp_cons_grant[1] = (ts == TS_CONS) && (t_sel_r == 2'd1) && mem_ready_i;
+    assign lp_cons_grant[2] = (ts == TS_CONS) && (t_sel_r == 2'd2) && mem_ready_i;
+    assign lp_cons_grant[3] = (ts == TS_CONS) && (t_sel_r == 2'd3) && mem_ready_i;
 
     // ------------------------------------------------------------------
     // pending events: gather each port's two channel events into the
@@ -357,8 +438,8 @@ module link_engine (
     wire [7:0]  b_out_d   [0:3];
     wire        b_out_v   [0:3];
     wire [3:0]  b_in_ack;
-    wire [31:0] b_raddr, b_waddr, b_wdata;
-    wire        b_we;
+    wire        b_req, b_wr;
+    wire [31:0] b_addr, b_wdata;
     wire [3:0]  b_wbe;
     wire [3:0]  boot_ret_valid;
     wire [31:0] boot_ret_d;
@@ -368,27 +449,30 @@ module link_engine (
     assign boot_ret_ack[2] = lp_ret_ack[2];
     assign boot_ret_ack[3] = lp_ret_ack[3];
 
-    // boot peek/poke low-page decode (stage B1): #00..#1C are the engine's
-    // own link words, #20..#6F the core register bank. Both bypass the
-    // engine RAM port; everything else (>= MemStart) keeps the private e_*
-    // path until stage B2 unifies the masters.
-    wire [31:0] b_a    = b_we ? b_waddr : b_raddr;
+    // boot peek/poke low-page decode (stage B1/B2): #00..#1C are the engine's
+    // own link words, #20..#6F the core register bank. Both are answered
+    // locally and never reach the bus; everything else (>= MemStart) goes
+    // through the shared memif master.
+    wire [31:0] b_a    = b_addr;
     wire        b_link = ((b_a - 32'h80000000) < 32'h20);
     wire        b_core = ((b_a - 32'h80000020) < 32'h50);
     wire        b_low  = b_link | b_core;
-    assign core_reg_we_o    = boot_active & b_core & b_we;
+    assign core_reg_we_o    = boot_active & b_core & b_wr;
     assign core_reg_addr_o  = b_a;
     assign core_reg_wbe_o   = b_wbe;
     assign core_reg_wdata_o = b_wdata;
-    wire [31:0] b_rdata = b_core ? core_reg_rdata_i
-                        : b_link ? link_word[b_a[4:2]]
-                                 : e_rdata_i;
+    wire [31:0] b_local_rdata = b_core ? core_reg_rdata_i
+                              : b_link ? link_word[b_a[4:2]]
+                                       : mem_rdata_i;
+    // a low-page access completes in the same cycle (register bank, no bus)
+    wire        b_done  = b_low ? 1'b1 : mem_ready_i;
+    wire [31:0] b_rdata = b_low ? b_local_rdata : mem_rdata_i;
 
     // link-word register writes: CPU -> engine port first, then a boot poke
     always @(posedge clk_i) begin
         if (reg_valid_i && reg_wr_i)
             link_word[reg_hc_i] <= reg_wdata_i;
-        else if (boot_active && b_link && b_we)
+        else if (boot_active && b_link && b_wr)
             link_word[b_a[4:2]] <= b_wdata;
     end
 
@@ -418,53 +502,27 @@ module link_engine (
         .out_ack2_i  (link2_out_ack_i),
         .out_d3_o    (b_out_d[3]),     .out_valid3_o(b_out_v[3]),
         .out_ack3_i  (link3_out_ack_i),
-        .raddr_o     (b_raddr),
-        .rdata_i     (b_rdata),
-        .we_o        (b_we),
-        .waddr_o     (b_waddr),
-        .wbe_o       (b_wbe),
-        .wdata_o     (b_wdata),
+        .mem_req_o   (b_req),
+        .mem_addr_o  (b_addr),
+        .mem_wr_o    (b_wr),
+        .mem_wbe_o   (b_wbe),
+        .mem_wdata_o (b_wdata),
+        .mem_ready_i (b_done),
+        .mem_rdata_i (b_rdata),
         .ret_valid_o (boot_ret_valid),
         .ret_d_o     (boot_ret_d),
         .ret_ack_i   (boot_ret_ack)
     );
 
     // ------------------------------------------------------------------
-    // engine RAM write (registered; muxed with the boot receiver's port
-    // onto e_*). The write address/data are the selected port's in-channel
-    // PointerReg/latched byte *before* this pass's pointer advance.
-    reg        eng_we_r;
-    reg [31:0] eng_waddr_r;
-    reg [3:0]  eng_wbe_r;
-    reg [31:0] eng_wdata_r;
-
-    always @(posedge clk_i) begin
-        if (rst_i) begin
-            eng_we_r    <= 1'b0;
-            eng_waddr_r <= 32'h0;
-            eng_wbe_r   <= 4'hF;
-            eng_wdata_r <= 32'h0;
-        end else begin
-            eng_we_r <= 1'b0;
-            if (step_i && !boot_active) begin
-                if (cons_valid) begin
-                    eng_we_r    <= 1'b1;
-                    eng_waddr_r <= lp_cons_waddr[cons_sel];
-                    eng_wbe_r   <= lp_cons_wbe[cons_sel];
-                    eng_wdata_r <= lp_cons_wdata[cons_sel];
-                end
-            end
-        end
-    end
-
-    assign e_raddr_o = boot_active ? b_raddr :
-                       (send_valid ? lp_send_ptr[send_sel] : 32'h0);
-    // a low-page boot poke is answered by the link/core register banks, not
-    // the engine RAM port (the read address is harmless; suppress the write)
-    assign e_we_o    = boot_active ? (b_low ? 1'b0 : b_we) : eng_we_r;
-    assign e_waddr_o = boot_active ? b_waddr : eng_waddr_r;
-    assign e_wbe_o   = boot_active ? b_wbe   : eng_wbe_r;
-    assign e_wdata_o = boot_active ? b_wdata : eng_wdata_r;
+    // engine memif master mux (stage B2): the boot receiver owns the port
+    // while boot_active; otherwise the transport FSM does. A low-page boot
+    // access is answered locally and never reaches the bus.
+    assign mem_req_o   = boot_active ? (b_req & ~b_low) : t_req;
+    assign mem_addr_o  = boot_active ? b_addr   : t_addr;
+    assign mem_wr_o    = boot_active ? b_wr     : t_wr;
+    assign mem_wbe_o   = boot_active ? b_wbe    : t_wbe;
+    assign mem_wdata_o = boot_active ? b_wdata  : t_wdata;
 
     // ------------------------------------------------------------------
     // lane mux: boot receiver over the ports while it owns the link fabric

@@ -1,9 +1,12 @@
 // mem_bram - address-decoded 2-cycle synchronous block RAM backend for the
 // T425 native memory interface (stage A of the memory-interface refactor;
-// PLAN.md 4.1). Replaces t425_ram.v, whose falling-edge read workaround
-// (FINDINGS F21) is gone: the CPU side is now a proper req/ready handshake.
+// PLAN.md 4.1; engine port unified onto the memif in stage B2). Replaces
+// t425_ram.v, whose falling-edge read workaround (FINDINGS F21) is gone: the
+// CPU side is now a proper req/ready handshake, and the link engine reaches
+// this RAM through the shared mem_arb memif master port rather than a private
+// second port.
 //
-// CPU (memif) side - single outstanding, no cancel:
+// memif side - single outstanding, no cancel:
 //   cycle 1: mem_req_i high with mem_addr_i/mem_wr_i/mem_wbe_i/mem_wdata_i.
 //            The read address is registered (or the write is applied).
 //   cycle 2: mem_ready_o high; mem_rdata_o valid for a read.
@@ -12,15 +15,10 @@
 //   "2-cycle req->ready" shape; a slower backend would simply delay ready
 //   (wait states), which the core already tolerates (FINDINGS F21 rewrite).
 //
-// Engine side - the link engine's private second read/write port is kept
-// for stage A (stage B unifies it onto the memif). Its read is combinational
-// (zero latency) to match the engine's same-cycle consume; its write is
-// synchronous. The engine never appears on the CPU write-trace channel.
-//
 // INT_RAM_WORDS is the number of 32-bit user-RAM words (default 1024 = 4KB,
 // the T425's internal RAM; 0 = no user RAM). Byte write-enables and the
 // sim-only image load port are preserved. The load port has the highest
-// priority; CPU writes beat engine writes (as in t425_ram.v).
+// priority.
 
 `default_nettype none
 
@@ -47,19 +45,7 @@ module mem_bram #(
     input  wire [3:0]  mem_wbe_i,
     input  wire [31:0] mem_wdata_i,
     output wire        mem_ready_o,
-    output wire [31:0] mem_rdata_o,
-
-    // engine private port (stage A; see header)
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [31:0] e_raddr_i,
-    /* verilator lint_on UNUSEDSIGNAL */
-    output wire [31:0] e_rdata_o,
-    input  wire        e_we_i,
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [31:0] e_waddr_i,
-    /* verilator lint_on UNUSEDSIGNAL */
-    input  wire [3:0]  e_wbe_i,
-    input  wire [31:0] e_wdata_i
+    output wire [31:0] mem_rdata_o
 );
 
     // ceil(log2()) as a Verilog-2001 constant function (no $clog2).
@@ -97,7 +83,7 @@ module mem_bram #(
 
     always @(posedge clk_i) begin
         if (load_en_i) begin
-            // image load overrides any in-flight CPU/engine access
+            // image load overrides any in-flight access
             cpu_pend <= 1'b0;
             /* verilator lint_off WIDTHTRUNC */
             mem[load_widx_i] <= load_data_i;
@@ -116,24 +102,11 @@ module mem_bram #(
             end else if (cpu_pend) begin
                 cpu_pend <= 1'b0;
             end
-
-            // engine private write (transport-internal, off the CPU trace)
-            if (e_we_i) begin
-                if (e_wbe_i[0]) mem[e_waddr_i[IHI:2]][7:0]   <= e_wdata_i[7:0];
-                if (e_wbe_i[1]) mem[e_waddr_i[IHI:2]][15:8]  <= e_wdata_i[15:8];
-                if (e_wbe_i[2]) mem[e_waddr_i[IHI:2]][23:16] <= e_wdata_i[23:16];
-                if (e_wbe_i[3]) mem[e_waddr_i[IHI:2]][31:24] <= e_wdata_i[31:24];
-            end
         end
     end
 
     assign mem_ready_o = cpu_pend;
     assign mem_rdata_o = cpu_rdata;
-
-    // engine private combinational read (zero latency, matches the engine's
-    // same-cycle consume; see header). Replaced by a shared memif port in
-    // stage B.
-    assign e_rdata_o = mem[e_raddr_i[IHI:2]];
 
 endmodule
 

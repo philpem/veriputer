@@ -71,13 +71,16 @@ module link_boot #(
     output wire        out_valid3_o,
     input  wire        out_ack3_i,
 
-    // RAM master port (engine-side; writes are invisible to the CPU trace)
-    output wire [31:0] raddr_o,
-    input  wire [31:0] rdata_i,
-    output reg         we_o,
-    output reg  [31:0] waddr_o,
-    output reg  [3:0]  wbe_o,
-    output reg  [31:0] wdata_o,
+    // memif master port (engine-side; writes are invisible to the CPU trace).
+    // link_engine muxes this onto the shared bus master and answers low-page
+    // (#00..#6F) accesses locally so they never reach the bus.
+    output wire        mem_req_o,
+    output wire [31:0] mem_addr_o,
+    output wire        mem_wr_o,
+    output wire [3:0]  mem_wbe_o,
+    output wire [31:0] mem_wdata_o,
+    input  wire        mem_ready_i,
+    input  wire [31:0] mem_rdata_i,
 
     // per-link retained inbound bytes (t425.pdf 3.5): while committed to one
     // bootstrap link, a byte arriving on another link is latched here with NO
@@ -170,22 +173,27 @@ module link_boot #(
     end
 
     // ------------------------------------------------------------------
-    // combinational handshakes + RAM control, keyed on the current state.
-    // The RX ack is asserted in the cycle the byte is consumed (the same
-    // convention link_engine uses); the RAM write is presented in that
-    // same cycle and sampled by t425_ram at the clock edge.
+    // combinational handshakes + memif request, keyed on the current state.
+    // The RX ack is asserted in the cycle the byte is consumed: for a load
+    // byte that is the cycle the RAM write completes (mem_ready_i). The
+    // request is held stable until ready (single-outstanding memif), so the
+    // inbound byte is likewise held on the lane until it is acked.
     reg [3:0] in_ack;
     reg [3:0] out_valid;
     reg [7:0] out_d [0:3];
+    reg        mreq, mwr;
+    reg [31:0] maddr, mwdata;
+    reg [3:0]  mwbe;
     always @* begin
         in_ack    = 4'h0;
         out_valid = 4'h0;
         out_d[0]  = 8'h0; out_d[1] = 8'h0;
         out_d[2]  = 8'h0; out_d[3] = 8'h0;
-        we_o      = 1'b0;
-        waddr_o   = 32'h0;
-        wbe_o     = 4'h0;
-        wdata_o   = 32'h0;
+        mreq      = 1'b0;
+        mwr       = 1'b0;
+        maddr     = 32'h0;
+        mwbe      = 4'h0;
+        mwdata    = 32'h0;
         case (state)
             BsIdle: begin
                 if (boot_en_i && !boot_done_o) begin
@@ -197,11 +205,12 @@ module link_boot #(
             end
             BsLoad: begin
                 if (in_valid[cur_link]) begin
-                    in_ack[cur_link] = 1'b1;
-                    we_o    = 1'b1;
-                    waddr_o = mem_addr;
-                    wbe_o   = 4'h1 << mem_addr[1:0];
-                    wdata_o = {24'h0, in_d[cur_link]} << (8 * mem_addr[1:0]);
+                    mreq   = 1'b1;
+                    mwr    = 1'b1;
+                    maddr  = mem_addr;
+                    mwbe   = 4'h1 << mem_addr[1:0];
+                    mwdata = {24'h0, in_d[cur_link]} << (8 * mem_addr[1:0]);
+                    if (mem_ready_i) in_ack[cur_link] = 1'b1;
                 end
             end
             BsAddr, BsData: begin
@@ -209,13 +218,16 @@ module link_boot #(
                     in_ack[cur_link] = 1'b1;
             end
             BsPoke: begin
-                we_o    = 1'b1;
-                waddr_o = mem_addr;
-                wbe_o   = 4'hF;
-                wdata_o = word_r;
+                mreq   = 1'b1;
+                mwr    = 1'b1;
+                maddr  = mem_addr;
+                mwbe   = 4'hF;
+                mwdata = word_r;
             end
             BsPeek: begin
-                // address already latched in mem_addr; read combinationally
+                mreq   = 1'b1;
+                mwr    = 1'b0;
+                maddr  = mem_addr;
             end
             BsSend: begin
                 // A serializer samples the next byte on the same edge it
@@ -231,7 +243,11 @@ module link_boot #(
         endcase
     end
 
-    assign raddr_o = (state == BsPeek) ? mem_addr : 32'h0;
+    assign mem_req_o   = mreq;
+    assign mem_addr_o  = maddr;
+    assign mem_wr_o    = mwr;
+    assign mem_wbe_o   = mwbe;
+    assign mem_wdata_o = mwdata;
 
     // Peek reply byte index, advanced within the acknowledge cycle (see the
     // BsSend comment). Kept out of the main handshake block so the serializer's
@@ -308,7 +324,7 @@ module link_boot #(
                     end
                 end
                 BsLoad: begin
-                    if (in_valid[cur_link]) begin
+                    if (in_valid[cur_link] && mem_ready_i) begin
                         mem_addr <= mem_addr + 32'd1;
                         if (count_r == 8'd1) begin
                             // last byte: workspace = first free word above
@@ -347,12 +363,14 @@ module link_boot #(
                     end
                 end
                 BsPoke: begin
-                    state <= BsIdle;
+                    if (mem_ready_i) state <= BsIdle;
                 end
                 BsPeek: begin
-                    peek_r   <= rdata_i;      // raddr_o = mem_addr this cycle
-                    send_idx <= 8'h0;
-                    state    <= BsSend;
+                    if (mem_ready_i) begin
+                        peek_r   <= mem_rdata_i;   // memif read (addr = mem_addr)
+                        send_idx <= 8'h0;
+                        state    <= BsSend;
+                    end
                 end
                 BsSend: begin
                     if (out_ack[cur_link]) begin

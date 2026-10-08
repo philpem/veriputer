@@ -81,30 +81,40 @@ module t425_top #(
     output wire        link3_in_ack_o
 );
 
-    // core native memory interface (stage A; PLAN.md 4.1)
-    wire        mem_req, mem_wr;
-    wire [31:0] mem_addr, mem_wdata;
-    wire [3:0]  mem_wbe;
+    // CPU native memory interface (mem_arb CPU master)
+    wire        cpu_mem_req, cpu_mem_wr;
+    wire [31:0] cpu_mem_addr, cpu_mem_wdata;
+    wire [3:0]  cpu_mem_wbe;
+    wire        cpu_mem_ready;
+    wire [31:0] cpu_mem_rdata;
+
+    // engine native memory interface (mem_arb engine master)
+    wire        eng_mem_req, eng_mem_wr;
+    wire [31:0] eng_mem_addr, eng_mem_wdata;
+    wire [3:0]  eng_mem_wbe;
+    wire        eng_mem_ready;
+    wire [31:0] eng_mem_rdata;
+
+    // arbiter backend -> internal/external decode. The CPU (incl. prefetch)
+    // has priority over the engine (stage B2; PLAN.md 4.1).
+    wire        bus_req, bus_wr;
+    wire [31:0] bus_addr, bus_wdata;
+    wire [3:0]  bus_wbe;
+    wire        bus_ready;
+    wire [31:0] bus_rdata;
     wire        bram_ready, ext_ready;
     wire [31:0] bram_rdata, ext_rdata;
-    wire        mem_ready;
-    wire [31:0] mem_rdata;
 
     // internal/external decode: the internal Fast RAM window is
     // [0x80000000, 0x80000000 + INT_RAM_WORDS*4). Outside it the external
     // stub answers (stage A placeholder; real bus is Phase 7).
     localparam [31:0] INT_BASE  = 32'h8000_0000;
     localparam [31:0] INT_BYTES = INT_RAM_WORDS * 4;
-    wire int_sel  = ((mem_addr - INT_BASE) < INT_BYTES);
-    wire bram_req = mem_req &  int_sel;
-    wire ext_req  = mem_req & ~int_sel;
-    assign mem_ready = int_sel ? bram_ready : ext_ready;
-    assign mem_rdata = int_sel ? bram_rdata : ext_rdata;
-
-    // engine second RAM master port
-    wire [31:0] eng_raddr, eng_rdata, eng_waddr, eng_wdata;
-    wire        eng_we;
-    wire [3:0]  eng_wbe;
+    wire int_sel  = ((bus_addr - INT_BASE) < INT_BYTES);
+    wire bram_req = bus_req &  int_sel;
+    wire ext_req  = bus_req & ~int_sel;
+    assign bus_ready = int_sel ? bram_ready : ext_ready;
+    assign bus_rdata = int_sel ? bram_rdata : ext_rdata;
 
     // core <-> engine token/event interface
     wire        eng_cmd_valid, eng_cmd_done, eng_step;
@@ -148,11 +158,39 @@ module t425_top #(
     // unchanged.
     wire [31:0] core_boot_iptr = boot_en_i ? eng_boot_iptr : boot_iptr_i;
 
-    // Engine RAM write port observation for the testbench mirror (M5).
-    assign e_we_o    = eng_we;
-    assign e_waddr_o = eng_waddr;
-    assign e_wbe_o   = eng_wbe;
-    assign e_wdata_o = eng_wdata;
+    // Shared memory-bus arbiter (stage B2; PLAN.md 4.1): CPU/prefetch wins,
+    // link-engine DMA is lower priority but reaches any memory. The engine's
+    // write observation for the testbench mirror (M5) comes from here - it
+    // never appears on the CPU write-trace channel.
+    mem_arb arb (
+        .clk_i      (clk_i),
+        .rst_i      (rst_i),
+        .cpu_req_i  (cpu_mem_req),
+        .cpu_addr_i (cpu_mem_addr),
+        .cpu_wr_i   (cpu_mem_wr),
+        .cpu_wbe_i  (cpu_mem_wbe),
+        .cpu_wdata_i(cpu_mem_wdata),
+        .cpu_ready_o(cpu_mem_ready),
+        .cpu_rdata_o(cpu_mem_rdata),
+        .eng_req_i  (eng_mem_req),
+        .eng_addr_i (eng_mem_addr),
+        .eng_wr_i   (eng_mem_wr),
+        .eng_wbe_i  (eng_mem_wbe),
+        .eng_wdata_i(eng_mem_wdata),
+        .eng_ready_o(eng_mem_ready),
+        .eng_rdata_o(eng_mem_rdata),
+        .eng_wr_o   (e_we_o),
+        .eng_waddr_o(e_waddr_o),
+        .eng_wbe_o  (e_wbe_o),
+        .eng_wdata_o(e_wdata_o),
+        .mem_req_o  (bus_req),
+        .mem_addr_o (bus_addr),
+        .mem_wr_o   (bus_wr),
+        .mem_wbe_o  (bus_wbe),
+        .mem_wdata_o(bus_wdata),
+        .mem_ready_i(bus_ready),
+        .mem_rdata_i(bus_rdata)
+    );
 
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR)
@@ -163,13 +201,13 @@ module t425_top #(
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
-        .mem_req_o   (mem_req),
-        .mem_addr_o  (mem_addr),
-        .mem_wr_o    (mem_wr),
-        .mem_wbe_o   (mem_wbe),
-        .mem_wdata_o (mem_wdata),
-        .mem_ready_i (mem_ready),
-        .mem_rdata_i (mem_rdata),
+        .mem_req_o   (cpu_mem_req),
+        .mem_addr_o  (cpu_mem_addr),
+        .mem_wr_o    (cpu_mem_wr),
+        .mem_wbe_o   (cpu_mem_wbe),
+        .mem_wdata_o (cpu_mem_wdata),
+        .mem_ready_i (cpu_mem_ready),
+        .mem_rdata_i (cpu_mem_rdata),
         .trace_valid_o(trace_valid_o),
         .trace_pc_o (trace_pc_o),
         .trace_fn_o (trace_fn_o),
@@ -251,12 +289,13 @@ module t425_top #(
         .core_reg_wbe_o  (eng_reg_wbe),
         .core_reg_wdata_o(eng_reg_wdata),
         .core_reg_rdata_i(eng_reg_rdata),
-        .e_raddr_o  (eng_raddr),
-        .e_rdata_i  (eng_rdata),
-        .e_we_o     (eng_we),
-        .e_waddr_o  (eng_waddr),
-        .e_wbe_o    (eng_wbe),
-        .e_wdata_o  (eng_wdata),
+        .mem_req_o  (eng_mem_req),
+        .mem_addr_o (eng_mem_addr),
+        .mem_wr_o   (eng_mem_wr),
+        .mem_wbe_o  (eng_mem_wbe),
+        .mem_wdata_o(eng_mem_wdata),
+        .mem_ready_i(eng_mem_ready),
+        .mem_rdata_i(eng_mem_rdata),
         .link0_out_d_o(link0_out_d_o),
         .link0_out_valid_o(link0_out_valid_o),
         .link0_out_ack_i(link0_out_ack_i),
@@ -283,7 +322,7 @@ module t425_top #(
         .link3_in_ack_o(link3_in_ack_o)
     );
 
-    // internal Fast RAM (CPU memif + the engine's private port)
+    // internal Fast RAM (shared memif backend behind mem_arb)
     mem_bram #(
         .INT_RAM_WORDS (INT_RAM_WORDS)
     ) bram (
@@ -292,18 +331,12 @@ module t425_top #(
         .load_widx_i({2'b00, load_widx_i}),
         .load_data_i(load_data_i),
         .mem_req_i  (bram_req),
-        .mem_addr_i (mem_addr),
-        .mem_wr_i   (mem_wr),
-        .mem_wbe_i  (mem_wbe),
-        .mem_wdata_i(mem_wdata),
+        .mem_addr_i (bus_addr),
+        .mem_wr_i   (bus_wr),
+        .mem_wbe_i  (bus_wbe),
+        .mem_wdata_i(bus_wdata),
         .mem_ready_o(bram_ready),
-        .mem_rdata_o(bram_rdata),
-        .e_raddr_i  (eng_raddr),
-        .e_rdata_o  (eng_rdata),
-        .e_we_i     (eng_we),
-        .e_waddr_i  (eng_waddr),
-        .e_wbe_i    (eng_wbe),
-        .e_wdata_i  (eng_wdata)
+        .mem_rdata_o(bram_rdata)
     );
 
     // external-memory stub: answers out-of-range transfers (stage A
@@ -311,10 +344,10 @@ module t425_top #(
     mem_ext ext (
         .clk_i      (clk_i),
         .mem_req_i  (ext_req),
-        .mem_wr_i   (mem_wr),
-        .mem_addr_i (mem_addr),
-        .mem_wbe_i  (mem_wbe),
-        .mem_wdata_i(mem_wdata),
+        .mem_wr_i   (bus_wr),
+        .mem_addr_i (bus_addr),
+        .mem_wbe_i  (bus_wbe),
+        .mem_wdata_i(bus_wdata),
         .mem_ready_o(ext_ready),
         .mem_rdata_o(ext_rdata)
     );

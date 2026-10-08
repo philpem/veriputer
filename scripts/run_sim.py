@@ -43,6 +43,11 @@ def build(top, genvars=None, tag=''):
         rtl.append(os.path.join(ROOT, 'tb', 'tb_boot_serial.v'))
         main = os.path.join(ROOT, 'tb', 'tb_boot_serial.cpp')
         modname = 'tb_boot_serial'
+    elif top == 'mem_arb':
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'mem_arb.v'),
+               os.path.join(ROOT, 'tb', 'tb_mem_arb.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_mem_arb.cpp')
+        modname = 'tb_mem_arb'
     elif top == 'link_serial_dut':
         rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
                os.path.join(ROOT, 'tb', 'link_serial_dut.v')]
