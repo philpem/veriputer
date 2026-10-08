@@ -13,6 +13,7 @@ module t425_top #(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
     input  wire [31:0] boot_iptr_i,
+    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
 
     // memory image load (sim harness / boot aid; superseded by link boot)
     input  wire        load_en_i,
@@ -37,6 +38,7 @@ module t425_top #(
 
     output wire        error_o,
     output wire        halted_o,          // scheduler idle (no runnable process)
+    output wire        boot_done_o,       // link count-load complete (Phase 4d)
 
     // parallel link lanes: 4 links x (out data/valid/ack, in data/valid/ack)
     // (flat ports by design - see PLAN.md section 2 link-model decision)
@@ -83,12 +85,21 @@ module t425_top #(
     wire        eng_pend0_valid, eng_pend1_valid;
     wire [2:0]  eng_pend0_hc, eng_pend0_tok, eng_pend1_hc, eng_pend1_tok;
 
+    // boot-from-link handshake: the engine releases the CPU hold when the
+    // count-load completes and supplies the workspace descriptor it computed
+    wire        eng_boot_done;
+    wire [31:0] eng_boot_wptr;
+    wire        core_boot_hold = boot_en_i & ~eng_boot_done;
+    assign boot_done_o = eng_boot_done;
+
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
         .boot_iptr_i (boot_iptr_i),
+        .boot_hold_i (core_boot_hold),
+        .boot_wptr_i (eng_boot_wptr),
         .ram_raddr_o(ram_raddr),
         .ram_rdata_i(ram_rdata),
         .ram_wr_o   (ram_wr),
@@ -142,6 +153,9 @@ module t425_top #(
         .step_i     (eng_step),
         .active_o   (eng_pump_active),
         .busy_o     (eng_busy),
+        .boot_en_i  (boot_en_i),
+        .boot_done_o(eng_boot_done),
+        .boot_wptr_o(eng_boot_wptr),
         .pend0_valid_o(eng_pend0_valid),
         .pend0_hc_o (eng_pend0_hc),
         .pend0_tok_o(eng_pend0_tok),

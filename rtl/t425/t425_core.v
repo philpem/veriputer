@@ -62,6 +62,12 @@ module t425_core #(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
     input  wire [31:0] boot_iptr_i,
+    // boot-from-link (Phase 4d): while boot_hold_i is high the core holds in
+    // StFetch without fetching; when it drops (the engine signals the load
+    // complete) the core adopts boot_wptr_i as its workspace descriptor and
+    // begins executing at boot_iptr_i (MemStart), low priority.
+    input  wire        boot_hold_i,
+    input  wire [31:0] boot_wptr_i,
 
     // on-chip RAM (combinational read, sync write)
     output wire [31:0] ram_raddr_o,
@@ -226,6 +232,7 @@ module t425_core #(
     localparam [31:0] SAVE_BASE   = 32'h8000002C;
     reg [31:0] fptr0, bptr0, fptr1, bptr1;
     reg [31:0] status_reg;
+    reg        boot_hold_r;  // previous boot_hold_i (falling-edge detect)
 
     // scheduler temporaries
     reg [2:0]  save_cnt;     // SaveRegisters / RestoreRegisters slot index
@@ -828,6 +835,7 @@ module t425_core #(
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
             status_reg  <= 32'h0;
+            boot_hold_r <= 1'b0;
             save_cnt    <= 3'd0;
             deq_level   <= 1'b0;
             act_from_op <= 1'b0;
@@ -870,6 +878,13 @@ module t425_core #(
             mul_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;
+            // boot-from-link: when the engine releases the hold, adopt its
+            // computed workspace descriptor before the first fetch. This
+            // overrides only the reset-time ENTRY_WPTR; no FSM state writes
+            // wdesc in the same cycle (the core is still in StFetch).
+            boot_hold_r <= boot_hold_i;
+            if (!boot_hold_i && boot_hold_r)
+                wdesc <= boot_wptr_i | 32'h1;
             // Timer clocks tick once per committed instruction: the pulse
             // read here is the one registered by the previous cycle, so
             // the increment lands one cycle after each commit - matching
@@ -890,7 +905,11 @@ module t425_core #(
                 // Iptr.s = next-instruction address, so the in-flight fetch
                 // is discarded; the resumed process reloads fetch state.
                 StFetch: begin
-                    if (status_reg[1]) begin
+                    if (boot_hold_i) begin
+                        // boot-from-link: engine has not finished loading;
+                        // hold here without touching RAM or the trace
+                        state <= StFetch;
+                    end else if (status_reg[1]) begin
                         state <= StSnp;
                     end else begin
                         ireg  <= ram_rdata_i;

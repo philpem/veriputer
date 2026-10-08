@@ -24,12 +24,17 @@ CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 def build(top, genvars=None, tag=''):
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
     cflags = '-O2 -std=c++17'
+    modname = top
     if top == 'tb_stub':
         rtl = [os.path.join(ROOT, 'rtl', 'tb_stub.v')]
         main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
     elif top == 't425_top':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
+    elif top == 'boot':
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_boot.cpp')
+        modname = 't425_top'
     elif top == 'soc2':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
@@ -45,7 +50,7 @@ def build(top, genvars=None, tag=''):
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
-           '--top-module', top, '-o', f'{top}_sim', '--Mdir', obj,
+           '--top-module', modname, '-o', f'{top}_sim', '--Mdir', obj,
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
@@ -148,6 +153,14 @@ def main():
     ap.add_argument('--prog2')          # soc2: second core's image
     ap.add_argument('--entry2', default='0x80000070')
     ap.add_argument('--wptr2', default='0x80001000')
+    ap.add_argument('--poke', action='append', default=[])   # boot: addr:word
+    ap.add_argument('--peek', action='append', default=[])   # boot: addr
+    ap.add_argument('--peek-out')                            # boot: reply JSON
+    ap.add_argument('--link', default='0')                   # boot: link index
+    ap.add_argument('--race-win', default=None)              # boot: winner link
+    ap.add_argument('--race-lose', default=None)             # boot: loser link
+    ap.add_argument('--race-byte', default='0x5a')           # boot: loser control
+    ap.add_argument('--race-out', default=None)              # boot: race JSON
     ap.add_argument('--workdir', default=None)
     args = ap.parse_args()
 
@@ -186,6 +199,50 @@ def main():
                 print('  ' + p)
             sys.exit(1)
         print(f'PASS: core0 {len(r0)} records, core1 {len(r1)} records')
+        return
+
+    if args.top == 'boot':
+        # Boot-from-link: the host peer drives the link; the image (if any)
+        # is sent via the link, not loaded through the RAM port.
+        extra = ['--entry', args.entry, '--link', args.link,
+                 '--max-cycles', str(args.steps * 40 + 4000)]
+        if args.prog:
+            extra += ['--boot-prog', args.prog, '--steps', str(args.steps)]
+        for p in args.poke:
+            extra += ['--poke', p]
+        for p in args.peek:
+            extra += ['--peek', p]
+        if args.peek_out:
+            extra += ['--peek-out', args.peek_out]
+        if args.race_win is not None:
+            race_out = args.race_out or os.path.join(wd, 'race.json')
+            extra += ['--race-win', args.race_win, '--race-lose', args.race_lose,
+                      '--race-byte', args.race_byte, '--race-out', race_out]
+        expect_path = None
+        if args.golden:
+            if not args.prog:
+                raise SystemExit('boot --golden needs --prog')
+            expect_path = os.path.join(wd, 'golden.jsonl')
+            gtrace = [sys.executable,
+                      os.path.join(ROOT, 'tools', 'golden_boot_trace.py'),
+                      '--bin', args.prog, '--steps', str(args.steps),
+                      '--entry', args.entry, '--link', args.link,
+                      '--out', expect_path]
+            subprocess.run(gtrace, check=True, cwd=ROOT)
+        exe = build(args.top)
+        records, mem = run(args.top, exe, wd, extra)
+        if not args.golden:
+            print(f'PASS: boot host sequence ({len(records)} trace records)')
+            return
+        with open(expect_path) as f:
+            expected = [json.loads(line) for line in f if line.strip()]
+        problems = diff_traces(project(records), project(expected))
+        if problems:
+            print('TRACE DIFF FAIL:')
+            for p in problems[:20]:
+                print('  ' + p)
+            sys.exit(1)
+        print(f'PASS: boot trace {len(records)} records')
         return
 
     if args.top == 't425_top':

@@ -1,0 +1,325 @@
+// link_port - one physical T425 link's transport port (Phase 4d refactor).
+//
+// This is a behaviour-preserving extraction from the formerly monolithic
+// link_engine: each physical link owns exactly two of the eight hard
+// channels (t414b.occ LinkOut/LinkIn, 264-401):
+//
+//   hc = LINK_IDX       (0..3) = LinkN Out (TX): reads transfer data from
+//                                RAM and drives the link's out lane.
+//   hc = 4 + LINK_IDX   (4..7) = LinkN In  (RX): receives lane bytes and
+//                                writes them back to RAM.
+//
+// The hard-channel number, its channel-word address (PORT_BASE + 4*hc) and
+// its ALT scan position are all derived from LINK_IDX (exposed as hc_out_o /
+// hc_in_o), so there is no link-specific constant in this module and
+// link_engine instantiates it four times.
+//
+// link_engine keeps the cross-link coordination: it routes the CPU token to
+// the addressed link, arbitrates the single engine RAM port (at most one out
+// send read and one in consume write per transport pass, lowest link index
+// wins) and scans the eight channels' pending events in channel order. The
+// per-link lane handshakes and the per-channel Count/Pointer/Data state live
+// here.
+//
+// Conventions preserved verbatim from the monolithic link_engine:
+//   * a CPU token is registered here (cmd_done_o pulses the cycle after
+//     cmd_valid_i with cmd_reply_o valid); PerformIO/Enable are
+//     fire-and-forget, the ACKs silent.
+//   * the transport only advances while step_i is pulsed.
+//   * an out byte is committed to the wire (out_valid_o/out_d_o) only once
+//     captured from RAM at the send step, and is retired by the peer's ack,
+//     so two independent engine clocks cannot re-present a stale byte.
+//   * an in byte is latched into the buffer and consumed (RAM write, ack) on
+//     a later pass; a pending transfer consumes before an armed ALT guard.
+
+`default_nettype none
+
+module link_port #(
+    parameter [1:0] LINK_IDX = 2'd0
+)(
+    input  wire        clk_i,
+    input  wire        rst_i,        // synchronous, active-high
+
+    // CPU -> engine token, already routed to this link. cmd_out_i selects
+    // which of the link's two channels the token targets (1 = out/TX).
+    input  wire        cmd_valid_i,
+    input  wire        cmd_out_i,
+    input  wire [2:0]  cmd_op_i,     // 1=PerformIO 2=Enable 3=StatusEnquiry
+                                     // 4=ResetRequest 5=AckRun 6=AckReady
+    input  wire [31:0] cmd_pri_i,
+    input  wire [31:0] cmd_ptr_i,
+    input  wire [31:0] cmd_cnt_i,
+    output reg         cmd_done_o,
+    output reg  [2:0]  cmd_reply_o,  // 2=ReadyRequest 3=ReadyFALSE 4=AckReset
+
+    // the channel numbers this port owns, derived from LINK_IDX
+    output wire [2:0]  hc_out_o,
+    output wire [2:0]  hc_in_o,
+
+    // transport pump
+    input  wire        step_i,        // pulse: advance one transport pass
+    input  wire        boot_active_i, // boot receiver owns the lanes/RAM port
+    output wire        active_o,      // this link can make progress this cycle
+    output wire        busy_o,        // requested or pending event outstanding
+
+    // out-channel RAM read arbitration (engine picks the lowest link index)
+    output wire        send_req_o,    // out channel wants a RAM read this cycle
+    output wire [31:0] send_ptr_o,
+    input  wire        send_grant_i,  // engine granted this link the read
+    input  wire [31:0] ram_rdata_i,   // read data from the engine RAM port
+
+    // in-channel RAM write arbitration (engine picks the lowest link index)
+    output wire        cons_req_o,    // in channel has a latched byte to store
+    input  wire        cons_grant_i,
+    output wire [31:0] cons_waddr_o,
+    output wire [3:0]  cons_wbe_o,
+    output wire [31:0] cons_wdata_o,
+
+    // pending eng -> CPU events (one per channel)
+    output wire        out_evt_valid_o,
+    output wire [2:0]  out_evt_o,     // 1=RunRequest 2=ReadyRequest
+    output wire        out_evt_pri0_o,
+    output wire        in_evt_valid_o,
+    output wire [2:0]  in_evt_o,
+    output wire        in_evt_pri0_o,
+
+    // parallel link lanes (non-boot path)
+    input  wire [7:0]  in_d_i,
+    input  wire        in_valid_i,
+    output wire        in_ack_o,
+    output wire [7:0]  out_d_o,
+    output wire        out_valid_o,
+    input  wire        out_ack_i,
+
+    // boot-retained inbound byte: latched by the central boot block while
+    // another link owns the bootstrap. The normal in-channel path consumes
+    // it once boot has released the lanes, then pulses boot_ret_ack_o so the
+    // boot block can drop the retained copy.
+    input  wire        boot_ret_valid_i,
+    input  wire [7:0]  boot_ret_d_i,
+    output wire        boot_ret_ack_o
+);
+
+    // token encoding (mirrors golden.py)
+    localparam [2:0] OP_PERFORM      = 3'd1,
+                     OP_ENABLE       = 3'd2,
+                     OP_STATUS       = 3'd3,
+                     OP_RESET        = 3'd4,
+                     OP_ACK_RUN      = 3'd5,
+                     OP_ACK_READY    = 3'd6;
+    localparam [2:0] EVT_NONE       = 3'd0,
+                     EVT_RUN        = 3'd1,
+                     EVT_READY      = 3'd2;
+    localparam [2:0] REPLY_READY    = 3'd2,
+                     REPLY_FALSE    = 3'd3,
+                     REPLY_ACKRESET = 3'd4;
+
+    assign hc_out_o = {1'b0, LINK_IDX};        // 0..3
+    assign hc_in_o  = {1'b1, LINK_IDX};        // 4..7
+
+    // out (TX) channel state
+    reg [31:0] o_pri;
+    reg [31:0] o_ptr;   // PointerReg: transfer cursor (byte addr)
+    reg [31:0] o_cnt;   // CountReg: bytes remaining
+    reg [2:0]  o_evt;   // pending event (0 = none)
+    reg        o_req;   // requested (PerformIO armed)
+    reg        o_rdy;   // can initiate a send
+    reg [7:0]  o_byte;  // byte committed to the wire
+    reg        o_ov;    // a committed byte is on the wire (awaiting ack)
+
+    // in (RX) channel state
+    reg [31:0] i_pri;
+    reg [31:0] i_ptr;
+    reg [31:0] i_cnt;
+    reg [2:0]  i_evt;
+    reg        i_req;
+    reg        i_rdy;   // wire byte latched, un-acked
+    reg        i_en;    // armed ALT guard
+    reg [7:0]  i_byte;  // latched byte
+
+    // ------------------------------------------------------------------
+    // wire side
+    assign out_valid_o = o_ov;
+    assign out_d_o     = o_byte;
+    assign in_ack_o    = step_i && !boot_active_i && cons_grant_i;
+
+    // combinational RAM read/write views for the engine's second RAM port
+    assign send_req_o   = o_req && o_rdy && (o_cnt != 32'd0);
+    assign send_ptr_o   = o_ptr;
+    assign cons_req_o   = i_req && i_rdy;
+    assign cons_waddr_o = i_ptr;
+    assign cons_wbe_o   = 4'h1 << i_ptr[1:0];
+    assign cons_wdata_o = {24'h0, i_byte} << (8 * i_ptr[1:0]);
+
+    // a retained boot byte is taken into the in buffer on the pump that
+    // latches it; the combinational ack clears the boot block's latch then.
+    assign boot_ret_ack_o = step_i && !boot_active_i && !i_rdy && boot_ret_valid_i;
+
+    // pending events
+    assign out_evt_valid_o = (o_evt != EVT_NONE);
+    assign out_evt_o       = o_evt;
+    assign out_evt_pri0_o  = o_pri[0];
+    assign in_evt_valid_o  = (i_evt != EVT_NONE);
+    assign in_evt_o        = i_evt;
+    assign in_evt_pri0_o   = i_pri[0];
+
+    // active: this link can make progress this cycle. A retained boot byte
+    // counts too, so the CPU pumps the engine to move it into the buffer.
+    reg act, bsy;
+    always @* begin
+        act = (o_req && o_rdy) ||
+              (i_req && i_rdy) ||
+              (i_en  && i_rdy) ||
+              (in_valid_i && !i_rdy) ||
+              (boot_ret_valid_i && !i_rdy);
+        bsy = o_req || i_req || (o_evt != EVT_NONE) || (i_evt != EVT_NONE);
+    end
+    assign active_o = act;
+    assign busy_o   = bsy;
+
+    // ------------------------------------------------------------------
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            o_pri  <= 32'h0; o_ptr <= 32'h0; o_cnt <= 32'h0;
+            o_evt  <= EVT_NONE; o_req <= 1'b0; o_rdy <= 1'b1;
+            o_byte <= 8'h0;  o_ov  <= 1'b0;
+            i_pri  <= 32'h0; i_ptr <= 32'h0; i_cnt <= 32'h0;
+            i_evt  <= EVT_NONE; i_req <= 1'b0; i_rdy <= 1'b0;
+            i_en   <= 1'b0;  i_byte <= 8'h0;
+            cmd_done_o  <= 1'b0;
+            cmd_reply_o <= 3'd0;
+        end else begin
+            cmd_done_o <= 1'b0;
+
+            // ---- CPU -> engine token ---------------------------------
+            if (cmd_valid_i) begin
+                cmd_done_o <= 1'b1;
+                case (cmd_op_i)
+                    OP_PERFORM: begin
+                        if (cmd_out_i) begin
+                            o_pri <= cmd_pri_i;
+                            o_ptr <= cmd_ptr_i;
+                            o_cnt <= cmd_cnt_i;
+                            o_req <= 1'b1;
+                        end else begin
+                            i_pri <= cmd_pri_i;
+                            i_ptr <= cmd_ptr_i;
+                            i_cnt <= cmd_cnt_i;
+                            i_req <= 1'b1;
+                        end
+                    end
+                    OP_ENABLE: begin
+                        // only LinkIn carries an ALT guard (t414b.occ); an
+                        // Enable on an out link has no handler and no effect
+                        if (cmd_out_i) begin
+                            o_pri <= cmd_pri_i;
+                        end else begin
+                            i_pri <= cmd_pri_i;
+                            i_en  <= 1'b1;
+                        end
+                    end
+                    OP_STATUS: begin
+                        // enquiry supersedes any pending wake and disarms
+                        // Enable; an out link has no enquiry handler and
+                        // answers ReadyFALSE (FINDINGS.md)
+                        if (cmd_out_i) begin
+                            o_pri <= cmd_pri_i;
+                            o_evt <= EVT_NONE;
+                            cmd_reply_o <= REPLY_FALSE;
+                        end else begin
+                            i_pri <= cmd_pri_i;
+                            i_evt <= EVT_NONE;
+                            i_en  <= 1'b0;
+                            cmd_reply_o <= i_rdy ? REPLY_READY : REPLY_FALSE;
+                        end
+                    end
+                    OP_RESET: begin
+                        if (cmd_out_i) begin
+                            o_pri <= cmd_pri_i;
+                            o_evt <= EVT_NONE;
+                            o_req <= 1'b0;
+                            o_rdy <= 1'b1;
+                            o_ov  <= 1'b0;
+                        end else begin
+                            i_pri <= cmd_pri_i;
+                            i_evt <= EVT_NONE;
+                            i_req <= 1'b0;
+                            i_en  <= 1'b0;
+                            i_rdy <= 1'b0;
+                            i_byte<= 8'h0;
+                        end
+                        cmd_reply_o <= REPLY_ACKRESET;
+                    end
+                    OP_ACK_RUN, OP_ACK_READY: begin
+                        if (cmd_out_i) o_evt <= EVT_NONE;
+                        else           i_evt <= EVT_NONE;
+                    end
+                    default: ;
+                endcase
+            end
+
+            // ---- per-byte ack retirement (not gated by our pump) -----
+            // The peer's in_ack is a one-cycle pulse from its own engine
+            // step, which need not align with ours, so sample it every
+            // clock: retire the committed wire byte and re-arm the sender.
+            if (!boot_active_i && o_ov && out_ack_i) begin
+                o_ov  <= 1'b0;
+                o_rdy <= 1'b1;
+            end
+
+            // ---- transport pass --------------------------------------
+            if (step_i && !boot_active_i) begin
+                // out: finish when the last byte has been acked (o_rdy
+                // re-armed with cnt==0) - golden's RunRequest point
+                if (o_req && o_rdy && (o_cnt == 32'd0)) begin
+                    o_req <= 1'b0;
+                    o_evt <= EVT_RUN;
+                end
+                if (send_grant_i) begin
+                    // capture the byte and advance the cursor together, so a
+                    // later ack can never re-present it (golden pump_one does
+                    // rx_byte + ptr++ atomically)
+                    o_byte <= ram_rdata_i[8*o_ptr[1:0] +: 8];
+                    o_ptr  <= o_ptr + 32'd1;
+                    o_cnt  <= o_cnt - 32'd1;
+                    o_rdy  <= 1'b0;      // wait for the per-byte ack
+                    o_ov   <= 1'b1;      // byte committed to the wire
+                end
+
+                // in: latch a wire byte (or a boot-retained byte) into the
+                // empty buffer
+                if (!i_rdy) begin
+                    if (boot_ret_valid_i) begin
+                        i_byte <= boot_ret_d_i;
+                        i_rdy  <= 1'b1;
+                    end else if (in_valid_i) begin
+                        i_byte <= in_d_i;
+                        i_rdy  <= 1'b1;
+                    end
+                end
+
+                // in: a pending transfer consumes bytes before an armed
+                // guard can notify (t414b.occ 356-382)
+                if (i_rdy) begin
+                    if (i_req) begin
+                        if (cons_grant_i) begin
+                            i_ptr <= i_ptr + 32'd1;
+                            i_cnt <= i_cnt - 32'd1;
+                            i_rdy <= 1'b0;
+                            if (i_cnt == 32'd1) begin
+                                i_req <= 1'b0;
+                                i_evt <= EVT_RUN;
+                            end
+                        end
+                    end else if (i_en) begin
+                        i_en  <= 1'b0;
+                        i_evt <= EVT_READY;
+                    end
+                end
+            end
+        end
+    end
+
+endmodule
+
+`default_nettype wire

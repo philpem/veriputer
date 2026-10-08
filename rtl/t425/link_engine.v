@@ -1,9 +1,22 @@
-// link_engine - T425 hard-channel / link transport engine (Phase 4b).
+// link_engine - T425 hard-channel / link transport engine (Phase 4b; split
+// into four physical link ports + central coordination in Phase 4d).
 //
 // One instance per core (mirrors the microcode's single engine process,
 // t414b.occ LinkOut/LinkIn 264-401). It owns the eight hard channels:
 //   hc 0..3 = LinkN Out (TX), hc 4..7 = LinkN In (RX), ports at
 //   PORT_BASE + 4*hc (0x80000000..0x8000001C).
+//
+// Since Phase 4d the per-link transport lives in `link_port` (one instance
+// per physical link, parameterised by LINK_IDX so its two hard-channel
+// numbers and ALT scan positions are derived). This module is now the
+// cross-link coordination around four link_port instances:
+//   * route the CPU token to the addressed link;
+//   * arbitrate the single engine RAM port (at most one out send read and one
+//     in consume write per transport pass; lowest link index wins, matching
+//     the golden model's channel 0..7 scan);
+//   * scan the eight channels' pending events in channel order for the two
+//     scheduler priorities;
+//   * mux the boot receiver over the lanes and RAM port while it is active.
 //
 // It is a SECOND RAM master: the out channels read transfer data from RAM
 // and the in channels write it back, using e_* ports that never touch the
@@ -41,13 +54,21 @@ module link_engine (
     input  wire [31:0] cmd_pri_i,
     input  wire [31:0] cmd_ptr_i,
     input  wire [31:0] cmd_cnt_i,
-    output reg         cmd_done_o,
+    output wire        cmd_done_o,
     output reg  [2:0]  cmd_reply_o,  // 2=ReadyRequest 3=ReadyFALSE 4=AckReset
 
     // transport pump
     input  wire        step_i,       // pulse: advance one transport pass
     output wire        active_o,     // combinational: some channel can progress
     output wire        busy_o,       // requested or pending event outstanding
+
+    // boot-from-link receiver (Phase 4d; t425.pdf 3.5/3.6). While boot_en_i
+    // is high and boot_done_o is low the receiver owns the link RX lanes,
+    // the peek-reply TX lane and the engine RAM port; the CPU is held in
+    // t425_top so no hard channel is active.
+    input  wire        boot_en_i,
+    output wire        boot_done_o,
+    output wire [31:0] boot_wptr_o,
 
     // pending engine -> CPU events, per priority
     output wire        pend0_valid_o,
@@ -57,13 +78,14 @@ module link_engine (
     output wire [2:0]  pend1_hc_o,
     output wire [2:0]  pend1_tok_o,
 
-    // second RAM master port
+    // second RAM master port (muxed between the boot receiver and the
+    // hard-channel transport; only one is active at a time)
     output wire [31:0] e_raddr_o,
     input  wire [31:0] e_rdata_i,
-    output reg         e_we_o,
-    output reg  [31:0] e_waddr_o,
-    output reg  [3:0]  e_wbe_o,
-    output reg  [31:0] e_wdata_o,
+    output wire        e_we_o,
+    output wire [31:0] e_waddr_o,
+    output wire [3:0]  e_wbe_o,
+    output wire [31:0] e_wdata_o,
 
     // parallel link lanes (flat, one group per physical link)
     output wire [7:0]  link0_out_d_o,
@@ -92,35 +114,12 @@ module link_engine (
     output wire        link3_in_ack_o
 );
 
-    // token encoding (mirrors golden.py)
-    localparam [2:0] OP_PERFORM      = 3'd1,
-                     OP_ENABLE       = 3'd2,
-                     OP_STATUS       = 3'd3,
-                     OP_RESET        = 3'd4,
-                     OP_ACK_RUN      = 3'd5,
-                     OP_ACK_READY    = 3'd6;
-    localparam [2:0] EVT_NONE       = 3'd0,
-                     EVT_RUN        = 3'd1,
-                     EVT_READY      = 3'd2;
-    localparam [2:0] REPLY_READY    = 3'd2,
-                     REPLY_FALSE    = 3'd3,
-                     REPLY_ACKRESET = 3'd4;
+    localparam [2:0] EVT_NONE = 3'd0;
 
-    // per hard-channel state. kind = out for hc<4, in for hc>=4.
-    reg [31:0] ch_pri  [0:7];
-    reg [31:0] ch_ptr  [0:7];   // PointerReg: transfer cursor (byte addr)
-    reg [31:0] ch_cnt  [0:7];   // CountReg: bytes remaining
-    reg [2:0]  ch_evt  [0:7];   // pending engine->CPU event (0=none)
-    reg        ch_req  [0:7];   // requested (PerformIO armed)
-    reg        ch_rdy  [0:7];   // out: can initiate a send; in: wire byte latched
-    reg        ch_en   [0:7];   // in: armed ALT guard
-    reg [7:0]  ch_byte [0:7];   // out: byte committed to the wire; in: latched byte
-    reg        ch_ov   [0:7];   // out: a committed byte is on the wire (awaiting ack)
-
-    integer    i, k;
+    integer k;
 
     // ------------------------------------------------------------------
-    // wire aliases into arrays (flat ports)
+    // flat link ports into arrays
     wire [7:0]  in_d    [0:3];
     wire        in_valid[0:3];
     wire        out_ack [0:3];
@@ -132,63 +131,177 @@ module link_engine (
     assign out_ack[2]  = link2_out_ack_i;  assign out_ack[3]  = link3_out_ack_i;
 
     // ------------------------------------------------------------------
-    // combinational per-pass selectors: act on at most one out send (RAM
-    // read) and one in consume (RAM write) per cycle; the remaining
-    // channels stay active and are serviced on later passes, so pump()
-    // still runs to quiescence. Golden processes channels 0..7 in order;
-    // lowest-index selection here reproduces that ordering.
+    // CPU token -> addressed link port
+    wire       lp_cmd_out = ~cmd_hc_i[2];
+    wire [3:0] lp_cmd_valid;
+    assign lp_cmd_valid[0] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd0);
+    assign lp_cmd_valid[1] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd1);
+    assign lp_cmd_valid[2] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd2);
+    assign lp_cmd_valid[3] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd3);
+
+    reg [1:0] cmd_link_r;   // owner of the in-flight token (reply routing)
+    always @(posedge clk_i)
+        if (rst_i)              cmd_link_r <= 2'd0;
+        else if (cmd_valid_i)   cmd_link_r <= cmd_hc_i[1:0];
+
+    wire [3:0] lp_cmd_done;
+    wire [2:0] lp_cmd_reply [0:3];
+    assign cmd_done_o = lp_cmd_done[0] | lp_cmd_done[1] |
+                        lp_cmd_done[2] | lp_cmd_done[3];
+    always @* begin
+        case (cmd_link_r)
+            2'd0:    cmd_reply_o = lp_cmd_reply[0];
+            2'd1:    cmd_reply_o = lp_cmd_reply[1];
+            2'd2:    cmd_reply_o = lp_cmd_reply[2];
+            default: cmd_reply_o = lp_cmd_reply[3];
+        endcase
+    end
+
+    // ------------------------------------------------------------------
+    // per-link instantiation (four physical links)
+    wire [2:0]  lp_hc_out    [0:3];
+    wire [2:0]  lp_hc_in     [0:3];
+    wire [3:0]  lp_active;
+    wire [3:0]  lp_busy;
+    wire [3:0]  lp_send_req;
+    wire [31:0] lp_send_ptr  [0:3];
+    wire [3:0]  lp_send_grant;
+    wire [3:0]  lp_cons_req;
+    wire [3:0]  lp_cons_grant;
+    wire [31:0] lp_cons_waddr[0:3];
+    wire [3:0]  lp_cons_wbe  [0:3];
+    wire [31:0] lp_cons_wdata[0:3];
+    wire [3:0]  lp_o_evt_valid;
+    wire [2:0]  lp_o_evt      [0:3];
+    wire [3:0]  lp_o_evt_pri0;
+    wire [3:0]  lp_i_evt_valid;
+    wire [2:0]  lp_i_evt      [0:3];
+    wire [3:0]  lp_i_evt_pri0;
+    wire [7:0]  lp_out_d      [0:3];
+    wire [3:0]  lp_out_valid;
+    wire [3:0]  lp_in_ack;
+    wire [3:0]  lp_ret_ack;
+
+    genvar gi;
+    generate
+    for (gi = 0; gi < 4; gi = gi + 1) begin : g_link
+        link_port #(.LINK_IDX(gi[1:0])) u_port (
+            .clk_i           (clk_i),
+            .rst_i           (rst_i),
+            .cmd_valid_i     (lp_cmd_valid[gi]),
+            .cmd_out_i       (lp_cmd_out),
+            .cmd_op_i        (cmd_op_i),
+            .cmd_pri_i       (cmd_pri_i),
+            .cmd_ptr_i       (cmd_ptr_i),
+            .cmd_cnt_i       (cmd_cnt_i),
+            .cmd_done_o      (lp_cmd_done[gi]),
+            .cmd_reply_o     (lp_cmd_reply[gi]),
+            .hc_out_o        (lp_hc_out[gi]),
+            .hc_in_o         (lp_hc_in[gi]),
+            .step_i          (step_i),
+            .boot_active_i   (boot_active),
+            .active_o        (lp_active[gi]),
+            .busy_o          (lp_busy[gi]),
+            .send_req_o      (lp_send_req[gi]),
+            .send_ptr_o      (lp_send_ptr[gi]),
+            .send_grant_i    (lp_send_grant[gi]),
+            .ram_rdata_i     (e_rdata_i),
+            .cons_req_o      (lp_cons_req[gi]),
+            .cons_grant_i    (lp_cons_grant[gi]),
+            .cons_waddr_o    (lp_cons_waddr[gi]),
+            .cons_wbe_o      (lp_cons_wbe[gi]),
+            .cons_wdata_o    (lp_cons_wdata[gi]),
+            .out_evt_valid_o (lp_o_evt_valid[gi]),
+            .out_evt_o       (lp_o_evt[gi]),
+            .out_evt_pri0_o  (lp_o_evt_pri0[gi]),
+            .in_evt_valid_o  (lp_i_evt_valid[gi]),
+            .in_evt_o        (lp_i_evt[gi]),
+            .in_evt_pri0_o   (lp_i_evt_pri0[gi]),
+            .in_d_i          (in_d[gi]),
+            .in_valid_i      (in_valid[gi]),
+            .in_ack_o        (lp_in_ack[gi]),
+            .out_d_o         (lp_out_d[gi]),
+            .out_valid_o     (lp_out_valid[gi]),
+            .out_ack_i       (out_ack[gi]),
+            .boot_ret_valid_i(boot_ret_valid[gi]),
+            .boot_ret_d_i    (boot_ret_d[8*gi +: 8]),
+            .boot_ret_ack_o  (lp_ret_ack[gi])
+        );
+    end
+    endgenerate
+
+    assign active_o = lp_active[0] | lp_active[1] | lp_active[2] | lp_active[3];
+    assign busy_o   = lp_busy[0]   | lp_busy[1]   | lp_busy[2]   | lp_busy[3];
+
+    // ------------------------------------------------------------------
+    // cross-link RAM-port arbitration: at most one out send (RAM read) and
+    // one in consume (RAM write) per transport pass; lowest link index wins.
+    // The golden model processes channels 0..7 in order, so lowest index
+    // reproduces that ordering.
     reg        send_valid;
-    reg [2:0]  send_n;
+    reg [1:0]  send_sel;
     reg        cons_valid;
-    reg [2:0]  cons_n;
+    reg [1:0]  cons_sel;
     always @* begin
-        send_valid = 1'b0; send_n = 3'd0;
+        send_valid = 1'b0; send_sel = 2'd0;
         for (k = 3; k >= 0; k = k - 1)
-            if (ch_req[k] && ch_rdy[k] && (ch_cnt[k] != 32'd0)) begin
+            if (lp_send_req[k]) begin
                 send_valid = 1'b1;
-                send_n     = k[2:0];
+                send_sel   = k[1:0];
             end
-        cons_valid = 1'b0; cons_n = 3'd4;
-        for (k = 7; k >= 4; k = k - 1)
-            if (ch_req[k] && ch_rdy[k]) begin
+        cons_valid = 1'b0; cons_sel = 2'd0;
+        for (k = 3; k >= 0; k = k - 1)
+            if (lp_cons_req[k]) begin
                 cons_valid = 1'b1;
-                cons_n     = k[2:0];
+                cons_sel   = k[1:0];
             end
     end
 
-    // active: any channel able to make progress this cycle
-    reg act;
-    always @* begin
-        act = 1'b0;
-        for (k = 0; k < 4; k = k + 1)
-            if (ch_req[k] && ch_rdy[k]) act = 1'b1;
-        for (k = 4; k < 8; k = k + 1) begin
-            if (ch_req[k]  && ch_rdy[k])  act = 1'b1;
-            if (ch_en[k]   && ch_rdy[k])  act = 1'b1;
-            if (in_valid[k-4] && !ch_rdy[k]) act = 1'b1;
-        end
+    assign lp_send_grant[0] = send_valid && (send_sel == 2'd0);
+    assign lp_send_grant[1] = send_valid && (send_sel == 2'd1);
+    assign lp_send_grant[2] = send_valid && (send_sel == 2'd2);
+    assign lp_send_grant[3] = send_valid && (send_sel == 2'd3);
+    assign lp_cons_grant[0] = cons_valid && (cons_sel == 2'd0);
+    assign lp_cons_grant[1] = cons_valid && (cons_sel == 2'd1);
+    assign lp_cons_grant[2] = cons_valid && (cons_sel == 2'd2);
+    assign lp_cons_grant[3] = cons_valid && (cons_sel == 2'd3);
+
+    // ------------------------------------------------------------------
+    // pending events: gather each port's two channel events into the
+    // eight-channel order (out port LINK_IDX -> channel LINK_IDX, in port
+    // LINK_IDX -> channel 4+LINK_IDX). The channel number reported for each
+    // entry comes from the port's derived hc_* outputs, so link_engine holds
+    // no per-link constants; the gather indices are elaboration-constant.
+    wire       ev_v   [0:7];
+    wire [2:0] ev_tok [0:7];
+    wire       ev_p0  [0:7];
+    wire [2:0] ev_hc  [0:7];
+
+    genvar gk;
+    generate
+    for (gk = 0; gk < 4; gk = gk + 1) begin : g_ev
+        assign ev_v  [gk]     = lp_o_evt_valid[gk];
+        assign ev_tok[gk]     = lp_o_evt[gk];
+        assign ev_p0 [gk]     = lp_o_evt_pri0[gk];
+        assign ev_hc [gk]     = lp_hc_out[gk];
+        assign ev_v  [gk + 4] = lp_i_evt_valid[gk];
+        assign ev_tok[gk + 4] = lp_i_evt[gk];
+        assign ev_p0 [gk + 4] = lp_i_evt_pri0[gk];
+        assign ev_hc [gk + 4] = lp_hc_in[gk];
     end
-    assign active_o = act;
+    endgenerate
 
-    assign busy_o = ch_req[0] | ch_req[1] | ch_req[2] | ch_req[3] |
-                    ch_req[4] | ch_req[5] | ch_req[6] | ch_req[7] |
-                    (ch_evt[0] != EVT_NONE) | (ch_evt[1] != EVT_NONE) |
-                    (ch_evt[2] != EVT_NONE) | (ch_evt[3] != EVT_NONE) |
-                    (ch_evt[4] != EVT_NONE) | (ch_evt[5] != EVT_NONE) |
-                    (ch_evt[6] != EVT_NONE) | (ch_evt[7] != EVT_NONE);
-
-    // pending events, lowest hard-channel index per priority
     reg        p0v, p1v;
     reg [2:0]  p0hc, p1hc, p0tok, p1tok;
     always @* begin
         p0v = 1'b0; p0hc = 3'd0; p0tok = EVT_NONE;
         p1v = 1'b0; p1hc = 3'd0; p1tok = EVT_NONE;
         for (k = 7; k >= 0; k = k - 1)
-            if (ch_evt[k] != EVT_NONE) begin
-                if (ch_pri[k][0] == 1'b0) begin
-                    p0v = 1'b1; p0hc = k[2:0]; p0tok = ch_evt[k];
+            if (ev_v[k]) begin
+                if (ev_p0[k] == 1'b0) begin
+                    p0v = 1'b1; p0hc = ev_hc[k]; p0tok = ev_tok[k];
                 end else begin
-                    p1v = 1'b1; p1hc = k[2:0]; p1tok = ch_evt[k];
+                    p1v = 1'b1; p1hc = ev_hc[k]; p1tok = ev_tok[k];
                 end
             end
     end
@@ -200,169 +313,112 @@ module link_engine (
     assign pend1_tok_o   = p1tok;
 
     // ------------------------------------------------------------------
-    // out lane drivers: a byte is only exposed once the engine has
-    // committed it (ch_ov set at the send step, ch_byte captured from RAM
-    // then). This is what makes the lane safe across two independent engine
-    // clocks: a peer ack between the sender's steps cannot re-present the
-    // previous byte, because ch_byte/ch_ptr both advanced at send time
-    // (mirrors golden HardChan.pump_one's send+ptr++ atomicity).
-    assign e_raddr_o = send_valid ? ch_ptr[send_n] : 32'h0;
+    // boot receiver (Phase 4d): the single central boot block per core. It
+    // owns all four RX lanes, the peek-reply TX lane of the link it commits
+    // to, and the engine RAM port while boot_active. Bytes that arrive on
+    // the other links are latched (retained) by the boot block and later
+    // consumed through the normal in-channel path (boot_ret_*).
+    wire        boot_active = boot_en_i && !boot_done_o;
+    wire [7:0]  b_out_d   [0:3];
+    wire        b_out_v   [0:3];
+    wire [3:0]  b_in_ack;
+    wire [31:0] b_raddr, b_waddr, b_wdata;
+    wire        b_we;
+    wire [3:0]  b_wbe;
+    wire [3:0]  boot_ret_valid;
+    wire [31:0] boot_ret_d;
+    wire [3:0]  boot_ret_ack;
+    assign boot_ret_ack[0] = lp_ret_ack[0];
+    assign boot_ret_ack[1] = lp_ret_ack[1];
+    assign boot_ret_ack[2] = lp_ret_ack[2];
+    assign boot_ret_ack[3] = lp_ret_ack[3];
 
-    assign link0_out_valid_o = ch_ov[0];
-    assign link1_out_valid_o = ch_ov[1];
-    assign link2_out_valid_o = ch_ov[2];
-    assign link3_out_valid_o = ch_ov[3];
-
-    assign link0_out_d_o = ch_byte[0];
-    assign link1_out_d_o = ch_byte[1];
-    assign link2_out_d_o = ch_byte[2];
-    assign link3_out_d_o = ch_byte[3];
-
-    // in acks: asserted in the cycle the byte is consumed from the lane
-    assign link0_in_ack_o = step_i && cons_valid && (cons_n == 3'd4);
-    assign link1_in_ack_o = step_i && cons_valid && (cons_n == 3'd5);
-    assign link2_in_ack_o = step_i && cons_valid && (cons_n == 3'd6);
-    assign link3_in_ack_o = step_i && cons_valid && (cons_n == 3'd7);
+    link_boot #(
+        .MEM_START (32'h80000070)
+    ) boot (
+        .clk_i       (clk_i),
+        .rst_i       (rst_i),
+        .boot_en_i   (boot_en_i),
+        .boot_done_o (boot_done_o),
+        .boot_wptr_o (boot_wptr_o),
+        .in_d0_i     (link0_in_d_i),   .in_valid0_i (link0_in_valid_i),
+        .in_ack0_o   (b_in_ack[0]),
+        .in_d1_i     (link1_in_d_i),   .in_valid1_i (link1_in_valid_i),
+        .in_ack1_o   (b_in_ack[1]),
+        .in_d2_i     (link2_in_d_i),   .in_valid2_i (link2_in_valid_i),
+        .in_ack2_o   (b_in_ack[2]),
+        .in_d3_i     (link3_in_d_i),   .in_valid3_i (link3_in_valid_i),
+        .in_ack3_o   (b_in_ack[3]),
+        .out_d0_o    (b_out_d[0]),     .out_valid0_o(b_out_v[0]),
+        .out_ack0_i  (link0_out_ack_i),
+        .out_d1_o    (b_out_d[1]),     .out_valid1_o(b_out_v[1]),
+        .out_ack1_i  (link1_out_ack_i),
+        .out_d2_o    (b_out_d[2]),     .out_valid2_o(b_out_v[2]),
+        .out_ack2_i  (link2_out_ack_i),
+        .out_d3_o    (b_out_d[3]),     .out_valid3_o(b_out_v[3]),
+        .out_ack3_i  (link3_out_ack_i),
+        .raddr_o     (b_raddr),
+        .rdata_i     (e_rdata_i),
+        .we_o        (b_we),
+        .waddr_o     (b_waddr),
+        .wbe_o       (b_wbe),
+        .wdata_o     (b_wdata),
+        .ret_valid_o (boot_ret_valid),
+        .ret_d_o     (boot_ret_d),
+        .ret_ack_i   (boot_ret_ack)
+    );
 
     // ------------------------------------------------------------------
+    // engine RAM write (registered; muxed with the boot receiver's port
+    // onto e_*). The write address/data are the selected port's in-channel
+    // PointerReg/latched byte *before* this pass's pointer advance.
+    reg        eng_we_r;
+    reg [31:0] eng_waddr_r;
+    reg [3:0]  eng_wbe_r;
+    reg [31:0] eng_wdata_r;
+
     always @(posedge clk_i) begin
         if (rst_i) begin
-            for (i = 0; i < 8; i = i + 1) begin
-                ch_pri[i]  <= 32'h0;
-                ch_ptr[i]  <= 32'h0;
-                ch_cnt[i]  <= 32'h0;
-                ch_evt[i]  <= EVT_NONE;
-                ch_req[i]  <= 1'b0;
-                ch_en[i]   <= 1'b0;
-                ch_byte[i] <= 8'h0;
-                ch_ov[i]   <= 1'b0;
-                if (i < 4) ch_rdy[i] <= 1'b1;   // out: ready to send
-                else       ch_rdy[i] <= 1'b0;   // in: no byte latched
-            end
-            cmd_done_o  <= 1'b0;
-            cmd_reply_o <= 3'd0;
-            e_we_o      <= 1'b0;
-            e_waddr_o   <= 32'h0;
-            e_wbe_o     <= 4'hF;
-            e_wdata_o   <= 32'h0;
+            eng_we_r    <= 1'b0;
+            eng_waddr_r <= 32'h0;
+            eng_wbe_r   <= 4'hF;
+            eng_wdata_r <= 32'h0;
         end else begin
-            cmd_done_o <= 1'b0;
-            e_we_o     <= 1'b0;
-
-            // ---- CPU -> engine token ---------------------------------
-            if (cmd_valid_i) begin
-                cmd_done_o <= 1'b1;
-                case (cmd_op_i)
-                    OP_PERFORM: begin
-                        ch_pri[cmd_hc_i] <= cmd_pri_i;
-                        ch_ptr[cmd_hc_i] <= cmd_ptr_i;
-                        ch_cnt[cmd_hc_i] <= cmd_cnt_i;
-                        ch_req[cmd_hc_i] <= 1'b1;
-                    end
-                    OP_ENABLE: begin
-                        ch_pri[cmd_hc_i] <= cmd_pri_i;
-                        ch_en[cmd_hc_i]  <= 1'b1;
-                    end
-                    OP_STATUS: begin
-                        // enquiry supersedes any pending wake and disarms
-                        // Enable; an out link has no enquiry handler and
-                        // answers ReadyFALSE (FINDINGS.md)
-                        ch_pri[cmd_hc_i] <= cmd_pri_i;
-                        ch_evt[cmd_hc_i] <= EVT_NONE;
-                        ch_en[cmd_hc_i]  <= 1'b0;
-                        cmd_reply_o <= (cmd_hc_i[2] && ch_rdy[cmd_hc_i]) ?
-                                       REPLY_READY : REPLY_FALSE;
-                    end
-                    OP_RESET: begin
-                        ch_pri[cmd_hc_i] <= cmd_pri_i;
-                        ch_evt[cmd_hc_i] <= EVT_NONE;
-                        ch_req[cmd_hc_i] <= 1'b0;
-                        ch_en[cmd_hc_i]  <= 1'b0;
-                        if (cmd_hc_i[2]) begin
-                            ch_rdy[cmd_hc_i]  <= 1'b0;
-                            ch_byte[cmd_hc_i] <= 8'h0;
-                        end else begin
-                            ch_rdy[cmd_hc_i] <= 1'b1;
-                            ch_ov[cmd_hc_i]  <= 1'b0;
-                        end
-                        cmd_reply_o <= REPLY_ACKRESET;
-                    end
-                    OP_ACK_RUN, OP_ACK_READY: begin
-                        ch_evt[cmd_hc_i] <= EVT_NONE;
-                    end
-                    default: ;
-                endcase
-            end
-
-            // ---- per-byte ack retirement (not gated by our pump) -----
-            // The peer's in_ack is a one-cycle pulse from its own engine
-            // step, which need not align with ours, so sample it every
-            // clock: retire the committed wire byte and re-arm the sender.
-            for (k = 0; k < 4; k = k + 1)
-                if (ch_ov[k] && out_ack[k]) begin
-                    ch_ov[k]  <= 1'b0;
-                    ch_rdy[k] <= 1'b1;
-                end
-
-            // ---- transport pass --------------------------------------
-            if (step_i) begin
-                // out: finish when the last byte has been acked (ch_rdy
-                // re-armed with cnt==0) - golden's RunRequest point
-                for (k = 0; k < 4; k = k + 1) begin
-                    if (ch_req[k] && ch_rdy[k] && (ch_cnt[k] == 32'd0)) begin
-                        ch_req[k] <= 1'b0;
-                        ch_evt[k] <= EVT_RUN;
-                    end
-                end
-                if (send_valid) begin
-                    // capture the byte and advance the cursor together, so
-                    // a later ack can never re-present it (golden pump_one
-                    // does rx_byte + ptr++ atomically)
-                    ch_byte[send_n] <= e_rdata_i[8*ch_ptr[send_n][1:0] +: 8];
-                    ch_ptr[send_n]  <= ch_ptr[send_n] + 32'd1;
-                    ch_cnt[send_n]  <= ch_cnt[send_n] - 32'd1;
-                    ch_rdy[send_n]  <= 1'b0;      // wait for the per-byte ack
-                    ch_ov[send_n]   <= 1'b1;      // byte committed to the wire
-                end
-
-                // in: latch a wire byte into the (empty) buffer
-                for (k = 4; k < 8; k = k + 1)
-                    if (!ch_rdy[k] && in_valid[k-4]) begin
-                        ch_byte[k] <= in_d[k-4];
-                        ch_rdy[k]  <= 1'b1;
-                    end
-
-                // in: a pending transfer consumes bytes before an armed
-                // guard can notify (t414b.occ 356-382)
-                for (k = 4; k < 8; k = k + 1) begin
-                    if (ch_rdy[k]) begin
-                        if (ch_req[k]) begin
-                            if (cons_valid && (cons_n == k[2:0])) begin
-                                ch_ptr[k] <= ch_ptr[k] + 32'd1;
-                                ch_cnt[k] <= ch_cnt[k] - 32'd1;
-                                ch_rdy[k] <= 1'b0;
-                                if (ch_cnt[k] == 32'd1) begin
-                                    ch_req[k] <= 1'b0;
-                                    ch_evt[k] <= EVT_RUN;
-                                end
-                            end
-                        end else if (ch_en[k]) begin
-                            ch_en[k]  <= 1'b0;
-                            ch_evt[k] <= EVT_READY;
-                        end
-                    end
-                end
-
-                // engine RAM write for the selected consumer
+            eng_we_r <= 1'b0;
+            if (step_i && !boot_active) begin
                 if (cons_valid) begin
-                    e_we_o    <= 1'b1;
-                    e_waddr_o <= ch_ptr[cons_n];
-                    e_wbe_o   <= 4'h1 << ch_ptr[cons_n][1:0];
-                    e_wdata_o <= {24'h0, ch_byte[cons_n]} << (8*ch_ptr[cons_n][1:0]);
+                    eng_we_r    <= 1'b1;
+                    eng_waddr_r <= lp_cons_waddr[cons_sel];
+                    eng_wbe_r   <= lp_cons_wbe[cons_sel];
+                    eng_wdata_r <= lp_cons_wdata[cons_sel];
                 end
             end
         end
     end
+
+    assign e_raddr_o = boot_active ? b_raddr :
+                       (send_valid ? lp_send_ptr[send_sel] : 32'h0);
+    assign e_we_o    = boot_active ? b_we    : eng_we_r;
+    assign e_waddr_o = boot_active ? b_waddr : eng_waddr_r;
+    assign e_wbe_o   = boot_active ? b_wbe   : eng_wbe_r;
+    assign e_wdata_o = boot_active ? b_wdata : eng_wdata_r;
+
+    // ------------------------------------------------------------------
+    // lane mux: boot receiver over the ports while it owns the link fabric
+    assign link0_out_valid_o = boot_active ? b_out_v[0] : lp_out_valid[0];
+    assign link1_out_valid_o = boot_active ? b_out_v[1] : lp_out_valid[1];
+    assign link2_out_valid_o = boot_active ? b_out_v[2] : lp_out_valid[2];
+    assign link3_out_valid_o = boot_active ? b_out_v[3] : lp_out_valid[3];
+
+    assign link0_out_d_o = boot_active ? b_out_d[0] : lp_out_d[0];
+    assign link1_out_d_o = boot_active ? b_out_d[1] : lp_out_d[1];
+    assign link2_out_d_o = boot_active ? b_out_d[2] : lp_out_d[2];
+    assign link3_out_d_o = boot_active ? b_out_d[3] : lp_out_d[3];
+
+    assign link0_in_ack_o = boot_active ? b_in_ack[0] : lp_in_ack[0];
+    assign link1_in_ack_o = boot_active ? b_in_ack[1] : lp_in_ack[1];
+    assign link2_in_ack_o = boot_active ? b_in_ack[2] : lp_in_ack[2];
+    assign link3_in_ack_o = boot_active ? b_in_ack[3] : lp_in_ack[3];
 
 endmodule
 

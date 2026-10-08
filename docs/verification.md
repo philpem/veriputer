@@ -135,6 +135,86 @@ SIM_WAVES=1 make test
 gtkwave sim/build/smoke_direct/waves.fst
 ```
 
+## Boot-from-link tests
+
+Phase 4d adds boot-from-link, proven at block level over the parallel link
+interface (serial integration is a later run). The boot receiver lives in the
+link engine, not in CPU microcode: `rtl/t425/link_boot.v` is instantiated
+inside `rtl/t425/link_engine.v` and owns a link's RX lane, the peek-reply TX
+lane, and the engine RAM port until the load completes. `t425_top` holds the
+core in its fetch state while boot reception is in progress and releases it
+at MemStart (0x80000070) once the engine signals completion.
+
+The link engine is split into two levels. `rtl/t425/link_port.v` is one
+physical link: its TX/RX lanes plus the DMA state and handshakes for its two
+hard channels (out channel `hc = LINK_IDX`, in channel `hc = 4 + LINK_IDX`),
+with the channel numbers and ALT scan positions derived from its `LINK_IDX`
+parameter. `link_engine` instantiates four of them and keeps only the
+cross-link coordination: it routes the CPU token to the addressed link,
+arbitrates the single engine RAM port (one out send read and one in consume
+write per transport pass, lowest link index wins), and scans the eight
+channels' pending events in channel order. This is a behaviour-preserving
+extraction - the same tests pass before and after.
+
+The boot receiver is one central block per core, not one per link (t425.pdf
+section 3.5: the transputer "waits for the first bootstrap message to arrive
+on any one of its links"). The first control byte that arrives commits the
+core to that link; all further address and data bytes travel on it. No
+priority among links is published, so the RTL uses a deterministic
+first-arrival scheme (the earliest byte wins; a same-cycle tie goes to the
+lowest link index). While boot is committed to one link, a byte arriving on
+any other link is retained (latched) with no acknowledge and is later
+consumed by a normal `in` from that link, exactly as the datasheet requires.
+
+The protocol follows t425.pdf sections 3.5 and 3.6. The first byte on the
+chosen link is the control byte:
+
+- greater than 1 is the number of bytes to load. The following bytes are
+  written to MemStart, then the core starts at MemStart as a low priority
+  process with A=B=C=0 and its workspace immediately above the loaded code.
+- 0 is a poke: four little-endian address bytes and four little-endian data
+  bytes, written to memory.
+- 1 is a peek: four little-endian address bytes, and the addressed word is
+  sent back little-endian on the same link's output lane.
+
+Any number of pokes and peeks may precede the count-load, all on the
+committing link.
+
+`tb/tb_boot.cpp` is the iserver-like host peer: it drives the RX lane and the
+peek-reply TX lane, performs the control-byte protocol, then lets the core
+run and records the commit trace. It loads no image through the RAM port
+(only the reset-convention timer-queue heads), so a successful run proves the
+bytes really arrived over the link. With `--race-win`/`--race-lose` it drives
+two peers at once to exercise the cross-link arbitration.
+
+`tools/boot.py` is the host-peer and boot-receiver golden model, and
+`tools/golden_boot_trace.py` runs it and emits the CPU trace in the harness
+format. `tests/test_boot.py` drives both. It covers:
+
+- the golden model's count-load, poke, peek, workspace rounding, and
+  little-endian peek replies;
+- a count-load then execute: the RTL trace is diffed against the golden boot
+  model and the loaded program's writes are visible;
+- a poke read back with a peek on the same link;
+- peeks on another link (2) and of an untouched location (returns zero);
+- a two-link race: peers on links 3 and 0 present a control byte, the link-3
+  byte arrives first and boots the core, and the losing link-0 byte is
+  retained unacknowledged and later consumed by a normal `in` (the loaded
+  `tests/boot/boot_race.asm` reads it back so the trace shows the value).
+
+Run a boot trace-equivalence check directly with:
+
+```
+python3 scripts/run_sim.py --top boot --golden \
+    --prog  "$PWD/sim/build/boot_exec.bin" \
+    --entry 0x80000070 --steps 12 --workdir sim/build/boot_exec
+```
+
+Boot DMA writes are engine-side, so they never appear on the CPU write
+channel. The host peer seeds the harness's software RAM mirror with the bytes
+it sent, so the write-channel old values match the engine's real writes.
+
+
 The stub and the core have separate Verilator object directories
 (`obj_dir_tb_stub`, `obj_dir_t425_top`); builds are incremental.
 
