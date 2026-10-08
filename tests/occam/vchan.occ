@@ -1,0 +1,18 @@
+-- vchan.occ - minimal occam program exercising a PROC-parameter channel.
+-- `sink` takes a CHAN OF INT parameter and performs `in ? x` on it. The D7205
+-- codegen cannot know statically whether that channel is a soft channel or a
+-- hard link channel, so a plain `in` on it is compiled as a call to the
+-- external virtual-channel linkage routine VIRTUAL.IN% (virtual.lib). This
+-- tiny program exists to inspect that linkage, not to run usefully.
+PROC vchan ()
+  PROC sink (CHAN OF INT in)
+    INT x :
+    SEQ
+      in ? x
+  :
+  CHAN OF INT c :
+  PAR
+    sink (c)
+    SEQ
+      c ! 42
+:

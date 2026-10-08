@@ -138,12 +138,12 @@ gtkwave sim/build/smoke_direct/waves.fst
 ## Boot-from-link tests
 
 Phase 4d adds boot-from-link, proven at block level over the parallel link
-interface (serial integration is a later run). The boot receiver lives in the
-link engine, not in CPU microcode: `rtl/t425/link_boot.v` is instantiated
-inside `rtl/t425/link_engine.v` and owns a link's RX lane, the peek-reply TX
-lane, and the engine RAM port until the load completes. `t425_top` holds the
-core in its fetch state while boot reception is in progress and releases it
-at MemStart (0x80000070) once the engine signals completion.
+interface and, since 4d-2, end to end over the bit-serial wire. The boot
+receiver lives in the link engine, not in CPU microcode: `rtl/t425/link_boot.v`
+is instantiated inside `rtl/t425/link_engine.v` and owns a link's RX lane, the
+peek-reply TX lane, and the engine RAM port until the load completes.
+`t425_top` holds the core in its fetch state while boot reception is in progress
+and releases it at MemStart (0x80000070) once the engine signals completion.
 
 The link engine is split into two levels. `rtl/t425/link_port.v` is one
 physical link: its TX/RX lanes plus the DMA state and handshakes for its two
@@ -211,8 +211,44 @@ python3 scripts/run_sim.py --top boot --golden \
 ```
 
 Boot DMA writes are engine-side, so they never appear on the CPU write
-channel. The host peer seeds the harness's software RAM mirror with the bytes
+channel. The host peer seeds the harness's RAM mirror with the bytes
 it sent, so the write-channel old values match the engine's real writes.
+
+### Top-level serial boot (Phase 4d-2)
+
+`tb/tb_boot_serial.v` closes the loop between the parallel boot path and the
+Phase 4c serializer: it instantiates the real `t425_top` with `link_serial` on
+physical Link0, and a second `link_serial` acting as the host peer's wire front
+end, the two cross-wired at the serial pins. The C++ peer
+(`tb/tb_boot_serial.cpp`) drives the host serializer's parallel side with the
+same t425.pdf 3.5/3.6 control-byte protocol as `tb_boot`, so every bootstrap
+byte really crosses the wire as Inmos start/data/stop frames before the engine
+loads it. The run is selected with `--top boot_serial`; with `--golden` the CPU
+commit trace is diffed against `tools/golden_boot_trace.py` — identical records
+prove the serial transport lost or duplicated nothing.
+
+`tests/test_boot_serial.py` covers:
+
+- a count-load then execute over the wire, trace-diffed against the golden
+  boot model (a parallel boot of the same image produces the same records);
+- a poke/peek round trip, which sends a reply in the core-to-host direction
+  with varied bit patterns (this catches the reply-lane duplicate described in
+  FINDINGS F11 — a constantly-set or constantly-clear payload would not).
+
+Run one directly with:
+
+```
+python3 scripts/run_sim.py --top boot_serial --golden \
+    --prog "$PWD/sim/build/boot_serial_exec.bin" \
+    --entry 0x80000070 --steps 12 --workdir "$PWD/sim/build/boot_serial_exec"
+```
+
+The harness also has a `--raw-prog` mode that streams a whole file (for
+example a real `.btl`) onto the link with per-byte flow control, for
+investigating real bootstrap images. Running a real occam `.btl` to completion
+is not yet supported by the core — see FINDINGS F12-F15 for the boot register
+convention, the T425 floating-point store ops the primary bootstrap uses, and
+the VIRTUAL.IN% linkage that the `.btl` already resolves at link time.
 
 
 The stub and the core have separate Verilator object directories

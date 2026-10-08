@@ -118,6 +118,7 @@ module link_boot #(
     reg  [31:0] word_r;    // collected poke data word
     reg  [31:0] peek_r;    // latched peek result
     reg  [7:0] send_idx;   // 0..3 peek reply byte
+    reg  [7:0] snd_i;      // reply byte index including the in-cycle ack advance
     reg        peek_pending_r;  // current transaction is a peek (control == 1)
 
     // retained inbound bytes on links that did not win the bootstrap
@@ -205,14 +206,30 @@ module link_boot #(
                 // address already latched in mem_addr; read combinationally
             end
             BsSend: begin
+                // A serializer samples the next byte on the same edge it
+                // consumes the previous byte's ack, so the reply data must
+                // advance combinationally within the ack cycle (a registered
+                // send_idx would re-present the stale byte and duplicate it
+                // on the wire). This mirrors the hard-channel lane's next-byte
+                // presentation without a valid gap.
                 out_valid[cur_link] = 1'b1;
-                out_d[cur_link]     = peek_r[8 * send_idx +: 8];
+                out_d[cur_link]     = peek_r[8 * snd_i +: 8];
             end
             default: ;
         endcase
     end
 
     assign raddr_o = (state == BsPeek) ? mem_addr : 32'h0;
+
+    // Peek reply byte index, advanced within the acknowledge cycle (see the
+    // BsSend comment). Kept out of the main handshake block so the serializer's
+    // in-cycle sample of out_d sees the next byte.
+    always @* begin
+        if (out_ack[cur_link] && (send_idx != 8'd3))
+            snd_i = send_idx + 8'd1;
+        else
+            snd_i = send_idx;
+    end
 
     assign in_ack0_o = in_ack[0]; assign in_ack1_o = in_ack[1];
     assign in_ack2_o = in_ack[2]; assign in_ack3_o = in_ack[3];

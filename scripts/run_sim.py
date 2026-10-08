@@ -38,6 +38,11 @@ def build(top, genvars=None, tag=''):
     elif top == 'soc2':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
+    elif top == 'boot_serial':
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl.append(os.path.join(ROOT, 'tb', 'tb_boot_serial.v'))
+        main = os.path.join(ROOT, 'tb', 'tb_boot_serial.cpp')
+        modname = 'tb_boot_serial'
     elif top == 'link_serial_dut':
         rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
                os.path.join(ROOT, 'tb', 'link_serial_dut.v')]
@@ -145,6 +150,7 @@ def main():
     ap.add_argument('--mem-expect')
     # t425 mode
     ap.add_argument('--prog')
+    ap.add_argument('--raw-prog')
     ap.add_argument('--steps', type=int, default=80)
     ap.add_argument('--entry', default='0x80000000')
     ap.add_argument('--wptr', default='0x80001000')
@@ -199,6 +205,52 @@ def main():
                 print('  ' + p)
             sys.exit(1)
         print(f'PASS: core0 {len(r0)} records, core1 {len(r1)} records')
+        return
+
+    if args.top == 'boot_serial':
+        # Top-level serial boot: the host peer speaks the real Inmos bit-serial
+        # protocol through a link_serial cross-wired to physical Link0 of the
+        # real t425_top. Same control-byte protocol and same golden oracle as
+        # the parallel `boot` mode; only the transport differs.
+        psize = os.path.getsize(args.prog) if args.prog else 0
+        rsize = os.path.getsize(args.raw_prog) if args.raw_prog else 0
+        maxcyc = max(200000, psize * 200 + rsize * 400 + args.steps * 40 + 40000)
+        extra = ['--entry', args.entry, '--max-cycles', str(maxcyc)]
+        if args.prog:
+            extra += ['--boot-prog', args.prog, '--steps', str(args.steps)]
+        if args.raw_prog:
+            extra += ['--raw-prog', args.raw_prog, '--steps', str(args.steps)]
+        for p in args.poke:
+            extra += ['--poke', p]
+        for p in args.peek:
+            extra += ['--peek', p]
+        if args.peek_out:
+            extra += ['--peek-out', args.peek_out]
+        expect_path = None
+        if args.golden:
+            if not args.prog:
+                raise SystemExit('boot_serial --golden needs --prog')
+            expect_path = os.path.join(wd, 'golden.jsonl')
+            gtrace = [sys.executable,
+                      os.path.join(ROOT, 'tools', 'golden_boot_trace.py'),
+                      '--bin', args.prog, '--steps', str(args.steps),
+                      '--entry', args.entry, '--link', args.link,
+                      '--out', expect_path]
+            subprocess.run(gtrace, check=True, cwd=ROOT)
+        exe = build(args.top)
+        records, mem = run(args.top, exe, wd, extra)
+        if not args.golden:
+            print(f'PASS: serial boot host sequence ({len(records)} trace records)')
+            return
+        with open(expect_path) as f:
+            expected = [json.loads(line) for line in f if line.strip()]
+        problems = diff_traces(project(records), project(expected))
+        if problems:
+            print('TRACE DIFF FAIL:')
+            for p in problems[:20]:
+                print('  ' + p)
+            sys.exit(1)
+        print(f'PASS: serial boot trace {len(records)} records')
         return
 
     if args.top == 'boot':
