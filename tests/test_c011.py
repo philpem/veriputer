@@ -151,6 +151,32 @@ class TestC011Mode1(unittest.TestCase):
         self.assertIn(1, [r[7] for r in rtl], 'IAck never went high')
         self.assertEqual(rtl[-1][7], 0, 'IAck did not drop after IValid low')
 
+    def test_output_back_to_back_while_qack_high(self):
+        # H1: a second DATA byte arriving while QAck is still high (the
+        # peripheral has not released it after the first byte) must not be
+        # lost. The output buffer is overwritten (c011.pdf section 5.2,
+        # table 5.2 note 4; figure 5.2 shows back-to-back packets), so the
+        # byte must be presented and acknowledged.
+        rows = m1(2)
+        rows += m1(6, (0, 0, 0, 0, 1, 0x11))   # first byte delivered
+        rows += m1(1, (0, 0, 1, 0, 1, 0x11))   # QAck: first byte read
+        # QAck stays high for >20 link bit times; the lane drops then a
+        # second byte arrives while QAck is still high.
+        rows += m1(24, (0, 0, 1, 0, 0, 0x00))  # QAck high, link idle
+        rows += m1(2, (0, 0, 1, 0, 1, 0x22))   # second byte, QAck high
+        rows += m1(2, (0, 0, 1, 0, 1, 0x22))   # QAck still high
+        rows += m1(2, (0, 0, 0, 0, 0, 0x00))   # QAck released
+        rows += m1(2)
+        rtl = run_replay(self.m1exe, rows, self.wd, 'm1_back2back')
+        diff_mode1(rtl, 'm1 output back-to-back')
+        # the second byte was presented on Q0-7 with QValid high...
+        self.assertIn(0x22, [r[8] for r in rtl if r[9]],
+                      'second byte 0x22 was dropped (never presented)')
+        # ...and acknowledged exactly once per delivered byte.
+        acks = [r[12] for r in rtl].count(1)
+        self.assertEqual(acks, 2,
+                         'expected one link acknowledge per delivered byte')
+
     def test_output_handshake(self):
         rows = m1(2)
         rows += m1(6, (0, 0, 0, 0, 1, 0x3C))   # link delivers a byte

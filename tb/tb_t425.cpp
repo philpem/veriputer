@@ -138,6 +138,27 @@ int main(int argc, char **argv) {
 #ifdef TRACE_FST
         if (tfst) tfst->dump(records + 1);
 #endif
+        // Engine RAM-port writes (boot load, hard-channel in DMA) never reach
+        // the CPU write channel, but the mirror must track them so a later
+        // CPU store over a DMA-received address reports the right old value.
+        if (m->e_we_o) {
+            uint32_t be = m->e_wbe_o;
+            if (be == 0xF) {
+                mirror[m->e_waddr_o] = m->e_wdata_o;
+            } else {
+                uint32_t base = m->e_waddr_o & ~3u, oldw = 0;
+                auto it = mirror.find(base);
+                if (it != mirror.end()) oldw = it->second;
+                for (int lane = 0; lane < 4; lane++) {
+                    if (be & (1u << lane)) {
+                        uint32_t sh = 8u * (uint32_t)lane;
+                        oldw = (oldw & ~(0xFFu << sh)) |
+                               (((m->e_wdata_o >> sh) & 0xFFu) << sh);
+                    }
+                }
+                mirror[base] = oldw;
+            }
+        }
         if (m->wr_valid_o) {
             uint32_t be = m->wr_be_o;
             if (be == 0xF) {

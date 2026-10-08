@@ -44,6 +44,12 @@ module soc2 (
     output wire [31:0] wr0_data_o,
     output wire [3:0]  wr0_be_o,
 
+    // core0 engine RAM write observation (testbench mirror; M5)
+    output wire        e0_we_o,
+    output wire [31:0] e0_waddr_o,
+    output wire [3:0]  e0_wbe_o,
+    output wire [31:0] e0_wdata_o,
+
     output wire        error0_o,
     output wire        halted0_o,
 
@@ -67,11 +73,20 @@ module soc2 (
     output wire [31:0] wr1_data_o,
     output wire [3:0]  wr1_be_o,
 
+    // core1 engine RAM write observation (testbench mirror; M5)
+    output wire        e1_we_o,
+    output wire [31:0] e1_waddr_o,
+    output wire [3:0]  e1_wbe_o,
+    output wire [31:0] e1_wdata_o,
+
     output wire        error1_o,
     output wire        halted1_o
 );
 
     // active cross-wire: core0.Link1 <-> core1.Link2
+    // The cores' unused link lanes and boot_done outputs are left open on
+    // purpose (documented topology), so silence PINCONNECTEMPTY here.
+    /* verilator lint_off PINCONNECTEMPTY */
     wire [7:0] c0_l1_out_d,  c0_l1_in_d;
     wire [7:0] c1_l2_out_d,  c1_l2_in_d;
     wire       c0_l1_out_valid, c0_l1_out_ack, c0_l1_in_valid, c0_l1_in_ack;
@@ -101,8 +116,13 @@ module soc2 (
         .wr_addr_o        (wr0_addr_o),
         .wr_data_o        (wr0_data_o),
         .wr_be_o          (wr0_be_o),
+        .e_we_o           (e0_we_o),
+        .e_waddr_o        (e0_waddr_o),
+        .e_wbe_o          (e0_wbe_o),
+        .e_wdata_o        (e0_wdata_o),
         .error_o          (error0_o),
         .halted_o         (halted0_o),
+        .boot_done_o      (),
 
         .link0_out_d_o    (),            // unused
         .link0_out_valid_o(),
@@ -156,8 +176,13 @@ module soc2 (
         .wr_addr_o        (wr1_addr_o),
         .wr_data_o        (wr1_data_o),
         .wr_be_o          (wr1_be_o),
+        .e_we_o           (e1_we_o),
+        .e_waddr_o        (e1_waddr_o),
+        .e_wbe_o          (e1_wbe_o),
+        .e_wdata_o        (e1_wdata_o),
         .error_o          (error1_o),
         .halted_o         (halted1_o),
+        .boot_done_o      (),
 
         .link0_out_d_o    (),
         .link0_out_valid_o(),
@@ -198,6 +223,8 @@ module soc2 (
     assign c0_l1_in_d     = c1_l2_out_d;
     assign c0_l1_in_valid = c1_l2_out_valid;
     assign c1_l2_out_ack  = c0_l1_in_ack;
+
+    /* verilator lint_on PINCONNECTEMPTY */
 
 endmodule
 

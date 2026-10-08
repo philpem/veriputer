@@ -28,10 +28,14 @@ module t425_ram (
     // to the CPU write-trace channel. Combinational read, sync byte write,
     // independent of the CPU port (colliding same-address writes are not
     // used by the design).
+    // unused because the RAM is word-indexed (byte address bits [1:0] and
+    // the upper address bits select nothing); intentional, not a bug.
+    /* verilator lint_off UNUSEDSIGNAL */
     input  wire [31:0] e_raddr_i,
     output wire [31:0] e_rdata_o,
     input  wire        e_we_i,
     input  wire [31:0] e_waddr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [3:0]  e_wbe_i,
     input  wire [31:0] e_wdata_i
 );

@@ -40,6 +40,7 @@ module link_boot #(
     input  wire        boot_en_i,    // link-boot mode selected
     output reg         boot_done_o,  // count-load completed (sticky)
     output reg  [31:0] boot_wptr_o,  // workspace base for the boot process
+    output wire [31:0] boot_iptr_o,  // load/entry base (single source, F17)
     output wire [1:0]  boot_link_o,  // bootstrapping link (latched at byte 0)
 
     // RX lanes (one group per link): data + valid in, ack out
@@ -134,6 +135,10 @@ module link_boot #(
     // The core uses it to set C to the boot link's input-channel word
     // (FINDINGS F12: C = 0x80000010 + 4*link, the pahihu t4 convention).
     assign boot_link_o = cur_link;
+
+    // Export the load base so the core's fetch base is driven from the same
+    // parameter, not an independent top-level input (M4 / FINDINGS F17).
+    assign boot_iptr_o = MEM_START;
 
     // one latch term per link: a non-winning inbound byte is captured with no
     // ack while boot is committed; the simultaneous-loser case is caught in

@@ -150,7 +150,16 @@ module c011_mode1 (
                 QO_DONE: begin
                     // QAck may be changed once QValid is low; wait for the
                     // peripheral to release it before accepting new data.
-                    if (!qack_i) begin
+                    // A new DATA byte can nonetheless arrive while QAck is
+                    // still high (the output buffer is overwritten; c011.pdf
+                    // section 5.2, table 5.2 note 4, and figure 5.2 shows
+                    // back-to-back packets). Latch it and re-present, so a
+                    // delivered byte is never dropped unacknowledged.
+                    if (lnk_rx_rise) begin
+                        q_data   <= lnk_rx_d_i;
+                        qvalid_o <= 1'b1;
+                        qo_state <= QO_WAIT;
+                    end else if (!qack_i) begin
                         qo_state <= QO_IDLE;
                     end
                 end

@@ -21,6 +21,7 @@
 // register initialisation BRAM-friendly on the target FPGAs.
 module t425_div (
     input  wire        clk_i,
+    input  wire        rst_i,        // synchronous, active-high
     input  wire        start_i,
     input  wire [63:0] dividend_i,
     input  wire [31:0] divisor_i,
@@ -47,7 +48,18 @@ module t425_div (
 
     always @(posedge clk_i) begin
         done_o <= 1'b0;
-        if (start_i) begin
+        if (rst_i) begin
+            // Reset the control/accumulator state (docs/maintenance.md reset
+            // discipline); the unit is idle and quot/rem read zero.
+            running <= 1'b0;
+            dd_r    <= 64'h0;
+            dv_r    <= 32'h0;
+            rem_r   <= 33'h0;
+            quo_r   <= 64'h0;
+            cnt     <= 7'd0;
+            quot_o  <= 64'h0;
+            rem_o   <= 32'h0;
+        end else if (start_i) begin
             dd_r    <= dividend_i;
             dv_r    <= divisor_i;
             rem_r   <= 33'h0;

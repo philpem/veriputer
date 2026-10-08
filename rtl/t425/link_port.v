@@ -118,7 +118,9 @@ module link_port #(
     assign hc_in_o  = {1'b1, LINK_IDX};        // 4..7
 
     // out (TX) channel state
-    reg [31:0] o_pri;
+    /* verilator lint_off UNUSEDSIGNAL */
+    reg [31:0] o_pri;   // only bit 0 (priority) is consulted; kept full width
+    /* verilator lint_on UNUSEDSIGNAL */
     reg [31:0] o_ptr;   // PointerReg: transfer cursor (byte addr)
     reg [31:0] o_cnt;   // CountReg: bytes remaining
     reg [2:0]  o_evt;   // pending event (0 = none)
@@ -128,7 +130,9 @@ module link_port #(
     reg        o_ov;    // a committed byte is on the wire (awaiting ack)
 
     // in (RX) channel state
-    reg [31:0] i_pri;
+    /* verilator lint_off UNUSEDSIGNAL */
+    reg [31:0] i_pri;   // only bit 0 (priority) is consulted; kept full width
+    /* verilator lint_on UNUSEDSIGNAL */
     reg [31:0] i_ptr;
     reg [31:0] i_cnt;
     reg [2:0]  i_evt;

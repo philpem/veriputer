@@ -111,7 +111,9 @@ module t425_core #(
     output wire [31:0] eng_cmd_pri_o,
     output wire [31:0] eng_cmd_ptr_o,
     output wire [31:0] eng_cmd_cnt_o,
+    /* verilator lint_off UNUSEDSIGNAL */
     input  wire        eng_cmd_done_i,
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [2:0]  eng_cmd_reply_i,
     output reg         eng_step_o,
     input  wire        eng_pump_active_i,
@@ -127,72 +129,72 @@ module t425_core #(
     // ------------------------------------------------------------------
     // states
     // FSM states (LowRISC enum-value naming; the register is a plain reg)
-    localparam [6:0] StFetch   = 6'd0,   // capture instruction word
-                     StDecode  = 6'd1,   // consume one byte: prefix or exec
-                     StWrite   = 6'd2,   // stl/stnl/sb write cycle
-                     StCallw   = 6'd3,   // call: 4 write cycles
-                     StRead    = 6'd4,   // ldl/ldnl/lb/ret/endp/lend read
-                     StError   = 6'd5,   // fatal halt
-                     StDiv     = 6'd6,   // div/rem/ldiv: wait for the divider
-                     StMove    = 6'd7,   // move: one byte per cycle
+    localparam [6:0] StFetch   = 7'd0,   // capture instruction word
+                     StDecode  = 7'd1,   // consume one byte: prefix or exec
+                     StWrite   = 7'd2,   // stl/stnl/sb write cycle
+                     StCallw   = 7'd3,   // call: 4 write cycles
+                     StRead    = 7'd4,   // ldl/ldnl/lb/ret/endp/lend read
+                     StError   = 7'd5,   // fatal halt
+                     StDiv     = 7'd6,   // div/rem/ldiv: wait for the divider
+                     StMove    = 7'd7,   // move: one byte per cycle
                      // scheduler (Phase 3b): StartNextProcess family
-                     StSnp     = 6'd8,   // SNP decision (clears GotoSNP)
-                     StSnpD    = 6'd9,   // SNP dequeue: install descriptor
-                     StSnpDeq  = 6'd10,  // SNP dequeue: read next front
-                     StSnpRst  = 6'd11,  // SNP restore: read saved Wdesc
-                     StSnpRstN = 6'd12,  // SNP restore: slots 1..5
-                     StActR    = 6'd13,  // activate: read new process Iptr
-                     StSaveW   = 6'd14,  // SaveRegisters: 6 write cycles
-                     StStartp2 = 6'd15,  // startp cycle 2: Run dispatch
-                     StHalt    = 6'd16,  // idle: scheduler has no work
-                     StMul     = 6'd17,  // mul/prod/lmul: wait for multiplier
+                     StSnp     = 7'd8,   // SNP decision (clears GotoSNP)
+                     StSnpD    = 7'd9,   // SNP dequeue: install descriptor
+                     StSnpDeq  = 7'd10,  // SNP dequeue: read next front
+                     StSnpRst  = 7'd11,  // SNP restore: read saved Wdesc
+                     StSnpRstN = 7'd12,  // SNP restore: slots 1..5
+                     StActR    = 7'd13,  // activate: read new process Iptr
+                     StSaveW   = 7'd14,  // SaveRegisters: 6 write cycles
+                     StStartp2 = 7'd15,  // startp cycle 2: Run dispatch
+                     StHalt    = 7'd16,  // idle: scheduler has no work
+                     StMul     = 7'd17,  // mul/prod/lmul: wait for multiplier
                      // timers (Phase 3c): idle loop + HandleTimerRequest
-                     StIdle    = 6'd18,  // idle tick + fire loop
-                     StFireA   = 6'd19,  // fire: read TPtr[queue]
-                     StFireB   = 6'd20,  // fire: read front, arm TLink read
-                     StFireC   = 6'd21,  // fire: write TLink := TimeSet
-                     StFireD   = 6'd22,  // fire: write TPtr := second
-                     StFireE   = 6'd23,  // fire: read second.Time -> TNext
-                     StFireG   = 6'd24,  // fire: read front.Pointer.s
-                     StFireH   = 6'd25,  // fire: write Ready + Run dispatch
-                     StFireQ   = 6'd26,  // fire: enqueue (running machine)
+                     StIdle    = 7'd18,  // idle tick + fire loop
+                     StFireA   = 7'd19,  // fire: read TPtr[queue]
+                     StFireB   = 7'd20,  // fire: read front, arm TLink read
+                     StFireC   = 7'd21,  // fire: write TLink := TimeSet
+                     StFireD   = 7'd22,  // fire: write TPtr := second
+                     StFireE   = 7'd23,  // fire: read second.Time -> TNext
+                     StFireG   = 7'd24,  // fire: read front.Pointer.s
+                     StFireH   = 7'd25,  // fire: write Ready + Run dispatch
+                     StFireQ   = 7'd26,  // fire: enqueue (running machine)
                      // insert (tin / taltwt): atomic timer-queue insert
-                     StInsA    = 6'd27,  // write State.s := Waiting
-                     StInsB    = 6'd28,  // write Time.s := time
-                     StInsT    = 6'd29,  // walk: test node at rd_addr
-                     StInsC    = 6'd30,  // walk: test node Time
-                     StInsD    = 6'd31,  // final: previous := Wptr
-                     StInsE    = 6'd32,  // final: Wptr.TLink := subsequent
-                     StInsF    = 6'd33,  // final: Wptr.Iptr.s := Iptr
-                     StInsG    = 6'd34,  // final: read new head
-                     StInsH    = 6'd35,  // final: TNext/TEnabled + commit
+                     StInsA    = 7'd27,  // write State.s := Waiting
+                     StInsB    = 7'd28,  // write Time.s := time
+                     StInsT    = 7'd29,  // walk: test node at rd_addr
+                     StInsC    = 7'd30,  // walk: test node Time
+                     StInsD    = 7'd31,  // final: previous := Wptr
+                     StInsE    = 7'd32,  // final: Wptr.TLink := subsequent
+                     StInsF    = 7'd33,  // final: Wptr.Iptr.s := Iptr
+                     StInsG    = 7'd34,  // final: read new head
+                     StInsH    = 7'd35,  // final: TNext/TEnabled + commit
                      // altwt: write NoneSelected, read State.s, maybe Wait
-                     StAltwt2  = 6'd36,
-                     StAltwt3  = 6'd37,
-                     StAltwt4  = 6'd38,
+                     StAltwt2  = 7'd36,
+                     StAltwt3  = 7'd37,
+                     StAltwt4  = 7'd38,
                      // talt: two writes (TLink, State.s)
-                     StTalt2   = 6'd39,
-                     StTalt3   = 6'd40,
+                     StTalt2   = 7'd39,
+                     StTalt3   = 7'd40,
                      // taltwt: fire / wait / insert dispatch
-                     StTaltwt2  = 6'd41,  // read State.s
-                     StTaltwtR  = 6'd42,  // ready: write Time.s := clock
-                     StTaltwt3  = 6'd43,  // read TLink
-                     StTaltwtW1 = 6'd44,  // not set: Wait write 1
-                     StTaltwtW2 = 6'd45,  // not set: Wait write 2
-                     StTaltwt4  = 6'd46,  // set: read Time.s (deadline)
-                     StTaltwt5  = 6'd47,  // set+late: write State.s := Ready
-                     StTaltwt6  = 6'd48,  // set+late: write Time.s := clock
+                     StTaltwt2  = 7'd41,  // read State.s
+                     StTaltwtR  = 7'd42,  // ready: write Time.s := clock
+                     StTaltwt3  = 7'd43,  // read TLink
+                     StTaltwtW1 = 7'd44,  // not set: Wait write 1
+                     StTaltwtW2 = 7'd45,  // not set: Wait write 2
+                     StTaltwt4  = 7'd46,  // set: read Time.s (deadline)
+                     StTaltwt5  = 7'd47,  // set+late: write State.s := Ready
+                     StTaltwt6  = 7'd48,  // set+late: write Time.s := clock
                      // remaining timer/ALT ops
-                     StAltend2 = 6'd49,  // altend: read the jump offset
-                     StDiss2   = 6'd50,  // diss: read the selection word
-                     StDist2   = 6'd51,  // dist: read TLink
-                     StDist3   = 6'd52,  // dist: read Time.s
-                     StDist4   = 6'd53,  // dist: read the selection word
-                     StEnbt2   = 6'd54,  // enbt: read TLink
-                     StEnbt3   = 6'd55,  // enbt: write TLink := TimeSet
-                     StEnbt4   = 6'd56,  // enbt: write Time.s := B
-                     StEnbt5   = 6'd57,  // enbt: read Time.s
-                     StEnbt6   = 6'd58,  // enbt: write Time.s := B
+                     StAltend2 = 7'd49,  // altend: read the jump offset
+                     StDiss2   = 7'd50,  // diss: read the selection word
+                     StDist2   = 7'd51,  // dist: read TLink
+                     StDist3   = 7'd52,  // dist: read Time.s
+                     StDist4   = 7'd53,  // dist: read the selection word
+                     StEnbt2   = 7'd54,  // enbt: read TLink
+                     StEnbt3   = 7'd55,  // enbt: write TLink := TimeSet
+                     StEnbt4   = 7'd56,  // enbt: write Time.s := B
+                     StEnbt5   = 7'd57,  // enbt: read Time.s
+                     StEnbt6   = 7'd58,  // enbt: write Time.s := B
                      // channels (Phase 4a): t414b.occ Input/Output
                      StChanW   = 7'd59,  // channel word in hand: park or go
                      StIo2     = 7'd60,  // second arrival: peer Pointer.s read
@@ -266,10 +268,12 @@ module t425_core #(
                       ENG_OP_RESET     = 3'd4,
                       ENG_OP_ACK_RUN   = 3'd5,
                       ENG_OP_ACK_READY = 3'd6;
+    /* verilator lint_off UNUSEDPARAM */
     localparam [2:0]  ENG_EVT_RUN   = 3'd1,
                       ENG_EVT_READY = 3'd2,
                       ENG_EVT_FALSE = 3'd3,
                       ENG_EVT_ACKRST= 3'd4;
+    /* verilator lint_on UNUSEDPARAM */
     reg [31:0] clk0_r, clk1_r;      // hi clock: 1 tick/quantum; lo: 1/64
     reg [5:0]  phase_r;             // lo-tick phase divider (rolls every 64)
     reg [31:0] tnext0_r, tnext1_r;  // earliest pending deadline (+1)
@@ -769,6 +773,15 @@ module t425_core #(
         chan_num = (c - 32'h80000000) >> 2;
     endfunction
 
+    // The 3-bit hard-channel number itself. Only valid once chan_num(c) < 8;
+    // returning c[4:2] keeps the width exact (a part-select on the wide
+    // chan_num() result is rejected by yosys).
+    /* verilator lint_off UNUSEDSIGNAL */
+    function [2:0] chan_idx(input [31:0] c);
+        chan_idx = c[4:2];
+    endfunction
+    /* verilator lint_on UNUSEDSIGNAL */
+
     // wrap-safe timer compare: true when t1 is LATER than t2 (occam AFTER).
     // Equivalent to signed(t1 - t2) > 0: non-zero and below 2^31 (unsigned).
     function later_than(input [31:0] t1, input [31:0] t2);
@@ -826,6 +839,7 @@ module t425_core #(
 
     t425_div divider (
         .clk_i      (clk_i),
+        .rst_i      (rst_i),
         .start_i    (div_start_r),
         .dividend_i (div_dd_r),
         .divisor_i  (div_dv_r),
@@ -836,6 +850,7 @@ module t425_core #(
 
     t425_mul multiplier (
         .clk_i     (clk_i),
+        .rst_i     (rst_i),
         .start_i   (mul_start_r),
         .a_i       (mul_a_r),
         .b_i       (mul_b_r),
@@ -884,6 +899,45 @@ module t425_core #(
             call_idx    <= 2'd0;
             div_start_r <= 1'b0;
             mul_start_r <= 1'b0;
+            // fetch/decode/move/channel working state and the div/mul input
+            // latches: reset them too so the "reset every register"
+            // invariant holds (docs/maintenance.md). None of this is
+            // architecturally live until the first fetch/op.
+            ireg         <= 32'h0;
+            ibase        <= 32'h0;
+            ibyte        <= 2'd0;
+            insn_pc      <= 32'h0;
+            exe_fn       <= 4'h0;
+            exe_op       <= 32'h0;
+            exe_next     <= 32'h0;
+            rd_addr      <= 32'h0;
+            mv_src       <= 32'h0;
+            mv_dst       <= 32'h0;
+            mv_len       <= 32'h0;
+            ch_desc      <= 32'h0;
+            ch_isout     <= 1'b0;
+            ch_run_after <= 1'b0;
+            ch_cnt       <= 2'd0;
+            div_sign_b   <= 1'b0;
+            div_sign_q   <= 1'b0;
+            div_dd_r     <= 64'h0;
+            div_dv_r     <= 32'h0;
+            div_err_r    <= 1'b0;
+            mul_a_r      <= 32'h0;
+            mul_b_r      <= 32'h0;
+            mul_add_r    <= 32'h0;
+            // committed-trace and CPU write-channel output registers
+            trace_pc_o   <= 32'h0;
+            trace_fn_o   <= 4'h0;
+            trace_op_o   <= 32'h0;
+            trace_a_o    <= 32'h0;
+            trace_b_o    <= 32'h0;
+            trace_c_o    <= 32'h0;
+            trace_wptr_o <= 32'h0;
+            wr_addr_o    <= 32'h0;
+            wr_data_o    <= 32'h0;
+            ram_waddr_o  <= 32'h0;
+            ram_wdata_o  <= 32'h0;
             // link engine interface
             eng_step_o      <= 1'b0;
             hard_hc         <= 3'd0;
@@ -1656,7 +1710,7 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         if (chan_num(breg) < 32'd8) begin
-                                            hard_hc       <= chan_num(breg);
+                                            hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
                                             ch_isout      <= (op_now == SEC_OUT);
                                             state         <= StHardA;
@@ -1684,7 +1738,7 @@ module t425_core #(
                                             areg        <= (op_now == SEC_OUTWORD) ?
                                                            32'd4 : 32'd1;
                                             creg        <= wptr;
-                                            hard_hc       <= chan_num(breg);
+                                            hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
                                             ch_isout      <= 1'b1;
                                             state         <= StHardA;
@@ -1708,7 +1762,7 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         if (chan_num(areg) < 32'd8) begin
-                                            hard_hc        <= chan_num(areg);
+                                            hard_hc        <= chan_idx(areg);
                                             hard_chan_addr <= areg;
                                             rd_addr        <= areg;  // old word
                                             state          <= StRstH0;
@@ -1725,7 +1779,7 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         if (chan_num(breg) < 32'd8) begin
-                                            hard_hc        <= chan_num(breg);
+                                            hard_hc        <= chan_idx(breg);
                                             hard_chan_addr <= breg;
                                             state          <= StEnbcH0;
                                         end else if (!ram_ok(breg)) begin
@@ -1741,7 +1795,7 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         if (chan_num(creg) < 32'd8) begin
-                                            hard_hc        <= chan_num(creg);
+                                            hard_hc        <= chan_idx(creg);
                                             hard_chan_addr <= creg;
                                             state          <= StDiscH0;
                                         end else if (!ram_ok(creg) || !ram_ok(wptr)) begin

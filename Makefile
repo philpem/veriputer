@@ -19,6 +19,12 @@ lint:
 	        && echo "verilator lint OK (c011_serial)"; \
 	    verilator --lint-only -Wno-fatal --top-module c012 rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v \
 	        && echo "verilator lint OK (c012)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top \
+	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
+	        && echo "verilator lint OK (t425_top, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 \
+	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v \
+	        && echo "verilator lint OK (soc2, -Wall)"; \
 	fi
 
 synth-check:

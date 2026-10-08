@@ -22,6 +22,7 @@
 
 module t425_mul (
     input  wire        clk_i,
+    input  wire        rst_i,        // synchronous, active-high
     input  wire        start_i,
     input  wire [31:0] a_i,        // multiplicand (Breg)
     input  wire [31:0] b_i,        // multiplier (Areg), bit-scanned
@@ -38,7 +39,16 @@ module t425_mul (
 
     always @(posedge clk_i) begin
         done_o <= 1'b0;
-        if (start_i) begin
+        if (rst_i) begin
+            // Reset the control/accumulator state (docs/maintenance.md reset
+            // discipline); the unit is idle.
+            running   <= 1'b0;
+            acc_q     <= 64'h0;
+            addend_q  <= 64'h0;
+            mplier_q  <= 32'h0;
+            iter_q    <= 6'd0;
+            product_o <= 64'h0;
+        end else if (start_i) begin
             acc_q     <= {32'b0, add_i};
             addend_q  <= {32'b0, a_i};
             mplier_q  <= b_i;

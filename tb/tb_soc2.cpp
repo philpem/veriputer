@@ -55,6 +55,23 @@ struct CoreIo {
         mirror[base] = (oldw & ~(0xFFu << shift)) | (newb << shift);
         wr_addr.push_back(byte_addr); wr_old.push_back(oldb); wr_new.push_back(newb);
     }
+    // Engine RAM-port write (link DMA): update the mirror but emit no record
+    // (it is transport-internal, like the golden model's mem.w8 calls).
+    void note_engine(uint32_t we, uint32_t addr, uint32_t be, uint32_t data) {
+        if (!we) return;
+        if (be == 0xF) { mirror[addr] = data; return; }
+        uint32_t base = addr & ~3u, oldw = 0;
+        auto it = mirror.find(base);
+        if (it != mirror.end()) oldw = it->second;
+        for (int lane = 0; lane < 4; lane++) {
+            if (be & (1u << lane)) {
+                uint32_t sh = 8u * (uint32_t)lane;
+                oldw = (oldw & ~(0xFFu << sh)) |
+                       (((data >> sh) & 0xFFu) << sh);
+            }
+        }
+        mirror[base] = oldw;
+    }
     void emit(uint32_t pc, uint32_t fn, uint32_t op, uint32_t a, uint32_t b,
               uint32_t c, uint32_t wptr) {
         if (!tr) { wr_addr.clear(); wr_old.clear(); wr_new.clear(); return; }
@@ -168,6 +185,11 @@ int main(int argc, char **argv) {
     long cyc = 0;
     for (; cyc < max_cycles; cyc++) {
         m->clk_i = 1; m->eval();
+
+        // engine RAM writes (cross-core link DMA): track into each mirror so
+        // a later CPU store over a received address has the right old value
+        io0.note_engine(m->e0_we_o, m->e0_waddr_o, m->e0_wbe_o, m->e0_wdata_o);
+        io1.note_engine(m->e1_we_o, m->e1_waddr_o, m->e1_wbe_o, m->e1_wdata_o);
 
         if (m->wr0_valid_o) {
             if (m->wr0_be_o == 0xF) io0.note_word(m->wr0_addr_o, m->wr0_data_o);

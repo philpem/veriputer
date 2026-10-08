@@ -213,7 +213,8 @@ chosen link is the control byte:
 
 - greater than 1 is the number of bytes to load. The following bytes are
   written to MemStart, then the core starts at MemStart as a low priority
-  process with A=B=C=0 and its workspace immediately above the loaded code.
+  process with A=B=0, C set to the bootstrapping link's input-channel word,
+  and its workspace immediately above the loaded code.
 - 0 is a poke: four little-endian address bytes and four little-endian data
   bytes, written to memory.
 - 1 is a peek: four little-endian address bytes, and the addressed word is

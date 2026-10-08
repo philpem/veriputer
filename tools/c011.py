@@ -91,7 +91,15 @@ class C011Mode1:
                 n_qvalid = 0
                 qo = self.QO_DONE
         else:                                   # QO_DONE
-            if not qack:
+            if lrv_rise:
+                # A new DATA byte may arrive while QAck is still high: the
+                # output buffer is overwritten (c011.pdf section 5.2, table
+                # 5.2 note 4 / figure 5.2), so latch and re-present it rather
+                # than dropping it unacknowledged.
+                n_q_data = lrd & 0xFF
+                n_qvalid = 1
+                qo = self.QO_WAIT
+            elif not qack:
                 qo = self.QO_IDLE
 
         self.ii_state = ii

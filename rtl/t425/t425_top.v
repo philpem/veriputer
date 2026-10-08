@@ -36,6 +36,16 @@ module t425_top #(
     output wire [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
 
+    // Engine (boot receiver / hard-channel DMA) RAM write port, brought out
+    // for the testbench's software RAM mirror only. These bytes never appear
+    // on the CPU write channel, but the mirror must still track them so a
+    // later CPU write's "old value" is right. Sim-observation only; no logic
+    // on the synthesizable path depends on them.
+    output wire        e_we_o,
+    output wire [31:0] e_waddr_o,
+    output wire [3:0]  e_wbe_o,
+    output wire [31:0] e_wdata_o,
+
     output wire        error_o,
     output wire        halted_o,          // scheduler idle (no runnable process)
     output wire        boot_done_o,       // link count-load complete (Phase 4d)
@@ -89,20 +99,34 @@ module t425_top #(
     // count-load completes and supplies the workspace descriptor it computed
     wire        eng_boot_done;
     wire [31:0] eng_boot_wptr;
+    wire [31:0] eng_boot_iptr;
     wire [1:0]  eng_boot_link;
     // The boot process's C register is the bootstrapping link's input-channel
     // word: 0x80000000 + 4*(4 + link) = 0x80000010 + 4*link (FINDINGS F12;
     // Link0In = 0x80000010). A = B = 0.
-    wire [31:0] eng_boot_c = 32'h80000010 + {29'b0, eng_boot_link, 2'b00};
+    wire [31:0] eng_boot_c = 32'h80000010 + {28'b0, eng_boot_link, 2'b00};
     wire        core_boot_hold = boot_en_i & ~eng_boot_done;
     assign boot_done_o = eng_boot_done;
+
+    // Single source of truth for the boot load/entry address (FINDINGS F17):
+    // in link-boot mode the receiver's MemStart parameter drives the core's
+    // fetch base as well, so the engine cannot load to one address while the
+    // core starts at another. The non-boot path keeps the boot_iptr_i input
+    // unchanged.
+    wire [31:0] core_boot_iptr = boot_en_i ? eng_boot_iptr : boot_iptr_i;
+
+    // Engine RAM write port observation for the testbench mirror (M5).
+    assign e_we_o    = eng_we;
+    assign e_waddr_o = eng_waddr;
+    assign e_wbe_o   = eng_wbe;
+    assign e_wdata_o = eng_wdata;
 
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
-        .boot_iptr_i (boot_iptr_i),
+        .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
@@ -162,6 +186,7 @@ module t425_top #(
         .boot_en_i  (boot_en_i),
         .boot_done_o(eng_boot_done),
         .boot_wptr_o(eng_boot_wptr),
+        .boot_iptr_o(eng_boot_iptr),
         .boot_link_o(eng_boot_link),
         .pend0_valid_o(eng_pend0_valid),
         .pend0_hc_o (eng_pend0_hc),
