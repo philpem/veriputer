@@ -221,10 +221,16 @@ iserver-like host, ILA, Fmax/LUT report. Then Spartan-3A XC3S700A /
 Cyclone II ports (mem_sdram; EP2C5-on-TRAM wrapper). Real-time timer
 mode: 1 µs master divided from procClock. Also here: `mem_t425bus`
 (synthesizable authentic external bus — T-states/`notMemS0-4`/`MemWait`/
-refresh/`MemConfig`) and `mem_rom` + **BootFromROM** (native word-wide ROM
-at `#7FFFFFFE`; `MemConfig` may also load its configuration from external
-ROM at reset). `mem_t425bus` must hold the CPU core in reset and take over
-the bus (or arbitrate). **Gate: real occam programs run on the board.**
+refresh) — a **DRAM/SRAM/EPROM controller** that is the natural home for
+`MemConfig` and `mem_rom`. **BootFromROM** is part of that controller:
+**execute-in-place** from a 32-bit-wide external ROM — **no copy step, and
+no byte-wide EPROM path** (the byte-wide variant is the separate C011 +
+link-boot scheme). Reset runs the memory-config scan (config data at
+`#7FFFFF6C`); with BootFromROM high the CPU then executes from the top word
+`#7FFFFFFC`, whose top two bytes `#7FFFFFFE` hold the backward jump
+(typically `nfix j`, −256, into ROM). `mem_t425bus` must hold the CPU core
+in reset and take over the bus (or arbitrate).
+**Gate: real occam programs run on the board.**
 
 ## 6. Verification strategy
 
