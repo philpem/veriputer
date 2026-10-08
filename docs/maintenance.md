@@ -92,7 +92,6 @@ and non-blocking in sequential ones. Three documented deviations:
 | `ret`, scheduler, channels, timers unimplemented | Phase 3 |
 | No external memory interface; off-RAM access halts | Phase 2c |
 | No links, DMA, or boot-from-link | Phase 4 |
-| Combinational RAM read (no BRAM mapping yet) | Phase 5 |
 | FPU absent (T805 behaviour) | Phase 6 option |
 
 ## Reference material

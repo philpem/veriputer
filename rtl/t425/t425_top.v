@@ -8,7 +8,10 @@
 `default_nettype none
 
 module t425_top #(
-    parameter ENTRY_WPTR = 32'h8000_1000
+    parameter ENTRY_WPTR = 32'h8000_1000,
+    // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
+    // addresses then fall through to the external stub). See PLAN.md 4.1.
+    parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -78,9 +81,25 @@ module t425_top #(
     output wire        link3_in_ack_o
 );
 
-    wire [31:0] ram_raddr, ram_rdata, ram_waddr, ram_wdata;
-    wire        ram_wr;
-    wire [3:0]  ram_wbe;
+    // core native memory interface (stage A; PLAN.md 4.1)
+    wire        mem_req, mem_wr;
+    wire [31:0] mem_addr, mem_wdata;
+    wire [3:0]  mem_wbe;
+    wire        bram_ready, ext_ready;
+    wire [31:0] bram_rdata, ext_rdata;
+    wire        mem_ready;
+    wire [31:0] mem_rdata;
+
+    // internal/external decode: the internal Fast RAM window is
+    // [0x80000000, 0x80000000 + INT_RAM_WORDS*4). Outside it the external
+    // stub answers (stage A placeholder; real bus is Phase 7).
+    localparam [31:0] INT_BASE  = 32'h8000_0000;
+    localparam [31:0] INT_BYTES = INT_RAM_WORDS * 4;
+    wire int_sel  = ((mem_addr - INT_BASE) < INT_BYTES);
+    wire bram_req = mem_req &  int_sel;
+    wire ext_req  = mem_req & ~int_sel;
+    assign mem_ready = int_sel ? bram_ready : ext_ready;
+    assign mem_rdata = int_sel ? bram_rdata : ext_rdata;
 
     // engine second RAM master port
     wire [31:0] eng_raddr, eng_rdata, eng_waddr, eng_wdata;
@@ -130,12 +149,13 @@ module t425_top #(
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
-        .ram_raddr_o(ram_raddr),
-        .ram_rdata_i(ram_rdata),
-        .ram_wr_o   (ram_wr),
-        .ram_waddr_o(ram_waddr),
-        .ram_wbe_o  (ram_wbe),
-        .ram_wdata_o(ram_wdata),
+        .mem_req_o   (mem_req),
+        .mem_addr_o  (mem_addr),
+        .mem_wr_o    (mem_wr),
+        .mem_wbe_o   (mem_wbe),
+        .mem_wdata_o (mem_wdata),
+        .mem_ready_i (mem_ready),
+        .mem_rdata_i (mem_rdata),
         .trace_valid_o(trace_valid_o),
         .trace_pc_o (trace_pc_o),
         .trace_fn_o (trace_fn_o),
@@ -226,23 +246,40 @@ module t425_top #(
         .link3_in_ack_o(link3_in_ack_o)
     );
 
-    t425_ram ram (
+    // internal Fast RAM (CPU memif + the engine's private port)
+    mem_bram #(
+        .INT_RAM_WORDS (INT_RAM_WORDS)
+    ) bram (
         .clk_i      (clk_i),
         .load_en_i  (load_en_i),
-        .load_widx_i(load_widx_i),
+        .load_widx_i({2'b00, load_widx_i}),
         .load_data_i(load_data_i),
-        .raddr_i    (ram_raddr),
-        .rdata_o    (ram_rdata),
-        .wr_en_i    (ram_wr),
-        .waddr_i    (ram_waddr),
-        .wbe_i      (ram_wbe),
-        .wdata_i    (ram_wdata),
+        .mem_req_i  (bram_req),
+        .mem_addr_i (mem_addr),
+        .mem_wr_i   (mem_wr),
+        .mem_wbe_i  (mem_wbe),
+        .mem_wdata_i(mem_wdata),
+        .mem_ready_o(bram_ready),
+        .mem_rdata_o(bram_rdata),
         .e_raddr_i  (eng_raddr),
         .e_rdata_o  (eng_rdata),
         .e_we_i     (eng_we),
         .e_waddr_i  (eng_waddr),
         .e_wbe_i    (eng_wbe),
         .e_wdata_i  (eng_wdata)
+    );
+
+    // external-memory stub: answers out-of-range transfers (stage A
+    // placeholder; see mem_ext.v)
+    mem_ext ext (
+        .clk_i      (clk_i),
+        .mem_req_i  (ext_req),
+        .mem_wr_i   (mem_wr),
+        .mem_addr_i (mem_addr),
+        .mem_wbe_i  (mem_wbe),
+        .mem_wdata_i(mem_wdata),
+        .mem_ready_o(ext_ready),
+        .mem_rdata_o(ext_rdata)
     );
 
 endmodule

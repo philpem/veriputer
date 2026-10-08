@@ -73,13 +73,19 @@ module t425_core #(
     // with the workspace descriptor when the engine releases the hold.
     input  wire [31:0] boot_c_i,
 
-    // on-chip RAM (combinational read, sync write)
-    output wire [31:0] ram_raddr_o,
-    input  wire [31:0] ram_rdata_i,
-    output reg         ram_wr_o,
-    output reg  [31:0] ram_waddr_o,
-    output wire [3:0]  ram_wbe_o,
-    output reg  [31:0] ram_wdata_o,
+    // native memory interface (stage A; PLAN.md 4.1): single outstanding,
+    // no cancel. mem_addr_o/mem_wr_o/mem_wbe_o/mem_wdata_o are held stable
+    // while mem_req_o is high; mem_rdata_i is valid in the cycle mem_ready_i
+    // is high. The extra memory cycles are invisible in the commit trace
+    // (exactly like the multi-cycle divider/multiplier). See the "memory
+    // sequencer" block below for how every access site waits for ready.
+    output wire        mem_req_o,
+    output wire [31:0] mem_addr_o,
+    output wire        mem_wr_o,
+    output wire [3:0]  mem_wbe_o,
+    output wire [31:0] mem_wdata_o,
+    input  wire        mem_ready_i,
+    input  wire [31:0] mem_rdata_i,
 
     // instruction-commit trace (one pulse per committed instruction)
     output reg         trace_valid_o,
@@ -302,6 +308,13 @@ module t425_core #(
     reg [1:0]  call_idx;
     reg [3:0]  wr_be_r;                 // lane mask for the current write
 
+    // logical write payload, armed by the FSM body and latched by the memory
+    // sequencer; internal now that the memif outputs are driven separately.
+    // wr_be_o (the trace byte-enable) still follows wr_be_r directly.
+    reg        ram_wr_o;
+    reg [31:0] ram_waddr_o;
+    reg [31:0] ram_wdata_o;
+
     // move (0x4A): copy A bytes from B to C, one byte per cycle
     reg [31:0] mv_src, mv_dst, mv_len;
 
@@ -398,6 +411,32 @@ module t425_core #(
 
     reg [6:0]  state;
 
+    // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is
+    // outstanding at a time across the whole FSM. rd_act/wr_act are
+    // combinational (see below); when either is set the FSM is frozen
+    // (body_en = 0) while the transfer runs, then the body executes with
+    // body_rdata. A read always precedes a write so a same-address read sees
+    // the pre-write value, exactly matching the old combinational read plus
+    // delayed write.
+    reg        mem_busy;      // a transfer is in flight / being serviced
+    reg        mem_gap;       // one idle cycle between a read and its write
+    reg        mem_wr_pend;   // this step also needs the latched write
+    reg        mem_rdone;     // the read has been captured this step
+    reg [31:0] mem_wr_addr;   // latched write address
+    reg [3:0]  mem_wr_be;     // latched write byte-enable
+    reg [31:0] mem_wr_data;   // latched write data
+    reg [31:0] mem_xaddr;     // address of the in-flight transfer
+    reg        mem_xwr;       // the in-flight transfer is a write
+    reg [3:0]  mem_xwbe;
+    reg [31:0] mem_xwdata;
+    reg [31:0] mem_rdata_r;   // captured read data (consumed by the body)
+
+    // captured read data for the FSM body: the bus data on the read-
+    // completion cycle, else the register captured earlier (read+write step).
+    // Defined here (before mv_byte) because the body's byte-move and
+    // altend-target wires also consume it.
+    wire [31:0] body_rdata = mem_rdone ? mem_rdata_r : mem_rdata_i;
+
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
     wire [7:0]  dbyte     = ireg[8*ibyte +: 8];
@@ -437,7 +476,7 @@ module t425_core #(
     wire [63:0] lshift_t = {creg, breg};
     // move: source byte (from the src lane of the word being read) placed
     // at the dst lane of the written word
-    wire [7:0] mv_byte = ram_rdata_i[8*mv_src[1:0] +: 8];
+    wire [7:0] mv_byte = body_rdata[8*mv_src[1:0] +: 8];
 
     // div/rem magnitudes: |MinInt| = 2^31 fits unsigned 32 bits
     wire [31:0] div_mag = (breg == 32'h80000000) ? 32'h80000000 :
@@ -759,13 +798,8 @@ module t425_core #(
     // lend: loop-body entry = next-instruction address - Areg (byte stride)
     wire [31:0] lend_target = exe_next - areg;
     // altend: guard dispatch = next-instruction address + selected offset
-    wire [31:0] altend_target = exe_next + ram_rdata_i;
+    wire [31:0] altend_target = exe_next + body_rdata;
 
-    /* verilator lint_off UNUSEDSIGNAL */
-    function ram_ok(input [31:0] a);
-        ram_ok = (a[31:12] == 20'h80000);
-    endfunction
-    /* verilator lint_on UNUSEDSIGNAL */
 
     // ChanOffset (t414b.occ 986): hard channels are the eight link words at
     // MinInt + 4*hc; (chan - MinInt) >> 2 < 8 selects the hard path
@@ -829,12 +863,41 @@ module t425_core #(
                        (state == StDisc2)  || (state == StDisc3) ||
                        (state == StRst2)   || (state == StEngH1) ||
                        (state == StEngH2)  || (state == StRstH0);
-    assign ram_raddr_o = use_rd_addr    ? rd_addr  :
-                         (state == StMove || state == StChCopy) ? mv_src  : fetch_addr;
+    // read-address mux (was ram_raddr_o): the registered address the current
+    // state consumes
+    wire [31:0] rd_addr_mux = use_rd_addr ? rd_addr :
+                              ((state == StMove) || (state == StChCopy)) ? mv_src
+                                                                        : fetch_addr;
+    // a memory transfer is needed this step: a read (registered address) or
+    // an armed write. StFetch is gated by boot_hold (no bus activity while
+    // the boot receiver owns RAM); StMove/StChCopy only read while copying.
+    wire rd_act = use_rd_addr ||
+                  (state == StFetch && !boot_hold_i) ||
+                  (((state == StMove) || (state == StChCopy)) &&
+                   (mv_len != 32'h0));
+    wire wr_act = ram_wr_o;
+
+    wire mem_start   = !rst_i && !mem_busy && (rd_act || wr_act);
+    wire read_phase  =  mem_busy && !mem_xwr && !mem_gap;
+    wire write_phase =  mem_busy &&  mem_xwr;
+    // the FSM body runs on a cycle with no memory work, or on the cycle that
+    // completes the last transfer of a step
+    wire body_en = (!mem_busy && !mem_start) ||
+                   (read_phase  && mem_ready_i && !mem_wr_pend) ||
+                   (write_phase && mem_ready_i);
+
+    // memif payload: drive the step's own read/write on the start cycle so
+    // the backend registers it immediately, then the latched transfer
+    wire [31:0] start_addr = rd_act ? rd_addr_mux : ram_waddr_o;
+    assign mem_req_o   = (mem_start || mem_busy) && !mem_gap;
+    assign mem_addr_o  = mem_busy ? mem_xaddr : start_addr;
+    assign mem_wr_o    = mem_busy ? mem_xwr   : ~rd_act;
+    assign mem_wbe_o   = mem_busy ? mem_xwbe  : wr_be_r;
+    assign mem_wdata_o = mem_busy ? mem_xwdata: ram_wdata_o;
+
     assign error_o     = (state == StError);
     assign halted_o    = (state == StHalt);
 
-    assign ram_wbe_o = wr_be_r;
     assign wr_be_o   = wr_be_r;
 
     t425_div divider (
@@ -938,6 +1001,19 @@ module t425_core #(
             wr_data_o    <= 32'h0;
             ram_waddr_o  <= 32'h0;
             ram_wdata_o  <= 32'h0;
+            // memory sequencer
+            mem_busy     <= 1'b0;
+            mem_gap      <= 1'b0;
+            mem_wr_pend  <= 1'b0;
+            mem_rdone    <= 1'b1;
+            mem_wr_addr  <= 32'h0;
+            mem_wr_be    <= 4'hF;
+            mem_wr_data  <= 32'h0;
+            mem_xaddr    <= 32'h0;
+            mem_xwr      <= 1'b0;
+            mem_xwbe     <= 4'hF;
+            mem_xwdata   <= 32'h0;
+            mem_rdata_r  <= 32'h0;
             // link engine interface
             eng_step_o      <= 1'b0;
             hard_hc         <= 3'd0;
@@ -976,6 +1052,48 @@ module t425_core #(
                     clk1_r <= clk1_r + 32'd1;
             end
 
+            // --------------------------------------------------------------
+            // Memory sequencer (stage A). One transfer at a time; the FSM
+            // body only runs when the step has no outstanding memory work
+            // (body_en, computed above). A read is always issued before an
+            // armed write, so a read of an address being written this step
+            // still returns the pre-write value - the old combinational-read
+            // + delayed-write ordering.
+            if (!mem_busy) begin
+                if (mem_start) begin
+                    mem_busy    <= 1'b1;
+                    mem_wr_pend <= wr_act;
+                    mem_rdone   <= ~rd_act;
+                    mem_wr_addr <= ram_waddr_o;
+                    mem_wr_be   <= wr_be_r;
+                    mem_wr_data <= ram_wdata_o;
+                    mem_xwr     <= ~rd_act;      // read first if present
+                    mem_xaddr   <= rd_act ? rd_addr_mux : ram_waddr_o;
+                    mem_xwbe    <= rd_act ? 4'hF : wr_be_r;
+                    mem_xwdata  <= rd_act ? 32'h0 : ram_wdata_o;
+                 end
+             end else if (mem_gap) begin
+                // one idle cycle between the read and its write so the memif
+                // payload stays stable for each req assertion; load the write
+                // payload here, then request it next cycle
+                mem_xwr     <= 1'b1;
+                mem_xaddr   <= mem_wr_addr;
+                mem_xwbe    <= mem_wr_be;
+                mem_xwdata  <= mem_wr_data;
+                mem_gap     <= 1'b0;
+            end else if (!mem_xwr) begin
+                if (mem_ready_i) begin
+                    mem_rdata_r <= mem_rdata_i;
+                    mem_rdone   <= 1'b1;
+                    if (mem_wr_pend) mem_gap    <= 1'b1;
+                    else             mem_busy   <= 1'b0;
+                end
+            end else begin
+                if (mem_ready_i)
+                    mem_busy <= 1'b0;
+            end
+
+            if (body_en) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -991,7 +1109,7 @@ module t425_core #(
                     end else if (status_reg[1]) begin
                         state <= StSnp;
                     end else begin
-                        ireg  <= ram_rdata_i;
+                        ireg  <= body_rdata;
                         ibase <= fetch_addr;
                         ibyte <= fetch_ibyte;
                         state <= StDecode;
@@ -1217,9 +1335,7 @@ module t425_core #(
 
                                 // ldl: push mem[Wptr + 4*op]
                                 4'h7: begin
-                                    if (!ram_ok(a_local)) begin
-                                        state <= StError;
-                                    end else begin
+                                    begin
                                         rd_addr <= a_local;
                                         state   <= StRead;
                                     end
@@ -1227,9 +1343,7 @@ module t425_core #(
 
                                 // ldnl: A := mem[A + 4*op]
                                 4'h3: begin
-                                    if (!ram_ok(a_nonloc)) begin
-                                        state <= StError;
-                                    end else begin
+                                    begin
                                         rd_addr <= a_nonloc;
                                         state   <= StRead;
                                     end
@@ -1237,9 +1351,7 @@ module t425_core #(
 
                                 // stl: mem[Wptr + 4*op] := A
                                 4'hD: begin
-                                    if (!ram_ok(a_local)) begin
-                                        state <= StError;
-                                    end else begin
+                                    begin
                                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                         ram_waddr_o <= a_local; wr_addr_o <= a_local;
                                         ram_wdata_o <= areg;    wr_data_o <= areg;
@@ -1249,9 +1361,7 @@ module t425_core #(
 
                                 // stnl: mem[A + 4*op] := B
                                 4'hE: begin
-                                    if (!ram_ok(a_nonloc)) begin
-                                        state <= StError;
-                                    end else begin
+                                    begin
                                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                         ram_waddr_o <= a_nonloc; wr_addr_o <= a_nonloc;
                                         ram_wdata_o <= breg;     wr_data_o <= breg;
@@ -1265,9 +1375,7 @@ module t425_core #(
 
                                 // call: push C,B,A,ret; Wptr -= 16; A := ret; jump
                                 4'h9: begin
-                                    if (!ram_ok(wptr - 32'd4)) begin
-                                        state <= StError;
-                                    end else begin
+                                    begin
                                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                         ram_waddr_o <= wptr - 32'd4;  wr_addr_o <= wptr - 32'd4;
                                         ram_wdata_o <= creg;          wr_data_o <= creg;
@@ -1289,9 +1397,7 @@ module t425_core #(
                                         state   <= StRead;
                                     end else if (op_now == SEC_LB) begin
                                         // A := zero-extended byte at [A]
-                                        if (!ram_ok(areg)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn  <= 4'hF;
                                             exe_op  <= op_now;
                                             rd_addr <= areg;
@@ -1299,9 +1405,7 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_SB) begin
                                         // [A] (byte lane A[1:0]) := B; A := C
-                                        if (!ram_ok(areg)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= areg & 32'hFFFFFFFC;
                                             wr_addr_o   <= areg & 32'hFFFFFFFC;
@@ -1412,9 +1516,7 @@ module t425_core #(
                                         // offset from the next instruction.
                                         // Cycle 1: write the new Iptr.s; cycle 2
                                         // (StStartp2) runs the child.
-                                        if (!ram_ok(areg - 32'd4)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= areg - 32'd4;
                                             wr_addr_o   <= areg - 32'd4;
@@ -1425,18 +1527,14 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_ENDP) begin
                                         // end process: A = {loop-Iptr, count} record
-                                        if (!ram_ok(areg + 32'd4)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             rd_addr    <= areg + 32'd4;
                                             endp_phase <= 1'b0;
                                             state      <= StRead;
                                         end
                                     end else if (op_now == SEC_LEND) begin
                                         // loop end: B = {loop-Iptr, count}, A = stride
-                                        if (!ram_ok(breg + 32'd4)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             rd_addr    <= breg + 32'd4;
                                             lend_phase <= 1'b0;
                                             state      <= StRead;
@@ -1522,9 +1620,7 @@ module t425_core #(
                                         // flag is set): save Iptr.s and deschedule
                                         if ((op_now == SEC_STOPP) ||
                                             (status_reg[31] == 1'b1)) begin
-                                            if (!ram_ok(wptr - 32'd4)) begin
-                                                state <= StError;
-                                            end else begin
+                                            begin
                                                 ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                                 ram_waddr_o <= wptr - 32'd4;
                                                 wr_addr_o   <= wptr - 32'd4;
@@ -1560,9 +1656,7 @@ module t425_core #(
                                         state    <= StInsA;
                                     end else if (op_now == SEC_ALT) begin
                                         // alt: mark the workspace as enabling
-                                        if (!ram_ok(wptr - 32'd12)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= wptr - 32'd12;
                                             wr_addr_o   <= wptr - 32'd12;
@@ -1584,10 +1678,7 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_TALT) begin
                                         // talt: TLink.s := TimeNotSet, State.s := Enabling
-                                        if (!ram_ok(wptr - 32'd16) ||
-                                            !ram_ok(wptr - 32'd12)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             state  <= StTalt2;
@@ -1595,9 +1686,7 @@ module t425_core #(
                                     end else if (op_now == SEC_ALTWT) begin
                                         // altwt: W[0] := NoneSelected, then read
                                         // State.s to see if a guard already fired
-                                        if (!ram_ok(wptr) || !ram_ok(wptr - 32'd12)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
@@ -1610,9 +1699,7 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_ALTEND) begin
                                         // altend: Iptr += mem[Wptr] (guard offset)
-                                        if (!ram_ok(wptr)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             rd_addr <= wptr;
@@ -1620,10 +1707,7 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_ENBS) begin
                                         // enable a SKIP guard: State.s := Ready
-                                        if ((areg != 32'h0) &&
-                                            !ram_ok(wptr - 32'd12)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             if (areg != 32'h0) begin
                                                 ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                                 ram_waddr_o <= wptr - 32'd12;
@@ -1650,9 +1734,7 @@ module t425_core #(
                                         // diss with an enabled guard: read the
                                         // selection word (a disabled guard falls
                                         // to the generic path, A := 0)
-                                        if (!ram_ok(wptr)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             rd_addr <= wptr;
@@ -1661,11 +1743,7 @@ module t425_core #(
                                     end else if (op_now == SEC_TALTWT) begin
                                         // taltwt: W[0] := NoneSelected, then
                                         // dispatch on State.s / TLink.s
-                                        if (!ram_ok(wptr) || !ram_ok(wptr - 32'd12) ||
-                                            !ram_ok(wptr - 32'd16) ||
-                                            !ram_ok(wptr - 32'd20)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
@@ -1680,10 +1758,7 @@ module t425_core #(
                                                  (areg != 32'h0)) begin
                                         // enbt with A != 0: enable a timer guard
                                         // (A == 0 falls to the generic path)
-                                        if (!ram_ok(wptr - 32'd16) ||
-                                            !ram_ok(wptr - 32'd20)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             rd_addr <= wptr - 32'd16;
@@ -1693,10 +1768,7 @@ module t425_core #(
                                                  (breg != 32'h0)) begin
                                         // dist with B != 0: disable a timer guard
                                         // (B == 0 falls to the generic path)
-                                        if (!ram_ok(wptr - 32'd16) ||
-                                            !ram_ok(wptr - 32'd20) || !ram_ok(wptr)) begin
-                                            state <= StError;
-                                        end else begin
+                                        begin
                                             exe_fn <= 4'hF;
                                             exe_op <= op_now;
                                             rd_addr <= wptr - 32'd16;
@@ -1714,8 +1786,6 @@ module t425_core #(
                                             hard_chan_addr<= breg;
                                             ch_isout      <= (op_now == SEC_OUT);
                                             state         <= StHardA;
-                                        end else if (!ram_ok(breg)) begin
-                                            state <= StError;
                                         end else begin
                                             ch_isout <= (op_now == SEC_OUT);
                                             rd_addr  <= breg;
@@ -1742,8 +1812,6 @@ module t425_core #(
                                             hard_chan_addr<= breg;
                                             ch_isout      <= 1'b1;
                                             state         <= StHardA;
-                                        end else if (!ram_ok(breg) || !ram_ok(wptr)) begin
-                                            state <= StError;
                                         end else begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= wptr;
@@ -1766,8 +1834,6 @@ module t425_core #(
                                             hard_chan_addr <= areg;
                                             rd_addr        <= areg;  // old word
                                             state          <= StRstH0;
-                                        end else if (!ram_ok(areg)) begin
-                                            state <= StError;
                                         end else begin
                                             rd_addr <= areg;
                                             state   <= StRst2;
@@ -1782,8 +1848,6 @@ module t425_core #(
                                             hard_hc        <= chan_idx(breg);
                                             hard_chan_addr <= breg;
                                             state          <= StEnbcH0;
-                                        end else if (!ram_ok(breg)) begin
-                                            state <= StError;
                                         end else begin
                                             rd_addr <= breg;
                                             state   <= StEnbc2;
@@ -1798,8 +1862,6 @@ module t425_core #(
                                             hard_hc        <= chan_idx(creg);
                                             hard_chan_addr <= creg;
                                             state          <= StDiscH0;
-                                        end else if (!ram_ok(creg) || !ram_ok(wptr)) begin
-                                            state <= StError;
                                         end else begin
                                             rd_addr <= creg;
                                             state   <= StDisc2;
@@ -1851,7 +1913,7 @@ module t425_core #(
                         // end process: two phases (count at A+4, then record
                         // Iptr at A). A/B/C unchanged in the trace.
                         if (endp_phase == 1'b0) begin
-                            if (ram_rdata_i == 32'd1) begin
+                            if (body_rdata == 32'd1) begin
                                 // last iteration: fetch the record Iptr next
                                 endp_phase <= 1'b1;
                                 rd_addr    <= areg;
@@ -1860,8 +1922,8 @@ module t425_core #(
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                 ram_waddr_o <= areg + 32'd4;
                                 wr_addr_o   <= areg + 32'd4;
-                                ram_wdata_o <= ram_rdata_i - 32'd1;
-                                wr_data_o   <= ram_rdata_i - 32'd1;
+                                ram_wdata_o <= body_rdata - 32'd1;
+                                wr_data_o   <= body_rdata - 32'd1;
                                 status_reg[1] <= 1'b1;   // GotoSNP
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
@@ -1884,8 +1946,8 @@ module t425_core #(
                             // last iteration continues the loop body:
                             // Wdesc := A | priority, Iptr := record Iptr
                             wdesc       <= areg | {31'b0, pri};
-                            fetch_addr  <= ram_rdata_i & 32'hFFFFFFFC;
-                            fetch_ibyte <= ram_rdata_i[1:0];
+                            fetch_addr  <= body_rdata & 32'hFFFFFFFC;
+                            fetch_ibyte <= body_rdata[1:0];
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
                             trace_valid_o <= 1'b1;
@@ -1904,10 +1966,10 @@ module t425_core #(
                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                             ram_waddr_o <= breg + 32'd4;
                             wr_addr_o   <= breg + 32'd4;
-                            ram_wdata_o <= ram_rdata_i - 32'd1;
-                            wr_data_o   <= ram_rdata_i - 32'd1;
-                            if ((ram_rdata_i != 32'd1) &&
-                                ((ram_rdata_i - 32'd1) < 32'h80000000)) begin
+                            ram_wdata_o <= body_rdata - 32'd1;
+                            wr_data_o   <= body_rdata - 32'd1;
+                            if ((body_rdata != 32'd1) &&
+                                ((body_rdata - 32'd1) < 32'h80000000)) begin
                                 // count still positive: read the record Iptr
                                 lend_phase <= 1'b1;
                                 rd_addr    <= breg;
@@ -1932,8 +1994,8 @@ module t425_core #(
                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                             ram_waddr_o <= breg;
                             wr_addr_o   <= breg;
-                            ram_wdata_o <= ram_rdata_i + 32'd1;
-                            wr_data_o   <= ram_rdata_i + 32'd1;
+                            ram_wdata_o <= body_rdata + 32'd1;
+                            wr_data_o   <= body_rdata + 32'd1;
                             fetch_addr  <= lend_target & 32'hFFFFFFFC;
                             fetch_ibyte <= lend_target[1:0];
                             oreg <= 32'h0;
@@ -1957,8 +2019,8 @@ module t425_core #(
                         ibyte <= ibyte + 2'd1;
                     if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
                         // lb: A := zero-extended byte at [A]; B/C unchanged
-                        areg <= (ram_rdata_i >> (8 * rd_addr[1:0])) & 32'h000000FF;
-                        trace_a_o <= (ram_rdata_i >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        areg <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
+                        trace_a_o <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
                         trace_b_o <= breg; trace_c_o <= creg;
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
@@ -1970,18 +2032,18 @@ module t425_core #(
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
                         // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
                         wdesc       <= (wptr + 32'd16) | {31'b0, pri};
-                        fetch_addr  <= ram_rdata_i & 32'hFFFFFFFC;
-                        fetch_ibyte <= ram_rdata_i[1:0];
+                        fetch_addr  <= body_rdata & 32'hFFFFFFFC;
+                        fetch_ibyte <= body_rdata[1:0];
                         trace_a_o     <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o  <= wptr + 32'd16;
                         state       <= StFetch;
                     end else begin
                         if (exe_fn == 4'h7) begin              // ldl: push
-                            creg <= breg; breg <= areg; areg <= ram_rdata_i;
-                            trace_a_o <= ram_rdata_i; trace_b_o <= areg; trace_c_o <= breg;
+                            creg <= breg; breg <= areg; areg <= body_rdata;
+                            trace_a_o <= body_rdata; trace_b_o <= areg; trace_c_o <= breg;
                         end else begin                         // ldnl: overwrite A
-                            areg <= ram_rdata_i;
-                            trace_a_o <= ram_rdata_i; trace_b_o <= breg; trace_c_o <= creg;
+                            areg <= body_rdata;
+                            trace_a_o <= body_rdata; trace_b_o <= breg; trace_c_o <= creg;
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;
@@ -2104,7 +2166,7 @@ module t425_core #(
                             state <= StDecode;
                         end
                     end else begin
-                        // ram_rdata_i holds mem[mv_src & ~3] (see raddr mux);
+                        // body_rdata holds mem[mv_src & ~3] (see raddr mux);
                         // extract the source lane, write it to the dst lane
                         ram_wr_o    <= 1'b1;
                         wr_valid_o  <= 1'b1;
@@ -2125,19 +2187,19 @@ module t425_core #(
                 // move byte-loop registers; Run(peer) dispatch mirrors
                 // StFireH/StFireQ with the peer's descriptor.
                 StChanW: begin
-                    if (ram_rdata_i == NOT_PROCESS) begin
+                    if (body_rdata == NOT_PROCESS) begin
                         ch_cnt <= 2'd0;
                         state  <= StPark;       // SaveRegsPendingSoftIO
                     end else begin
-                        ch_desc <= ram_rdata_i;
-                        rd_addr <= (ram_rdata_i & 32'hFFFFFFFE) - 32'd12;
+                        ch_desc <= body_rdata;
+                        rd_addr <= (body_rdata & 32'hFFFFFFFE) - 32'd12;
                         state   <= StIo2;       // peer Pointer.s next
                     end
                 end
 
                 StIo2: begin
                     if (ch_isout) begin
-                        if (ram_rdata_i == ENABLING_P) begin
+                        if (body_rdata == ENABLING_P) begin
                             // ALT-enabling inputter: mark Ready, park self
                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                             ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
@@ -2147,7 +2209,7 @@ module t425_core #(
                             ch_run_after<= 1'b0;
                             ch_cnt      <= 2'd0;
                             state       <= StPark;
-                        end else if (ram_rdata_i == WAITING_P) begin
+                        end else if (body_rdata == WAITING_P) begin
                             // descheduled ALT: mark Ready, park self, wake
                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                             ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
@@ -2157,7 +2219,7 @@ module t425_core #(
                             ch_run_after<= 1'b1;
                             ch_cnt      <= 2'd0;
                             state       <= StPark;
-                        end else if (ram_rdata_i == READY_P) begin
+                        end else if (body_rdata == READY_P) begin
                             // guard already claimed: park self only
                             ch_run_after<= 1'b0;
                             ch_cnt      <= 2'd0;
@@ -2169,10 +2231,10 @@ module t425_core #(
                             wr_addr_o   <= breg;
                             ram_wdata_o <= NOT_PROCESS;
                             wr_data_o   <= NOT_PROCESS;
-                            mv_dst      <= ram_rdata_i;      // dest = waiter ptr
+                            mv_dst      <= body_rdata;      // dest = waiter ptr
                             mv_src      <= creg;
                             mv_len      <= areg;
-                            breg        <= ram_rdata_i;      // B := dest
+                            breg        <= body_rdata;      // B := dest
                             state       <= (areg == 32'h0) ? StChRun : StChCopy;
                         end
                     end else begin
@@ -2182,11 +2244,11 @@ module t425_core #(
                         wr_addr_o   <= breg;
                         ram_wdata_o <= NOT_PROCESS;
                         wr_data_o   <= NOT_PROCESS;
-                        mv_src      <= ram_rdata_i;          // src = peer ptr
+                        mv_src      <= body_rdata;          // src = peer ptr
                         mv_dst      <= creg;
                         mv_len      <= areg;
                         breg        <= creg;                 // B := old C
-                        creg        <= ram_rdata_i;          // C := source
+                        creg        <= body_rdata;          // C := source
                         state       <= (areg == 32'h0) ? StChRun : StChCopy;
                     end
                 end
@@ -2245,7 +2307,7 @@ module t425_core #(
                     if (mv_len == 32'h0) begin
                         state <= StChRun;                // copy done: Run(peer)
                     end else begin
-                        // ram_rdata_i holds mem[mv_src & ~3] (see raddr mux)
+                        // body_rdata holds mem[mv_src & ~3] (see raddr mux)
                         ram_wr_o    <= 1'b1;
                         wr_valid_o  <= 1'b1;
                         ram_waddr_o <= mv_dst & 32'hFFFFFFFC;
@@ -2322,13 +2384,13 @@ module t425_core #(
                 StEnbc2: begin
                     // word in hand: empty -> claim; own -> skip; parked
                     // communicator -> guard ready
-                    if (ram_rdata_i == NOT_PROCESS) begin
+                    if (body_rdata == NOT_PROCESS) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= breg;
                         wr_addr_o   <= breg;
                         ram_wdata_o <= wdesc;
                         wr_data_o   <= wdesc;
-                    end else if (ram_rdata_i != wdesc) begin
+                    end else if (body_rdata != wdesc) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= wptr - 32'd12;    // State.s
                         wr_addr_o   <= wptr - 32'd12;
@@ -2356,8 +2418,8 @@ module t425_core #(
 
                 StDisc2: begin
                     // word in hand: B := word, then empty/own/communicator
-                    if (ram_rdata_i == NOT_PROCESS) begin
-                        breg <= ram_rdata_i;
+                    if (body_rdata == NOT_PROCESS) begin
+                        breg <= body_rdata;
                         areg <= 32'h0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
@@ -2365,7 +2427,7 @@ module t425_core #(
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= 4'hF;
                         trace_op_o  <= exe_op;
-                        trace_a_o   <= 32'h0; trace_b_o <= ram_rdata_i;
+                        trace_a_o   <= 32'h0; trace_b_o <= body_rdata;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
@@ -2375,14 +2437,14 @@ module t425_core #(
                         end else begin
                             state <= StDecode;
                         end
-                    end else if (ram_rdata_i == wdesc) begin
+                    end else if (body_rdata == wdesc) begin
                         // nobody came: clear the word, A := FALSE
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= creg;
                         wr_addr_o   <= creg;
                         ram_wdata_o <= NOT_PROCESS;
                         wr_data_o   <= NOT_PROCESS;
-                        breg <= ram_rdata_i;
+                        breg <= body_rdata;
                         areg <= 32'h0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
@@ -2390,7 +2452,7 @@ module t425_core #(
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= 4'hF;
                         trace_op_o  <= exe_op;
-                        trace_a_o   <= 32'h0; trace_b_o <= ram_rdata_i;
+                        trace_a_o   <= 32'h0; trace_b_o <= body_rdata;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
@@ -2402,7 +2464,7 @@ module t425_core #(
                         end
                     end else begin
                         // communicator parked: guard fired; claim selection
-                        breg    <= ram_rdata_i;
+                        breg    <= body_rdata;
                         rd_addr <= wptr;                 // W[0] next
                         state   <= StDisc3;
                     end
@@ -2410,7 +2472,7 @@ module t425_core #(
 
                 StDisc3: begin
                     // IsThisSelectedProcess: W[0] == NoneSelected -> claim
-                    if (ram_rdata_i == NONE_SELECTED) begin
+                    if (body_rdata == NONE_SELECTED) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= wptr;
                         wr_addr_o   <= wptr;
@@ -2426,7 +2488,7 @@ module t425_core #(
                     trace_pc_o  <= insn_pc;
                     trace_fn_o  <= 4'hF;
                     trace_op_o  <= exe_op;
-                    trace_a_o   <= (ram_rdata_i == NONE_SELECTED) ? 32'h1 : 32'h0;
+                    trace_a_o   <= (body_rdata == NONE_SELECTED) ? 32'h1 : 32'h0;
                     trace_b_o   <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -2446,14 +2508,14 @@ module t425_core #(
                     wr_addr_o   <= areg;
                     ram_wdata_o <= NOT_PROCESS;
                     wr_data_o   <= NOT_PROCESS;
-                    areg <= ram_rdata_i;
+                    areg <= body_rdata;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
                     trace_valid_o <= 1'b1;
                     trace_pc_o  <= insn_pc;
                     trace_fn_o  <= 4'hF;
                     trace_op_o  <= exe_op;
-                    trace_a_o   <= ram_rdata_i; trace_b_o <= breg;
+                    trace_a_o   <= body_rdata; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
@@ -2591,7 +2653,7 @@ module t425_core #(
                     wr_addr_o   <= hard_chan_addr;
                     ram_wdata_o <= NOT_PROCESS;
                     wr_data_o   <= NOT_PROCESS;
-                    rst_old     <= ram_rdata_i;
+                    rst_old     <= body_rdata;
                     state           <= StRstH1;
                 end
 
@@ -2630,11 +2692,11 @@ module t425_core #(
                 end
 
                 StEngH1: begin
-                    if (ram_rdata_i == NOT_PROCESS) begin
+                    if (body_rdata == NOT_PROCESS) begin
                         // after Reset: nothing to run (golden guard)
                         state <= StEngDone;
                     end else if (eng_tok == ENG_EVT_RUN) begin
-                        ch_desc <= ram_rdata_i;
+                        ch_desc <= body_rdata;
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= PORT_BASE + {27'b0, eng_hc, 2'b00};
                         wr_addr_o   <= PORT_BASE + {27'b0, eng_hc, 2'b00};
@@ -2642,24 +2704,24 @@ module t425_core #(
                         wr_data_o   <= NOT_PROCESS;
                         state       <= StEngRun;
                     end else begin
-                        eng_proc <= ram_rdata_i;
-                        rd_addr  <= (ram_rdata_i & 32'hFFFFFFFE) + 32'd12;
+                        eng_proc <= body_rdata;
+                        rd_addr  <= (body_rdata & 32'hFFFFFFFE) + 32'd12;
                         state    <= StEngH2;
                     end
                 end
 
                 StEngH2: begin
-                    // ram_rdata_i = status at proc_ptr + 4*Pointer.s
-                    if (ram_rdata_i == ENABLING_P) begin
+                    // body_rdata = status at proc_ptr + 4*Pointer.s
+                    if (body_rdata == ENABLING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
                         wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
                         ram_wdata_o <= READY_P;
                         wr_data_o   <= READY_P;
                         state       <= StEngDone;
-                    end else if (ram_rdata_i == READY_P) begin
+                    end else if (body_rdata == READY_P) begin
                         state <= StEngDone;
-                    end else if (ram_rdata_i == WAITING_P) begin
+                    end else if (body_rdata == WAITING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
                         wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
@@ -2848,8 +2910,8 @@ module t425_core #(
                 // Dequeue continued: next front link arrives; now read the
                 // new process's Iptr.s (wdesc already updated).
                 StSnpDeq: begin
-                    if (deq_level == 1'b0) fptr0 <= ram_rdata_i;
-                    else                   fptr1 <= ram_rdata_i;
+                    if (deq_level == 1'b0) fptr0 <= body_rdata;
+                    else                   fptr1 <= body_rdata;
                     rd_addr     <= wptr - 32'd4;
                     act_from_op <= 1'b0;
                     state       <= StActR;
@@ -2858,8 +2920,8 @@ module t425_core #(
                 // Restore: the saved Wdesc decides between a real resume and
                 // the nothing-saved case (empty save = queue 1 or idle).
                 StSnpRst: begin
-                    wdesc <= ram_rdata_i;
-                    if (ram_rdata_i == (NOT_PROCESS | 32'h1)) begin
+                    wdesc <= body_rdata;
+                    if (body_rdata == (NOT_PROCESS | 32'h1)) begin
                         if (fptr1 != NOT_PROCESS) begin
                             deq_level <= 1'b1;
                             state     <= StSnpD;
@@ -2880,13 +2942,13 @@ module t425_core #(
                 StSnpRstN: begin
                     case (save_cnt)
                         3'd1: begin
-                            fetch_addr  <= ram_rdata_i & 32'hFFFFFFFC;
-                            fetch_ibyte <= ram_rdata_i[1:0];
+                            fetch_addr  <= body_rdata & 32'hFFFFFFFC;
+                            fetch_ibyte <= body_rdata[1:0];
                         end
-                        3'd2: areg <= ram_rdata_i;
-                        3'd3: breg <= ram_rdata_i;
-                        3'd4: creg <= ram_rdata_i;
-                        3'd5: status_reg <= ram_rdata_i;
+                        3'd2: areg <= body_rdata;
+                        3'd3: breg <= body_rdata;
+                        3'd4: creg <= body_rdata;
+                        3'd5: status_reg <= body_rdata;
                         default: ;
                     endcase
                     if (save_cnt == 3'd5) begin
@@ -2901,8 +2963,8 @@ module t425_core #(
                 // fetch engine. A preempting runp also pulses the trace here
                 // (A/B/C = the old process's, Wptr = the newcomer's).
                 StActR: begin
-                    fetch_addr  <= ram_rdata_i & 32'hFFFFFFFC;
-                    fetch_ibyte <= ram_rdata_i[1:0];
+                    fetch_addr  <= body_rdata & 32'hFFFFFFFC;
+                    fetch_ibyte <= body_rdata[1:0];
                     oreg        <= 32'h0;
                     insn_first  <= 1'b1;
                     if (act_from_op) begin
@@ -3068,13 +3130,13 @@ module t425_core #(
                 end
 
                 StFireB: begin
-                    tm_front <= ram_rdata_i;                 // front process
-                    rd_addr  <= ram_rdata_i - 32'd16;        // its TLink.s
+                    tm_front <= body_rdata;                 // front process
+                    rd_addr  <= body_rdata - 32'd16;        // its TLink.s
                     state    <= StFireC;
                 end
 
                 StFireC: begin
-                    tm_second <= ram_rdata_i;
+                    tm_second <= body_rdata;
                     ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                     ram_waddr_o <= tm_front - 32'd16;
                     wr_addr_o   <= tm_front - 32'd16;
@@ -3100,10 +3162,10 @@ module t425_core #(
 
                 StFireE: begin
                     if (tm_q == 1'b0) begin
-                        tnext0_r <= ram_rdata_i;
+                        tnext0_r <= body_rdata;
                         ten0_r   <= 1'b1;
                     end else begin
-                        tnext1_r <= ram_rdata_i;
+                        tnext1_r <= body_rdata;
                         ten1_r   <= 1'b1;
                     end
                     rd_addr <= tm_front - 32'd12;
@@ -3111,7 +3173,7 @@ module t425_core #(
                 end
 
                 StFireG: begin
-                    if (ram_rdata_i == WAITING_P) begin
+                    if (body_rdata == WAITING_P) begin
                         state <= StFireH;
                     end else begin
                         // already ready (ALT raced a channel) or waiting on
@@ -3202,11 +3264,11 @@ module t425_core #(
                 // Walk step: test the node whose link word just arrived.
                 StInsT: begin
                     ins_prev_addr  <= rd_addr;
-                    ins_subsequent <= ram_rdata_i;
-                    if (ram_rdata_i == NOT_PROCESS) begin
+                    ins_subsequent <= body_rdata;
+                    if (body_rdata == NOT_PROCESS) begin
                         state <= StInsD;                     // append at end
                     end else begin
-                        rd_addr <= ram_rdata_i - 32'd20;     // node Time.s
+                        rd_addr <= body_rdata - 32'd20;     // node Time.s
                         state   <= StInsC;
                     end
                 end
@@ -3214,7 +3276,7 @@ module t425_core #(
                 StInsC: begin
                     // insert BEFORE the first node whose deadline is not
                     // later than ours
-                    if (!later_than(ins_time, ram_rdata_i)) begin
+                    if (!later_than(ins_time, body_rdata)) begin
                         state <= StInsD;
                     end else begin
                         ins_prev_addr <= ins_subsequent - 32'd16; // next TLink
@@ -3253,17 +3315,17 @@ module t425_core #(
                 end
 
                 StInsG: begin
-                    ins_head <= ram_rdata_i;
-                    rd_addr  <= ram_rdata_i - 32'd20;        // head Time.s
+                    ins_head <= body_rdata;
+                    rd_addr  <= body_rdata - 32'd20;        // head Time.s
                     state    <= StInsH;
                 end
 
                 StInsH: begin
                     if (pri) begin
-                        tnext1_r <= ram_rdata_i;
+                        tnext1_r <= body_rdata;
                         ten1_r   <= 1'b1;
                     end else begin
-                        tnext0_r <= ram_rdata_i;
+                        tnext0_r <= body_rdata;
                         ten0_r   <= 1'b1;
                     end
                     status_reg[1] <= 1'b1;                   // GotoSNP
@@ -3292,9 +3354,9 @@ module t425_core #(
                 // altwt continued: A := the old State.s; if no guard has
                 // fired yet, deschedule via Wait().
                 StAltwt2: begin
-                    areg <= ram_rdata_i;
-                    trace_a_o <= ram_rdata_i;
-                    if (ram_rdata_i == READY_P) begin
+                    areg <= body_rdata;
+                    trace_a_o <= body_rdata;
+                    if (body_rdata == READY_P) begin
                         // a guard already fired: commit immediately
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
@@ -3388,8 +3450,8 @@ module t425_core #(
                 // taltwt continued: dispatch on State.s (a guard fired?),
                 // then on TLink.s (deadline queued?).
                 StTaltwt2: begin
-                    creg <= ram_rdata_i;                     // C := State.s
-                    if (ram_rdata_i == READY_P) begin
+                    creg <= body_rdata;                     // C := State.s
+                    if (body_rdata == READY_P) begin
                         state <= StTaltwtR;
                     end else begin
                         rd_addr <= wptr - 32'd16;            // TLink.s
@@ -3423,10 +3485,10 @@ module t425_core #(
                 end
 
                 StTaltwt3: begin
-                    breg <= ram_rdata_i;                     // B := TLink.s
-                    if (ram_rdata_i == TIME_NOT_SET) begin
+                    breg <= body_rdata;                     // B := TLink.s
+                    if (body_rdata == TIME_NOT_SET) begin
                         state <= StTaltwtW1;                 // no guard: wait
-                    end else if (ram_rdata_i == TIME_SET) begin
+                    end else if (body_rdata == TIME_SET) begin
                         rd_addr <= wptr - 32'd20;            // fired: deadline
                         state   <= StTaltwt4;
                     end else begin
@@ -3469,13 +3531,13 @@ module t425_core #(
                 end
 
                 StTaltwt4: begin
-                    areg <= ram_rdata_i;                     // A := deadline
-                    if (later_than(clk_now, ram_rdata_i)) begin
+                    areg <= body_rdata;                     // A := deadline
+                    if (later_than(clk_now, body_rdata)) begin
                         // fired: mark ready with the fire time
                         state <= StTaltwt5;
                     end else begin
                         // not fired: (re-)queue with deadline + 1
-                        ins_time <= ram_rdata_i + 32'd1;
+                        ins_time <= body_rdata + 32'd1;
                         rd_addr  <= TIMER_BASE + {29'b0, pri, 2'b00};
                         state    <= StInsA;
                     end
@@ -3533,7 +3595,7 @@ module t425_core #(
                 // diss continued: the selection word decides whether this
                 // guard was the selected one (B := C in both paths).
                 StDiss2: begin
-                    if (ram_rdata_i == NONE_SELECTED) begin
+                    if (body_rdata == NONE_SELECTED) begin
                         // selected: store the guard offset, A := 1
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= wptr;
@@ -3570,7 +3632,7 @@ module t425_core #(
                 // time against the deadline in C; a queue link would need
                 // channel wake-up machinery (Phase 4).
                 StDist2: begin
-                    if (ram_rdata_i == TIME_NOT_SET) begin
+                    if (body_rdata == TIME_NOT_SET) begin
                         areg <= 32'd0;
                         trace_a_o <= 32'd0;
                         oreg <= 32'h0;
@@ -3589,7 +3651,7 @@ module t425_core #(
                         end else begin
                             state <= StDecode;
                         end
-                    end else if (ram_rdata_i == TIME_SET) begin
+                    end else if (body_rdata == TIME_SET) begin
                         rd_addr <= wptr - 32'd20;
                         state   <= StDist3;
                     end else begin
@@ -3598,7 +3660,7 @@ module t425_core #(
                 end
 
                 StDist3: begin
-                    if (later_than(ram_rdata_i, creg)) begin
+                    if (later_than(body_rdata, creg)) begin
                         // fired: check the selection word
                         rd_addr <= wptr;
                         state   <= StDist4;
@@ -3625,7 +3687,7 @@ module t425_core #(
                 end
 
                 StDist4: begin
-                    if (ram_rdata_i == NONE_SELECTED) begin
+                    if (body_rdata == NONE_SELECTED) begin
                         // this guard was selected: store the offset, A := 1
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= wptr;
@@ -3658,9 +3720,9 @@ module t425_core #(
 
                 // enbt continued: TLink.s says whether a deadline is queued.
                 StEnbt2: begin
-                    if (ram_rdata_i == TIME_NOT_SET) begin
+                    if (body_rdata == TIME_NOT_SET) begin
                         state <= StEnbt3;                    // first enable
-                    end else if (ram_rdata_i == TIME_SET) begin
+                    end else if (body_rdata == TIME_SET) begin
                         rd_addr <= wptr - 32'd20;
                         state   <= StEnbt5;                  // tighten?
                     end else begin
@@ -3705,7 +3767,7 @@ module t425_core #(
 
                 StEnbt5: begin
                     // keep the earliest deadline
-                    if (later_than(ram_rdata_i, breg)) begin
+                    if (later_than(body_rdata, breg)) begin
                         state <= StEnbt6;
                     end else begin
                         breg <= creg;
@@ -3765,6 +3827,7 @@ module t425_core #(
                 // ------------------------------------------------------
                 default: state <= StError;
             endcase
+            end   // if (body_en)
         end
     end
 

@@ -11,23 +11,35 @@ what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
                     |                                                  |
  program image ---> | load_en/load_widx/load_data                      |
  (harness / boot)   |                                                  |
-                    |   +------------------+     +------------------+  |
-                    |   |   t425_core      |     |    t425_ram      |  |
-                    |   |                  |     |  1K x 32-bit     |  |
-                    |   | fetch/decode/    |---->|  on-chip 4KB     |  |
-                    |   | execute FSM      | r/w |  (0x80000000-    |  |
-                    |   |                  |<----|   0x80000FFF)    |  |
-                    |   +------------------+     +------------------+  |
+                    |  +------------+  +-----------+  +-----------+  |
+                    |  | t425_core  |  | mem_bram  |  | mem_ext   |  |
+                    |  |  fetch/    |  | 1K x 32   |  | (outside  |  |
+                    |  |  decode/   |<=| block RAM |  |  the 4KB  |  |
+                    |  |  execute   |  | (4KB)     |  |  window)  |  |
+                    |  +------------+  +-----------+  +-----------+  |
                     |        |           |                             |
                     |   commit trace   write channel                   |
                     |   (per insn)     (per word write)                |
                     +--------------------------------------------------+
 ```
 
-- `t425_ram` holds the 4KB internal memory. Reads are combinational in
-  Phase 2a; Phase 5 retimes this to an inferred sync-read block RAM so it
-  maps onto FPGA M4K/block-RAM primitives. The load port initialises the
-  image; the future boot-from-link logic (Phase 4) replaces it on hardware.
+- `mem_bram` holds the internal fast RAM (default 1024 words = 4KB, the
+  T425's internal memory; the `INT_RAM_WORDS` parameter allows more, less, or
+  none). It is an address-decoded **2-cycle synchronous block RAM**: the core
+  asserts `mem_req_o` with the address and consumes `mem_rdata_i` on the cycle
+  `mem_ready_i` is high, so the array infers FPGA block RAM rather than
+  distributed LUT RAM. A single registered *memory sequencer* in `t425_core`
+  freezes the one-stage FSM while a transfer is outstanding (`body_en`); a
+  read is always issued before an armed write, so a same-address read sees the
+  pre-write value. The sim-only load port initialises the image.
+- `mem_ext` is the external-window stub: any address outside
+  `[0x80000000, 0x80000000 + INT_RAM_WORDS*4)` completes with `mem_ready_i`
+  and `rdata = 0`. The authentic T425 T-state memory controller lands here in
+  Phase 7.
+- The reserved low page (`0x80000000..#6F`) currently still lives in the
+  internal RAM image. The plan (Phase 6) is for the eight link channel words
+  to move into `link_engine` and the Event + scheduler words into a core
+  register bank, so these addresses never appear on the memory bus.
 - `t425_core` is the machine. Everything below describes it.
 
 ## The instruction stream

@@ -20,10 +20,10 @@ lint:
 	    verilator --lint-only -Wno-fatal --top-module c012 rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v \
 	        && echo "verilator lint OK (c012)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
+	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
 	        && echo "verilator lint OK (t425_top, -Wall)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v \
+	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v \
 	        && echo "verilator lint OK (soc2, -Wall)"; \
 	fi
 
@@ -31,9 +31,9 @@ synth-check:
 ifndef YOSYS
 	@echo "yosys not installed - skipping (see PLAN.md checklist)"
 else
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_ram.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v; hierarchy -check -top soc2; proc; opt; synth -top soc2; stat"
+	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v; hierarchy -check -top soc2; proc; opt; synth -top soc2; stat"
 	@echo "yosys soc2 synth-check OK"
 	@yosys -q -p "read_verilog rtl/t425/link_serial.v; hierarchy -check -top link_serial; proc; opt; synth -top link_serial; stat"
 	@echo "yosys link_serial synth-check OK"

@@ -20,7 +20,7 @@
 #include "Vtb_boot_serial.h"
 #include "Vtb_boot_serial_tb_boot_serial.h"
 #include "Vtb_boot_serial_t425_top.h"
-#include "Vtb_boot_serial_t425_ram.h"
+#include "Vtb_boot_serial_mem_bram.h"
 #include "verilated.h"
 #include <cstdio>
 #include <cstdlib>
@@ -313,13 +313,13 @@ int main(int argc, char **argv) {
         // .btl boot the loader DMA-writes the program into RAM via the engine
         // in-channel path, which never touches the CPU write trace, so only
         // the actual array can reconstruct final memory for a program-level
-        // diff. t425_ram.mem is /*verilator public*/.
+        // diff. mem_bram.mem is /*verilator public*/.
         FILE *mf = fopen(mem_out, "w");
         if (mf) {
             fprintf(mf, "{");
             bool first = true;
             for (int wi = 0; wi < 1024; wi++) {
-                uint32_t v = (uint32_t)m->tb_boot_serial->dut->ram->mem[wi];
+                uint32_t v = (uint32_t)m->tb_boot_serial->dut->bram->mem[wi];
                 if (v == 0) continue;
                 fprintf(mf, "%s\"%08x\": %u", first ? "" : ", ",
                         0x80000000u + 4u * (uint32_t)wi, v);
