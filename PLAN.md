@@ -167,14 +167,26 @@ the in-flight-tick convention, per-priority.
   green, synth OK. Polarity corrected to datasheet (FINDINGS F10: the initial
   brief stated it inverted; not a blanket inversion — marker and data bits are
   shared, only idle/start/stop flip).**
-- **4d Boot-from-link + occam end-to-end:** iserver-like host peer model in
-  the harness; .btl decode — first byte 0xF0 = 240-byte bootstrap at
-  MemStart, rest via SP protocol; VIRTUAL.IN% handling (D7205 codegen:
-  `in ? x` on PROC-parameter channels `call`s an external virtual-channel
-  routine — decoder must handle it or supply the routine); occam toolchain
-  end-to-end (compute.btl oracle already builds).
-  **Gate: host boots occam image over link in sim; program-level diff
-  (final memory + channel output) RTL vs emulator.**
+- **4d Boot-from-link + occam end-to-end — COMPLETE (efd0048, c68fc11, e59986f):**
+  engine-side boot receiver (`link_boot`): control byte >1 = count → load N bytes
+  at MemStart, start low-pri at MemStart with C = the winning link's
+  input-channel word (`boot_c` = 0x80000010+4*link, F12), workspace above the
+  code; 0 = poke (4+4 LE), 1 = peek (4 LE addr, reply LE on the same link's
+  output). Any of the 4 links may boot; a **first-arrival commit** across the
+  link ports (lowest-index tie-break) matches the original part — non-winning
+  links' bytes are retained unacked until a normal input consumes them
+  (t425.pdf §3.5). RTL holds the core in StFetch and adopts the engine-computed
+  Wptr; `link_port` ×4 + one central `link_boot`. Block-level host peer
+  (`tb_boot`) plus top-level serial integration (real `link_serial` on Link0,
+  `tb_boot_serial`). Landed queue-pointer stores stlf/sthf/sthb/stlb (F18: they
+  are queue front/back pointer stores, not FP-register stores) + fptesterr, and
+  fixed a latent `lend` bug (F16). **Gate MET:** real occam `compute.btl`
+  (2310 B) booted over the bit-serial link — 11231 commit records RTL == golden,
+  final RAM 354 non-zero words / 0 diffs, all 8 results correct; pahihu t4
+  emulator register/queue cross-check exact (emulator MemStart 0x80000048 vs
+  datasheet 0x80000070, F17; memory diff is RTL-vs-golden as the emulator has no
+  non-interactive dump). VIRTUAL.IN% is a linker-supplied library routine
+  resolved by ilink — no decoder change (pinned by tests/test_occam_virtual.py).
 
 **Phase 5 — C011/C012 link-adapter clone (sim-verifiable, no board):**
 translator wrapped with the adapter register front-end + host-bus DMA side,
@@ -328,12 +340,17 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — Phase 4d (boot-from-link).** Phases 4a–4c are COMPLETE (4a: golden
+**NEXT — Phase 5 (C011/C012 clone).** Phases 4a–4d are COMPLETE (4a: golden
 ops f4f6287, RTL states 9bdde79 + boot_iptr_i port, corpus tests/channels/
 8 files trace-equivalent; 4b: golden hard channels + LinkEngine 55410b3, RTL
 hard path + link_engine.v c583e4a, two-core SoC 00832c1; 4c: `link_serial`
-datasheet-polarity serializer + bit-level golden/tb d56f47b). 87/87 green,
-synth OK. Phase 4 order remaining: 4d boot-from-link.
+datasheet-polarity serializer + bit-level golden/tb d56f47b; 4d: boot-from-link
++ link_port×4 + arbitration efd0048, serial integration c68fc11, occam
+`compute.btl` end-to-end e59986f). 112/112 green, synth OK. NEXT: Phase 5 — wrap
+`link_serial` with the C011/C012 adapter register front-end + host-bus DMA side
+per c011.pdf/c012.pdf; then Phase 6 options / Phase 7 FPGA bring-up. (Only known
+4d gap: a full emulator *memory* diff, blocked on the emulator lacking a
+non-interactive dump — memory equivalence is RTL-vs-golden.)
 Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
 `#80000000..#8000001C` (bottom of the 4KB); `in`/`out` decode the CHANNEL
