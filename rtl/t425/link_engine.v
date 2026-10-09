@@ -231,6 +231,9 @@ module link_engine (
     wire [3:0]  lp_in_ack;
     wire [3:0]  lp_ret_ack;
 
+    // transport read data (low-page answered locally; see the decode below)
+    wire [31:0] t_rdata;
+
     genvar gi;
     generate
     for (gi = 0; gi < 4; gi = gi + 1) begin : g_link
@@ -254,7 +257,7 @@ module link_engine (
             .send_req_o      (lp_send_req[gi]),
             .send_ptr_o      (lp_send_ptr[gi]),
             .send_grant_i    (lp_send_grant[gi]),
-            .ram_rdata_i     (mem_rdata_i),
+            .ram_rdata_i     (t_rdata),
             .cons_req_o      (lp_cons_req[gi]),
             .cons_grant_i    (lp_cons_grant[gi]),
             .cons_waddr_o    (lp_cons_waddr[gi]),
@@ -361,7 +364,7 @@ module link_engine (
                     end
                 end
                 TS_SEND: begin
-                    if (mem_ready_i) begin
+                    if (t_ready) begin
                         // a pending in-channel write is serviced next
                         if (cons_valid) begin
                             ts       <= TS_CONS;
@@ -376,7 +379,7 @@ module link_engine (
                     end
                 end
                 TS_CONS: begin
-                    if (mem_ready_i) ts <= TS_IDLE;
+                    if (t_ready) ts <= TS_IDLE;
                 end
                 default: ts <= TS_IDLE;
             endcase
@@ -391,16 +394,30 @@ module link_engine (
     wire [3:0]  t_wbe   = t_wbe_r;
     wire [31:0] t_wdata = t_wdata_r;
 
+    // transport low-page decode (stage B1/B2; FINDINGS F41): an engine DMA
+    // access to #00..#1C is a link word and #20..#6F a core register. Both are
+    // the processor RAM page on real silicon and the link engine reaches it
+    // through the same memory, so answer them locally (like the CPU decode)
+    // rather than sending them to mem_bram. One cycle, no bus.
+    wire        t_link  = ((t_addr - 32'h80000000) < 32'h20);
+    wire        t_core  = ((t_addr - 32'h80000020) < 32'h50);
+    wire        t_low   = t_link | t_core;
+    wire [31:0] t_local_rdata = t_core ? core_reg_rdata_i
+                              : t_link ? link_word[t_addr[4:2]]
+                                       : mem_rdata_i;
+    wire        t_ready = t_low ? 1'b1 : mem_ready_i;
+    assign      t_rdata = t_low ? t_local_rdata : mem_rdata_i;
+
     // a grant returns to the owning link port on the ready cycle, so the
     // port captures the read byte / advances its cursor exactly once.
-    assign lp_send_grant[0] = (ts == TS_SEND) && (t_sel_r == 2'd0) && mem_ready_i;
-    assign lp_send_grant[1] = (ts == TS_SEND) && (t_sel_r == 2'd1) && mem_ready_i;
-    assign lp_send_grant[2] = (ts == TS_SEND) && (t_sel_r == 2'd2) && mem_ready_i;
-    assign lp_send_grant[3] = (ts == TS_SEND) && (t_sel_r == 2'd3) && mem_ready_i;
-    assign lp_cons_grant[0] = (ts == TS_CONS) && (t_sel_r == 2'd0) && mem_ready_i;
-    assign lp_cons_grant[1] = (ts == TS_CONS) && (t_sel_r == 2'd1) && mem_ready_i;
-    assign lp_cons_grant[2] = (ts == TS_CONS) && (t_sel_r == 2'd2) && mem_ready_i;
-    assign lp_cons_grant[3] = (ts == TS_CONS) && (t_sel_r == 2'd3) && mem_ready_i;
+    assign lp_send_grant[0] = (ts == TS_SEND) && (t_sel_r == 2'd0) && t_ready;
+    assign lp_send_grant[1] = (ts == TS_SEND) && (t_sel_r == 2'd1) && t_ready;
+    assign lp_send_grant[2] = (ts == TS_SEND) && (t_sel_r == 2'd2) && t_ready;
+    assign lp_send_grant[3] = (ts == TS_SEND) && (t_sel_r == 2'd3) && t_ready;
+    assign lp_cons_grant[0] = (ts == TS_CONS) && (t_sel_r == 2'd0) && t_ready;
+    assign lp_cons_grant[1] = (ts == TS_CONS) && (t_sel_r == 2'd1) && t_ready;
+    assign lp_cons_grant[2] = (ts == TS_CONS) && (t_sel_r == 2'd2) && t_ready;
+    assign lp_cons_grant[3] = (ts == TS_CONS) && (t_sel_r == 2'd3) && t_ready;
 
     // ------------------------------------------------------------------
     // pending events: gather each port's two channel events into the
@@ -477,10 +494,11 @@ module link_engine (
     wire        b_link = ((b_a - 32'h80000000) < 32'h20);
     wire        b_core = ((b_a - 32'h80000020) < 32'h50);
     wire        b_low  = b_link | b_core;
-    assign core_reg_we_o    = boot_active & b_core & b_wr;
-    assign core_reg_addr_o  = b_a;
-    assign core_reg_wbe_o   = b_wbe;
-    assign core_reg_wdata_o = b_wdata;
+    assign core_reg_we_o    = boot_active ? (b_core & b_wr)
+                                          : (t_req & t_core & t_wr);
+    assign core_reg_addr_o  = boot_active ? b_a     : t_addr;
+    assign core_reg_wbe_o   = boot_active ? b_wbe   : t_wbe;
+    assign core_reg_wdata_o = boot_active ? b_wdata : t_wdata;
     wire [31:0] b_local_rdata = b_core ? core_reg_rdata_i
                               : b_link ? link_word[b_a[4:2]]
                                        : mem_rdata_i;
@@ -488,12 +506,15 @@ module link_engine (
     wire        b_done  = b_low ? 1'b1 : mem_ready_i;
     wire [31:0] b_rdata = b_low ? b_local_rdata : mem_rdata_i;
 
-    // link-word register writes: CPU -> engine port first, then a boot poke
+    // link-word register writes: CPU -> engine port first, then a boot poke,
+    // then a transport DMA write (FINDINGS F41).
     always @(posedge clk_i) begin
         if (reg_valid_i && reg_wr_i)
             link_word[reg_hc_i] <= reg_wdata_i;
         else if (boot_active && b_link && b_wr)
             link_word[b_a[4:2]] <= b_wdata;
+        else if (t_req && t_link && t_wr)
+            link_word[t_addr[4:2]] <= t_wdata;
     end
 
     link_boot #(
@@ -537,9 +558,9 @@ module link_engine (
 
     // ------------------------------------------------------------------
     // engine memif master mux (stage B2): the boot receiver owns the port
-    // while boot_active; otherwise the transport FSM does. A low-page boot
-    // access is answered locally and never reaches the bus.
-    assign mem_req_o   = boot_active ? (b_req & ~b_low) : t_req;
+    // while boot_active; otherwise the transport FSM does. A low-page access
+    // (boot or transport) is answered locally and never reaches the bus.
+    assign mem_req_o   = boot_active ? (b_req & ~b_low) : (t_req & ~t_low);
     assign mem_addr_o  = boot_active ? b_addr   : t_addr;
     assign mem_wr_o    = boot_active ? b_wr     : t_wr;
     assign mem_wbe_o   = boot_active ? b_wbe    : t_wbe;
