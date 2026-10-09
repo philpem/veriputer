@@ -41,9 +41,11 @@ def verilator_available():
     return shutil.which('verilator') is not None
 
 
-# (CLKS_PER_BIT, OVERSAMPLE)
-SWEEP = [(4, 4), (4, 2), (8, 4), (8, 8), (10, 10), (16, 8), (16, 16), (40, 8)]
-LOOPBACK_SWEEP = [(4, 4), (8, 8), (10, 10), (40, 8)]
+# (CLKS_PER_BIT, OVERSAMPLE). OVERSAMPLE=1 is the degenerate single-sample
+# receiver (accepted per FINDINGS F10; requires CLKS_PER_BIT >= 4 for BASE0).
+SWEEP = [(4, 4), (4, 2), (4, 1), (8, 4), (8, 8), (8, 1), (10, 10), (16, 8),
+         (16, 16), (40, 8)]
+LOOPBACK_SWEEP = [(4, 4), (4, 1), (8, 8), (8, 1), (10, 10), (40, 8)]
 
 _build_cache = {}
 
