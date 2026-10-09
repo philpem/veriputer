@@ -67,6 +67,9 @@ module link_engine (
     // the peek-reply TX lane and the engine RAM port; the CPU is held in
     // t425_top so no hard channel is active.
     input  wire        boot_en_i,
+    // start (0x1FF) soft reset: re-arm the boot receiver (clear boot_done_o,
+    // return to BsIdle) so a fresh bootstrap can follow the core's reset.
+    input  wire        boot_rearm_i,
     output wire        boot_done_o,
     output wire [31:0] boot_wptr_o,
     output wire [31:0] boot_iptr_o,  // boot load/entry base (F17)
@@ -499,6 +502,7 @@ module link_engine (
         .clk_i       (clk_i),
         .rst_i       (rst_i),
         .boot_en_i   (boot_en_i),
+        .boot_rearm_i(boot_rearm_i),
         .boot_done_o (boot_done_o),
         .boot_wptr_o (boot_wptr_o),
         .boot_iptr_o (boot_iptr_o),

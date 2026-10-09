@@ -38,6 +38,9 @@ module link_boot #(
     input  wire        rst_i,        // synchronous, active-high
 
     input  wire        boot_en_i,    // link-boot mode selected
+    // start (0x1FF) soft reset: re-arm the receiver (clear boot_done_o and
+    // return to BsIdle) so a fresh bootstrap can load after the core resets.
+    input  wire        boot_rearm_i,
     output reg         boot_done_o,  // count-load completed (sticky)
     output reg  [31:0] boot_wptr_o,  // workspace base for the boot process
     output wire [31:0] boot_iptr_o,  // load/entry base (single source, F17)
@@ -269,7 +272,7 @@ module link_boot #(
 
     // ------------------------------------------------------------------
     always @(posedge clk_i) begin
-        if (rst_i) begin
+        if (rst_i || boot_rearm_i) begin
             state       <= BsIdle;
             boot_done_o <= 1'b0;
             boot_wptr_o <= 32'h0;
@@ -387,7 +390,7 @@ module link_boot #(
 
     // registered flag: the current transaction is a peek when control == 1
     always @(posedge clk_i) begin
-        if (rst_i || !boot_en_i)
+        if (rst_i || boot_rearm_i || !boot_en_i)
             peek_pending_r <= 1'b0;
         else if (state == BsIdle && !boot_done_o) begin
             if (!committed_r && sel_valid)
@@ -406,7 +409,7 @@ module link_boot #(
     // never from the other links' handshakes, so the loser's lane is left
     // alone while boot is in progress.
     always @(posedge clk_i) begin
-        if (rst_i || !boot_en_i) begin
+        if (rst_i || boot_rearm_i || !boot_en_i) begin
             ret_valid <= 4'h0;
         end else begin
             if (ret_ack_i[0])  ret_valid[0] <= 1'b0;

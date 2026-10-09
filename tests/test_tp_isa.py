@@ -133,10 +133,10 @@ class TestSecondaryEncoding(unittest.TestCase):
             self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
 
     def test_start_memory_code(self):
-        # start (#1FF) = pfix 1, pfix F, opr F  -> 21 2F FF (Harriman Appendix).
-        # start is not in the SECONDARY table (it is not modelled as an
-        # executable instruction; see FINDINGS); check the raw encoding.
-        self.assertEqual(encode_opr(0x1FF), bytes([0x21, 0x2F, 0xFF]))
+        # start (#1FF) = pfix 1, pfix F, opr F  -> 21 2F FF (Harriman Appendix;
+        # t425.pdf table 11.10 processor-initialisation codes).
+        self.assertEqual(SECONDARY['start'], 0x1FF)
+        self.assertEqual(encode_opr(SECONDARY['start']), bytes([0x21, 0x2F, 0xFF]))
 
 
 class TestDecodeSemantics(unittest.TestCase):

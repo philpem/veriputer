@@ -240,12 +240,16 @@ bitrevnbits` — is gated by a new `INCLUDE_T800_OPS` parameter **default 0/off*
 group is implemented + trace-diffed (golden + RTL) — the ALU/CRC/bit half and
 the `move2d*` half (fully interruptible/resumable, per-byte preemption, 3-word
 per-priority parameter workspace in the reserved low page; FINDINGS F32/F33).
-**T425 documented-ISA parity is complete.** `start` (#1FF) is a **deliberate
-non-implementation**: its reset role is implemented in hardware (reset FSM +
-`link_boot`), and its executable role is compiler-unsupported — Guy
-Harriman's *Transputer Instruction Set Appendix* states the occam compiler
-"generates incorrect code for start". Encoding pinned by
-`test_start_memory_code`; see FINDINGS F28/F31.
+**T425 documented-ISA parity is complete.** `start` (#1FF) is now implemented
+(golden + RTL, Phase 7f): its effect is the RESET/BOOT sequence — timer alarms
+off, timeslice cleared, the link-boot receiver re-armed, then a BootFromROM
+jump (ROM entry `#7FFFFFFC`, W = MemStart, low priority) or a wait for a link
+bootstrap; it does NOT clear RAM or the low-page register banks. The core reuses
+its single reset block via a one-cycle `start_rst_r` pulse that ORs into the
+reset condition; `t425_top` routes `start_rst_o` to `link_boot`'s
+`boot_rearm_i`. The golden `_op_start` mirrors the reset state and continues at
+the construction entry (see FINDINGS F31/F40). Encoding pinned by
+`test_start_memory_code`; trace-diffed by `tests/asm/sec_start.asm`.
 
 **Phase 7 — Core service pins, hardware event channel, integration testing
 (in progress):** close the core semantic gaps so the T425's system-service and
@@ -288,8 +292,10 @@ are in `docs/design/phase7-pins.md`. Scope:
   **Step 1 done:** `tb/tb_ispy.cpp` exposes the core's Link0 parallel byte lane
   over an AF_UNIX socket; `tb/verilatorlink.c` is the ispy LINK-API drop-in;
   `tests/test_ispy_transport.py` boots a program and does a poke/peek
-  round-trip over the socket. Remaining: build ispy's `check` against
-  `verilatorlink.c`, then a routed two-core network.
+  round-trip over the socket. **`start` (#1FF) implemented** (golden + RTL,
+  `tests/asm/sec_start.asm`) so a second-stage loader can reset the core and
+  re-arm the link-boot receiver over the link. Remaining: a routed two-core
+  network. ISPY's `check` now loads TYPE32 (see FINDINGS F40).
 **Gate: the core service/event semantics are trace-diffed and an ISPY network
 runs in simulation.**
 

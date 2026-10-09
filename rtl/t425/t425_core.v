@@ -161,6 +161,11 @@ module t425_core #(
     output wire        eventack_o,            // EventReq acknowledged (high)
     output wire        eventwaiting_o,        // a process is parked on the event
 
+    // start (0x1FF) soft-reset strobe (Phase 7f): one-cycle pulse while the
+    // core re-runs its reset sequence. t425_top routes it to the link engine's
+    // boot re-arm so the link-boot receiver waits for a fresh bootstrap.
+    output wire        start_rst_o,
+
     // link engine token interface (Phase 4b; engine lives in t425_top).
     // The strobe and payload are combinational so the engine (registered
     // reply) is answered within the same cycle the core presents it, and the
@@ -358,7 +363,11 @@ module t425_core #(
                      // write order Iptr.s, enqueue link, then the trace pulse.
                      StTsIptr  = 7'd107, // save resume Iptr, clear SliceCount
                      StTsEnq   = 7'd108, // append Wptr to the low queue
-                     StTsCommit= 7'd109; // commit the trace + GotoSNP
+                     StTsCommit= 7'd109, // commit the trace + GotoSNP
+                     // start (0x1FF): one-cycle soft-reset hold. The reset
+                     // branch (start_rst_r) fires on the next edge, so this
+                     // state never executes a body while start_rst_r is high.
+                     StStart   = 7'd110;
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -627,6 +636,11 @@ module t425_core #(
 
     reg [6:0]  state;
 
+    // start (0x1FF) soft reset: a one-cycle pulse that ORs into the main
+    // reset condition, so the reset block re-runs without clearing RAM or the
+    // low-page register banks. It self-clears inside the reset block.
+    reg        start_rst_r;
+
     // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is
     // outstanding at a time across the whole FSM. rd_act/wr_act are
     // combinational (see below); when either is set the FSM is frozen
@@ -779,6 +793,11 @@ module t425_core #(
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
                       SEC_LDMEMSTARTVAL = 32'h7E, // load MemStart value
+                      // start (0x1FF): reset the processor (timer alarms off,
+                      // timeslice cleared, link-boot receiver re-armed) without
+                      // clearing RAM or the low-page register banks. Routed in
+                      // StDecode (4'hF) to the one-cycle soft-reset hold.
+                      SEC_START    = 32'h1FF,
                       // Phase 6: T425 32-bit-only completions (tables 11.10,
                       // 11.13, 11.14; semantics t414b.occ + pahihu p.c)
                       SEC_TESTPRANAL = 32'h2A,  // test processor analysing
@@ -1034,6 +1053,11 @@ module t425_core #(
                 // ldmemstartval: push MemStart = #80000070, the first user
                 // memory word (t425.pdf 4 and table 11.10).
                 sec_c = breg; sec_b = areg; sec_a = MEM_START;
+                sec_known = 1'b1;
+            end
+            SEC_START: begin
+                // start: no register change; routed in StDecode (4'hF) to the
+                // one-cycle soft-reset hold.
                 sec_known = 1'b1;
             end
             SEC_DUP: begin
@@ -1338,6 +1362,9 @@ module t425_core #(
                         ((state == StMove)    && (mv_len   != 32'h0)) |
                         ((state == StM2dCopy) && (m2d_rows != 32'h0)) |
                         (state == StIdle);
+    // start (0x1FF): the soft-reset pulse is presented to t425_top, which
+    // forwards it to the link engine's boot re-arm.
+    assign start_rst_o = start_rst_r;
     // current priority's clock
     wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
 
@@ -1487,7 +1514,7 @@ module t425_core #(
     );
 
     always @(posedge clk_i) begin
-        if (rst_i) begin
+        if (rst_i || start_rst_r) begin
             state       <= StFetch;
             fetch_addr  <= bootfromrom_i ? ROM_ENTRY :
                            (boot_iptr_i & 32'hFFFFFFFC);
@@ -1510,6 +1537,8 @@ module t425_core #(
             error_halt_r <= 1'b0;
             analyse_halt_r <= 1'b0;
             boot_hold_r <= 1'b0;
+            // start (0x1FF) soft reset: consume the pulse (self-clearing).
+            start_rst_r <= 1'b0;
             // debugger / timer-interrupt flags: reset clears EnableJ0Break
             // (unless Analyse; t425.pdf 3.8) and leaves both timer interrupts
             // enabled (tn61).
@@ -2095,6 +2124,26 @@ module t425_core #(
                                 4'hF: begin
                                     if (!sec_known) begin
                                         state <= StError;
+                                    end else if (op_now == SEC_START) begin
+                                        // start (0x1FF): soft reset. Emit the
+                                        // single committed record with the
+                                        // pre-reset register state, raise
+                                        // start_rst_r so the main reset branch
+                                        // re-runs on the next edge (RAM and the
+                                        // low-page register banks are left
+                                        // intact), and hold in StStart for that
+                                        // one cycle so no instruction is fetched
+                                        // in between.
+                                        oreg        <= 32'h0;
+                                        insn_first  <= 1'b1;
+                                        trace_valid_o <= 1'b1;
+                                        trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                        trace_fn_o  <= 4'hF;
+                                        trace_op_o  <= op_now;
+                                        trace_a_o   <= areg; trace_b_o <= breg;
+                                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                        start_rst_r <= 1'b1;
+                                        state       <= StStart;
                                     end else if ((op_now == SEC_SAVEH) ||
                                                  (op_now == SEC_SAVEL)) begin
                                         // saveh/savel: two queue-register words.
@@ -5253,6 +5302,16 @@ module t425_core #(
                 // wake-ups from links).
                 StHalt: begin
                     state <= StHalt;
+                end
+
+                // start (0x1FF): the soft-reset hold. This state is only
+                // entered for the one cycle in which start_rst_r is high, so
+                // the reset branch above (rst_i || start_rst_r) fires on the
+                // next edge and this body is never reached with start_rst_r
+                // low. Keep it as a defensive hold (never an error).
+                StStart: begin
+                    start_rst_r <= 1'b1;
+                    state       <= StStart;
                 end
 
                 // ------------------------------------------------------

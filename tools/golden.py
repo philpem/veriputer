@@ -20,6 +20,9 @@ MACHINE_TRUE, MACHINE_FALSE = 1, 0
 # MemStart: first user-memory word on the T425 (t425.pdf 4: user memory
 # begins at #80000070; the reserved low page #00..#6F holds registers).
 MEM_START = 0x80000070
+# BootFromROM entry (t425.pdf 3.5): the first fetch address when BootFromROM
+# is selected; the top two bytes hold a backward jump into ROM.
+ROM_ENTRY = 0x7FFFFFFC
 # Product identity returned by lddevid (tn61 "Other instructions" / t425.pdf
 # table 11.3): the T425 is allocated identities 0..9 inclusive. 0 is the
 # "product with a device identifier" answer to the T800 probe sequence;
@@ -348,13 +351,22 @@ class LinkEngine:
 class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
                  include_test_ops=True, include_t800_ops=False,
-                 analyse=False, error_in=False, event_req=False):
+                 analyse=False, error_in=False, event_req=False,
+                 bootfromrom=False):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
         self.engine = LinkEngine(self)
         self.device_id = device_id & M32   # lddevid identity (t425.pdf 11.3)
         self.A = self.B = self.C = 0
+        # start (0x1FF) re-runs the reset sequence: remember the construction
+        # entry/workspace so the soft reset can restore them (the RTL uses
+        # boot_iptr_i and ENTRY_WPTR). bootfromrom selects the ROM entry and
+        # MemStart instead; the base Machine has no ROM, so it is only used by
+        # tests.
+        self._reset_iptr = iptr & M32
+        self._reset_wptr = wptr & M32
+        self.bootfromrom = bool(bootfromrom)
         self.Iptr = iptr & M32
         self.halted = False
         self.trace = []
@@ -1396,6 +1408,43 @@ class Machine:
         table 11.10)."""
         self.push(MEM_START)
 
+    def _op_start(self):
+        """start (0x1FF): reset the processor (t425.pdf 3.5/3.7).
+
+        Timer alarms off, timeslice cleared, the scheduler queues emptied, and
+        the link-boot receiver re-armed. RAM and the low-page register banks
+        are preserved. The post-start machine re-fetches from the boot entry
+        (ROM entry #7FFFFFFC with W = MemStart when bootfromrom, else the
+        construction entry/workspace) at low priority. The RTL mirrors this by
+        ORing a one-cycle pulse into its single reset block; here the same
+        state is restored in one step.
+
+        The RTL's reset block clears A/B/C; this handler leaves them unchanged
+        so the `start` trace record shows the pre-reset stack (the corpus
+        arranges A=B=C=0 before `start`). Wptr is reset to the construction
+        workspace, matching the RTL reset (which reloads ENTRY_WPTR)."""
+        if self.bootfromrom:
+            entry = ROM_ENTRY
+            desc = MEM_START | 1
+        else:
+            entry = self._reset_iptr
+            desc = self._reset_wptr | 1
+        self._update_wdesc(desc)
+        self.Iptr = entry & M32
+        # scheduler queues, timers, timeslice and status all clear, exactly as
+        # the reset block does (the TPtr head words themselves are the loader's
+        # reset-hardware convention and are not touched by the trace).
+        self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
+        self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
+        self.StatusReg = 0
+        self.error_halt = False
+        self.TEnabled = [False, False]
+        self.TNextReg = [0, 0]
+        self.ClockReg = [0, 0]
+        self._phase = 0
+        self.SliceCount = 0
+        self._slice_ticks = 0
+
     # -- timer and ALT ops (t414b.occ 1541-1762, 1971) ------------------------
     def _op_ldtimer(self):
         self.C, self.B, self.A = self.B, self.A, self.ClockReg[self.Priority]
@@ -2064,6 +2113,7 @@ class Machine:
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
         'fptesterr': _op_fptesterr,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
+        'start': _op_start,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,
         'alt': _op_alt, 'altwt': _op_altwt, 'altend': _op_altend,
         'enbs': _op_enbs, 'diss': _op_diss, 'talt': _op_talt,

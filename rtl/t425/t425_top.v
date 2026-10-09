@@ -185,6 +185,11 @@ module t425_top #(
     wire        core_boot_hold = boot_en_i & ~eng_boot_done;
     assign boot_done_o = eng_boot_done;
 
+    // start (0x1FF) soft reset: the core pulses this for one cycle while it
+    // re-runs its reset sequence; the engine forwards it to the boot receiver
+    // so a fresh bootstrap can load after the reset.
+    wire        core_start_rst;
+
     // Single source of truth for the boot load/entry address (FINDINGS F17):
     // in link-boot mode the receiver's MemStart parameter drives the core's
     // fetch base as well, so the engine cannot load to one address while the
@@ -245,6 +250,7 @@ module t425_top #(
         .eventreq_i (eventreq_i),
         .eventack_o (eventack_o),
         .eventwaiting_o(eventwaiting_o),
+        .start_rst_o(core_start_rst),
         .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
@@ -323,6 +329,7 @@ module t425_top #(
         .active_o   (eng_pump_active),
         .busy_o     (eng_busy),
         .boot_en_i  (boot_en_i),
+        .boot_rearm_i(core_start_rst),
         .boot_done_o(eng_boot_done),
         .boot_wptr_o(eng_boot_wptr),
         .boot_iptr_o(eng_boot_iptr),

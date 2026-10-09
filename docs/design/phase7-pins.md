@@ -216,4 +216,5 @@ add, so FTEST is deferred pending a value assessment.
 - IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
 - `FINDINGS.md` F27 (BootFromROM is execute-in-place on the memory
   controller), F28 (T425 instruction-set completion), F31 (undocumented test
-  instructions and `start`).
+  instructions and the original `start` assessment), F40 (`start` implemented:
+  soft reset + link re-arm, and the ISPY `TYPE32` second-stage loader).

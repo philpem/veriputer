@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 from golden import (  # noqa: E402
     Machine, MEM_START, NOT_PROCESS_P, WAITING_P,
-    IPTR_S, POINTER_S, TLINK_S, TIME_S,
+    IPTR_S, POINTER_S, TLINK_S, TIME_S, ROM_ENTRY,
 )
 
 TPTR0 = 0x80000024
@@ -421,6 +421,55 @@ class TestXwordCword(unittest.TestCase):
         m.A, m.B, m.C = 0xFFFFFFF6, 0xFFFFFFFF, 0x1   # |A| = 10, B = -1
         m._op_cword()
         self.assertFalse(m.error)
+
+
+class TestStart(unittest.TestCase):
+    """start (0x1FF): processor soft reset (t425.pdf 3.5/3.7). Reuses the
+    reset state without clearing RAM or the low-page register banks. The
+    corpus tests/asm/sec_start.asm trace-diffs the full reboot against the
+    RTL; here the individual state resets are checked directly."""
+
+    def machine(self, **kw):
+        return Machine(iptr=0x80000070, wptr=0x80001000,
+                       ram_range=(0x80000000, 0x80001000), **kw)
+
+    def test_start_restores_entry_and_workspace(self):
+        m = self.machine()
+        # dirty scheduler/timer/status state that start must clear
+        m.FptrReg = [0x1111, 0x2222]
+        m.BptrReg = [0x3333, 0x4444]
+        m.StatusReg = 0x80000080
+        m.TEnabled = [True, True]
+        m.TNextReg = [123, 456]
+        m.ClockReg = [7, 8]
+        m._phase = 5
+        m.SliceCount = 3
+        m._slice_ticks = 99
+        m.Iptr = 0xDEADBEEF
+        m.A, m.B, m.C = 1, 2, 3
+        m._op_start()
+        self.assertEqual(m.Iptr, 0x80000070)           # entry restored
+        self.assertEqual(m.Wptr, 0x80001000)           # workspace restored
+        self.assertEqual(m.Priority, 1)                # low priority
+        self.assertEqual(m.FptrReg, [NOT_PROCESS_P, NOT_PROCESS_P])
+        self.assertEqual(m.BptrReg, [NOT_PROCESS_P, NOT_PROCESS_P])
+        self.assertEqual(m.StatusReg, 0)
+        self.assertEqual(m.TEnabled, [False, False])
+        self.assertEqual(m.TNextReg, [0, 0])
+        self.assertEqual(m.ClockReg, [0, 0])
+        self.assertEqual(m._phase, 0)
+        self.assertEqual(m.SliceCount, 0)
+        self.assertEqual(m._slice_ticks, 0)
+        # the handler leaves A/B/C for the trace record (the RTL clears them
+        # on the following cycle); the corpus arranges A=B=C=0 before start.
+        self.assertEqual((m.A, m.B, m.C), (1, 2, 3))
+
+    def test_start_bootfromrom_entry(self):
+        m = self.machine(bootfromrom=True)
+        m._op_start()
+        self.assertEqual(m.Iptr, ROM_ENTRY)
+        self.assertEqual(m.Wptr, MEM_START)
+        self.assertEqual(m.Priority, 1)
 
 
 if __name__ == '__main__':
