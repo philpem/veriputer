@@ -468,3 +468,34 @@ non-restoring divider is the Phase 6 substitute candidate for t425_div.
 
 Working rules: `AGENTS.md` (gates, handoff, agent usage). Hindsight page:
 kp-8c1e56408afa4a4285cc91f86208c3c2.
+
+**Phase 6 ISA parity — COMPLETE (this session; commits af93ba6, 980fe1e,
+ccbee20, ea6d1db).** Full T425 documented-ISA parity. The ACWG "additional
+(T800) main-processor" group (`dup`, `wsubdb`, `crcword/crcbyte`,
+`bitcnt/bitrevword/bitrevnbits`, `move2dinit/all/nonzero/zero`) is gated by a
+new `INCLUDE_T800_OPS` parameter (default 0/off; per-file corpus opt-in via a
+`; t800=1` directive -> `run_sim.py --t800` -> `-GINCLUDE_T800_OPS=1` +
+`golden_trace.py --t800`, built in `obj_dir_t425_top_t800`), and is fully
+implemented in golden + RTL. `move2d*` is fully interruptible/resumable
+(per-byte preemption, `MOVE2D_BIT` status[9], variant in status[11:10], save
+slots 6..9 reused for the 2D cursor, 3-word per-priority workspace in the
+reserved low page). The coverage corpus `tests/asm/sec_misc2.asm`
+(bsub/wsub/bcnt/wcnt/xword/cword/csngl/lsub) exposed and fixed latent
+`xword`/`cword` bugs (FINDINGS F34); the degenerate `OVERSAMPLE=1` link-serial
+receiver was added to the sweep; `INT_RAM_WORDS` docs reconciled to 1024 words
+(4KB, F23). Gates: `make test` 165/165, `make synth-check` 8/8, `make lint` 0
+warnings.
+
+**Remaining Phase 6 immediate items (FINDINGS F35):** four-link concurrency;
+cross-core boot (one core booting another over a link); in-system CPU/engine
+memory arbitration (the design freezes the CPU in `StEngPump` while the engine
+is active, so masters don't contend in `t425_top`; only `test_mem_arb` covers
+arbitration); **SliceCount timeslicing** (ACWG p.2724: a period ends every 1024
+hi-priority ticks, two period ends while the same low-priority process runs =>
+deschedule at the next `j`/`lend`; microcode `TimeSlice` t414b.occ 588).
+SliceCount is a "documented no-op" today and is deferred because wiring the
+counter can perturb the timer/occam corpora (it changes when a low-priority
+process is invisibly requeued).
+
+**NEXT:** plan Phase 7 (FPGA bring-up + `mem_t425bus`/`mem_rom`/BootFromROM,
+real-time timer, external pins) with the user.
