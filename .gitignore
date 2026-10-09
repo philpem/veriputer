@@ -5,6 +5,28 @@ FINDINGS.md
 docs/external/*
 !docs/external/README.md
 
+# Stray copies of the same reference material at the repo root; fetch into
+# docs/external via scripts/fetch_docs.sh instead.
+/appendix.html
+/appendix.pdf
+/c011.pdf
+/c012.pdf
+/t414b.occ
+/t425-arith.tar.gz
+/t425.pdf
+/t425c.rom
+/t805.pdf
+/t805d.rom
+/tis-acwg-errata.txt
+/tis-acwg.pdf
+/tis-sum.pdf
+/tn29.pdf
+/tn51.pdf
+/tn61.pdf
+/ucode.zip
+# stray simulation debug dump
+/debug.err
+
 # Python
 __pycache__/
 *.pyc
