@@ -301,6 +301,87 @@ class TestT800Ops(unittest.TestCase):
         m._op_crcbyte()
         self.assertEqual(m.A, 0xAB)
 
+    # -- 2D block move -----------------------------------------------------
+    def _src(self, m, S, bytes_):
+        for i, b in enumerate(bytes_):
+            m.mem.w8(S + i, b)
+
+    def test_move2dinit_workspace(self):
+        m = self.machine()
+        m.Priority = 1
+        m.A, m.B, m.C = 2, 0x11, 0x22
+        m._op_move2dinit()
+        self.assertEqual(m.rword(0x80000058), 2)
+        self.assertEqual(m.rword(0x8000005C), 0x11)
+        self.assertEqual(m.rword(0x80000060), 0x22)
+
+    def test_move2dall(self):
+        m = self.machine()
+        m.Priority = 1
+        S, D = 0x80000200, 0x80000300
+        self._src(m, S, [1, 2, 3, 4, 5, 6, 7, 8])
+        m.A, m.B, m.C = 2, 4, 4           # 2 rows, stride 4, stride 4
+        m._op_move2dinit()
+        m.A, m.B, m.C = 3, D, S           # width 3
+        m._op_move2dall()
+        self.assertEqual([m.mem.r8(D + i) for i in range(8)],
+                         [1, 2, 3, 0, 5, 6, 7, 0])
+        self.assertFalse(m.StatusReg & 0x200)
+
+    def test_move2dnonzero_and_zero(self):
+        m = self.machine()
+        m.Priority = 1
+        S, D = 0x80000200, 0x80000300
+        for variant, expect in (('move2dnonzero', [0xFF, 2, 0xFF, 4]),
+                                ('move2dzero', [0, 0xFF, 0, 0xFF])):
+            self._src(m, S, [0, 2, 0, 4])
+            for i in range(4):
+                m.mem.w8(D + i, 0xFF)
+            m.A, m.B, m.C = 1, 4, 4
+            m._op_move2dinit()
+            m.A, m.B, m.C = 4, D, S
+            getattr(m, '_op_' + variant)()
+            self.assertEqual([m.mem.r8(D + i) for i in range(4)], expect,
+                             variant)
+
+    def test_move2d_no_effect_when_zero_or_negative(self):
+        m = self.machine()
+        m.Priority = 1
+        S, D = 0x80000200, 0x80000300
+        self._src(m, S, [9, 9, 9, 9])
+        for width, rows in ((0, 2), (2, 0), (-1, 2), (2, -1)):
+            m.A, m.B, m.C = rows, 4, 4
+            m._op_move2dinit()
+            m.A, m.B, m.C = width, D, S
+            m._op_move2dall()
+            self.assertFalse(m.StatusReg & 0x200)
+            self.assertEqual(m.mem.r8(D), 0)    # untouched
+
+    def test_move2d_suspend_and_resume(self):
+        m = self.machine()
+        m.Priority = 1
+        S, D = 0x80000200, 0x80000300
+        self._src(m, S, [1, 2, 3, 4, 5, 6, 7, 8])
+        # hi-priority timer due -> the move suspends before its first byte
+        m.TEnabled[0] = True
+        m.TimerIntEnabled[0] = True
+        m.TNextReg[0] = 0
+        m.ClockReg[0] = 5
+        m.A, m.B, m.C = 2, 4, 4
+        m._op_move2dinit()
+        m.A, m.B, m.C = 3, D, S
+        m._op_move2dall()
+        self.assertTrue(m.StatusReg & 0x200)        # MOVE2D set, suspended
+        self.assertEqual(m.mem.r8(D), 0)            # nothing copied yet
+        m._save_registers(True)                     # journal the cursor
+        m.m2d_src = m.m2d_dst = m.m2d_rows = m.m2d_col = 0xDEAD
+        m._restore_registers()                      # another process ran
+        m.TEnabled[0] = False                        # timer no longer due
+        m._move2d_run()
+        self.assertFalse(m.StatusReg & 0x200)
+        self.assertEqual([m.mem.r8(D + i) for i in range(8)],
+                         [1, 2, 3, 0, 5, 6, 7, 0])
+
 
 if __name__ == '__main__':
     unittest.main()

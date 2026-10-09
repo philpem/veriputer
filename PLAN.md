@@ -224,11 +224,11 @@ the test/register-test group sits behind the `INCLUDE_TEST_OPS` parameter
 "additional instructions on IMS T800" main-processor group — `dup`, `wsubdb`,
 `move2dinit/all/nonzero/zero`, `crcword/crcbyte`, `bitcnt/bitrevword/
 bitrevnbits` — is gated by a new `INCLUDE_T800_OPS` parameter **default 0/off**
-(user decision; per-file corpus opt-in via `; t800=1`). Status: the ALU/CRC/bit
-half (`dup`, `wsubdb`, `crc*`, `bitcnt/bitrev*`) is implemented + trace-diffed
-(golden + RTL; FINDINGS F32); the `move2d*` half (fully interruptible/resumable,
-5-word per-priority workspace in the reserved low page `#48..#6C`) is the
-remaining parity item (FINDINGS F33). `start` (#1FF) is a **deliberate
+(user decision; per-file corpus opt-in via `; t800=1`). Status: the whole
+group is implemented + trace-diffed (golden + RTL) — the ALU/CRC/bit half and
+the `move2d*` half (fully interruptible/resumable, per-byte preemption, 3-word
+per-priority parameter workspace in the reserved low page; FINDINGS F32/F33).
+**T425 documented-ISA parity is complete.** `start` (#1FF) is a **deliberate
 non-implementation**: its reset role is implemented in hardware (reset FSM +
 `link_boot`), and its executable role is compiler-unsupported — Guy
 Harriman's *Transputer Instruction Set Appendix* states the occam compiler

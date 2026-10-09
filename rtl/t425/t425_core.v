@@ -306,7 +306,18 @@ module t425_core #(
                      // pushes B into CountReg (see the FSM below).
                      StThc0    = 7'd94,  // testhardchan: select channel
                      StThc1    = 7'd95,  // testhardchan: stack access cycle 2
-                     StThc2    = 7'd96;  // testhardchan: push + commit
+                     StThc2    = 7'd96,  // testhardchan: push + commit
+                     // Phase 6: 2D block move (ACWG D.5.1/F.4; INCLUDE_T800_OPS)
+                     StM2Di0   = 7'd97,  // move2dinit: write base+0 := A (rows)
+                     StM2Di1   = 7'd98,  // move2dinit: write base+4 := B (dstr)
+                     StM2Di2   = 7'd99,  // move2dinit: write base+8 := C (sstr), commit
+                     StM2dL0   = 7'd100, // move2d*: read base+0 -> rows
+                     StM2dL1   = 7'd101, // move2d*: read base+4 -> dstr
+                     StM2dL2   = 7'd102, // move2d*: read base+8 -> sstr, setup
+                     StM2dCopy = 7'd103, // 2D byte loop
+                     StM2dDone = 7'd104, // 2D commit (no-op or completion)
+                     StM2dRes0 = 7'd105, // resume: re-read dstr (base+4)
+                     StM2dRes1 = 7'd106; // resume: re-read sstr (base+8) -> copy
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -316,12 +327,20 @@ module t425_core #(
     reg [31:0] wdesc;
     wire [31:0] wptr = wdesc & 32'hFFFFFFFE;
     wire        pri  = wdesc[0];
+    // 2D block-move workspace base for the current priority (pri==1 = low)
+    wire [31:0] m2d_base = pri ? M2D_WS_LOW : M2D_WS_HIGH;
 
     // scheduler queue registers (fronts/backs; NOT_PROCESS = empty) and the
     // status register (bit 31 = error flag, bit 7 = halt-on-error,
     // bit 1 = GotoSNP request)
     localparam [31:0] NOT_PROCESS = 32'h80000000;
     localparam [31:0] SAVE_BASE   = 32'h8000002C;
+    // 2D block-move parameter words in the reserved low page (ACWG 9.5.1;
+    // offsets chosen to clear the scheduler save slots, see golden.py):
+    // +0 length(rows), +4 dest stride, +8 source stride. LOW priority uses
+    // the first block, HIGH the second.
+    localparam [31:0] M2D_WS_LOW  = 32'h80000058;
+    localparam [31:0] M2D_WS_HIGH = 32'h80000064;
     reg [31:0] fptr0, bptr0, fptr1, bptr1;
     reg [31:0] status_reg;
     reg        boot_hold_r;  // previous boot_hold_i (falling-edge detect)
@@ -412,6 +431,17 @@ module t425_core #(
     reg [31:0] ereg_r;                   // Ereg: descriptor Run() at move end
     reg [31:0] dreg_r;                   // Dreg: microcode datapath register
                                          // (only testldd/teststd access it)
+
+    // 2D block move (move2d*; ACWG D.5.1/F.4; INCLUDE_T800_OPS). Cursor +
+    // geometry; m2d_resume suppresses the second trace record after a
+    // preemption resume (analogous to mv_resume). m2d_variant (0=all,
+    // 1=nonzero, 2=zero) is latched at decode; m2d_rst_r remembers a 2D
+    // restore so StSnpRstN loads the 2D cursor layout.
+    reg [31:0] m2d_src, m2d_dst, m2d_rows, m2d_col;
+    reg [31:0] m2d_width, m2d_sstr, m2d_dstr;
+    reg        m2d_resume;
+    reg [1:0]  m2d_variant;
+    reg        m2d_rst_r;
 
     // channels (Phase 4a): rendezvous state shared across the FSM chain
     reg [31:0] ch_desc;                 // parked peer's Wdesc
@@ -582,6 +612,8 @@ module t425_core #(
     // move: source byte (from the src lane of the word being read) placed
     // at the dst lane of the written word
     wire [7:0] mv_byte = body_rdata[8*mv_src[1:0] +: 8];
+    // 2D move: source byte from the m2d_src lane of the word being read
+    wire [7:0] m2d_byte = body_rdata[8*m2d_src[1:0] +: 8];
 
     // div/rem magnitudes: |MinInt| = 2^31 fits unsigned 32 bits
     wire [31:0] div_mag = (breg == 32'h80000000) ? 32'h80000000 :
@@ -967,6 +999,12 @@ module t425_core #(
                     sec_b = creg; sec_known = 1'b1;
                 end
             end
+            SEC_MOVE2DINIT, SEC_MOVE2DALL, SEC_MOVE2DNZ, SEC_MOVE2DZ: begin
+                // 2D block move (ACWG D.5.1/F.4): routed to the StM2d* FSM.
+                // A/B/C unchanged; gated so the opcodes stay unimplemented
+                // (sec_known low -> StError) when INCLUDE_T800_OPS=0.
+                if (INCLUDE_T800_OPS != 0) sec_known = 1'b1;
+            end
             SEC_TESTPRANAL: begin
                 // testpranal (0x2A): no Analyse pin on this clone, so reset
                 // is the only state -> push FALSE (t414b.occ 1921-1931).
@@ -1209,17 +1247,23 @@ module t425_core #(
                        (state == StEngH2)  || (state == StRstH0) ||
                        (state == StBreak0) || (state == StBreak1) ||
                        (state == StDistD1) || (state == StDistD2) ||
-                       (state == StDistD3) || (state == StDistD4);
+                       (state == StDistD3) || (state == StDistD4) ||
+                       (state == StM2dL0)  || (state == StM2dL1) ||
+                       (state == StM2dL2)  || (state == StM2dRes0) ||
+                       (state == StM2dRes1);
     // read-address mux (was ram_raddr_o): the registered address the current
     // state consumes
     wire [31:0] rd_addr_mux = use_rd_addr ? rd_addr :
+                              (state == StM2dCopy) ? m2d_src :
                               ((state == StMove) || (state == StChCopy)) ? mv_src
                                                                         : fetch_addr;
     // a memory transfer is needed this step: a read (registered address) or
     // an armed write. StFetch is gated by boot_hold (no bus activity while
-    // the boot receiver owns RAM); StMove/StChCopy only read while copying.
+    // the boot receiver owns RAM); StMove/StChCopy/StM2dCopy only read while
+    // copying (a 2D move reads while rows remain).
     wire rd_act = use_rd_addr ||
                   (state == StFetch && !boot_hold_i) ||
+                  ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
                   (((state == StMove) || (state == StChCopy)) &&
                    (mv_len != 32'h0));
     wire wr_act = ram_wr_o;
@@ -1388,6 +1432,16 @@ module t425_core #(
             mv_dst       <= 32'h0;
             mv_len       <= 32'h0;
             mv_resume    <= 1'b0;
+            m2d_src      <= 32'h0;
+            m2d_dst      <= 32'h0;
+            m2d_rows     <= 32'h0;
+            m2d_col      <= 32'h0;
+            m2d_width    <= 32'h0;
+            m2d_sstr     <= 32'h0;
+            m2d_dstr     <= 32'h0;
+            m2d_resume   <= 1'b0;
+            m2d_variant  <= 2'd0;
+            m2d_rst_r    <= 1'b0;
             ereg_r       <= 32'h0;
             dreg_r       <= 32'h0;
             ch_desc      <= 32'h0;
@@ -1899,6 +1953,26 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state  <= StMove;
+                                    end else if (op_now == SEC_MOVE2DINIT) begin
+                                        // move2dinit: write A/B/C to the
+                                        // per-priority parameter block (one
+                                        // word per state, StM2Di0..2).
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state  <= StM2Di0;
+                                    end else if ((op_now == SEC_MOVE2DALL) ||
+                                                 (op_now == SEC_MOVE2DNZ) ||
+                                                 (op_now == SEC_MOVE2DZ)) begin
+                                        // move2d*: latch the variant, then read
+                                        // the params from the workspace block.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        m2d_variant <= (op_now == SEC_MOVE2DALL)
+                                                       ? 2'd0 :
+                                                       (op_now == SEC_MOVE2DNZ)
+                                                       ? 2'd1 : 2'd2;
+                                        rd_addr <= m2d_base;   // base+0: rows
+                                        state   <= StM2dL0;
                                     end else if ((op_now == SEC_MUL) ||
                                              (op_now == SEC_PROD) ||
                                              (op_now == SEC_LMUL)) begin
@@ -2695,6 +2769,183 @@ module t425_core #(
                         if (phase_r == 6'h3F)
                             clk1_r <= clk1_r + 32'd1;
                     end
+                end
+
+                // ------------------------------------------------------
+                // 2D block move (move2d*; ACWG D.5.1/F.4; INCLUDE_T800_OPS).
+                // move2dinit stores the three params; move2dall/nonzero/zero
+                // read them back and copy a width x length block, one byte per
+                // cycle, interruptible exactly like StMove (a hi-priority
+                // timer suspends it; MOVE2D_BIT selects the save layout).
+                StM2Di0: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= m2d_base;          // base+0 := A (rows)
+                    wr_addr_o   <= m2d_base;
+                    ram_wdata_o <= areg;  wr_data_o <= areg;
+                    state       <= StM2Di1;
+                end
+
+                StM2Di1: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= m2d_base + 32'd4;  // base+4 := B (dstr)
+                    wr_addr_o   <= m2d_base + 32'd4;
+                    ram_wdata_o <= breg;  wr_data_o <= breg;
+                    state       <= StM2Di2;
+                end
+
+                StM2Di2: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= m2d_base + 32'd8;  // base+8 := C (sstr)
+                    wr_addr_o   <= m2d_base + 32'd8;
+                    ram_wdata_o <= creg;  wr_data_o <= creg;
+                    oreg        <= 32'h0;
+                    insn_first  <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // Read the params back (one word per state): base+0 -> rows,
+                // base+4 -> dstr, base+8 -> sstr. A/B/C keep width/dst/src.
+                StM2dL0: begin
+                    m2d_rows <= body_rdata;
+                    rd_addr  <= m2d_base + 32'd4;
+                    state    <= StM2dL1;
+                end
+
+                StM2dL1: begin
+                    m2d_dstr <= body_rdata;
+                    rd_addr  <= m2d_base + 32'd8;
+                    state    <= StM2dL2;
+                end
+
+                StM2dL2: begin
+                    m2d_sstr   <= body_rdata;
+                    m2d_width  <= areg;
+                    m2d_src    <= creg;
+                    m2d_dst    <= breg;
+                    m2d_col    <= 32'h0;
+                    m2d_resume <= 1'b0;
+                    if ((areg == 32'h0) || areg[31] ||
+                        (m2d_rows == 32'h0) || m2d_rows[31]) begin
+                        // signed width or length <= 0: nothing to do, but the
+                        // instruction still commits (A/B/C unchanged, no
+                        // writes); Move bits are left clear.
+                        state <= StM2dDone;
+                    end else begin
+                        status_reg[9]     <= 1'b1;   // MOVE2D_BIT
+                        status_reg[3]     <= 1'b1;   // MOVE_BIT
+                        status_reg[11:10] <= m2d_variant;
+                        state             <= StM2dCopy;
+                    end
+                end
+
+                // 2D byte loop: one byte per cycle, mirroring StMove with the
+                // row/column cursor and the all/nonzero/zero write filter.
+                StM2dCopy: begin
+                    if (m2d_rows == 32'h0) begin
+                        if (m2d_resume) begin
+                            // resumed: remaining bytes already written; no
+                            // record of its own (fetch_addr set by StSnpRstN)
+                            m2d_resume    <= 1'b0;
+                            status_reg[9] <= 1'b0;
+                            status_reg[3] <= 1'b0;
+                            oreg          <= 32'h0;
+                            insn_first    <= 1'b1;
+                            state         <= StFetch;
+                        end else begin
+                            state <= StM2dDone;
+                        end
+                    end else if (pri && ten0_r && tint_en0_r &&
+                                 (clk0_r >= tnext0_r)) begin
+                        // hi-priority timer expired mid-move: commit the
+                        // partial copy, keep MoveBits set and preempt.
+                        status_reg[9] <= 1'b1;
+                        status_reg[3] <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        tm_q      <= 1'b0;
+                        fire_idle <= 1'b0;
+                        state     <= StFireA;
+                    end else begin
+                        if ((m2d_variant == 2'd0) ||
+                            ((m2d_variant == 2'd1) && (m2d_byte != 8'h0)) ||
+                            ((m2d_variant == 2'd2) && (m2d_byte == 8'h0))) begin
+                            ram_wr_o    <= 1'b1;
+                            wr_valid_o  <= 1'b1;
+                            ram_waddr_o <= m2d_dst & 32'hFFFFFFFC;
+                            wr_addr_o   <= m2d_dst & 32'hFFFFFFFC;
+                            ram_wdata_o <= {24'h0, m2d_byte} << (8 * m2d_dst[1:0]);
+                            wr_data_o   <= {24'h0, m2d_byte} << (8 * m2d_dst[1:0]);
+                            wr_be_r     <= 4'h1 << m2d_dst[1:0];
+                        end
+                        m2d_src <= m2d_src + 32'd1;
+                        m2d_dst <= m2d_dst + 32'd1;
+                        m2d_col <= m2d_col + 32'd1;
+                        clk0_r  <= clk0_r + 32'd1;
+                        phase_r <= phase_r + 6'd1;
+                        if (phase_r == 6'h3F)
+                            clk1_r <= clk1_r + 32'd1;
+                        if ((m2d_col + 32'd1) == m2d_width) begin
+                            // last column of the row: add stride - width
+                            m2d_src  <= m2d_src + 32'd1 + m2d_sstr - m2d_width;
+                            m2d_dst  <= m2d_dst + 32'd1 + m2d_dstr - m2d_width;
+                            m2d_col  <= 32'h0;
+                            m2d_rows <= m2d_rows - 32'd1;
+                        end
+                    end
+                end
+
+                // Completion / no-op commit: A/B/C unchanged, Move bits clear.
+                StM2dDone: begin
+                    status_reg[9] <= 1'b0;
+                    status_reg[3] <= 1'b0;
+                    oreg        <= 32'h0;
+                    insn_first  <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // Resume after preemption: re-read only the two strides from
+                // the workspace (width is re-derived from Areg; the cursor was
+                // restored by StSnpRstN), then continue the byte loop.
+                StM2dRes0: begin
+                    m2d_dstr <= body_rdata;
+                    rd_addr  <= m2d_base + 32'd8;
+                    state    <= StM2dRes1;
+                end
+
+                StM2dRes1: begin
+                    m2d_sstr  <= body_rdata;
+                    m2d_width <= areg;
+                    state     <= StM2dCopy;
                 end
 
                 // ------------------------------------------------------
@@ -3551,18 +3802,34 @@ module t425_core #(
                         4'd2: areg <= body_rdata;
                         4'd3: breg <= body_rdata;
                         4'd4: creg <= body_rdata;
-                        4'd5: status_reg <= body_rdata;
-                        4'd6: ereg_r <= body_rdata;
-                        4'd7: mv_src <= body_rdata;
-                        4'd8: mv_dst <= body_rdata;
-                        4'd9: mv_len <= body_rdata;
+                        4'd5: begin
+                            status_reg <= body_rdata;
+                            m2d_rst_r  <= body_rdata[9];  // MOVE2D_BIT
+                        end
+                        // slots 6..9: 1D cursor (Ereg/src/dst/len) or, when
+                        // MOVE2D_BIT was set, the 2D cursor (col/src/dst/rows)
+                        4'd6: if (m2d_rst_r) m2d_col  <= body_rdata;
+                              else           ereg_r   <= body_rdata;
+                        4'd7: if (m2d_rst_r) m2d_src  <= body_rdata;
+                              else           mv_src   <= body_rdata;
+                        4'd8: if (m2d_rst_r) m2d_dst  <= body_rdata;
+                              else           mv_dst   <= body_rdata;
+                        4'd9: if (m2d_rst_r) m2d_rows <= body_rdata;
+                              else           mv_len   <= body_rdata;
                         default: ;
                     endcase
                     if (save_cnt == 4'd5 && !body_rdata[3]) begin
                         state <= StFetch;       // fetch from slot 1
                     end else if (save_cnt == 4'd9) begin
-                        mv_resume <= 1'b1;
-                        state     <= StMove;    // resume the block move
+                        if (m2d_rst_r) begin
+                            // 2D resume: re-read the strides, then copy
+                            m2d_resume <= 1'b1;
+                            rd_addr    <= m2d_base + 32'd4;
+                            state      <= StM2dRes0;
+                        end else begin
+                            mv_resume <= 1'b1;
+                            state     <= StMove;    // resume the block move
+                        end
                     end else begin
                         save_cnt <= save_cnt + 4'd1;
                         rd_addr  <= SAVE_BASE + {26'b0, save_cnt + 4'd1, 2'b00};
@@ -3614,11 +3881,28 @@ module t425_core #(
                             4'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
                             4'd5: begin ram_wdata_o <= status_reg;
                                        wr_data_o   <= status_reg; end
-                            // interrupted block move: Ereg + cursor
-                            4'd6: begin ram_wdata_o <= ereg_r;   wr_data_o <= ereg_r; end
-                            4'd7: begin ram_wdata_o <= mv_src;   wr_data_o <= mv_src; end
-                            4'd8: begin ram_wdata_o <= mv_dst;   wr_data_o <= mv_dst; end
-                            default: begin ram_wdata_o <= mv_len; wr_data_o <= mv_len; end
+                            // interrupted block move: Ereg + cursor, or the
+                            // 2D cursor (col/src/dst/rows) when MOVE2D_BIT set
+                            4'd6: if (status_reg[9]) begin
+                                     ram_wdata_o <= m2d_col;  wr_data_o <= m2d_col;
+                                  end else begin
+                                     ram_wdata_o <= ereg_r;   wr_data_o <= ereg_r;
+                                  end
+                            4'd7: if (status_reg[9]) begin
+                                     ram_wdata_o <= m2d_src;  wr_data_o <= m2d_src;
+                                  end else begin
+                                     ram_wdata_o <= mv_src;   wr_data_o <= mv_src;
+                                  end
+                            4'd8: if (status_reg[9]) begin
+                                     ram_wdata_o <= m2d_dst;  wr_data_o <= m2d_dst;
+                                  end else begin
+                                     ram_wdata_o <= mv_dst;   wr_data_o <= mv_dst;
+                                  end
+                            default: if (status_reg[9]) begin
+                                     ram_wdata_o <= m2d_rows; wr_data_o <= m2d_rows;
+                                  end else begin
+                                     ram_wdata_o <= mv_len;   wr_data_o <= mv_len;
+                                  end
                         endcase
                     end
                     if ((save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||

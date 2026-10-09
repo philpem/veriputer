@@ -60,6 +60,18 @@ SAVE_BASE = 0x8000002C
 # Event/scheduler bank, which the core never reads.
 (BM_SRC_INT_SAVE, BM_DST_INT_SAVE, BM_LEN_INT_SAVE) = (7, 8, 9)
 
+# 2D block move (ACWG D.5.1/F.4; INCLUDE_T800_OPS). MOVE2D_BIT marks a 2D move
+# in flight so save/restore can reuse slots 6..9 with the 2D cursor layout
+# (6=column, 7=src, 8=dst, 9=rows); the variant rides in status bits 10..11
+# (0=all, 1=nonzero, 2=zero). The 3 initial parameters live in the reserved low
+# page per ACWG 9.5.1; the exact offsets are internal (chosen to clear the save
+# slots) and documented in FINDINGS.
+MOVE2D_BIT = 0x00000200
+M2D_VAR_SHIFT = 10
+M2D_VAR_MASK = 0x00000C00
+M2D_WS_LOW = 0x80000058     # length, +4 dest stride, +8 source stride
+M2D_WS_HIGH = 0x80000064
+
 # timer queue heads live in RAM (TimerBase, indexed by priority)
 TIMER_BASE = 0x80000024                       # TPtr[0] @ ..24, TPtr[1] @ ..28
 NONE_SELECTED = 0xFFFFFFFF                    # NoneSelected.o = -1
@@ -365,6 +377,10 @@ class Machine:
         self.Dreg = 0
         # in-flight block-move cursor (source, destination, bytes remaining)
         self.bm_src = self.bm_dst = self.bm_len = 0
+        # in-flight 2D block move (ACWG; INCLUDE_T800_OPS): current byte
+        # pointers, rows remaining, within-row column, width/strides.
+        self.m2d_src = self.m2d_dst = self.m2d_rows = self.m2d_col = 0
+        self.m2d_width = self.m2d_sstr = self.m2d_dstr = 0
         self._update_wdesc(self.WdescReg)
         # --- timers (Phase 3c)
         self.ClockReg = [0, 0]        # hi-pri clock (1/quantum), lo (1/64)
@@ -559,12 +575,20 @@ class Machine:
             self.wword(SAVE_BASE + 4 * C_INT_SAVE, self.C)
             self.wword(SAVE_BASE + 4 * STATUS_INT_SAVE, self.StatusReg)
         if save_ereg:
-            # Ereg + the in-flight block-move cursor. SaveEreg is only true
-            # when MoveBit is set, so slots 7-9 always hold a valid cursor.
-            self.wword(SAVE_BASE + 4 * EREG_INT_SAVE, self.Ereg)
-            self.wword(SAVE_BASE + 4 * BM_SRC_INT_SAVE, self.bm_src)
-            self.wword(SAVE_BASE + 4 * BM_DST_INT_SAVE, self.bm_dst)
-            self.wword(SAVE_BASE + 4 * BM_LEN_INT_SAVE, self.bm_len)
+            # In-flight block move. Slots 6..9 hold either the 1D cursor
+            # (Ereg + src/dst/len) or the 2D cursor (column + src/dst/rows),
+            # selected by MOVE2D_BIT; the other fields are re-derived from the
+            # registers/workspace on resume.
+            if self.StatusReg & MOVE2D_BIT:
+                self.wword(SAVE_BASE + 4 * EREG_INT_SAVE, self.m2d_col)
+                self.wword(SAVE_BASE + 4 * BM_SRC_INT_SAVE, self.m2d_src)
+                self.wword(SAVE_BASE + 4 * BM_DST_INT_SAVE, self.m2d_dst)
+                self.wword(SAVE_BASE + 4 * BM_LEN_INT_SAVE, self.m2d_rows)
+            else:
+                self.wword(SAVE_BASE + 4 * EREG_INT_SAVE, self.Ereg)
+                self.wword(SAVE_BASE + 4 * BM_SRC_INT_SAVE, self.bm_src)
+                self.wword(SAVE_BASE + 4 * BM_DST_INT_SAVE, self.bm_dst)
+                self.wword(SAVE_BASE + 4 * BM_LEN_INT_SAVE, self.bm_len)
 
     def _restore_registers(self):
         """RestoreRegisters: load processor state back from SaveBase."""
@@ -577,10 +601,16 @@ class Machine:
             self.C = self.rword(SAVE_BASE + 4 * C_INT_SAVE)
             self.StatusReg = self.rword(SAVE_BASE + 4 * STATUS_INT_SAVE)
         if self.StatusReg & MOVE_BIT:
-            self.Ereg = self.rword(SAVE_BASE + 4 * EREG_INT_SAVE)
-            self.bm_src = self.rword(SAVE_BASE + 4 * BM_SRC_INT_SAVE)
-            self.bm_dst = self.rword(SAVE_BASE + 4 * BM_DST_INT_SAVE)
-            self.bm_len = self.rword(SAVE_BASE + 4 * BM_LEN_INT_SAVE)
+            if self.StatusReg & MOVE2D_BIT:
+                self.m2d_col = self.rword(SAVE_BASE + 4 * EREG_INT_SAVE)
+                self.m2d_src = self.rword(SAVE_BASE + 4 * BM_SRC_INT_SAVE)
+                self.m2d_dst = self.rword(SAVE_BASE + 4 * BM_DST_INT_SAVE)
+                self.m2d_rows = self.rword(SAVE_BASE + 4 * BM_LEN_INT_SAVE)
+            else:
+                self.Ereg = self.rword(SAVE_BASE + 4 * EREG_INT_SAVE)
+                self.bm_src = self.rword(SAVE_BASE + 4 * BM_SRC_INT_SAVE)
+                self.bm_dst = self.rword(SAVE_BASE + 4 * BM_DST_INT_SAVE)
+                self.bm_len = self.rword(SAVE_BASE + 4 * BM_LEN_INT_SAVE)
 
     def _run(self, proc_desc):
         """Run: start/queue a process (3 cases; never stores Iptr.s)."""
@@ -635,7 +665,10 @@ class Machine:
                     # interrupted block move: resume it (BlockMoveFirstStep
                     # with Creg/Breg/Areg; t414b.occ 956-957). The cursor was
                     # restored from SaveBase by _restore_registers.
-                    self._block_move_run()
+                    if self.StatusReg & MOVE2D_BIT:
+                        self._move2d_run()
+                    else:
+                        self._block_move_run()
         else:
             if self.FptrReg[1] != NOT_PROCESS_P:
                 self._dequeue(1)
@@ -1648,6 +1681,91 @@ class Machine:
         self.A = res
         self.B = self.C
 
+    # -- 2D block move (ACWG 8.1/D.5.1/F.4; INCLUDE_T800_OPS) ----------------
+    M2D_ALL, M2D_NONZERO, M2D_ZERO = 0, 1, 2
+
+    def _m2d_ws(self):
+        return M2D_WS_LOW if self.Priority == 1 else M2D_WS_HIGH
+
+    def _op_move2dinit(self):
+        """move2dinit (0x5B): store the 3 parameters for the next 2D move.
+        A=length (rows), B=destination stride, C=source stride (ACWG 8.1).
+        A/B/C are undefined afterwards per ACWG; kept unchanged here (this
+        model's convention, matching `move`)."""
+        ws = self._m2d_ws()
+        self.wword(ws + 0, self.A)      # length (rows)
+        self.wword(ws + 4, self.B)      # destination stride
+        self.wword(ws + 8, self.C)      # source stride
+
+    def _op_move2d(self, variant):
+        """move2dall/nonzero/zero (0x5C/0x5D/0x5E): copy a width x length
+        block from C to B with the strides set by move2dinit (ACWG 8.1). No
+        effect if width or length is <= 0 (signed); undefined if negative.
+        Interruptible like `move`: a hi-priority timer suspends it and it
+        resumes from the save area (MOVE2D_BIT selects the cursor layout)."""
+        ws = self._m2d_ws()
+        length = self.rword(ws + 0)
+        dstr = self.rword(ws + 4)
+        sstr = self.rword(ws + 8)
+        width = self.A & M32
+        if s32(width) <= 0 or s32(length) <= 0:
+            return
+        self.StatusReg = (self.StatusReg | MOVE_BIT | MOVE2D_BIT) & M32
+        self.StatusReg = ((self.StatusReg & ~M2D_VAR_MASK)
+                          | (variant << M2D_VAR_SHIFT))
+        self.m2d_width = width
+        self.m2d_sstr = sstr & M32
+        self.m2d_dstr = dstr & M32
+        self.m2d_src = self.C & M32
+        self.m2d_dst = self.B & M32
+        self.m2d_rows = length & M32
+        self.m2d_col = 0
+        self._move2d_run()
+
+    def _move2d_run(self):
+        """Advance the in-flight 2D move one byte per step, ticking the clocks
+        (a 2D row is width bytes; the row advance adds stride-width). On
+        preemption the move is left suspended with MOVE2D/MOVE_BIT set; the
+        cursor is journalled by _save_registers and restored by
+        _restore_registers. Width is re-derived from Areg (kept unchanged);
+        the strides are re-read from the workspace, which the save slots do
+        not touch."""
+        ws = self._m2d_ws()
+        self.m2d_width = self.A & M32
+        self.m2d_sstr = self.rword(ws + 8)
+        self.m2d_dstr = self.rword(ws + 4)
+        variant = (self.StatusReg & M2D_VAR_MASK) >> M2D_VAR_SHIFT
+        while self.m2d_rows != 0:
+            if self._preempt_pending():
+                return                  # suspended; flags stay set
+            b = self.rbyte(self.m2d_src & M32)
+            take = (variant == self.M2D_ALL
+                    or (variant == self.M2D_NONZERO and b != 0)
+                    or (variant == self.M2D_ZERO and b == 0))
+            if take:
+                self.wbyte(self.m2d_dst & M32, b)
+            self.m2d_src = (self.m2d_src + 1) & M32
+            self.m2d_dst = (self.m2d_dst + 1) & M32
+            self.m2d_col += 1
+            self._tick_clocks()
+            if self.m2d_col == self.m2d_width:
+                self.m2d_src = (self.m2d_src + self.m2d_sstr
+                                - self.m2d_width) & M32
+                self.m2d_dst = (self.m2d_dst + self.m2d_dstr
+                                - self.m2d_width) & M32
+                self.m2d_col = 0
+                self.m2d_rows = (self.m2d_rows - 1) & M32
+        self.StatusReg &= ~(MOVE_BIT | MOVE2D_BIT) & M32
+
+    def _op_move2dall(self):
+        self._op_move2d(self.M2D_ALL)
+
+    def _op_move2dnonzero(self):
+        self._op_move2d(self.M2D_NONZERO)
+
+    def _op_move2dzero(self):
+        self._op_move2d(self.M2D_ZERO)
+
     def _op_saveh(self):
         """saveh (0x3E): mem[A] := FPtr[0], mem[A+4] := BPtr[0], A := B,
         B := C (t425.pdf table 11.10; t414b.occ 1933-1938)."""
@@ -1797,6 +1915,8 @@ class Machine:
         'dup': _op_dup, 'pop': _op_pop, 'wsubdb': _op_wsubdb,
         'crcword': _op_crcword, 'crcbyte': _op_crcbyte, 'bitcnt': _op_bitcnt,
         'bitrevword': _op_bitrevword, 'bitrevnbits': _op_bitrevnbits,
+        'move2dinit': _op_move2dinit, 'move2dall': _op_move2dall,
+        'move2dnonzero': _op_move2dnonzero, 'move2dzero': _op_move2dzero,
         'saveh': _op_saveh, 'savel': _op_savel, 'testpranal': _op_testpranal,
         # undocumented register-test group (Harriman Appendix; INCLUDE_TEST_OPS)
         'testlds': _op_testlds, 'testlde': _op_testlde, 'testldd': _op_testldd,
