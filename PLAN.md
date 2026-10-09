@@ -262,7 +262,8 @@ are in `docs/design/phase7-pins.md`. Scope:
   fires only on a 0->1 `Error` rise while `HaltOnError` is set.
 - **BootFromROM**: an input selecting the ROM entry (`#7FFFFFFC`, W=MemStart,
   low priority) over link boot. The execute-in-place ROM access and the
-  configuration scan are Phase 8.
+  configuration scan are Phase 8. **Done** (core select: `bootfromrom_i` sets
+  the reset fetch address and workspace; `tests/test_bootfromrom.py`).
 - **Hardware event channel**: `EventReq`/`EventAck`/`EventWaiting` for an `in`
   on the event channel (`#80000020`), not for `enbc`; one user at a time;
   `EventAck` low at reset.

@@ -40,6 +40,7 @@ int main(int argc, char **argv) {
     bool loopback = false;
     bool analyse = false;
     bool errorin = false;
+    bool bootfromrom = false;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--loopback")) loopback = true;
         else if (!strcmp(argv[i], "--analyse")) analyse = true;
         else if (!strcmp(argv[i], "--errorin")) errorin = true;
+        else if (!strcmp(argv[i], "--bootfromrom")) bootfromrom = true;
     }
 
     auto *m = new Vt425_top;
@@ -72,6 +74,7 @@ int main(int argc, char **argv) {
     // Phase 7 service pins: held high for the whole run when requested.
     m->analyse_i = analyse ? 1 : 0;
     m->errorin_i = errorin ? 1 : 0;
+    m->bootfromrom_i = bootfromrom ? 1 : 0;
 
     // ---- load image via the load port (core held in reset) ----
     std::vector<uint32_t> image;

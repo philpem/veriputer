@@ -108,6 +108,14 @@ module t425_core #(
     // bootstrapping link's input-channel word (0x80000010 + 4*link), latched
     // with the workspace descriptor when the engine releases the hold.
     input  wire [31:0] boot_c_i,
+    // BootFromROM (t425.pdf 3.5): sampled once, before the first instruction.
+    // High: the first fetch is the ROM entry 0x7FFFFFFC (whose top two bytes
+    // hold a backward jump into ROM) and the workspace is MemStart, low
+    // priority. Low: wait for a link bootstrap. Mutually exclusive with
+    // boot_en_i at the SoC. The execute-in-place ROM and configuration scan
+    // are the memory controller's job (Phase 8); the core only selects the
+    // entry address and workspace.
+    input  wire        bootfromrom_i,
 
     // native memory interface (stage A; PLAN.md 4.1): single outstanding,
     // no cancel. mem_addr_o/mem_wr_o/mem_wbe_o/mem_wdata_o are held stable
@@ -359,6 +367,9 @@ module t425_core #(
     // bit 1 = GotoSNP request)
     localparam [31:0] NOT_PROCESS = 32'h80000000;
     localparam [31:0] SAVE_BASE   = 32'h8000002C;
+    // BootFromROM entry: the word the core first fetches after reset; its top
+    // two bytes (0x7FFFFFFE) hold a backward jump into the external ROM.
+    localparam [31:0] ROM_ENTRY    = 32'h7FFFFFFC;
     // 2D block-move parameter words in the reserved low page (ACWG 9.5.1;
     // offsets chosen to clear the scheduler save slots, see golden.py):
     // +0 length(rows), +4 dest stride, +8 source stride. LOW priority uses
@@ -994,7 +1005,7 @@ module t425_core #(
             SEC_LDMEMSTARTVAL: begin
                 // ldmemstartval: push MemStart = #80000070, the first user
                 // memory word (t425.pdf 4 and table 11.10).
-                sec_c = breg; sec_b = areg; sec_a = 32'h80000070;
+                sec_c = breg; sec_b = areg; sec_a = MEM_START;
                 sec_known = 1'b1;
             end
             SEC_DUP: begin
@@ -1448,14 +1459,16 @@ module t425_core #(
     always @(posedge clk_i) begin
         if (rst_i) begin
             state       <= StFetch;
-            fetch_addr  <= boot_iptr_i & 32'hFFFFFFFC;
-            fetch_ibyte <= boot_iptr_i[1:0];
+            fetch_addr  <= bootfromrom_i ? ROM_ENTRY :
+                           (boot_iptr_i & 32'hFFFFFFFC);
+            fetch_ibyte <= bootfromrom_i ? 2'b00 : boot_iptr_i[1:0];
             insn_first  <= 1'b1;
             areg <= 32'h0; breg <= 32'h0; creg <= 32'h0;
             oreg <= 32'h0;
             // boot descriptor: entry workspace, LOW priority (matches the
-            // t4 emulator loader convention Wptr | LoPriority)
-            wdesc       <= ENTRY_WPTR | 32'h1;
+            // t4 emulator loader convention Wptr | LoPriority; BootFromROM
+            // uses MemStart per t425.pdf table 3.3).
+            wdesc       <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
             if (!analyse_i) status_reg  <= 32'h0;
@@ -1695,7 +1708,7 @@ module t425_core #(
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
-                    end else if (boot_hold_i) begin
+                    end else if (boot_hold_i && !bootfromrom_i) begin
                         // boot-from-link: engine has not finished loading;
                         // hold here without touching RAM or the trace
                         state <= StFetch;
