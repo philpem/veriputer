@@ -18,10 +18,21 @@ module t425_top #(
     parameter integer INCLUDE_TEST_OPS = 1,
     // decode the ACWG additional (T800) main-processor instructions (dup,
     // move2d*, crc*, bit*, wsubdb) in t425_core; default off. See t425_core.
-    parameter integer INCLUDE_T800_OPS = 0
+    parameter integer INCLUDE_T800_OPS = 0,
+    // SELF_TICK: 1 (default) drives the core's tick_i from the core's own
+    // tmr_step_o quantum pulse (fast mode) - every existing testbench uses
+    // the default and its trace is unchanged. 0 selects the external tick_i
+    // input (cycle-accurate SoC; the SoC divides clk_i by the speed grade).
+    parameter integer SELF_TICK = 1
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
+    // Phase 7 timer tick: used only when SELF_TICK == 0 (see above).
+    input  wire        tick_i,
+    // core quantum pulse (combinational, one cycle): the four timer-clock
+    // advance events (commit, per-byte move/2D step, running idle). Exposed
+    // so a SoC can observe the core's quantum schedule.
+    output wire        tmr_step_o,
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
 
@@ -171,6 +182,11 @@ module t425_top #(
     // unchanged.
     wire [31:0] core_boot_iptr = boot_en_i ? eng_boot_iptr : boot_iptr_i;
 
+    // Phase 7 timer tick: fast mode feeds the core's own quantum pulse back
+    // as tick_i; otherwise the external tick_i drives it. tmr_step_o is the
+    // core's output above, so when SELF_TICK == 0 the external input is used.
+    wire core_tick = (SELF_TICK != 0) ? tmr_step_o : tick_i;
+
     // Shared memory-bus arbiter (stage B2; PLAN.md 4.1): CPU/prefetch wins,
     // link-engine DMA is lower priority but reaches any memory. The engine's
     // write observation for the testbench mirror (M5) comes from here - it
@@ -212,6 +228,8 @@ module t425_top #(
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
+        .tick_i     (core_tick),
+        .tmr_step_o (tmr_step_o),
         .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),

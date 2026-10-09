@@ -81,6 +81,16 @@ module t425_core #(
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
+    // Phase 7 real-time timer tick. In the default "fast" mode the corpus
+    // ties tick_i to this core's own quantum pulse tmr_step_o (t425_top
+    // SELF_TICK); in cycle-accurate mode an external 1us tick drives it.
+    // tmr_step_o is the core's combinational quantum report (one cycle),
+    // asserted on exactly the four timer-clock advance events: an
+    // instruction commit, each per-byte block-move / 2D-move step, and each
+    // process-running idle iteration. The timer clocks advance only on the
+    // cycles where tick_i is high.
+    input  wire        tick_i,
+    output wire        tmr_step_o,
     input  wire [31:0] boot_iptr_i,
     // boot-from-link (Phase 4d): while boot_hold_i is high the core holds in
     // StFetch without fetching; when it drops (the engine signals the load
@@ -1242,11 +1252,24 @@ module t425_core #(
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
-    // Timer clocks including the in-flight tick from a trace pulse in the
+    // Timer clocks including the in-flight tick from a tick pulse in the
     // current cycle (used by the boundary fire check). The lo clock gains a
     // tick only when the phase divider is about to roll over (TN51 1:64).
-    wire [31:0] clk0_eff = clk0_r + {31'b0, trace_valid_o};
-    wire [31:0] clk1_eff = clk1_r + {31'b0, trace_valid_o & (phase_r == 6'h3F)};
+    wire [31:0] clk0_eff = clk0_r + {31'b0, tick_i};
+    wire [31:0] clk1_eff = clk1_r + {31'b0, tick_i & (phase_r == 6'h3F)};
+
+    // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
+    // cycles that advance the timer clocks: a committed instruction (the
+    // registered commit pulse), each per-byte block-move / 2D-move step, and
+    // each process-running idle iteration. In the default fast mode t425_top
+    // feeds this back as tick_i (SELF_TICK=1), so the tick schedule is
+    // model-independent; a SoC can also observe it. It reads no timer-clock
+    // register (only FSM/count state), so tmr_step_o -> tick_i -> clk0_r is a
+    // register-bounded path, never a combinational loop.
+    assign tmr_step_o = trace_valid_o |
+                        ((state == StMove)    && (mv_len   != 32'h0)) |
+                        ((state == StM2dCopy) && (m2d_rows != 32'h0)) |
+                        (state == StIdle);
     // current priority's clock
     wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
 
@@ -1541,12 +1564,17 @@ module t425_core #(
             // read here is the one registered by the previous cycle, so
             // the increment lands one cycle after each commit - matching
             // the golden model's post-commit tick. The lo clock ticks on
-            // every 64th quantum (phase rollover) - TN51 1:64 ratio.
+            // every 64th quantum (phase rollover) - TN51 1:64 ratio. The
+            // clocks advance only when tick_i is high (Phase 7); the
+            // SliceCount divider below is independent of the tick source and
+            // still advances on every commit.
             if (trace_valid_o) begin
-                clk0_r  <= clk0_r + 32'd1;
-                phase_r <= phase_r + 6'd1;
-                if (phase_r == 6'h3F)
-                    clk1_r <= clk1_r + 32'd1;
+                if (tick_i) begin
+                    clk0_r  <= clk0_r + 32'd1;
+                    phase_r <= phase_r + 6'd1;
+                    if (phase_r == 6'h3F)
+                        clk1_r <= clk1_r + 32'd1;
+                end
                 // SliceCount divider: one increment per 1024 hi-clocks, kept
                 // across a fire (github:pahihu/t4 update_time count3).
                 if (slice_ticks_r == 10'd1023) begin
@@ -2814,11 +2842,15 @@ module t425_core #(
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
                         // a move takes 2w+8 cycles: tick the clocks so a
-                        // hi-priority timer can expire during it
-                        clk0_r  <= clk0_r + 32'd1;
-                        phase_r <= phase_r + 6'd1;
-                        if (phase_r == 6'h3F)
-                            clk1_r <= clk1_r + 32'd1;
+                        // hi-priority timer can expire during it (Phase 7:
+                        // only when tick_i is high). The slice divider is
+                        // independent of the tick source.
+                        if (tick_i) begin
+                            clk0_r  <= clk0_r + 32'd1;
+                            phase_r <= phase_r + 6'd1;
+                            if (phase_r == 6'h3F)
+                                clk1_r <= clk1_r + 32'd1;
+                        end
                         if (slice_ticks_r == 10'd1023) begin
                             slice_ticks_r <= 10'd0;
                             if (slice_count_r < 2'd2)
@@ -2955,10 +2987,14 @@ module t425_core #(
                         m2d_src <= m2d_src + 32'd1;
                         m2d_dst <= m2d_dst + 32'd1;
                         m2d_col <= m2d_col + 32'd1;
-                        clk0_r  <= clk0_r + 32'd1;
-                        phase_r <= phase_r + 6'd1;
-                        if (phase_r == 6'h3F)
-                            clk1_r <= clk1_r + 32'd1;
+                        // tick the clocks per byte (Phase 7: only when tick_i
+                        // is high); the slice divider is not tick-gated.
+                        if (tick_i) begin
+                            clk0_r  <= clk0_r + 32'd1;
+                            phase_r <= phase_r + 6'd1;
+                            if (phase_r == 6'h3F)
+                                clk1_r <= clk1_r + 32'd1;
+                        end
                         if (slice_ticks_r == 10'd1023) begin
                             slice_ticks_r <= 10'd0;
                             if (slice_count_r < 2'd2)
@@ -4099,14 +4135,22 @@ module t425_core #(
                 // (hi timer, engine pri0, lo timer, engine pri1); halt when
                 // nothing is left. Mirrors Machine.step()'s idle branch.
                 StIdle: begin
-                    clk0_r  <= clk0_r + 32'd1;
-                    phase_r <= phase_r + 6'd1;
-                    if (phase_r == 6'h3F)
-                        clk1_r <= clk1_r + 32'd1;
+                    // Phase 7: the idle iteration advances the timer clocks
+                    // (only when tick_i is high). tmr_step_o pulses here so
+                    // that in fast mode tick_i is high every idle iteration,
+                    // keeping the schedule identical.
+                    if (tick_i) begin
+                        clk0_r  <= clk0_r + 32'd1;
+                        phase_r <= phase_r + 6'd1;
+                        if (phase_r == 6'h3F)
+                            clk1_r <= clk1_r + 32'd1;
+                    end
                     // No SliceCount advance while idle: the process slice
                     // counts only running time, so the (transport-dependent)
                     // idle iterations stay invisible (see golden _tick_clocks).
-                    if (ten0_r && tint_en0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
+                    // The fire checks use the effective clock (in-flight tick)
+                    // so they are correct whatever the tick source.
+                    if (ten0_r && tint_en0_r && (clk0_eff >= tnext0_r)) begin
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
@@ -4115,7 +4159,7 @@ module t425_core #(
                         eng_tok <= eng_pend0_tok_i;
                         state   <= StEngH0;
                     end else if (ten1_r && tint_en1_r &&
-                                 ((clk1_r + {31'b0, phase_r == 6'h3F}) >= tnext1_r)) begin
+                                 (clk1_eff >= tnext1_r)) begin
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b1;
                         state     <= StFireA;

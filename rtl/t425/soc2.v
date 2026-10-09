@@ -101,6 +101,12 @@ module soc2 (
     t425_top u_core0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
+        // Phase 7 timer tick: SELF_TICK default (1) uses the core's own
+        // quantum pulse, so the external tick is unused; tmr_step_o is an
+        // observation output only (explicit empty connection keeps lint at
+        // 0 PINMISSING warnings).
+        .tick_i           (1'b0),
+        .tmr_step_o       (),
         .boot_iptr_i      (boot0_iptr_i),
         .boot_en_i        (boot0_en_i),
         .load_en_i        (load0_en_i),
@@ -161,6 +167,9 @@ module soc2 (
     t425_top u_core1 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
+        // Phase 7 timer tick: see u_core0 (SELF_TICK default).
+        .tick_i           (1'b0),
+        .tmr_step_o       (),
         .boot_iptr_i      (boot1_iptr_i),
         .boot_en_i        (boot1_en_i),
         .load_en_i        (load1_en_i),
