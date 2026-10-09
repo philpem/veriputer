@@ -265,8 +265,13 @@ are in `docs/design/phase7-pins.md`. Scope:
 - **Hardware event channel**: `EventReq`/`EventAck`/`EventWaiting` for an `in`
   on the event channel (`#80000020`), not for `enbc`; one user at a time;
   `EventAck` low at reset.
-- **Real-time timer mode**: a 1 µs tick source as a parameter beside the
-  virtual tick.
+- **Real-time timer and tick architecture**: `clk_i` is the processor clock at
+  any rate and the core assumes nothing about it; `tick_i` is the 1 µs timer
+  tick (high-priority clock each tick, low-priority clock every 64th through
+  the phase divider). The core drives `tmr_step_o` on each quantum event
+  (commit, per-byte move/2D step, process-running idle); the corpus ties
+  `tick_i` to `tmr_step_o`, and the SoC divides `clk_i` by the speed grade.
+  Default 20:1 (T425-20), testable at 25:1/30:1.
 - **Simulation SoC** (`t425_soc.v`): core + internal RAM + link pins + the
   service/event pins, no PLL.
 - **Integration testing**: add `INMOS-ispy` as a submodule and a wrapper that

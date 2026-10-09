@@ -156,6 +156,35 @@ The event channel is additional to the four link channels. Today address
 `#80000020` rides the soft-channel path; Phase 7 gives it the hardware
 handshake and the three pins.
 
+### 3.5 Real-time timer and the tick architecture
+
+The processor clock is an input, `clk_i`, at whatever rate the SoC supplies
+(20, 25 or 30 MHz for the three T425 speed grades). The core makes **no**
+assumption about that rate. A separate `tick_i` input carries the 1 µs timer
+tick as a single-cycle pulse: the high-priority clock advances on each
+`tick_i`, and the low-priority clock advances on every 64th tick through the
+existing 6-bit phase divider. The 1:64 ratio is therefore structural, not a
+function of the processor clock.
+
+Real silicon derives the 1 µs tick from the processor clock, so the SoC divides
+`clk_i` by the speed grade (20 at 20 MHz) to make `tick_i`. The datasheet's
+`ClockIn` is a fixed 5 MHz and `ProcSpeedSelect0-2` selects the processor
+speed, so the ratio does not belong in the core.
+
+Verification must stay deterministic, so the core also drives
+`tmr_step_o`, a single-cycle pulse on each **quantum event**: an instruction
+commit, a per-byte block-move or 2D-move step, and a process-running idle
+iteration. These are the four events that advance the timer today. The
+simulation corpus ties `tick_i` to `tmr_step_o`, so the golden model's quantum
+schedule is reproduced exactly through the port; the real SoC leaves
+`tmr_step_o` unconnected and drives `tick_i` from the 1 µs divider.
+
+This keeps `tick_i` the only thing the timer counts, so the core never assumes
+a processor-clock rate, while the trace-diff keeps a model-independent tick
+schedule. The default simulation ratio is 20:1 (the T425-20 speed grade);
+`tests/` may vary it to 25:1 or 30:1 by changing the divider in the harness.
+
+
 ## 4. Integration testing with ISPY
 
 `INMOS-ispy` (`github.com/philpem/INMOS-ispy`) is the Inmos network spy. It
