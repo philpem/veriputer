@@ -303,8 +303,19 @@ are in `docs/design/phase7-pins.md`. Scope:
   read a zero code length and parked. `link_engine`'s transport FSM now decodes
   `#00..#1C`/`#20..#6F` and answers them from the link-word/`core_regs` banks.
   ispy `check` now reports **T425a-255, 32.0M, link 0 = HOST** and loads the
-  ispyload stage. Next: the per-link probe (links 1-3 unconnected in the tb)
-  and the routed two-core network.
+  ispyload stage. **Blocker (FINDINGS F43) — FIXED:** `link_port`'s one-byte RX
+  buffer (`i_rdy`) survived the `start` (0x1FF) boot re-arm: a wire byte latched
+  while the port was idle was delivered twice — once as the bootstrap control
+  byte and again as the first byte of the next hard-channel `in`, corrupting the
+  stage-2 parameter block. `link_port` now clears `i_rdy` while `boot_active_i`
+  is high (the boot block owns the lane and re-reads the byte). RTL-only (the
+  golden's boot receiver and `HardChan` are separate objects, so the golden never
+  had the bug). Regression: `tests/test_ispy_transport.py::
+  test_boot_rearm_drops_stale_rx_byte` (+ `tests/ispy/reboot_p1.asm`/
+  `reboot_p2.asm`), verified red without the fix. ISPY `check` now completes all
+  three link probes and prints `Matching network to template`; it then segfaults
+  in its own network-matching code (host-side, past the link-probe stage).
+  Next: the routed two-core network, and the ISPY post-probe segfault (check.c).
 **Gate: the core service/event semantics are trace-diffed and an ISPY network
 runs in simulation.**
 

@@ -159,6 +159,16 @@ class TestIspyTransport(unittest.TestCase):
         self.client_sock = c
         return LinkClient(c)
 
+    def assemble(self, name):
+        out = os.path.join(ROOT, 'sim', 'build', name + '.bin')
+        subprocess.run(
+            [sys.executable, os.path.join(TOOLS, 'tpasm.py'),
+             os.path.join(ROOT, 'tests', 'ispy', name + '.asm'),
+             '-o', out, '-l', out + '.lst'],
+            check=True, cwd=ROOT, env={**os.environ, 'PYTHONPATH': TOOLS})
+        with open(out, 'rb') as f:
+            return f.read()
+
     def test_poke_peek_and_boot(self):
         cli = self.connect()
 
@@ -200,6 +210,45 @@ class TestIspyTransport(unittest.TestCase):
         self.assertEqual(self.proc.returncode, 0,
                          f'harness exit {self.proc.returncode}: '
                          f'{self.proc.stderr.read()}')
+
+    def test_boot_rearm_drops_stale_rx_byte(self):
+        """FINDINGS F43: a wire byte buffered by link_port's in-channel just
+        before `start` re-arms the boot receiver must be discarded, not
+        delivered to the next stage's first `in`.
+
+        Stage 1 (`reboot_p1`) inputs one byte and then executes `start`. The
+        next byte on the lane is stage 2's bootstrap control byte; it is
+        already queued, so stage 1's in-channel buffers it while idle. On the
+        pre-fix RTL that buffered byte survived the re-arm and was delivered
+        to stage 2's `in` instead of the byte the host actually queued.
+        """
+        p1 = self.assemble('reboot_p1')
+        p2 = self.assemble('reboot_p2')
+        cli = self.connect()
+        cli.send(FRAME_D, bytes([len(p1)]) + p1)     # stage 1 count-load
+        cli.send(FRAME_D, bytes([0xAB]))             # consumed by stage 1 in
+        cli.send(FRAME_D, bytes([len(p2)]) + p2)     # stage 2 bootstrap
+        cli.send(FRAME_D, bytes([0xCD]))             # consumed by stage 2 in
+
+        deadline = time.time() + 10
+        got = None
+        while time.time() < deadline:
+            if os.path.exists(self.trace_path):
+                with open(self.trace_path) as f:
+                    for line in f:
+                        if not line.strip():
+                            continue
+                        for w in json.loads(line)['writes']:
+                            if w[0] == 0x80000F08:
+                                got = w[2]
+            if got is not None:
+                break
+            time.sleep(0.02)
+        self.assertEqual(got, 0xCD, f'stage 2 read {got!r}, expected 0xCD')
+        cli.send(FRAME_Q)
+        self.proc.wait(timeout=10)
+        self.assertEqual(self.proc.returncode, 0,
+                         f'harness exit {self.proc.returncode}')
 
     def test_error_pin_query(self):
         cli = self.connect()

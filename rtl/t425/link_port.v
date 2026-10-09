@@ -215,6 +215,17 @@ module link_port #(
         end else begin
             cmd_done_o <= 1'b0;
 
+            // The boot receiver owns the RX lanes while boot_active: drop any
+            // wire byte this port had latched into its one-byte buffer before
+            // the boot re-arm. The boot block re-reads that byte directly from
+            // the lane (the peer holds it until it is acked), so keeping a
+            // shadow copy would deliver the byte twice - once as the bootstrap
+            // control byte and again as the first byte of the next
+            // hard-channel in (FINDINGS F43).
+            if (boot_active_i) begin
+                i_rdy <= 1'b0;
+            end
+
             // ---- CPU -> engine token ---------------------------------
             if (cmd_valid_i) begin
                 cmd_done_o <= 1'b1;
