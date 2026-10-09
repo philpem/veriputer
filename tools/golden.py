@@ -364,7 +364,17 @@ class Machine:
         self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue fronts
         self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]   # queue backs
         self.StatusReg = 0
-        self.SliceCount = 0    # timer-hardware detail: never incremented in ucode
+        # SliceCount timeslices a low-priority process: pahihu t4
+        # (github:pahihu/t4) update_time() increments it once per 1024 hi-pri
+        # clock ticks; D_check() (j/lend only) requeues the process when it
+        # reaches 2. The divider (_slice_ticks) is kept across a fire, exactly
+        # as the emulator keeps its count3 remainder.
+        self.SliceCount = 0
+        self._slice_ticks = 0
+        # Timeslicing is wall-clock driven in github:pahihu/t4 (update_time
+        # uses the host TOD); a fast headless run never fires it. Keep a knob
+        # so the emulator cross-check can compare like-for-like (default on).
+        self.timeslice_enable = True
         self.error = False     # StatusReg bit 31
         self.halterr = False   # StatusReg bit 7
         # Ereg: the run-descriptor run by BlockMoveFinalStep when IOBit is set
@@ -450,6 +460,20 @@ class Machine:
         self._phase = (self._phase + 1) & 0x3F
         if self._phase == 0:
             self.ClockReg[1] = (self.ClockReg[1] + 1) & M32
+        # SliceCount: one increment per 1024 ticks (github:pahihu/t4
+        # update_time: every 16 units of 64us -> 1024us). The divider wraps
+        # continuously and is NOT reset when a timeslice fires; only
+        # SliceCount is cleared, in _timeslice. Only ticks while a process is
+        # running count - idle-loop ticks depend on the transport timing
+        # (serial link vs the golden's functional engine) and are invisible
+        # to the trace, so counting them would make SliceCount - and thus the
+        # first timeslice - model-dependent.
+        if self.timeslice_enable and self.Wptr != NOT_PROCESS_P:
+            self._slice_ticks = (self._slice_ticks + 1) & 0xFFFF
+            if self._slice_ticks == 1024:
+                self._slice_ticks = 0
+                if self.SliceCount < 2:
+                    self.SliceCount += 1
 
     def _handle_timer_request(self, queue):
         """HandleTimerRequest: pop queue `queue`'s front and wake it."""
@@ -636,13 +660,17 @@ class Machine:
     def _timeslice(self):
         """TimeSlice: requeue the running low-priority process (j/lend only).
 
-        SliceCount is never incremented in the microcode (timer-hardware
-        detail), so this never actually fires - implemented for fidelity.
+        Called from the `j` path and from `lend`'s loop-continue branch,
+        mirroring github:pahihu/t4 D_check() (p.c ~4737): a high-priority
+        process is never timesliced; otherwise when SliceCount has reached 2
+        the process's Iptr is saved into its workspace, it is appended to the
+        low-priority queue, SliceCount is cleared and GotoSNP is requested.
         """
         if self.Priority == 0:
             return
         if self.SliceCount < 2:
             return
+        self.SliceCount = 0
         self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
         self._enqueue(self.Wptr, 1)
         self.StatusReg |= GOTO_SNP_BIT
@@ -1242,13 +1270,15 @@ class Machine:
     def _op_lend(self):
         # loop end: replicated-loop bookkeeping; B = {loop-Iptr, count} record,
         # A = loop-body byte length. Re-enter the loop while the count stays > 0.
+        # github:pahihu/t4 p.c case 0x21 calls D_check() only on the continue
+        # branch; the loop-finished branch does NOT timeslice.
         creg = (self.rword(self.B + 4) - 1) & M32
         self.wword(self.B + 4, creg)
         if s32(creg) > 0:
             creg = (self.rword(self.B) + 1) & M32
             self.wword(self.B, creg)
             self.Iptr = (self.Iptr - s32(self.A)) & M32   # AtByte(Iptr, -Areg)
-        self._timeslice()
+            self._timeslice()
 
     # -- queue-pointer stores (t425.pdf table 11.10 "Processor initialisation
     # operation codes"). Despite FINDINGS F13's "FP register" naming, these

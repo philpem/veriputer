@@ -317,7 +317,14 @@ module t425_core #(
                      StM2dCopy = 7'd103, // 2D byte loop
                      StM2dDone = 7'd104, // 2D commit (no-op or completion)
                      StM2dRes0 = 7'd105, // resume: re-read dstr (base+4)
-                     StM2dRes1 = 7'd106; // resume: re-read sstr (base+8) -> copy
+                     StM2dRes1 = 7'd106, // resume: re-read sstr (base+8) -> copy
+                     // timeslicing (Phase 6): a low-priority process that has
+                     // run two slice periods is requeued at the next j/lend
+                     // (github:pahihu/t4 D_check). Three states preserve the
+                     // write order Iptr.s, enqueue link, then the trace pulse.
+                     StTsIptr  = 7'd107, // save resume Iptr, clear SliceCount
+                     StTsEnq   = 7'd108, // append Wptr to the low queue
+                     StTsCommit= 7'd109; // commit the trace + GotoSNP
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -389,6 +396,16 @@ module t425_core #(
     /* verilator lint_on UNUSEDPARAM */
     reg [31:0] clk0_r, clk1_r;      // hi clock: 1 tick/quantum; lo: 1/64
     reg [5:0]  phase_r;             // lo-tick phase divider (rolls every 64)
+    // timeslicing (github:pahihu/t4 update_time): slice_ticks_r counts to
+    // 1024 hi-clocks (16 units of 64us); slice_count_r saturates at 2 and is
+    // cleared when a timeslice fires (StTsIptr).
+    reg [9:0]  slice_ticks_r;
+    reg [1:0]  slice_count_r;
+    // StTsIptr latches the committed record for StTsCommit (writes precede
+    // the trace pulse); ts_lend selects the resume Iptr source.
+    reg [31:0] ts_pc, ts_op, ts_a, ts_b, ts_c, ts_wptr;
+    reg [3:0]  ts_fn;
+    reg        ts_lend;
     reg [31:0] tnext0_r, tnext1_r;  // earliest pending deadline (+1)
     reg        ten0_r, ten1_r;      // timer queue has pending entries
     reg        tm_q, fire_idle;     // firing queue id; fire came from StIdle
@@ -1407,6 +1424,11 @@ module t425_core #(
             // reset-hardware convention, invisible to the trace).
             clk0_r      <= 32'h0;           clk1_r <= 32'h0;
             phase_r     <= 6'h0;
+            slice_ticks_r <= 10'd0;
+            slice_count_r <= 2'd0;
+            ts_pc <= 32'h0; ts_op <= 32'h0;
+            ts_a  <= 32'h0; ts_b  <= 32'h0; ts_c <= 32'h0;
+            ts_wptr <= 32'h0; ts_fn <= 4'h0; ts_lend <= 1'b0;
             tnext0_r    <= 32'h0;           tnext1_r <= 32'h0;
             ten0_r      <= 1'b0;            ten1_r <= 1'b0;
             tm_q        <= 1'b0;            fire_idle <= 1'b0;
@@ -1525,6 +1547,15 @@ module t425_core #(
                 phase_r <= phase_r + 6'd1;
                 if (phase_r == 6'h3F)
                     clk1_r <= clk1_r + 32'd1;
+                // SliceCount divider: one increment per 1024 hi-clocks, kept
+                // across a fire (github:pahihu/t4 update_time count3).
+                if (slice_ticks_r == 10'd1023) begin
+                    slice_ticks_r <= 10'd0;
+                    if (slice_count_r < 2'd2)
+                        slice_count_r <= slice_count_r + 2'd1;
+                end else begin
+                    slice_ticks_r <= slice_ticks_r + 10'd1;
+                end
             end
 
             // --------------------------------------------------------------
@@ -1667,6 +1698,12 @@ module t425_core #(
                                         brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         rd_addr  <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         state    <= StBreak0;
+                                    end else if (pri && (slice_count_r >= 2'd2)) begin
+                                        // low-priority timeslice: save the
+                                        // jump target as the resume point and
+                                        // requeue (github:pahihu/t4 D_check).
+                                        ts_lend <= 1'b0;
+                                        state   <= StTsIptr;
                                     end else begin
                                         trace_valid_o <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
@@ -2554,17 +2591,25 @@ module t425_core #(
                             wr_addr_o   <= breg;
                             ram_wdata_o <= body_rdata + 32'd1;
                             wr_data_o   <= body_rdata + 32'd1;
-                            fetch_addr  <= lend_target & 32'hFFFFFFFC;
-                            fetch_ibyte <= lend_target[1:0];
-                            oreg <= 32'h0;
-                            insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
-                            trace_pc_o  <= insn_pc;
-                            trace_fn_o  <= exe_fn;
-                            trace_op_o  <= exe_op;
-                            trace_a_o   <= areg; trace_b_o <= breg;
-                            trace_c_o   <= creg; trace_wptr_o <= wptr;
-                            state <= StFetch;
+                            if (pri && (slice_count_r >= 2'd2)) begin
+                                // low-priority timeslice on the loop-continue
+                                // branch only; resume the loop body
+                                // (github:pahihu/t4 D_check).
+                                ts_lend <= 1'b1;
+                                state   <= StTsIptr;
+                            end else begin
+                                fetch_addr  <= lend_target & 32'hFFFFFFFC;
+                                fetch_ibyte <= lend_target[1:0];
+                                oreg <= 32'h0;
+                                insn_first <= 1'b1;
+                                trace_valid_o <= 1'b1;
+                                trace_pc_o  <= insn_pc;
+                                trace_fn_o  <= exe_fn;
+                                trace_op_o  <= exe_op;
+                                trace_a_o   <= areg; trace_b_o <= breg;
+                                trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                state <= StFetch;
+                            end
                         end
                     end else begin
                         oreg <= 32'h0;
@@ -2774,6 +2819,13 @@ module t425_core #(
                         phase_r <= phase_r + 6'd1;
                         if (phase_r == 6'h3F)
                             clk1_r <= clk1_r + 32'd1;
+                        if (slice_ticks_r == 10'd1023) begin
+                            slice_ticks_r <= 10'd0;
+                            if (slice_count_r < 2'd2)
+                                slice_count_r <= slice_count_r + 2'd1;
+                        end else begin
+                            slice_ticks_r <= slice_ticks_r + 10'd1;
+                        end
                     end
                 end
 
@@ -2907,6 +2959,13 @@ module t425_core #(
                         phase_r <= phase_r + 6'd1;
                         if (phase_r == 6'h3F)
                             clk1_r <= clk1_r + 32'd1;
+                        if (slice_ticks_r == 10'd1023) begin
+                            slice_ticks_r <= 10'd0;
+                            if (slice_count_r < 2'd2)
+                                slice_count_r <= slice_count_r + 2'd1;
+                        end else begin
+                            slice_ticks_r <= slice_ticks_r + 10'd1;
+                        end
                         if ((m2d_col + 32'd1) == m2d_width) begin
                             // last column of the row: add stride - width
                             m2d_src  <= m2d_src + 32'd1 + m2d_sstr - m2d_width;
@@ -2952,6 +3011,58 @@ module t425_core #(
                     m2d_sstr  <= body_rdata;
                     m2d_width <= areg;
                     state     <= StM2dCopy;
+                end
+
+                // ------------------------------------------------------
+                // Timeslicing (github:pahihu/t4 D_check, p.c ~4737). A
+                // low-priority process that has run two slice periods is
+                // requeued at its next `j` or loop-continue `lend`. The three
+                // states preserve the microcode write order: Iptr.s, the
+                // enqueue link word, then the commit trace pulse.
+                StTsIptr: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd4;   // Iptr.s slot
+                    wr_addr_o   <= wptr - 32'd4;
+                    ram_wdata_o <= ts_lend ? lend_target : tgt_now;
+                    wr_data_o   <= ts_lend ? lend_target : tgt_now;
+                    ts_pc   <= insn_first ? pc_now : insn_pc;
+                    ts_fn   <= exe_fn;
+                    ts_op   <= exe_op;
+                    ts_a    <= areg; ts_b <= breg; ts_c <= creg;
+                    ts_wptr <= wptr;
+                    slice_count_r <= 2'd0;
+                    state <= StTsEnq;
+                end
+
+                // Append Wptr at the back of the low queue, exactly like the
+                // runp path (a write through the old back's Link.s only when
+                // the queue is non-empty).
+                StTsEnq: begin
+                    if (fptr1 != NOT_PROCESS) begin
+                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= bptr1 - 32'd8;
+                        wr_addr_o   <= bptr1 - 32'd8;
+                        ram_wdata_o <= wptr & 32'hFFFFFFFE;
+                        wr_data_o   <= wptr & 32'hFFFFFFFE;
+                    end
+                    fptr1 <= (fptr1 == NOT_PROCESS) ?
+                             (wptr & 32'hFFFFFFFE) : fptr1;
+                    bptr1 <= wptr & 32'hFFFFFFFE;
+                    state <= StTsCommit;
+                end
+
+                // Commit the record (its writes were pulsed in the previous
+                // states) and request the scheduler switch. Only Iptr.s was
+                // saved, matching the microcode's TimeSlice path.
+                StTsCommit: begin
+                    status_reg[1] <= 1'b1;         // GotoSNP
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= ts_pc;
+                    trace_fn_o  <= ts_fn;
+                    trace_op_o  <= ts_op;
+                    trace_a_o   <= ts_a; trace_b_o <= ts_b; trace_c_o <= ts_c;
+                    trace_wptr_o<= ts_wptr;
+                    state <= StSnp;
                 end
 
                 // ------------------------------------------------------
@@ -3992,6 +4103,9 @@ module t425_core #(
                     phase_r <= phase_r + 6'd1;
                     if (phase_r == 6'h3F)
                         clk1_r <= clk1_r + 32'd1;
+                    // No SliceCount advance while idle: the process slice
+                    // counts only running time, so the (transport-dependent)
+                    // idle iterations stay invisible (see golden _tick_clocks).
                     if (ten0_r && tint_en0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;

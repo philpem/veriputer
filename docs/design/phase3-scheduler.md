@@ -153,6 +153,16 @@ this file (`StartTimer()` is a SKIP stub, 771-773) - the counter/period is
 timer-hardware detail outside the microcode. Only low-priority processes are
 ever timesliced.
 
+The years-later timer hardware is modelled: `github:pahihu/t4`
+`update_time()` increments the counter once per 1024 high-priority ticks, and
+a process deschedules at its next `j`/loop-continue `lend` once the counter
+reaches 2. The golden (`tools/golden.py`) and the RTL
+(`rtl/t425/t425_core.v`) both implement this, ticking the divider only while
+a process is running (idle-loop ticks are transport-timing dependent and
+invisible to the trace - see FINDINGS F36). Note that the microcode above
+reaches `TimeSlice()` from `lend` on **both** branches, whereas the emulator
+only on the loop-continue branch; the project follows the emulator.
+
 ## 4. Two-priority structure
 
 Registers: `FptrReg[2]`/`BptrReg[2]` (223-224); `ClockReg[2]`, `TNextReg[2]`,

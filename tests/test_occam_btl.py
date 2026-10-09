@@ -185,6 +185,13 @@ class TestOccamBtlVsEmulator(unittest.TestCase):
         from boot import boot_btl
         btl = _read(self.btl)
         m = Machine(iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+        # pahihu's timeslicing is driven by the host TOD clock (update_time):
+        # in this fast, headless run no wall time elapses, so its timeslice
+        # never fires. Disable the golden's instruction-tick timeslicing so
+        # the scheduler-queue comparison is like-for-like. (Timeslicing is
+        # covered by tests/test_timeslice_golden.py and the timeslice_*.asm
+        # RTL trace corpora.)
+        m.timeslice_enable = False
         boot_btl(m, btl, mem_start=0x80000048)      # emulator's MemStart (F17)
         m.run(20000)
         self.assertTrue(m.halted)

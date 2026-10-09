@@ -299,7 +299,8 @@ synth-check green. What landed:
   the t4 emulator loader). Helpers: _update_wdesc, _enqueue (back),
   _dequeue (front), _activate, _save/_restore_registers (SaveBase
   0x8000002C slots 0-6; Ereg save/raise deferred to Phase 4 MoveBit), _run
-  (3-case), _timeslice (SliceCount<2 skip - faithful, never fires),
+  (3-case), _timeslice (SliceCount<2 skip; fires from j and the
+  lend loop-continue branch - see the Phase 6 timeslicing entry below),
   _start_next_process (exact both-priority structure). Status bits:
   GotoSNPBit=2, IOBit=4, MoveBit=8, TimeDelBit=0x10, TimeInsBit=0x20,
   DistAndInsBit=0x40, HaltOnErrorBit=0x80, ErrorFlag=0x80000000.
@@ -490,12 +491,40 @@ warnings.
 cross-core boot (one core booting another over a link); in-system CPU/engine
 memory arbitration (the design freezes the CPU in `StEngPump` while the engine
 is active, so masters don't contend in `t425_top`; only `test_mem_arb` covers
-arbitration); **SliceCount timeslicing** (ACWG p.2724: a period ends every 1024
-hi-priority ticks, two period ends while the same low-priority process runs =>
-deschedule at the next `j`/`lend`; microcode `TimeSlice` t414b.occ 588).
-SliceCount is a "documented no-op" today and is deferred because wiring the
-counter can perturb the timer/occam corpora (it changes when a low-priority
-process is invisibly requeued).
+arbitration).
+
+**Phase 6 SliceCount timeslicing: COMPLETE.** A low-priority process that has
+run two slice periods is descheduled at its next `j` or loop-continue `lend`,
+per `github:pahihu/t4` `D_check()` (p.c ~4737). What landed:
+
+- `tools/golden.py`: `_slice_ticks` divider advances in `_tick_clocks`; every
+  1024 ticks `SliceCount` increments, saturating at 2. The divider is NOT
+  reset on a fire (pahihu keeps its `count3` remainder); `_timeslice` clears
+  `SliceCount`, saves Iptr.s, enqueues Wptr and raises GotoSNP. `_op_lend`
+  now calls `_timeslice` only on the loop-continue branch (`s32(creg) > 0`),
+  matching pahihu (the microcode `TimeSlice` t414b.occ 588 calls it on BOTH
+  branches - a reference discrepancy, FINDINGS F36).
+- **Idle ticks do not count.** `_tick_clocks` advances the divider only while
+  `Wptr != NotProcess.p`; the RTL omits the divider update in `StIdle`. Idle
+  iterations are transport-timing dependent (the RTL's bit-serial boot link
+  idles far more than the golden's functional engine), and are invisible to
+  the trace, so counting them would make the first timeslice model-dependent
+  and break the occam `.btl` RTL-vs-golden diff. Only committed instructions
+  and per-byte move/copy cycles tick the divider.
+- `rtl/t425/t425_core.v`: `slice_ticks_r` (10-bit) / `slice_count_r` (2-bit,
+  saturating) advance at the commit, `StMove`, `StM2dCopy` tick sites. Three
+  states preserve the microcode write order: `StTsIptr` (7'd107, save Iptr.s
+  + clear SliceCount), `StTsEnq` (7'd108, enqueue link write + fptr1/bptr1),
+  `StTsCommit` (7'd109, trace pulse + GotoSNP) -> `StSnp`. Hooks: the `j`
+  direct-op path and the `lend` loop-continue branch. Only Iptr.s is saved
+  (no full register save), matching `_timeslice`.
+- Tests: `tests/test_timeslice_golden.py` (divider/saturation, hi-pri
+  immunity, j requeue incl. link write, lend continue vs finished) and RTL
+  trace corpora `tests/asm/timeslice_{j,lend,link}.asm` (>4096 steps; fires
+  at records 2048 and 4096). The emulator cross-check in
+  `tests/test_occam_btl.py` sets `Machine.timeslice_enable = False` because
+  pahihu's timeslice is host-TOD driven and never fires headless.
+- Gates: `make test` 171/171, `make synth-check` 8/8, `make lint` 0 warnings.
 
 **NEXT:** plan Phase 7 (FPGA bring-up + `mem_t425bus`/`mem_rom`/BootFromROM,
 real-time timer, external pins) with the user.
