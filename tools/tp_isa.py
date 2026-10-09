@@ -53,9 +53,17 @@ SECONDARY = {
     'ladd': 0x16, 'lsub': 0x38, 'lsum': 0x37, 'ldiff': 0x4F, 'lmul': 0x31,
     'ldiv': 0x1A, 'lshl': 0x36, 'lshr': 0x35, 'norm': 0x19,
     'testpranal': 0x2A, 'saveh': 0x3E, 'savel': 0x3D,
+    'dup': 0x5A, 'pop': 0x79,
     'sthf': 0x18, 'sthb': 0x50, 'stlf': 0x1C, 'stlb': 0x17, 'sttimer': 0x54,
     'ldmemstartval': 0x7E,
     'testhardchan': 0x2D,
+    # debugger support (t425.pdf table 11.20; tn61 \\S"Breakpoint instructions").
+    # NOTE: tn61/T425 order is B2=clrj0break, B3=setj0break, B4=testj0break
+    # (some T805-era summaries list set/test/clear in a different order).
+    'break': 0xB1, 'clrj0break': 0xB2, 'setj0break': 0xB3,
+    'testj0break': 0xB4,
+    'timerdisableh': 0x7A, 'timerdisablel': 0x7B,
+    'timerenableh': 0x7C, 'timerenablel': 0x7D,
     # --- added after T414 (T425/T800 era; presence per chip finalised in Phase 2) ---
     'wsubdb': 0x81, 'lddevid': 0x17C, 'fpentry': 0xAB,
     'move2dall': 0x5C, 'move2dnonzero': 0x5D, 'move2dzero': 0x5E,

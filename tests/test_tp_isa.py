@@ -75,6 +75,28 @@ class TestSecondaryEncoding(unittest.TestCase):
         self.assertEqual(encode_opr(SECONDARY['ldmemstartval']),
                          bytes([0x27, 0xFE]))
 
+    def test_t425_completions_and_debugger_codes(self):
+        # Memory codes from the IMS T425 datasheet tables 11.10/11.13/11.14
+        # and the debugger table 11.20 (tn61 uses the same encodings).
+        cases = {
+            'testpranal':  bytes([0x22, 0xFA]),
+            'saveh':       bytes([0x23, 0xFE]),
+            'savel':       bytes([0x23, 0xFD]),
+            'dup':         bytes([0x25, 0xFA]),
+            'pop':         bytes([0x27, 0xF9]),
+            'wsubdb':      bytes([0x28, 0xF1]),
+            'break':       bytes([0x2B, 0xF1]),
+            'clrj0break':  bytes([0x2B, 0xF2]),
+            'setj0break':  bytes([0x2B, 0xF3]),
+            'testj0break': bytes([0x2B, 0xF4]),
+            'timerdisableh': bytes([0x27, 0xFA]),
+            'timerdisablel': bytes([0x27, 0xFB]),
+            'timerenableh':  bytes([0x27, 0xFC]),
+            'timerenablel':  bytes([0x27, 0xFD]),
+        }
+        for name, enc in cases.items():
+            self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
+
 
 class TestDecodeSemantics(unittest.TestCase):
     """decode_next must reproduce the Oreg accumulation rules exactly."""

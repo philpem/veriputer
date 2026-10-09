@@ -335,6 +335,17 @@ class Machine:
         self._phase = 0               # 6-bit lo-tick phase divider
         self.TNextReg = [0, 0]        # next deadline per queue
         self.TEnabled = [False, False]
+        # --- debugger / breakpoint support (tn61; t425.pdf table 11.20) -----
+        # EnableJ0BreakFlag: reset clears it (t425.pdf 3.8); when set a j
+        # with Oreg == 0 swaps the process context instead of jumping.
+        self.j0break = False
+        # Per-priority timer-interrupt enables (tn61 timerdisable/enable): a
+        # disabled queue keeps counting but does not wake processes until it
+        # is re-enabled. Reset leaves both enabled.
+        self.TimerIntEnabled = [True, True]
+        # ResetNotAnalysed: this clone has no Analyse pin, so a reset is the
+        # only state and testpranal reports "was reset, not analysed" (A := 0).
+        self.analysed = False
         # TPtr heads live in RAM; reset-hardware convention starts them
         # empty (invisible to the trace - not written via wword)
         for tptr_addr in (TIMER_BASE, TIMER_BASE + 4):
@@ -616,11 +627,13 @@ class Machine:
             if self.Wptr == NOT_PROCESS_P:
                 # idle: one tick, at most one service, then the decision
                 self._tick_clocks()
-                if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+                if self.TEnabled[0] and self.TimerIntEnabled[0] \
+                        and self.ClockReg[0] >= self.TNextReg[0]:
                     self._handle_timer_request(0)
                 elif self._engine_consume(0):
                     pass
-                elif self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
+                elif self.TEnabled[1] and self.TimerIntEnabled[1] \
+                        and self.ClockReg[1] >= self.TNextReg[1]:
                     self._handle_timer_request(1)
                 elif self._engine_consume(1):
                     pass
@@ -641,13 +654,15 @@ class Machine:
                 # running services below, then execute
                 continue
             # machine running: tick-free boundary services
-            if self.TEnabled[0] and self.ClockReg[0] >= self.TNextReg[0]:
+            if self.TEnabled[0] and self.TimerIntEnabled[0] \
+                    and self.ClockReg[0] >= self.TNextReg[0]:
                 self._handle_timer_request(0)
                 continue
             if self._engine_consume(0):
                 continue
             if self.Priority == 1:
-                if self.TEnabled[1] and self.ClockReg[1] >= self.TNextReg[1]:
+                if self.TEnabled[1] and self.TimerIntEnabled[1] \
+                        and self.ClockReg[1] >= self.TNextReg[1]:
                     self._handle_timer_request(1)
                     continue
                 if self._engine_consume(1):
@@ -714,8 +729,14 @@ class Machine:
             # would falsely flag overflow on negative constants
             self.A = self._overflow(s32(self.A) + s32(op))
         elif fn == F['j']:
-            self.Iptr = (self.Iptr + op) & M32
-            self._timeslice()
+            # j0 breakpoint (tn61): when EnableJ0BreakFlag is set a j whose
+            # operand register is 0 swaps the process context instead of
+            # jumping; otherwise j0 is an ordinary (possibly timeslicing) jump.
+            if op == 0 and self.j0break:
+                self._break_swap()
+            else:
+                self.Iptr = (self.Iptr + op) & M32
+                self._timeslice()
         elif fn == F['cj']:
             if self.A == 0:
                 self.Iptr = (self.Iptr + op) & M32
@@ -1387,6 +1408,93 @@ class Machine:
                                   pri=self.Priority)
         self.A = temp
 
+    # -- T425 32-bit-only completions + debugger support (Phase 6) ----------
+    def _op_dup(self):
+        """dup (0x5A): duplicate top of stack; C:=B, B:=A, A unchanged
+        (t425.pdf table 11.13; TIS-sum table 12.13; pahihu p.c case 0x5a)."""
+        self.C, self.B, self.A = self.B, self.A, self.A
+
+    def _op_pop(self):
+        """pop (0x79): discard A; A:=B, B:=C, C:=old A (tn61 'pop'
+        specification). The prose note in tn61 calls C undefined, but the
+        formal spec and the register-rotation datapath give C:=old A."""
+        self.A, self.B, self.C = self.B, self.C, self.A
+
+    def _op_wsubdb(self):
+        """wsubdb (0x81): form double word subscript; A := A + 8*B, B := C
+        (t425.pdf table 11.14 'form double word subscript'; pahihu p.c
+        case 0x81: AReg := index(AReg, 2*BReg))."""
+        self.A = (self.A + 8 * s32(self.B)) & M32
+        self.B = self.C
+
+    def _op_saveh(self):
+        """saveh (0x3E): mem[A] := FPtr[0], mem[A+4] := BPtr[0], A := B,
+        B := C (t425.pdf table 11.10; t414b.occ 1933-1938)."""
+        self.wword(self.A, self.FptrReg[0])
+        self.wword((self.A + 4) & M32, self.BptrReg[0])
+        self.pop()
+
+    def _op_savel(self):
+        """savel (0x3D): mem[A] := FPtr[1], mem[A+4] := BPtr[1], A := B,
+        B := C (t425.pdf table 11.10; t414b.occ 1940-1945)."""
+        self.wword(self.A, self.FptrReg[1])
+        self.wword((self.A + 4) & M32, self.BptrReg[1])
+        self.pop()
+
+    def _op_testpranal(self):
+        """testpranal (0x2A): C:=B, B:=A, A:= analysed ? 1 : 0. This clone
+        has no Analyse pin, so reset is the only state -> 0 (t414b.occ
+        1921-1931; pahihu p.c case 0x2a)."""
+        self.push(MACHINE_TRUE if self.analysed else MACHINE_FALSE)
+
+    def _break_swap(self):
+        """Breakpoint context swap, shared by break (0xB1) and j0 with
+        EnableJ0BreakFlag set (tn61 'Breakpoint instructions' / table 11.20).
+        The current Wptr and Iptr are exchanged with the words above MemStart:
+        offsets 0/1 for high priority, 2/3 for low, so the four words are
+        0=WPtr(hi), 1=IPtr(hi), 2=WPtr(lo), 3=IPtr(lo)."""
+        off = 2 if self.Priority else 0
+        base = (MEM_START + 4 * off) & M32
+        saved_w = self.rword(base)
+        saved_i = self.rword(base + 4)
+        self.wword(base, self.Wptr)
+        self.wword((base + 4) & M32, self.Iptr)
+        self._update_wdesc((saved_w & 0xFFFFFFFE) | self.Priority)
+        self.Iptr = saved_i
+
+    def _op_break(self):
+        """break (0xB1): force the context swap regardless of the j0 flag."""
+        self._break_swap()
+
+    def _op_clrj0break(self):
+        """clrj0break (0xB2): clear EnableJ0BreakFlag."""
+        self.j0break = False
+
+    def _op_setj0break(self):
+        """setj0break (0xB3): set EnableJ0BreakFlag."""
+        self.j0break = True
+
+    def _op_testj0break(self):
+        """testj0break (0xB4): C:=B, B:=A, A:= flag set ? 1 : 0."""
+        self.push(MACHINE_TRUE if self.j0break else MACHINE_FALSE)
+
+    def _op_timerdisableh(self):
+        """timerdisableh (0x7A): stop the hi-priority timer queue from waking
+        processes (tn61; the clock keeps counting)."""
+        self.TimerIntEnabled[0] = False
+
+    def _op_timerdisablel(self):
+        """timerdisablel (0x7B): stop the lo-priority timer queue waking."""
+        self.TimerIntEnabled[1] = False
+
+    def _op_timerenableh(self):
+        """timerenableh (0x7C): re-enable the hi-priority timer interrupt."""
+        self.TimerIntEnabled[0] = True
+
+    def _op_timerenablel(self):
+        """timerenablel (0x7D): re-enable the lo-priority timer interrupt."""
+        self.TimerIntEnabled[1] = True
+
     _SEC_HANDLERS = {
         'rev': _op_rev, 'ldpi': _op_ldpi, 'gajw': _op_gajw, 'gcall': _op_gcall,
         'mint': _op_mint, 'bsub': _op_bsub, 'wsub': _op_wsub, 'bcnt': _op_bcnt,
@@ -1416,4 +1524,11 @@ class Machine:
         'in': _op_in, 'out': _op_out,
         'outword': _op_outword, 'outbyte': _op_outbyte, 'resetch': _op_resetch,
         'enbc': _op_enbc, 'disc': _op_disc,
+        # Phase 6: T425 32-bit completions + debugger support
+        'dup': _op_dup, 'pop': _op_pop, 'wsubdb': _op_wsubdb,
+        'saveh': _op_saveh, 'savel': _op_savel, 'testpranal': _op_testpranal,
+        'break': _op_break, 'clrj0break': _op_clrj0break,
+        'setj0break': _op_setj0break, 'testj0break': _op_testj0break,
+        'timerdisableh': _op_timerdisableh, 'timerdisablel': _op_timerdisablel,
+        'timerenableh': _op_timerenableh, 'timerenablel': _op_timerenablel,
     }

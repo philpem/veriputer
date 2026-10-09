@@ -256,7 +256,15 @@ module t425_core #(
                      StDiscH0  = 7'd79,  // hard disc: clear word + StatusEnquiry
                      StDiscH1  = 7'd80,  // hard disc: reply dispatch
                      StRstH0   = 7'd81,  // hard resetch: clear + ResetRequest
-                     StRstH1   = 7'd82;  // hard resetch: AckReset + commit
+                     StRstH1   = 7'd82,  // hard resetch: AckReset + commit
+                     // Phase 6: saveh/savel (two queue-register writes)
+                     StSaveQ1  = 7'd83,  // write mem[A]   := FPtr[pri]
+                     StSaveQ2  = 7'd84,  // write mem[A+4] := BPtr[pri], pop, commit
+                     // Phase 6: break / j0-break context swap above MemStart
+                     StBreak0  = 7'd85,  // read saved WPtr (MemStart + 8*pri)
+                     StBreak1  = 7'd86,  // read saved IPtr
+                     StBreak2  = 7'd87,  // write current Wptr
+                     StBreak3  = 7'd88;  // write current Iptr, adopt context, commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -275,6 +283,14 @@ module t425_core #(
     reg [31:0] fptr0, bptr0, fptr1, bptr1;
     reg [31:0] status_reg;
     reg        boot_hold_r;  // previous boot_hold_i (falling-edge detect)
+
+    // debugger / breakpoint support (Phase 6; tn61, t425.pdf 3.8/11.20)
+    localparam [31:0] MEM_START = 32'h80000070;
+    reg        j0break_r;    // EnableJ0Break flag (reset clears it)
+    reg        tint_en0_r;   // hi-priority timer interrupt enabled
+    reg        tint_en1_r;   // lo-priority timer interrupt enabled
+    reg [31:0] brk_base;     // break context word address (MemStart + 8*pri)
+    reg [31:0] brk_w, brk_i; // saved context latched during the swap
 
     // scheduler temporaries
     reg [2:0]  save_cnt;     // SaveRegisters / RestoreRegisters slot index
@@ -579,7 +595,25 @@ module t425_core #(
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
-                      SEC_LDMEMSTARTVAL = 32'h7E; // load MemStart value
+                      SEC_LDMEMSTARTVAL = 32'h7E, // load MemStart value
+                      // Phase 6: T425 32-bit-only completions (tables 11.10,
+                      // 11.13, 11.14; semantics t414b.occ + pahihu p.c)
+                      SEC_TESTPRANAL = 32'h2A,  // test processor analysing
+                      SEC_SAVEH   = 32'h3E,     // save hi-priority queue regs
+                      SEC_SAVEL   = 32'h3D,     // save lo-priority queue regs
+                      SEC_DUP     = 32'h5A,     // duplicate top of stack
+                      SEC_POP     = 32'h79,     // pop processor stack
+                      SEC_WSUBDB  = 32'h81,     // double-word subscript
+                      // Phase 6: debugger/breakpoint support (table 11.20;
+                      // tn61). B2=clrj0break, B3=setj0break, B4=testj0break.
+                      SEC_BREAK      = 32'hB1,  // break (context swap)
+                      SEC_CLRJ0BREAK = 32'hB2,  // clear EnableJ0Break flag
+                      SEC_SETJ0BREAK = 32'hB3,  // set EnableJ0Break flag
+                      SEC_TESTJ0BREAK= 32'hB4,  // test EnableJ0Break flag
+                      SEC_TIMERDISABLEH = 32'h7A,
+                      SEC_TIMERDISABLEL = 32'h7B,
+                      SEC_TIMERENABLEH  = 32'h7C,
+                      SEC_TIMERENABLEL  = 32'h7D;
 
     reg        sec_known;
     reg        sec_err;
@@ -792,6 +826,43 @@ module t425_core #(
                 sec_c = breg; sec_b = areg; sec_a = 32'h80000070;
                 sec_known = 1'b1;
             end
+            SEC_DUP: begin
+                // dup (0x5A): C:=B, B:=A, A unchanged (t425.pdf 11.13).
+                sec_c = breg; sec_b = areg; sec_a = areg; sec_known = 1'b1;
+            end
+            SEC_POP: begin
+                // pop (0x79): A:=B, B:=C, C:=old A (tn61 spec).
+                sec_a = breg; sec_b = creg; sec_c = areg; sec_known = 1'b1;
+            end
+            SEC_WSUBDB: begin
+                // wsubdb (0x81): A := A + 8*B, B := C (t425.pdf 11.14).
+                sec_a = areg + (breg << 3); sec_b = creg; sec_known = 1'b1;
+            end
+            SEC_TESTPRANAL: begin
+                // testpranal (0x2A): no Analyse pin on this clone, so reset
+                // is the only state -> push FALSE (t414b.occ 1921-1931).
+                sec_c = breg; sec_b = areg; sec_a = 32'h0; sec_known = 1'b1;
+            end
+            SEC_TESTJ0BREAK: begin
+                // testj0break (0xB4): push the EnableJ0Break flag (tn61).
+                sec_c = breg; sec_b = areg;
+                sec_a = j0break_r ? 32'd1 : 32'd0;
+                sec_known = 1'b1;
+            end
+            SEC_CLRJ0BREAK, SEC_SETJ0BREAK,
+            SEC_TIMERDISABLEH, SEC_TIMERDISABLEL,
+            SEC_TIMERENABLEH, SEC_TIMERENABLEL: begin
+                // flag-only ops: stack unchanged, effect applied in commit.
+                sec_known = 1'b1;
+            end
+            SEC_SAVEH, SEC_SAVEL: begin
+                // routed: StSaveQ1/StSaveQ2 write the two queue words and pop.
+                sec_known = 1'b1;
+            end
+            SEC_BREAK: begin
+                // routed: StBreak0..3 context swap above MemStart.
+                sec_known = 1'b1;
+            end
             SEC_LDTIMER: begin
                 // ldtimer: push the current priority's clock
                 sec_c = breg; sec_b = areg; sec_a = clk_now;
@@ -923,7 +994,8 @@ module t425_core #(
                        (state == StIo2)    || (state == StEnbc2) ||
                        (state == StDisc2)  || (state == StDisc3) ||
                        (state == StRst2)   || (state == StEngH1) ||
-                       (state == StEngH2)  || (state == StRstH0);
+                       (state == StEngH2)  || (state == StRstH0) ||
+                       (state == StBreak0) || (state == StBreak1);
     // read-address mux (was ram_raddr_o): the registered address the current
     // state consumes
     wire [31:0] rd_addr_mux = use_rd_addr ? rd_addr :
@@ -1054,6 +1126,11 @@ module t425_core #(
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
             status_reg  <= 32'h0;
             boot_hold_r <= 1'b0;
+            // debugger / timer-interrupt flags: reset clears EnableJ0Break
+            // (t425.pdf 3.8) and leaves both timer interrupts enabled (tn61).
+            j0break_r   <= 1'b0;
+            tint_en0_r  <= 1'b1; tint_en1_r <= 1'b1;
+            brk_base    <= 32'h0; brk_w <= 32'h0; brk_i <= 32'h0;
             save_cnt    <= 3'd0;
             deq_level   <= 1'b0;
             act_from_op <= 1'b0;
@@ -1243,7 +1320,7 @@ module t425_core #(
                         // transport: pump to quiescence before servicing
                         // (mirrors golden step()'s engine.pump())
                         state <= StEngPump;
-                    end else if (insn_first && ten0_r &&
+                    end else if (insn_first && ten0_r && tint_en0_r &&
                                  (clk0_eff >= tnext0_r)) begin
                         // hi-priority timer due: preempt at the instruction
                         // boundary (the golden model checks after each
@@ -1258,7 +1335,8 @@ module t425_core #(
                         eng_tok <= eng_pend0_tok_i;
                         state   <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
-                                 ten1_r && (clk1_eff >= tnext1_r)) begin
+                                 ten1_r && tint_en1_r &&
+                                 (clk1_eff >= tnext1_r)) begin
                         // lo-priority timer due, machine running low
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b0;
@@ -1297,19 +1375,30 @@ module t425_core #(
                                 exe_fn <= dfn;
                                 exe_op <= op_now;
                             case (dfn)
-                                // j: unconditional jump (timeslice: Phase 3)
+                                // j: unconditional jump (timeslice: Phase 3).
+                                // j0 breakpoint (tn61): with EnableJ0BreakFlag
+                                // set a j whose operand is 0 swaps the process
+                                // context above MemStart instead of jumping.
                                 4'h0: begin
-                                    trace_valid_o <= 1'b1;
-                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn;
-                                    trace_op_o  <= op_now;
-                                    trace_a_o   <= areg; trace_b_o <= breg;
-                                    trace_c_o   <= creg; trace_wptr_o <= wptr;
-                                    oreg        <= 32'h0;
-                                    fetch_addr  <= tgt_now & 32'hFFFFFFFC;
-                                    fetch_ibyte <= tgt_now[1:0];
-                                    insn_first  <= 1'b1;
-                                    state       <= StFetch;
+                                    if ((op_now == 32'h0) && j0break_r) begin
+                                        exe_fn   <= 4'h0;
+                                        exe_op   <= 32'h0;
+                                        brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
+                                        rd_addr  <= MEM_START + (pri ? 32'd8 : 32'd0);
+                                        state    <= StBreak0;
+                                    end else begin
+                                        trace_valid_o <= 1'b1;
+                                        trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                        trace_fn_o  <= dfn;
+                                        trace_op_o  <= op_now;
+                                        trace_a_o   <= areg; trace_b_o <= breg;
+                                        trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                        oreg        <= 32'h0;
+                                        fetch_addr  <= tgt_now & 32'hFFFFFFFC;
+                                        fetch_ibyte <= tgt_now[1:0];
+                                        insn_first  <= 1'b1;
+                                        state       <= StFetch;
+                                    end
                                 end
 
                                 // ldc: push constant
@@ -1507,6 +1596,19 @@ module t425_core #(
                                 4'hF: begin
                                     if (!sec_known) begin
                                         state <= StError;
+                                    end else if ((op_now == SEC_SAVEH) ||
+                                                 (op_now == SEC_SAVEL)) begin
+                                        // saveh/savel: two queue-register words.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state  <= StSaveQ1;
+                                    end else if (op_now == SEC_BREAK) begin
+                                        // break: context swap above MemStart.
+                                        exe_fn   <= 4'hF;
+                                        exe_op   <= op_now;
+                                        brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
+                                        rd_addr  <= MEM_START + (pri ? 32'd8 : 32'd0);
+                                        state    <= StBreak0;
                                     end else if (op_now == SEC_RET) begin
                                         exe_fn  <= 4'hF;
                                         exe_op  <= op_now;
@@ -2000,6 +2102,15 @@ module t425_core #(
                                         else if (op_now == SEC_STHB) bptr0 <= areg;
                                         else if (op_now == SEC_STLF) fptr1 <= areg;
                                         else if (op_now == SEC_STLB) bptr1 <= areg;
+                                        // debugger/timer flags (tn61):
+                                        // EnableJ0Break, per-priority timer
+                                        // interrupt enables.
+                                        if (op_now == SEC_SETJ0BREAK)   j0break_r <= 1'b1;
+                                        if (op_now == SEC_CLRJ0BREAK)   j0break_r <= 1'b0;
+                                        if (op_now == SEC_TIMERDISABLEH) tint_en0_r <= 1'b0;
+                                        if (op_now == SEC_TIMERDISABLEL) tint_en1_r <= 1'b0;
+                                        if (op_now == SEC_TIMERENABLEH)  tint_en0_r <= 1'b1;
+                                        if (op_now == SEC_TIMERENABLEL)  tint_en1_r <= 1'b1;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
                                         trace_valid_o <= 1'b1;
@@ -2794,6 +2905,88 @@ module t425_core #(
                     end
                 end
 
+                // saveh/savel (Phase 6): write FPtr[pri], BPtr[pri] to
+                // mem[A] and mem[A+4], then A:=B, B:=C (t414b.occ 1933-1945).
+                StSaveQ1: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= areg;
+                    wr_addr_o   <= areg;
+                    ram_wdata_o <= (exe_op == SEC_SAVEH) ? fptr0 : fptr1;
+                    wr_data_o   <= (exe_op == SEC_SAVEH) ? fptr0 : fptr1;
+                    state       <= StSaveQ2;
+                end
+
+                StSaveQ2: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= areg + 32'd4;
+                    wr_addr_o   <= areg + 32'd4;
+                    ram_wdata_o <= (exe_op == SEC_SAVEH) ? bptr0 : bptr1;
+                    wr_data_o   <= (exe_op == SEC_SAVEH) ? bptr0 : bptr1;
+                    areg <= breg; breg <= creg;    // A := B, B := C
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= 4'hF;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= breg; trace_b_o <= creg;
+                    trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // break / j0-break (Phase 6; tn61): exchange {Wptr, Iptr} with
+                // the two words above MemStart for the current priority
+                // (offset 0 = high, 2 = low). Read first, then write, so the
+                // old context is captured before it is overwritten.
+                StBreak0: begin
+                    brk_w   <= body_rdata;
+                    rd_addr <= brk_base + 32'd4;
+                    state   <= StBreak1;
+                end
+
+                StBreak1: begin
+                    brk_i <= body_rdata;
+                    state <= StBreak2;
+                end
+
+                StBreak2: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= brk_base;
+                    wr_addr_o   <= brk_base;
+                    ram_wdata_o <= wptr;
+                    wr_data_o   <= wptr;
+                    state       <= StBreak3;
+                end
+
+                StBreak3: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= brk_base + 32'd4;
+                    wr_addr_o   <= brk_base + 32'd4;
+                    ram_wdata_o <= exe_next;
+                    wr_data_o   <= exe_next;
+                    // adopt the saved context (priority stays the current one)
+                    wdesc       <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
+                    fetch_addr  <= brk_i & 32'hFFFFFFFC;
+                    fetch_ibyte <= brk_i[1:0];
+                    oreg        <= 32'h0;
+                    insn_first  <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= areg; trace_b_o <= breg;
+                    trace_c_o   <= creg;
+                    trace_wptr_o<= brk_w & 32'hFFFFFFFE;
+                    state       <= StFetch;
+                end
+
                 // engine event handling (HandleChannelRequest, t414b.occ
                 // 632-665). Ack first, then the channel word decides.
 
@@ -3206,7 +3399,7 @@ module t425_core #(
                     phase_r <= phase_r + 6'd1;
                     if (phase_r == 6'h3F)
                         clk1_r <= clk1_r + 32'd1;
-                    if (ten0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
+                    if (ten0_r && tint_en0_r && ((clk0_r + 32'd1) >= tnext0_r)) begin
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
@@ -3214,7 +3407,7 @@ module t425_core #(
                         eng_hc  <= eng_pend0_hc_i;
                         eng_tok <= eng_pend0_tok_i;
                         state   <= StEngH0;
-                    end else if (ten1_r &&
+                    end else if (ten1_r && tint_en1_r &&
                                  ((clk1_r + {31'b0, phase_r == 6'h3F}) >= tnext1_r)) begin
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b1;
