@@ -215,6 +215,20 @@ arbitrated port** with CPU/prefetch priority over
 link DMA (so the engine can DMA to any memory) — see §4.1. Replaces the
 rejected falling-edge half-clock read.
 
+**Phase 6 ISA completeness (T425 parity):** all documented T425 secondaries
+are implemented, plus the extra register-test instructions
+(`testlds/lde/ldd/sts/ste/std`, `testhardchan`) and the debugger group
+(`break`, `j0` breakpoint, `clrj0/setj0/testj0break`, timer enable/disable) —
+the test/register-test group sits behind the `INCLUDE_TEST_OPS` parameter
+(default on; off = not decoded, never silently mis-executed). `move2d*`/
+`crc*`/`bit*` **are** T425 (datasheet tables 11.21/11.22) and remain the
+outstanding parity item. `start` (#1FF) is a **deliberate
+non-implementation**: its reset role is implemented in hardware (reset FSM +
+`link_boot`), and its executable role is compiler-unsupported — Guy
+Harriman's *Transputer Instruction Set Appendix* states the occam compiler
+"generates incorrect code for start". Encoding pinned by
+`test_start_memory_code`; see FINDINGS F28/F31.
+
 **Phase 7 — FPGA bring-up (final; deferred — sim-first until here):**
 EBAZ4205 first: PL BRAM memory backend, AXI-Lite link bridge, PS-side
 iserver-like host, ILA, Fmax/LUT report. Then Spartan-3A XC3S700A /
