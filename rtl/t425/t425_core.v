@@ -803,16 +803,22 @@ module t425_core #(
                 sec_b = areg; sec_c = breg; sec_known = 1'b1;
             end
             SEC_XWORD: begin
-                sec_a = ((areg & 32'hFFFFFFFF) < op_now) ? areg
-                                                        : ((areg & 32'hFFFFFFFF) - 2 * op_now);
+                // o.xword (t414b.occ 1765): UnSign(Areg) = |A|; A := B if
+                // B < |A| else B - 2|A|; B := C. (Was previously missing the
+                // UnSign and used the opcode as the bound - a latent bug
+                // exposed by tests/asm/sec_misc2.asm.)
+                sec_a = (breg < (areg[31] ? (-areg) : areg))
+                        ? breg
+                        : (breg - 2 * (areg[31] ? (-areg) : areg));
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_CWORD: begin
-                // AND-shape range check; see FINDINGS.md F2
-                if (((areg & 32'hFFFFFFFF) >= op_now) &&
-                    ((areg & 32'hFFFFFFFF) < (-op_now)))
+                // o.cword (t414b.occ 1775): UnSign(Areg); error iff
+                // |A| <= B < 2^32-|A| (AND-shape range check; FINDINGS F2).
+                if ((breg >= (areg[31] ? (-areg) : areg)) &&
+                    (breg < (areg[31] ? areg : (-areg))))
                     sec_err = 1'b1;
-                sec_a = areg; sec_b = creg; sec_known = 1'b1;
+                sec_a = breg; sec_b = creg; sec_known = 1'b1;
             end
             SEC_XDBLE: begin
                 sec_c = breg;

@@ -1045,15 +1045,21 @@ class Machine:
         self.push(MACHINE_TRUE if self.halterr else MACHINE_FALSE)
 
     def _op_xword(self):
-        a = self.A                                  # unsigned bound
-        self.A = (self.B & M32) if (self.B & M32) < a else ((self.B & M32) - 2 * a) & M32
+        # o.xword (t414b.occ 1765): UnSign(Areg); A := B if B < |A| else
+        # B - 2|A|; B := C. (Was previously missing the UnSign and used the
+        # opcode as the bound - a latent bug exposed by sec_misc2.asm.)
+        a = self.A if not (self.A & 0x80000000) else ((-self.A) & M32)
+        b = self.B & M32
+        self.A = b if b < a else ((b - 2 * a) & M32)
         self.B = self.C
 
     def _op_cword(self):
-        # .occ shows OR between the two conditions; AND gives the standard
-        # "valid in [-A, A-1]" check - see FINDINGS.md F2.
-        bu, au = self.B & M32, self.A & M32
-        if bu >= au or bu < ((-au) & M32):
+        # o.cword (t414b.occ 1775): UnSign(Areg); error unless B is in the
+        # valid signed range [-|A|, |A|-1], i.e. error iff |A| <= B < 2^32-|A|.
+        # This is the AND-shape correction of the published OR (FINDINGS F2).
+        au = self.A if not (self.A & 0x80000000) else ((-self.A) & M32)
+        bu = self.B & M32
+        if au <= bu < ((-au) & M32):
             self.error = True
         self.A = self.B
         self.B = self.C

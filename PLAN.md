@@ -62,7 +62,7 @@ Web references:
 - `decode` — direct decode (pfix/nfix/opr); no microsequencer
 - `datapath` — A/B/C stack, Wptr, Iptr, Oreg, Treg, status/error; ALU + shifter
 - `scheduler` — 2-priority process queues, timer queues, ALT
-- `ram` — internal **Fast RAM** (user memory only, from MemStart), address-decoded **2-cycle block RAM** (registered address → data next cycle); size **parameterised** `INT_RAM_WORDS` (default 4096 = 4K T425; 0 = no user RAM). The reserved low page `#80000000..#6F` is **not RAM and never appears on the memory bus**: `#00..#1C` (link channel words) live in `link_engine`; `#20..#6F` (Event + scheduler state) live in a small **core register bank**
+- `ram` — internal **Fast RAM** (user memory only, from MemStart), address-decoded **2-cycle block RAM** (registered address → data next cycle); size **parameterised** `INT_RAM_WORDS` (default **1024 words = 4KB**, the T425's internal memory; 0 = no user RAM). The reserved low page `#80000000..#6F` is **not RAM and never appears on the memory bus**: `#00..#1C` (link channel words) live in `link_engine`; `#20..#6F` (Event + scheduler state) live in a small **core register bank**
 - `memif` — native **single-outstanding** memory interface: `mem_req_o`, `mem_addr_o[31:0]`, `mem_wr_o`, `mem_wbe_o[3:0]`, `mem_wdata_o` → `mem_ready_i`, `mem_rdata_i[31:0]` (data valid in the ready cycle). **Unified port with arbitration**: the CPU (+ its instruction prefetch) has **higher priority than link-engine DMA** — evidence for shared, prioritised memory access rather than independent ports is the T425-20A contention measurements in *The Parallel Protocol Engine* (concurrent link activity costs the processor ≲10%). Address decode: low page `#00..#1C` → engine register port, `#20..#6F` → core register bank (both decoded **before** the bus, never on `memif`); user memory in range → `mem_bram`; outside → the external backend (not the old fatal `ram_ok`). **ZWS = the 2-cycle req→ready transfer** (Wishbone-Classic shape); extra `ready` delays = wait states. Trace stays cycle-agnostic (latency invisible). Backends:
   - `mem_bram` (default; address-decoded 2-cycle block RAM, per-core)
   - `mem_t425bus` (authentic T-states/`notMemS0-4`/`MemWait`/refresh/`MemConfig`; **synthesizable**; **deferred to Phase 7** — also the natural home for `MemConfig`-from-ROM and BootFromROM)
@@ -208,7 +208,7 @@ d) optional microcode-fidelity research.
 **Phase 6 work in progress (post-review):** the memory-interface refactor —
 native single-outstanding `mem_req`/`mem_ready` core↔backend contract (D1),
 internal Fast RAM as an address-decoded **2-cycle block RAM** (the real M6
-fix), parameterised `INT_RAM_WORDS` (default 4K), the reserved low page as
+fix), parameterised `INT_RAM_WORDS` (default 1024 words = 4KB), the reserved low page as
 **registers never on the bus** (link words in `link_engine`, Event + scheduler
 state in a core bank; CPU→engine and engine→core ports), and a **unified
 arbitrated port** with CPU/prefetch priority over

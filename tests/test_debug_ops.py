@@ -383,5 +383,45 @@ class TestT800Ops(unittest.TestCase):
                          [1, 2, 3, 0, 5, 6, 7, 0])
 
 
+class TestXwordCword(unittest.TestCase):
+    """xword (0x3A) / cword (0x56) corrected semantics (t414b.occ 1765-1790;
+    FINDINGS F2/F34). Bound = |A|; xword maps B into range, cword checks it."""
+
+    def machine(self):
+        return Machine(iptr=0x80000070, wptr=0x80001000,
+                       ram_range=(0x80000000, 0x80001000))
+
+    def test_xword_below(self):
+        m = self.machine()
+        m.A, m.B, m.C = 10, 3, 0x1234
+        m._op_xword()
+        self.assertEqual((m.A, m.B), (3, 0x1234))
+
+    def test_xword_above_subtracts_2a(self):
+        m = self.machine()
+        m.A, m.B, m.C = 10, 25, 0x1234
+        m._op_xword()
+        self.assertEqual(m.A, 25 - 20)
+
+    def test_cword_in_range_ok(self):
+        m = self.machine()
+        m.A, m.B, m.C = 10, 5, 0x5678
+        m._op_cword()
+        self.assertFalse(m.error)
+        self.assertEqual((m.A, m.B), (5, 0x5678))
+
+    def test_cword_out_of_range_errors(self):
+        m = self.machine()
+        m.A, m.B, m.C = 10, 15, 0x5678
+        m._op_cword()
+        self.assertTrue(m.error)
+
+    def test_cword_negative_negative(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0xFFFFFFF6, 0xFFFFFFFF, 0x1   # |A| = 10, B = -1
+        m._op_cword()
+        self.assertFalse(m.error)
+
+
 if __name__ == '__main__':
     unittest.main()
