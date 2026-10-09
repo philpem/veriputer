@@ -184,6 +184,19 @@ a processor-clock rate, while the trace-diff keeps a model-independent tick
 schedule. The default simulation ratio is 20:1 (the T425-20 speed grade);
 `tests/` may vary it to 25:1 or 30:1 by changing the divider in the harness.
 
+**Timing modes.** Two modes are planned, both keeping the trace-diff
+invariant:
+
+- **Fast mode** (the default today): one quantum per instruction.
+  `tmr_step_o` pulses once per commit, so the tick schedule is independent of
+  the processor clock.
+- **Cycle-accurate mode**: each instruction takes its datasheet cycle count
+  when running from internal RAM, so the SoC can drive `tick_i` at a true
+  `clk_i` ratio. This needs the same cycle count in the golden model and the
+  RTL, but not a copy of the Inmos microarchitecture.
+
+The `tick_i` port supports both; only the source of the tick differs.
+
 
 ## 4. Integration testing with ISPY
 
