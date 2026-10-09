@@ -100,6 +100,22 @@ also checks that the bytes which actually crossed the link equal core1's
 intended image, so a passing run proves the transfer rather than two unrelated
 programs both running.
 
+## CPU/engine memory arbitration
+
+The CPU and its instruction prefetch, and the link engine's DMA, share one
+single-outstanding memory port. `rtl/t425/mem_arb.v` grants the CPU priority
+on a same-cycle tie and holds a grant until the backend's `ready`, so a
+transfer is never preempted mid-flight. Inside `t425_top` the two masters do
+not contend during normal execution - the CPU freezes in `StEngPump` while the
+engine is active - so the program corpus does not exercise the arbiter's
+priority path.
+
+`tests/test_mem_arb.py` (with `tb/tb_mem_arb.cpp` and `tb/tb_mem_arb.v`)
+tests the arbiter directly instead: it drives both masters against a 2-cycle
+backend and checks that the CPU wins a same-cycle tie, that an engine-only
+transfer completes, and that a late CPU request cannot preempt a granted
+engine transfer. FINDINGS F37 records the rationale.
+
 ## Serial link tests
 
 Phase 4c adds `rtl/t425/link_serial.v`, the serializer that converts between
