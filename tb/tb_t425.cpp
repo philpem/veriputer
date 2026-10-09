@@ -41,6 +41,10 @@ int main(int argc, char **argv) {
     bool analyse = false;
     bool errorin = false;
     bool bootfromrom = false;
+    bool eventreq = false;
+    long eventreq_delay = 0;
+    long eventreq_drop = -1;
+    const char *pins_out = nullptr;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
@@ -54,6 +58,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--analyse")) analyse = true;
         else if (!strcmp(argv[i], "--errorin")) errorin = true;
         else if (!strcmp(argv[i], "--bootfromrom")) bootfromrom = true;
+        else if (!strcmp(argv[i], "--eventreq")) eventreq = true;
+        else if (!strcmp(argv[i], "--eventreq-delay") && i + 1 < argc) {
+            eventreq = true;
+            eventreq_delay = atol(argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--eventreq-drop") && i + 1 < argc) {
+            eventreq = true;
+            eventreq_drop = atol(argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--pins-out") && i + 1 < argc) pins_out = argv[++i];
     }
 
     auto *m = new Vt425_top;
@@ -75,6 +89,9 @@ int main(int argc, char **argv) {
     m->analyse_i = analyse ? 1 : 0;
     m->errorin_i = errorin ? 1 : 0;
     m->bootfromrom_i = bootfromrom ? 1 : 0;
+    // Phase 7c hardware event channel: EventReq must be low during reset;
+    // the run loop raises it per --eventreq / --eventreq-delay.
+    m->eventreq_i = 0;
 
     // ---- load image via the load port (core held in reset) ----
     std::vector<uint32_t> image;
@@ -120,8 +137,11 @@ int main(int argc, char **argv) {
 
     // ---- run ----
     FILE *tr = trace_out ? fopen(trace_out, "w") : nullptr;
+    FILE *pins = pins_out ? fopen(pins_out, "w") : nullptr;
     int exit_code = 3;
     long records = 0;
+    long cur_cycle = 0;
+    int prev_wait = -1, prev_ack = -1;
     std::vector<uint32_t> wr_addr_q, wr_old_q, wr_new_q;
 
     auto tick = [&]() {
@@ -213,10 +233,29 @@ int main(int argc, char **argv) {
             wr_addr_q.clear(); wr_old_q.clear(); wr_new_q.clear();
             if (++records >= max_instructions) exit_code = 0;
         }
+        // Phase 7c event pin trace: emit a JSONL record whenever EventWaiting
+        // or EventAck changes (for tests/test_event_pins.py).
+        if (pins) {
+            int w = m->eventwaiting_o, a = m->eventack_o;
+            if (w != prev_wait || a != prev_ack) {
+                fprintf(pins, "{\"cycle\":%ld,\"waiting\":%d,\"ack\":%d}\n",
+                        cur_cycle, w, a);
+                prev_wait = w; prev_ack = a;
+            }
+        }
         m->clk_i = 0; m->eval();
     };
 
     for (long cyc = 0; cyc < max_cycles; cyc++) {
+        cur_cycle = cyc;
+        // EventReq: low through reset (set above), then per the run policy.
+        int ev_level = 0;
+        if (eventreq) {
+            ev_level = 1;
+            if (eventreq_delay > 0 && cyc < eventreq_delay) ev_level = 0;
+            if (eventreq_drop >= 0 && cyc >= eventreq_drop) ev_level = 0;
+        }
+        m->eventreq_i = ev_level;
         tick();
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
         if (m->halted_o) { exit_code = 0; break; }   // scheduler idle
@@ -224,6 +263,7 @@ int main(int argc, char **argv) {
     }
 
     if (tr) fclose(tr);
+    if (pins) fclose(pins);
 
     if (mem_out) {
         FILE *mf = fopen(mem_out, "w");

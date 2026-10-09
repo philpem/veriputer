@@ -188,6 +188,11 @@ def main():
                     help='hold the Analyse input high (Phase 7)')
     ap.add_argument('--errorin', action='store_true',
                     help='hold the ErrorIn input high (Phase 7)')
+    ap.add_argument('--eventreq', action='store_true',
+                    help='hold the EventReq input high (Phase 7c)')
+    ap.add_argument('--eventreq-delay', type=int, default=None,
+                    help='hold EventReq low for the first N run cycles, then '
+                         'high (Phase 7c pin test); implies the eventreq path')
     ap.add_argument('--prog2')          # soc2: second core's image
     ap.add_argument('--entry2', default='0x80000070')
     ap.add_argument('--wptr2', default='0x80001000')
@@ -387,6 +392,8 @@ def main():
             gtrace.append('--analyse')
         if args.errorin:
             gtrace.append('--errorin')
+        if args.eventreq:
+            gtrace.append('--eventreq')
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
@@ -397,6 +404,10 @@ def main():
             extra.append('--analyse')
         if args.errorin:
             extra.append('--errorin')
+        if args.eventreq:
+            extra.append('--eventreq')
+        if args.eventreq_delay is not None:
+            extra += ['--eventreq-delay', str(args.eventreq_delay)]
         exe = build(args.top,
                     genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
                     tag=('_t800' if args.t800 else ''))

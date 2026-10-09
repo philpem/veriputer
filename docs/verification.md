@@ -369,6 +369,27 @@ python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
 The stub and the core have separate Verilator object directories
 (`obj_dir_tb_stub`, `obj_dir_t425_top`); builds are incremental.
 
+## Hardware event channel (Phase 7c)
+
+The T425 hardware event channel (`EventReq`/`EventAck`/`EventWaiting`,
+t425.pdf section 6) is verified at three levels:
+
+- **Golden unit tests** (`tests/test_event_channel_golden.py`): an `in` on hc 8
+  parks the process, stores its descriptor and raises EventWaiting; EventReq
+  high wakes it (word cleared, EventAck high, EventWaiting low); EventAck
+  follows EventReq low; `enbc` on the event channel does not raise
+  EventWaiting.
+- **Trace corpus** (`tests/asm/sec_event.asm`, `; eventreq=1`): the RTL trace
+  matches the golden model record-for-record across the park and wake.
+- **Pin test** (`tests/test_event_pins.py`, `tests/pins/event_pins.asm`): the
+  real `t425_top` is driven with EventReq initially low, then high, then low
+  again; the tb records every EventWaiting/EventAck change (`--pins-out`) and
+  the test asserts the figure 6.1 handshake.
+
+The implementation conventions (the park shape, `out`-undefined routing, the
+reset ignore-until-low rule, and the out-of-scope ALT/`enbc` wake) are in
+`FINDINGS.md` F39.
+
 ## The golden model's limits
 
 - `ret` and all the scheduler/channel operations raise

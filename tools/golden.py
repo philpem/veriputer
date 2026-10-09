@@ -91,6 +91,12 @@ ACK_READY, ACK_RUN = 5, 6
 RUN_REQUEST, READY_REQUEST, READY_FALSE, ACK_RESET = 1, 2, 3, 4
 LINK_CHANS = 8                    # 4 TX (LinkNOut) + 4 RX (LinkNIn)
 PORT_BASE = 0x80000000            # Link0Out=+0..Link3Out=+12, Link0In=+16
+# Hardware event channel (t425.pdf section 6): a ninth hard channel, hc 8,
+# whose word is PORT_BASE + 4*8 = #80000020 (core register bank). It is a
+# pure synchronisation: an `in` parks; EventReq high wakes the parked process
+# and is acknowledged on EventAck. See convention notes in FINDINGS.
+EVENT_CHAN = 8
+EVENT_WORD = PORT_BASE + 4 * EVENT_CHAN    # 0x80000020
 
 
 def s32(v):
@@ -342,7 +348,7 @@ class LinkEngine:
 class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
                  include_test_ops=True, include_t800_ops=False,
-                 analyse=False, error_in=False):
+                 analyse=False, error_in=False, event_req=False):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -424,6 +430,20 @@ class Machine:
         self.error_in = bool(error_in)
         self.analysed = self.analyse
         self.error_halt = False
+        # --- hardware event channel (Phase 7c; t425.pdf section 6) ----------
+        # `event_req` is the EventReq input level. An `in` on hc 8 parks and
+        # raises event_waiting; when event_req is high a RunRequest on hc 8
+        # wakes the parked process, clears the word and raises event_ack.
+        # event_ack follows event_req low. event_req_seen_low models the
+        # datasheet "EventReq must be low during Reset" rule: the model's
+        # construction is the post-reset instant with EventReq assumed low
+        # (the harness holds eventreq low through reset, then raises it), so
+        # the latch starts set; a 0->1 on the input re-arms it after a wake.
+        self.event_req = bool(event_req)
+        self.event_ack = False
+        self.event_waiting = False
+        self.event_req_seen_low = True
+        self.event_pri = 0        # priority of the parked event process
         # TPtr heads live in RAM; reset-hardware convention starts them
         # empty (invisible to the trace - not written via wword)
         for tptr_addr in (TIMER_BASE, TIMER_BASE + 4):
@@ -783,6 +803,9 @@ class Machine:
         """
         self._writes = self._carry_writes
         self._carry_writes = []
+        # EventReq level handling (t425.pdf section 6): a low input re-arms the
+        # edge latch and drops EventAck; EventAck follows EventReq low.
+        self._service_event_level()
         # engine transport: DMA runs to quiescence at every boundary; its
         # RAM writes are invisible and completions only raise pending
         # events, consumed below (like timer fires)
@@ -799,16 +822,22 @@ class Machine:
                     self._handle_timer_request(0)
                 elif self._engine_consume(0):
                     pass
+                elif self._event_consume(0):
+                    pass
                 elif self.TEnabled[1] and self.TimerIntEnabled[1] \
                         and self.ClockReg[1] >= self.TNextReg[1]:
                     self._handle_timer_request(1)
                 elif self._engine_consume(1):
                     pass
+                elif self._event_consume(1):
+                    pass
                 if self.Wptr == NOT_PROCESS_P:
                     if not (self.TEnabled[0] or self.TEnabled[1]) \
-                            and not self.engine.busy():
+                            and not self.engine.busy() \
+                            and not self.event_waiting:
                         # nothing runnable and nothing pending: real
-                        # hardware idles; the model halts
+                        # hardware idles; the model halts. A process parked
+                        # on the event channel keeps the machine alive.
                         self.halted = True
                         self._writes = []
                         self._carry_writes = []
@@ -827,12 +856,16 @@ class Machine:
                 continue
             if self._engine_consume(0):
                 continue
+            if self._event_consume(0):
+                continue
             if self.Priority == 1:
                 if self.TEnabled[1] and self.TimerIntEnabled[1] \
                         and self.ClockReg[1] >= self.TNextReg[1]:
                     self._handle_timer_request(1)
                     continue
                 if self._engine_consume(1):
+                    continue
+                if self._event_consume(1):
                     continue
             break
         pc = self.Iptr
@@ -1508,10 +1541,13 @@ class Machine:
 
     def _handle_channel_request(self, token, hc):
         """HandleChannelRequest (t414b.occ 632-665): the scheduler's answer
-        to an engine event. Ack first, then the channel word decides."""
+        to an engine event. Ack first, then the channel word decides. The
+        event channel (hc 8) has no engine to ack; its wake is sourced from
+        EventReq and is dispatched by _event_consume."""
         word_addr = PORT_BASE + 4 * hc
         if token == RUN_REQUEST:
-            self.engine.cpu_token(hc, ACK_RUN)
+            if hc < LINK_CHANS:
+                self.engine.cpu_token(hc, ACK_RUN)
             content = self.rword(word_addr)
             if content != NOT_PROCESS_P:      # after Reset: nothing to run
                 self.wword(word_addr, NOT_PROCESS_P)
@@ -1535,6 +1571,33 @@ class Machine:
                     self._run(content)
         else:
             raise ValueError(f"unexpected engine event token {token}")
+
+    def _service_event_level(self):
+        """EventReq level effect (t425.pdf section 6): a low input re-arms the
+        'seen low' edge latch and takes EventAck low. Called at each boundary;
+        the wake itself is _event_consume."""
+        if not self.event_req:
+            self.event_req_seen_low = True
+            self.event_ack = False
+
+    def _event_consume(self, pri):
+        """The hardware event channel wake (t425.pdf section 6; convention in
+        FINDINGS): EventReq high while a process is parked on hc 8 is a
+        RunRequest on hc 8, served like an engine event - clear the word and
+        Run the descriptor. EventAck rises with the wake; EventWaiting drops.
+        `pri` gates which scheduler slot services it (the parked descriptor's
+        priority bit), mirroring the engine's per-priority events."""
+        if not (self.event_req and self.event_req_seen_low
+                and self.event_waiting):
+            return False
+        word = self.rword(EVENT_WORD)
+        if word == NOT_PROCESS_P or (word & 1) != pri:
+            return False
+        self.event_req_seen_low = False
+        self.event_ack = True
+        self.event_waiting = False
+        self._handle_channel_request(RUN_REQUEST, EVENT_CHAN)
+        return True
 
     def _hard_chan_io(self, chan, chan_num):
         """HardChannelInputOutputAction (t414b.occ 986-990): store this
@@ -1567,6 +1630,18 @@ class Machine:
         if chan_num < LINK_CHANS:
             self._hard_chan_io(chan, chan_num)      # link channel
             return
+        if chan_num == EVENT_CHAN:
+            # Hardware event channel `in` (t425.pdf section 6; convention in
+            # FINDINGS): always park. Exactly the hard-channel park shape
+            # (word := Wdesc, Iptr.s := Iptr, GotoSNP) but with no PerformIO
+            # token and no data copy: the event is a pure synchronisation.
+            # EventWaiting is raised here; EventAck/wake come from EventReq.
+            self.wword(EVENT_WORD, self.WdescReg)
+            self.wword(self.Wptr + 4 * IPTR_S, self.Iptr)
+            self.event_waiting = True
+            self.event_pri = self.Priority
+            self.StatusReg |= GOTO_SNP_BIT
+            return
         word = self.rword(chan)
         if word == NOT_PROCESS_P:
             self._save_soft_io(chan)
@@ -1585,6 +1660,11 @@ class Machine:
         if chan_num < LINK_CHANS:
             self._hard_chan_io(chan, chan_num)      # link channel
             return
+        if chan_num == EVENT_CHAN:
+            # out/outword/outbyte on the event channel are undefined (it is an
+            # input-only hardware channel; its word is the event word). Take
+            # the ordinary unimplemented path, never the soft rendezvous.
+            raise NotImplementedError("output on the event channel is undefined")
         word = self.rword(chan)
         if word == NOT_PROCESS_P:
             self._save_soft_io(chan)

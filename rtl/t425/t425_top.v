@@ -37,6 +37,10 @@ module t425_top #(
     // ErrorIn (ORed into the Error pin only).
     input  wire        analyse_i,
     input  wire        errorin_i,
+    // Phase 7c hardware event channel (t425.pdf section 6)
+    input  wire        eventreq_i,
+    output wire        eventack_o,
+    output wire        eventwaiting_o,
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
@@ -238,6 +242,9 @@ module t425_top #(
         .tmr_step_o (tmr_step_o),
         .analyse_i  (analyse_i),
         .errorin_i  (errorin_i),
+        .eventreq_i (eventreq_i),
+        .eventack_o (eventack_o),
+        .eventwaiting_o(eventwaiting_o),
         .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),

@@ -18,6 +18,7 @@ ENTRY_RE = re.compile(r';\s*entry=(\S+)')
 LOOPBACK_RE = re.compile(r';\s*loopback=(\d+)')
 ANALYSE_RE = re.compile(r';\s*analyse=(\d+)')
 ERRORIN_RE = re.compile(r';\s*errorin=(\d+)')
+EVENTREQ_RE = re.compile(r';\s*eventreq=(\d+)')
 T800_RE = re.compile(r';\s*t800=(\d+)')
 
 
@@ -49,6 +50,8 @@ class TestT425Golden(unittest.TestCase):
         analyse = bool(an and an.group(1) != '0')
         ei = ERRORIN_RE.search(src)
         errorin = bool(ei and ei.group(1) != '0')
+        er = EVENTREQ_RE.search(src)
+        eventreq = bool(er and er.group(1) != '0')
 
         bindir = os.path.join(ROOT, 'sim', 'build')
         os.makedirs(bindir, exist_ok=True)
@@ -72,6 +75,8 @@ class TestT425Golden(unittest.TestCase):
             cmd.append('--analyse')
         if errorin:
             cmd.append('--errorin')
+        if eventreq:
+            cmd.append('--eventreq')
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0,
                          f'{stem}: {r.stdout}\n{r.stderr}')

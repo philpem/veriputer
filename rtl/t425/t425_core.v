@@ -97,6 +97,12 @@ module t425_core #(
     // pin only and never changes processor state.
     input  wire        analyse_i,
     input  wire        errorin_i,
+    // Phase 7c hardware event channel (t425.pdf section 6): EventReq is the
+    // external request input; EventAck and EventWaiting are the handshake
+    // outputs. An `in` on hc 8 (#80000020) parks and raises EventWaiting;
+    // EventReq high wakes the parked process (EventAck high, EventWaiting
+    // low). EventAck is low at reset and follows EventReq low.
+    input  wire        eventreq_i,
     input  wire [31:0] boot_iptr_i,
     // boot-from-link (Phase 4d): while boot_hold_i is high the core holds in
     // StFetch without fetching; when it drops (the engine signals the load
@@ -151,6 +157,9 @@ module t425_core #(
     output wire        error_o,               // fatal halt (unimplemented op / bad address)
     output wire        errorpin_o,            // datasheet Error pin: ErrorFlag | ErrorIn
     output wire        halted_o,              // scheduler idle: no runnable process
+    // Phase 7c event-channel handshake outputs (t425.pdf section 6)
+    output wire        eventack_o,            // EventReq acknowledged (high)
+    output wire        eventwaiting_o,        // a process is parked on the event
 
     // link engine token interface (Phase 4b; engine lives in t425_top).
     // The strobe and payload are combinational so the engine (registered
@@ -418,6 +427,10 @@ module t425_core #(
     // hard channels / link engine (Phase 4b): the eight link channel words
     // live at PORT_BASE + 4*hc; the token encodings mirror golden.py
     localparam [31:0] PORT_BASE     = 32'h80000000;
+    // hardware event channel (Phase 7c; t425.pdf section 6): hc 8, the word
+    // at PORT_BASE + 4*8 = #80000020 in the core register bank.
+    localparam [3:0]  EVENT_CHAN    = 4'd8;
+    localparam [31:0] EVENT_WORD    = 32'h80000020;
     localparam [2:0]  ENG_OP_PERFORM   = 3'd1,
                       ENG_OP_ENABLE    = 3'd2,
                       ENG_OP_STATUS    = 3'd3,
@@ -512,6 +525,15 @@ module t425_core #(
     reg [2:0]  eng_hc;                  // its hard channel
     reg [31:0] eng_proc;                // the channel word's content
     reg [31:0] rst_old;                 // resetch: old channel word
+    // Phase 7c hardware event channel: hard_is_event marks the hard-park /
+    // engine-event path as the event channel (no PerformIO, no engine ack,
+    // run/clear the event word); eng_is_event marks an event wake.
+    reg        hard_is_event;
+    reg        eng_is_event;
+    reg        event_ack_r;             // EventAck output
+    reg        event_waiting_r;         // EventWaiting output
+    reg        event_arm_r;             // EventReq "seen low then high" latch
+    reg        event_pri_r;             // priority of the parked event process
 
     // combinational CPU->engine token strobe/payload: exactly one state
     // presents a token, consumed at that state's clock edge
@@ -526,11 +548,14 @@ module t425_core #(
         ecmd_cnt   = 32'h0;
         case (state)
             StHardB: begin
-                ecmd_valid = 1'b1;
-                ecmd_hc    = hard_hc;
-                ecmd_op    = ENG_OP_PERFORM;
-                ecmd_ptr   = creg;
-                ecmd_cnt   = areg;
+                // event park: no PerformIO hand-off to the engine
+                if (!hard_is_event) begin
+                    ecmd_valid = 1'b1;
+                    ecmd_hc    = hard_hc;
+                    ecmd_op    = ENG_OP_PERFORM;
+                    ecmd_ptr   = creg;
+                    ecmd_cnt   = areg;
+                end
             end
             StEnbcH0: begin
                 ecmd_valid = 1'b1;
@@ -556,10 +581,13 @@ module t425_core #(
                 ecmd_op    = ENG_OP_RESET;
             end
             StEngH0: begin
-                ecmd_valid = 1'b1;
-                ecmd_hc    = eng_hc;
-                ecmd_op    = (eng_tok == ENG_EVT_RUN) ?
-                             ENG_OP_ACK_RUN : ENG_OP_ACK_READY;
+                // event wake: no engine ack (the request came from EventReq)
+                if (!eng_is_event) begin
+                    ecmd_valid = 1'b1;
+                    ecmd_hc    = eng_hc;
+                    ecmd_op    = (eng_tok == ENG_EVT_RUN) ?
+                                 ENG_OP_ACK_RUN : ENG_OP_ACK_READY;
+                end
             end
             default: ;
         endcase
@@ -1431,6 +1459,8 @@ module t425_core #(
     assign error_o     = (state == StError);
     assign errorpin_o  = status_reg[31] | errorin_i;   // datasheet Error pin
     assign halted_o    = (state == StHalt);
+    assign eventack_o     = event_ack_r;
+    assign eventwaiting_o = event_waiting_r;
 
     assign wr_be_o   = wr_be_r;
 
@@ -1591,6 +1621,16 @@ module t425_core #(
             eng_hc          <= 3'd0;
             eng_proc        <= 32'h0;
             rst_old         <= 32'h0;
+            // Phase 7c event channel reset (t425.pdf section 6): EventAck and
+            // EventWaiting low. EventReq should be low at reset; if it is high
+            // the request is ignored until it goes low and high again, so the
+            // arm latch starts clear in that case.
+            hard_is_event   <= 1'b0;
+            eng_is_event    <= 1'b0;
+            event_ack_r     <= 1'b0;
+            event_waiting_r <= 1'b0;
+            event_arm_r     <= ~eventreq_i;
+            event_pri_r     <= 1'b0;
             testchan_sel_r  <= 3'd0;
             testchan_push_r <= 32'h0;
         end else begin
@@ -1609,6 +1649,14 @@ module t425_core #(
             mul_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;
+            // Phase 7c event channel level handling (t425.pdf section 6):
+            // EventReq low re-arms the edge latch and drops EventAck; the wake
+            // itself (in StEngH1 / StIdle / StDecode) sets EventAck high and
+            // clears the latch, both overriding these defaults.
+            if (!eventreq_i) begin
+                event_arm_r <= 1'b1;
+                event_ack_r <= 1'b0;
+            end
             // boot-from-link: when the engine releases the hold, adopt its
             // computed workspace descriptor before the first fetch. This
             // overrides only the reset-time ENTRY_WPTR; no FSM state writes
@@ -1756,7 +1804,16 @@ module t425_core #(
                         // hi-priority engine event (HandleChannelRequest)
                         eng_hc  <= eng_pend0_hc_i;
                         eng_tok <= eng_pend0_tok_i;
+                        eng_is_event <= 1'b0;
                         state   <= StEngH0;
+                    end else if (insn_first && event_waiting_r && event_arm_r &&
+                                 eventreq_i && (event_pri_r == 1'b0)) begin
+                        // hi-priority event wake (t425.pdf section 6): the
+                        // parked event process runs as a RunRequest on hc 8
+                        // served by the engine-event path (StEngH0/StEngH1).
+                        eng_is_event <= 1'b1;
+                        eng_tok      <= ENG_EVT_RUN;
+                        state        <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
                                  ten1_r && tint_en1_r &&
                                  (clk1_eff >= tnext1_r)) begin
@@ -1769,7 +1826,15 @@ module t425_core #(
                         // lo-priority engine event (only while running low)
                         eng_hc  <= eng_pend1_hc_i;
                         eng_tok <= eng_pend1_tok_i;
+                        eng_is_event <= 1'b0;
                         state   <= StEngH0;
+                    end else if (insn_first && (wdesc[0] == 1'b1) &&
+                                 event_waiting_r && event_arm_r && eventreq_i &&
+                                 (event_pri_r == 1'b1)) begin
+                        // lo-priority event wake (only while running low)
+                        eng_is_event <= 1'b1;
+                        eng_tok      <= ENG_EVT_RUN;
+                        state        <= StEngH0;
                     end else begin
                         if (insn_first) begin
                             insn_pc    <= pc_now;
@@ -2457,16 +2522,41 @@ module t425_core #(
                                                  (op_now == SEC_OUT)) begin
                                         // in/out: hard link channel -> park and
                                         // hand the transfer to the engine; else
-                                        // read the channel word and rendezvous
+                                        // read the channel word and rendezvous.
+                                        // The event channel (hc 8) is special:
+                                        // `in` parks with no engine hand-off,
+                                        // `out` is undefined (fatal).
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         if (chan_num(breg) < 32'd8) begin
                                             hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
+                                            hard_is_event <= 1'b0;
                                             ch_isout      <= (op_now == SEC_OUT);
                                             state         <= StHardA;
+                                        end else if ((op_now == SEC_IN) &&
+                                                     (chan_num(breg) ==
+                                                      {28'b0, EVENT_CHAN})) begin
+                                            // event `in`: hard-channel park
+                                            // shape (word := Wdesc, Iptr.s)
+                                            // with no PerformIO token. The
+                                            // word is EVENT_WORD; EventWaiting
+                                            // is raised at the commit (StHardB).
+                                            hard_hc        <= 3'd0;
+                                            hard_chan_addr <= EVENT_WORD;
+                                            hard_is_event  <= 1'b1;
+                                            ch_isout       <= 1'b0;
+                                            state          <= StHardA;
+                                        end else if ((op_now == SEC_OUT) &&
+                                                     (chan_num(breg) ==
+                                                      {28'b0, EVENT_CHAN})) begin
+                                            // output on the event channel is
+                                            // undefined: fatal, not a soft
+                                            // rendezvous on the event word
+                                            state <= StError;
                                         end else begin
                                             ch_isout <= (op_now == SEC_OUT);
+                                            hard_is_event <= 1'b0;
                                             rd_addr  <= breg;
                                             state    <= StChanW;
                                         end
@@ -2489,8 +2579,14 @@ module t425_core #(
                                             creg        <= wptr;
                                             hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
+                                            hard_is_event <= 1'b0;
                                             ch_isout      <= 1'b1;
                                             state         <= StHardA;
+                                        end else if (chan_num(breg) ==
+                                                     {28'b0, EVENT_CHAN}) begin
+                                            // outword/outbyte on the event
+                                            // channel are undefined (fatal)
+                                            state <= StError;
                                         end else begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                                             ram_waddr_o <= wptr;
@@ -2501,6 +2597,7 @@ module t425_core #(
                                                         32'd4 : 32'd1;
                                             creg    <= wptr;
                                             ch_isout<= 1'b1;
+                                            hard_is_event <= 1'b0;
                                             rd_addr <= breg;
                                             state   <= StChanW;
                                         end
@@ -3581,6 +3678,12 @@ module t425_core #(
                     trace_op_o  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
+                    // Phase 7c: an event park raises EventWaiting and
+                    // remembers the process priority for the wake slot.
+                    if (hard_is_event) begin
+                        event_waiting_r <= 1'b1;
+                        event_pri_r     <= pri;
+                    end
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
                         fetch_addr  <= ibase + 32'd4;
@@ -3791,7 +3894,8 @@ module t425_core #(
                 end
 
                 StEngH0: begin
-                    rd_addr         <= PORT_BASE + {27'b0, eng_hc, 2'b00};
+                    rd_addr         <= eng_is_event ? EVENT_WORD :
+                                       PORT_BASE + {27'b0, eng_hc, 2'b00};
                     state           <= StEngH1;
                 end
 
@@ -3802,10 +3906,19 @@ module t425_core #(
                     end else if (eng_tok == ENG_EVT_RUN) begin
                         ch_desc <= body_rdata;
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                        ram_waddr_o <= PORT_BASE + {27'b0, eng_hc, 2'b00};
-                        wr_addr_o   <= PORT_BASE + {27'b0, eng_hc, 2'b00};
+                        ram_waddr_o <= eng_is_event ? EVENT_WORD :
+                                       PORT_BASE + {27'b0, eng_hc, 2'b00};
+                        wr_addr_o   <= eng_is_event ? EVENT_WORD :
+                                       PORT_BASE + {27'b0, eng_hc, 2'b00};
                         ram_wdata_o <= NOT_PROCESS;
                         wr_data_o   <= NOT_PROCESS;
+                        // Phase 7c: EventReq acknowledged; EventWaiting drops
+                        // and the arm latch clears (edge is consumed).
+                        if (eng_is_event) begin
+                            event_ack_r     <= 1'b1;
+                            event_waiting_r <= 1'b0;
+                            event_arm_r     <= 1'b0;
+                        end
                         state       <= StEngRun;
                     end else begin
                         eng_proc <= body_rdata;
@@ -3977,7 +4090,8 @@ module t425_core #(
                         end else begin
                             wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
                             // idle: wait for timers/transport if pending
-                            state <= (ten0_r | ten1_r | eng_busy_i) ?
+                            state <= (ten0_r | ten1_r | eng_busy_i |
+                                      event_waiting_r) ?
                                      StIdlePump : StHalt;
                         end
                     end
@@ -4032,7 +4146,8 @@ module t425_core #(
                         end else begin
                             // nothing was saved: idle (wait for timers/transport
                             // if any are pending)
-                            state <= (ten0_r | ten1_r | eng_busy_i) ?
+                            state <= (ten0_r | ten1_r | eng_busy_i |
+                                      event_waiting_r) ?
                                      StIdlePump : StHalt;
                         end
                     end else begin
@@ -4259,7 +4374,14 @@ module t425_core #(
                     end else if (eng_pend0_valid_i) begin
                         eng_hc  <= eng_pend0_hc_i;
                         eng_tok <= eng_pend0_tok_i;
+                        eng_is_event <= 1'b0;
                         state   <= StEngH0;
+                    end else if (event_waiting_r && event_arm_r && eventreq_i &&
+                                 (event_pri_r == 1'b0)) begin
+                        // hi-priority event wake while idle
+                        eng_is_event <= 1'b1;
+                        eng_tok      <= ENG_EVT_RUN;
+                        state        <= StEngH0;
                     end else if (ten1_r && tint_en1_r &&
                                  (clk1_eff >= tnext1_r)) begin
                         tm_q      <= 1'b1;
@@ -4268,8 +4390,16 @@ module t425_core #(
                     end else if (eng_pend1_valid_i) begin
                         eng_hc  <= eng_pend1_hc_i;
                         eng_tok <= eng_pend1_tok_i;
+                        eng_is_event <= 1'b0;
                         state   <= StEngH0;
-                    end else if (!ten0_r && !ten1_r && !eng_busy_i) begin
+                    end else if (event_waiting_r && event_arm_r && eventreq_i &&
+                                 (event_pri_r == 1'b1)) begin
+                        // lo-priority event wake while idle
+                        eng_is_event <= 1'b1;
+                        eng_tok      <= ENG_EVT_RUN;
+                        state        <= StEngH0;
+                    end else if (!ten0_r && !ten1_r && !eng_busy_i &&
+                                 !event_waiting_r) begin
                         state <= StHalt;
                     end else begin
                         state <= StIdlePump;

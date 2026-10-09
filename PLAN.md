@@ -264,9 +264,14 @@ are in `docs/design/phase7-pins.md`. Scope:
   low priority) over link boot. The execute-in-place ROM access and the
   configuration scan are Phase 8. **Done** (core select: `bootfromrom_i` sets
   the reset fetch address and workspace; `tests/test_bootfromrom.py`).
-- **Hardware event channel**: `EventReq`/`EventAck`/`EventWaiting` for an `in`
-  on the event channel (`#80000020`), not for `enbc`; one user at a time;
-  `EventAck` low at reset.
+- **Hardware event channel** — DONE: `eventreq_i`/`eventack_o`/
+  `eventwaiting_o` for an `in` on the event channel (`#80000020` = hc 8),
+  not for `enbc`; one user at a time; `EventAck` low at reset and following
+  `EventReq` low. Golden + RTL conventions, the `out`-undefined routing and
+  the reset ignore-until-low rule are in FINDINGS F39. Tests:
+  `tests/test_event_channel_golden.py` (park/wake/ack/enbc),
+  `tests/test_event_pins.py` + `tests/pins/event_pins.asm` (pin handshake),
+  trace corpus `tests/asm/sec_event.asm` (`; eventreq=1`).
 - **Real-time timer and tick architecture** — DONE (commit 9c47a05): `clk_i` is the processor clock at
   any rate and the core assumes nothing about it; `tick_i` is the 1 µs timer
   tick (high-priority clock each tick, low-priority clock every 64th through
@@ -462,8 +467,10 @@ the 8 link channel words are ordinary RAM rendezvous words at
 OPERAND — `(addr-MinInt)>>2 < 8` → hard: store `Wdesc = Wptr|priority` into
 the word, deschedule, `PerformIO{priority, count, ptr}` to the engine;
 completion via `RunRequest`/`ReadyRequest` tokens (scheduler ALTs over the
-8 hard channels, both priorities); `Event #80000020` is NOT hard —
-chanNum 8 takes the soft path (zero event-specific microcode exists).
+8 hard channels, both priorities); `Event #80000020` (hc 8) is served by the
+core, not the engine: it has no data/PerformIO, only the `in` park + an
+EventReq-sourced RunRequest wake (Phase 7c; see FINDINGS F39 — the earlier
+"chanNum 8 takes the soft path" reading was corrected).
 Engine = second RAM master with per-channel Count/Pointer/Data regs
 (`o.testhardchan`). Two cores cross-wire parallel byte lanes
 (valid/data[7:0]/ack per direction, no wire headers — the consumer knows
@@ -570,9 +577,10 @@ per `github:pahihu/t4` `D_check()` (p.c ~4737). What landed:
   pahihu's timeslice is host-TOD driven and never fires headless.
 - Gates: `make test` 171/171, `make synth-check` 8/8, `make lint` 0 warnings.
 
-**NEXT — Phase 7 (in progress):** close the core service/event pin gaps
-(`Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the hardware event
-channel), add the real-time timer tick and a simulation SoC, then integration
-test with `INMOS-ispy`. The pin inventory and extraction are in
-`docs/design/phase7-pins.md`; the T425 bus, external ROM and FPGA bring-up move
-to Phase 8.
+**NEXT — Phase 7 (in progress):** the core service/event pins are now
+complete — `Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the
+real-time timer tick and the hardware event channel (F39) are DONE. Remaining:
+the simulation SoC (`t425_soc.v`) that ties the service/event pins together,
+then integration test with `INMOS-ispy`. The pin inventory and extraction are
+in `docs/design/phase7-pins.md`; the T425 bus, external ROM and FPGA bring-up
+move to Phase 8.
