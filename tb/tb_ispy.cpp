@@ -182,6 +182,12 @@ struct Ispy {
                 if (t == 'D')
                     for (int k = 0; k < len; k++)
                         in_fifo.push_back(rxbuf[i + 3 + k]);
+                if (getenv("ISPYSOCK_DEBUG")) {
+                    fprintf(stderr, "RX %c len=%d:", t, len);
+                    for (int k = 0; k < len; k++)
+                        fprintf(stderr, " %02x", rxbuf[i + 3 + k]);
+                    fprintf(stderr, "\n");
+                }
                 i += (size_t)(3 + len);
             } else if (t == 'R') { reset_requested = true; i += 1; }
             else if (t == 'A') { analyse_pulse = true; i += 1; }

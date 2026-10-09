@@ -294,8 +294,16 @@ are in `docs/design/phase7-pins.md`. Scope:
   `tests/test_ispy_transport.py` boots a program and does a poke/peek
   round-trip over the socket. **`start` (#1FF) implemented** (golden + RTL,
   `tests/asm/sec_start.asm`) so a second-stage loader can reset the core and
-  re-arm the link-boot receiver over the link. Remaining: a routed two-core
-  network. ISPY's `check` now loads TYPE32 (see FINDINGS F40).
+  re-arm the link-boot receiver over the link. ISPY's `check` now identifies
+  the core as T32 and loads TYPE32.
+  **Blocker (FINDINGS F41):** the Inmos boot loader sets its workspace to
+  `MemStart-20 = 0x8000005C` (inside the reserved low page) and hard-channel-`in`s
+  the load parameters to `0x80000060`; engine DMA writes to that page land in
+  `mem_bram`, but the CPU reads it from `core_regs`, so the loader reads a zero
+  code length and parks on a zero-length `in`. **Next fix:** decode engine
+  memory accesses to `#00..#6F` in `t425_top`/`link_engine` and route them to
+  the same register banks the CPU uses (low page is processor RAM on real
+  silicon). Then continue ispy `check` and the routed two-core network.
 **Gate: the core service/event semantics are trace-diffed and an ISPY network
 runs in simulation.**
 
