@@ -97,6 +97,24 @@ class TestSecondaryEncoding(unittest.TestCase):
         for name, enc in cases.items():
             self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
 
+    def test_t800_instruction_codes(self):
+        # ACWG "Additional instructions on IMS T800" (D.5.1), memory codes.
+        cases = {
+            'dup':          bytes([0x25, 0xFA]),
+            'move2dinit':   bytes([0x25, 0xFB]),
+            'move2dall':    bytes([0x25, 0xFC]),
+            'move2dnonzero': bytes([0x25, 0xFD]),
+            'move2dzero':   bytes([0x25, 0xFE]),
+            'crcword':      bytes([0x27, 0xF4]),
+            'crcbyte':      bytes([0x27, 0xF5]),
+            'bitcnt':       bytes([0x27, 0xF6]),
+            'bitrevword':   bytes([0x27, 0xF7]),
+            'bitrevnbits':  bytes([0x27, 0xF8]),
+            'wsubdb':       bytes([0x28, 0xF1]),
+        }
+        for name, enc in cases.items():
+            self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
+
     def test_undocumented_register_test_codes(self):
         # Harriman, "Transputer Instruction Set Appendix" (Nov 1988),
         # "Register Testing Operation Codes" and "Processor Initialisation

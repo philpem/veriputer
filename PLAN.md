@@ -217,12 +217,18 @@ rejected falling-edge half-clock read.
 
 **Phase 6 ISA completeness (T425 parity):** all documented T425 secondaries
 are implemented, plus the extra register-test instructions
-(`testlds/lde/ldd/sts/ste/std`, `testhardchan`) and the debugger group
+(`testlds/lde/ldd`, `teststs/ste/std`, `testhardchan`) and the debugger group
 (`break`, `j0` breakpoint, `clrj0/setj0/testj0break`, timer enable/disable) —
 the test/register-test group sits behind the `INCLUDE_TEST_OPS` parameter
-(default on; off = not decoded, never silently mis-executed). `move2d*`/
-`crc*`/`bit*` **are** T425 (datasheet tables 11.21/11.22) and remain the
-outstanding parity item. `start` (#1FF) is a **deliberate
+(default on; off = not decoded, never silently mis-executed). The ACWG
+"additional instructions on IMS T800" main-processor group — `dup`, `wsubdb`,
+`move2dinit/all/nonzero/zero`, `crcword/crcbyte`, `bitcnt/bitrevword/
+bitrevnbits` — is gated by a new `INCLUDE_T800_OPS` parameter **default 0/off**
+(user decision; per-file corpus opt-in via `; t800=1`). Status: the ALU/CRC/bit
+half (`dup`, `wsubdb`, `crc*`, `bitcnt/bitrev*`) is implemented + trace-diffed
+(golden + RTL; FINDINGS F32); the `move2d*` half (fully interruptible/resumable,
+5-word per-priority workspace in the reserved low page `#48..#6C`) is the
+remaining parity item (FINDINGS F33). `start` (#1FF) is a **deliberate
 non-implementation**: its reset role is implemented in hardware (reset FSM +
 `link_boot`), and its executable role is compiler-unsupported — Guy
 Harriman's *Transputer Instruction Set Appendix* states the occam compiler

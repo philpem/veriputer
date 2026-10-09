@@ -322,7 +322,7 @@ class LinkEngine:
 
 class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
-                 include_test_ops=True):
+                 include_test_ops=True, include_t800_ops=False):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -340,6 +340,11 @@ class Machine:
         # unimplemented secondary (StError in the RTL). testpranal is
         # documented and stays unconditional.
         self.include_test_ops = include_test_ops
+        # INCLUDE_T800_OPS (matches the RTL parameter, default off): the ACWG
+        # "Additional instructions on IMS T800" (D.5.1/F.4) - dup, the 2D block
+        # move, CRC and bit-manipulation groups, and wsubdb - are not decoded
+        # when False (they raise here and take StError in the RTL).
+        self.include_t800_ops = include_t800_ops
         # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
@@ -837,11 +842,23 @@ class Machine:
         'teststd', 'testste', 'teststs', 'testhardchan',
     })
 
+    # The ACWG "additional instructions on IMS T800" (D.5.1/F.4), gated by
+    # INCLUDE_T800_OPS (default off). pop (0x79) is a T425 instruction and stays
+    # unconditional.
+    _T800_OPS = frozenset({
+        'dup', 'wsubdb',
+        'move2dinit', 'move2dall', 'move2dnonzero', 'move2dzero',
+        'crcword', 'crcbyte', 'bitcnt', 'bitrevword', 'bitrevnbits',
+    })
+
     def _secondary(self, op):
         name = SECNAMES.get(op, f"opr_{op:#x}")
         if name in self._TEST_OPS and not self.include_test_ops:
             raise NotImplementedError(
                 f"secondary op {name} ({op:#x}) disabled by INCLUDE_TEST_OPS")
+        if name in self._T800_OPS and not self.include_t800_ops:
+            raise NotImplementedError(
+                f"secondary op {name} ({op:#x}) disabled by INCLUDE_T800_OPS")
         try:
             handler = self._SEC_HANDLERS[name]
         except KeyError:
@@ -1575,6 +1592,62 @@ class Machine:
         self.A = (self.A + 8 * s32(self.B)) & M32
         self.B = self.C
 
+    # -- ACWG additional (T800) non-FP instructions (F.4) -------------------
+    @staticmethod
+    def _revbits(x):
+        return int('{:032b}'.format(x & M32)[::-1], 2)
+
+    def _crc(self, bits):
+        """MSB-first CRC/feedback recurrence over {B:A} (ACWG 8.2, F.4):
+        shift the 64-bit B:A left one place, XOR the generator into B if the
+        bit shifted out of B was set. github:pahihu/t4 p.c 0x74/0x75 epilogue:
+        A := CRC, B := generator (old C), C := CRC."""
+        a = self.A & M32
+        b = self.B & M32
+        c = self.C & M32
+        for _ in range(bits):
+            out = (b >> 31) & 1
+            b = ((b << 1) | (a >> 31)) & M32
+            if out:
+                b ^= c
+            a = (a << 1) & M32
+        self.A = b
+        self.B = c
+        self.C = b
+
+    def _op_crcword(self):
+        """crcword (0x74): CRC of Areg with generator Creg, accumulator Breg."""
+        self._crc(32)
+
+    def _op_crcbyte(self):
+        """crcbyte (0x75): CRC of the top byte of Areg."""
+        self._crc(8)
+
+    def _op_bitcnt(self):
+        """bitcnt (0x76): A := B + number of set bits in A, B := C."""
+        self.A = (bin(self.A & M32).count('1') + self.B) & M32
+        self.B = self.C
+
+    def _op_bitrevword(self):
+        """bitrevword (0x77): A := reversed bit pattern of A; B/C unchanged."""
+        self.A = self._revbits(self.A)
+
+    def _op_bitrevnbits(self):
+        """bitrevnbits (0x78): A := bottom Areg bits of Breg reversed, B := C.
+        n > 32 is undefined per ACWG; adopt the github:pahihu/t4 Bruestle
+        convention (n >= 64 -> 0, else reverse << (n-32))."""
+        n = self.A & M32
+        if n == 0:
+            res = 0
+        elif n <= 32:
+            res = self._revbits(self.B) >> (32 - n)
+        elif n >= 64:
+            res = 0
+        else:
+            res = (self._revbits(self.B) << (n - 32)) & M32
+        self.A = res
+        self.B = self.C
+
     def _op_saveh(self):
         """saveh (0x3E): mem[A] := FPtr[0], mem[A+4] := BPtr[0], A := B,
         B := C (t425.pdf table 11.10; t414b.occ 1933-1938)."""
@@ -1722,6 +1795,8 @@ class Machine:
         'enbc': _op_enbc, 'disc': _op_disc,
         # Phase 6: T425 32-bit completions + debugger support
         'dup': _op_dup, 'pop': _op_pop, 'wsubdb': _op_wsubdb,
+        'crcword': _op_crcword, 'crcbyte': _op_crcbyte, 'bitcnt': _op_bitcnt,
+        'bitrevword': _op_bitrevword, 'bitrevnbits': _op_bitrevnbits,
         'saveh': _op_saveh, 'savel': _op_savel, 'testpranal': _op_testpranal,
         # undocumented register-test group (Harriman Appendix; INCLUDE_TEST_OPS)
         'testlds': _op_testlds, 'testlde': _op_testlde, 'testldd': _op_testldd,

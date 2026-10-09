@@ -176,6 +176,8 @@ def main():
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--golden', action='store_true')
     ap.add_argument('--loopback', action='store_true')
+    ap.add_argument('--t800', action='store_true',
+                    help='build/run with INCLUDE_T800_OPS=1 (ACWG T800 ops)')
     ap.add_argument('--prog2')          # soc2: second core's image
     ap.add_argument('--entry2', default='0x80000070')
     ap.add_argument('--wptr2', default='0x80001000')
@@ -330,13 +332,17 @@ def main():
                   '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path]
         if args.loopback:
             gtrace.append('--loopback')
+        if args.t800:
+            gtrace.append('--t800')
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 400)]  # scheduler ops are multi-cycle
         if args.loopback:
             extra.append('--loopback')
-        exe = build(args.top)
+        exe = build(args.top,
+                    genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
+                    tag=('_t800' if args.t800 else ''))
         records, mem = run(args.top, exe, wd, extra)
     else:
         expect_path = args.expect

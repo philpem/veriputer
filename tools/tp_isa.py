@@ -53,7 +53,7 @@ SECONDARY = {
     'ladd': 0x16, 'lsub': 0x38, 'lsum': 0x37, 'ldiff': 0x4F, 'lmul': 0x31,
     'ldiv': 0x1A, 'lshl': 0x36, 'lshr': 0x35, 'norm': 0x19,
     'testpranal': 0x2A, 'saveh': 0x3E, 'savel': 0x3D,
-    'dup': 0x5A, 'pop': 0x79,
+    'pop': 0x79,
     'sthf': 0x18, 'sthb': 0x50, 'stlf': 0x1C, 'stlb': 0x17, 'sttimer': 0x54,
     'ldmemstartval': 0x7E,
     # undocumented register-test instructions (Harriman, Transputer Instruction
@@ -73,9 +73,13 @@ SECONDARY = {
     'timerenableh': 0x7C, 'timerenablel': 0x7D,
     # --- added after T414 (T425/T800 era; presence per chip finalised in Phase 2) ---
     'wsubdb': 0x81, 'lddevid': 0x17C, 'fpentry': 0xAB,
-    'move2dall': 0x5C, 'move2dnonzero': 0x5D, 'move2dzero': 0x5E,
+    # "Additional instructions on IMS T800" (ACWG D.5.1 / F.4; also present on
+    # the T425). Gated in RTL by INCLUDE_T800_OPS (default off).
+    'dup': 0x5A, 'move2dinit': 0x5B, 'move2dall': 0x5C,
+    'move2dnonzero': 0x5D, 'move2dzero': 0x5E,
     'crcword': 0x74, 'crcbyte': 0x75, 'bitcnt': 0x76,
-    'bitrevword': 0x77, 'bitrevnbits': 0x78, 'fptesterr': 0x9C,
+    'bitrevword': 0x77, 'bitrevnbits': 0x78, 'wsubdb': 0x81,
+    'fptesterr': 0x9C,
 }
 SECNAMES = {v: k for k, v in SECONDARY.items()}
 

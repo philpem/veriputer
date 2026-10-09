@@ -70,7 +70,14 @@ module t425_core #(
     // opcodes fall through to the ordinary unimplemented-secondary path
     // (StError), never a silent mis-execute. testpranal (0x2A) is documented
     // and stays unconditional.
-    parameter integer INCLUDE_TEST_OPS = 1
+    parameter integer INCLUDE_TEST_OPS = 1,
+    // INCLUDE_T800_OPS: decode the ACWG "additional instructions on IMS T800"
+    // (D.5.1/F.4: dup, move2dinit/all/nonzero/zero, crcword/crcbyte,
+    // bitcnt/bitrevword/bitrevnbits, wsubdb). Present on the T425 too, but
+    // gated off by default (user decision): set to 1 to enable. When 0 the
+    // opcodes fall through to the ordinary unimplemented-secondary path
+    // (StError), never a silent mis-execute.
+    parameter integer INCLUDE_T800_OPS = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -653,9 +660,19 @@ module t425_core #(
                       SEC_TESTPRANAL = 32'h2A,  // test processor analysing
                       SEC_SAVEH   = 32'h3E,     // save hi-priority queue regs
                       SEC_SAVEL   = 32'h3D,     // save lo-priority queue regs
-                      SEC_DUP     = 32'h5A,     // duplicate top of stack
+                      SEC_DUP     = 32'h5A,     // duplicate top of stack (T800)
                       SEC_POP     = 32'h79,     // pop processor stack
-                      SEC_WSUBDB  = 32'h81,     // double-word subscript
+                      SEC_WSUBDB  = 32'h81,     // double-word subscript (T800)
+                      // ACWG additional (T800) non-FP group (INCLUDE_T800_OPS)
+                      SEC_MOVE2DINIT = 32'h5B,   // init 2D block move
+                      SEC_MOVE2DALL  = 32'h5C,   // 2D block copy
+                      SEC_MOVE2DNZ   = 32'h5D,   // 2D copy non-zero bytes
+                      SEC_MOVE2DZ    = 32'h5E,   // 2D copy zero bytes
+                      SEC_CRCWORD    = 32'h74,   // CRC on word
+                      SEC_CRCBYTE    = 32'h75,   // CRC on byte
+                      SEC_BITCNT     = 32'h76,   // count bits set in word
+                      SEC_BITREVWORD = 32'h77,   // reverse bits in word
+                      SEC_BITREVNBITS= 32'h78,   // reverse bottom n bits
                       // Phase 6: debugger/breakpoint support (table 11.20;
                       // tn61). B2=clrj0break, B3=setj0break, B4=testj0break.
                       SEC_BREAK      = 32'hB1,  // break (context swap)
@@ -890,16 +907,65 @@ module t425_core #(
                 sec_known = 1'b1;
             end
             SEC_DUP: begin
-                // dup (0x5A): C:=B, B:=A, A unchanged (t425.pdf 11.13).
-                sec_c = breg; sec_b = areg; sec_a = areg; sec_known = 1'b1;
+                // dup (0x5A): C:=B, B:=A, A unchanged (ACWG F.4).
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_c = breg; sec_b = areg; sec_a = areg; sec_known = 1'b1;
+                end
             end
             SEC_POP: begin
-                // pop (0x79): A:=B, B:=C, C:=old A (tn61 spec).
+                // pop (0x79): A:=B, B:=C, C:=old A (tn61 spec). T425, not
+                // gated by INCLUDE_T800_OPS.
                 sec_a = breg; sec_b = creg; sec_c = areg; sec_known = 1'b1;
             end
             SEC_WSUBDB: begin
-                // wsubdb (0x81): A := A + 8*B, B := C (t425.pdf 11.14).
-                sec_a = areg + (breg << 3); sec_b = creg; sec_known = 1'b1;
+                // wsubdb (0x81): A := A + 8*B, B := C (ACWG F.4).
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_a = areg + (breg << 3); sec_b = creg; sec_known = 1'b1;
+                end
+            end
+            SEC_CRCWORD: begin
+                // crcword (0x74): A:=CRC, B:=generator (old C), C:=CRC
+                // (ACWG 8.2/F.4; pahihu p.c 0x74).
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_a = crc_calc(areg, breg, creg, 32);
+                    sec_b = creg; sec_c = sec_a; sec_known = 1'b1;
+                end
+            end
+            SEC_CRCBYTE: begin
+                // crcbyte (0x75): CRC of the top (most significant) byte.
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_a = crc_calc(areg, breg, creg, 8);
+                    sec_b = creg; sec_c = sec_a; sec_known = 1'b1;
+                end
+            end
+            SEC_BITCNT: begin
+                // bitcnt (0x76): A := B + set-bit count of A, B := C
+                // (ACWG F.4; C unchanged, matching pahihu).
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_a = breg + {26'b0, popcnt32(areg)};
+                    sec_b = creg; sec_known = 1'b1;
+                end
+            end
+            SEC_BITREVWORD: begin
+                // bitrevword (0x77): A := reverse32(A); B/C unchanged.
+                if (INCLUDE_T800_OPS != 0) begin
+                    sec_a = rev32(areg); sec_known = 1'b1;
+                end
+            end
+            SEC_BITREVNBITS: begin
+                // bitrevnbits (0x78): A := bottom Areg bits of Breg reversed,
+                // B := C. n>32 undefined -> pahihu's Bruestle convention.
+                if (INCLUDE_T800_OPS != 0) begin
+                    if (areg == 32'h0)
+                        sec_a = 32'h0;
+                    else if (areg <= 32'h20)
+                        sec_a = rev32(breg) >> (6'd32 - areg[5:0]);
+                    else if (areg >= 32'h40)
+                        sec_a = 32'h0;
+                    else
+                        sec_a = rev32(breg) << (areg[5:0] - 6'd32);
+                    sec_b = creg; sec_known = 1'b1;
+                end
             end
             SEC_TESTPRANAL: begin
                 // testpranal (0x2A): no Analyse pin on this clone, so reset
@@ -1015,6 +1081,53 @@ module t425_core #(
     wire [31:0] lend_target = exe_next - areg;
     // altend: guard dispatch = next-instruction address + selected offset
     wire [31:0] altend_target = exe_next + body_rdata;
+
+    // ------------------------------------------------------------------
+    // ACWG additional (T800) non-FP helpers: bit reverse, population count
+    // and the MSB-first CRC recurrence (ACWG 8.2/F.4). Combinational; the
+    // datasheet's per-op cycle counts collapse into the single commit record
+    // exactly like the iterative mul/div.
+    function [31:0] rev32(input [31:0] x);
+        integer k;
+        begin
+            rev32 = 32'h0;
+            for (k = 0; k < 32; k = k + 1)
+                rev32[k] = x[31 - k];
+        end
+    endfunction
+
+    function [5:0] popcnt32(input [31:0] x);
+        integer k;
+        begin
+            popcnt32 = 6'd0;
+            for (k = 0; k < 32; k = k + 1)
+                popcnt32 = popcnt32 + {5'b0, x[k]};
+        end
+    endfunction
+
+    // CRC of a_in with generator c_in and accumulator b_in, MSB first;
+    // per bit: shift {b:a} left, xor the generator into b if the bit shifted
+    // out of b was set. Returns the new CRC.
+    function [31:0] crc_calc;
+        input [31:0] a_in;
+        input [31:0] b_in;
+        input [31:0] c_in;
+        input integer bits;
+        integer i;
+        reg [31:0] a, b;
+        reg        out;
+        begin
+            a = a_in; b = b_in;
+            for (i = 0; i < bits; i = i + 1) begin
+                out = b[31];
+                b = (b << 1) | (a >> 31);
+                if (out) b = b ^ c_in;
+                a = a << 1;
+            end
+            crc_calc = b;
+        end
+    endfunction
+
 
 
     // ChanOffset (t414b.occ 986): hard channels are the eight link words at

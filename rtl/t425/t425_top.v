@@ -15,7 +15,10 @@ module t425_top #(
     // decode the undocumented register-test group (see t425_core); default on
     // to match silicon. Set 0 to omit their decode/handlers (the opcodes then
     // take the unimplemented-secondary path).
-    parameter integer INCLUDE_TEST_OPS = 1
+    parameter integer INCLUDE_TEST_OPS = 1,
+    // decode the ACWG additional (T800) main-processor instructions (dup,
+    // move2d*, crc*, bit*, wsubdb) in t425_core; default off. See t425_core.
+    parameter integer INCLUDE_T800_OPS = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -204,7 +207,8 @@ module t425_top #(
 
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR),
-        .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS)
+        .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
+        .INCLUDE_T800_OPS (INCLUDE_T800_OPS)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),

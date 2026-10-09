@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
 ENTRY_RE = re.compile(r';\s*entry=(\S+)')
 LOOPBACK_RE = re.compile(r';\s*loopback=(\d+)')
+T800_RE = re.compile(r';\s*t800=(\d+)')
 
 
 def verilator_available():
@@ -40,6 +41,8 @@ class TestT425Golden(unittest.TestCase):
         entry = e.group(1) if e else '0x80000070'
         lb = LOOPBACK_RE.search(src)
         loopback = bool(lb and lb.group(1) != '0')
+        t8 = T800_RE.search(src)
+        t800 = bool(t8 and t8.group(1) != '0')
 
         bindir = os.path.join(ROOT, 'sim', 'build')
         os.makedirs(bindir, exist_ok=True)
@@ -57,6 +60,8 @@ class TestT425Golden(unittest.TestCase):
                '--workdir', os.path.join(ROOT, 'sim', 'build', stem)]
         if loopback:
             cmd.append('--loopback')
+        if t800:
+            cmd.append('--t800')
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0,
                          f'{stem}: {r.stdout}\n{r.stderr}')

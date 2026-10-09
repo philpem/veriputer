@@ -25,11 +25,15 @@ def main():
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--loopback', action='store_true',
                     help='wire the link engine out lanes back to its in lanes')
+    ap.add_argument('--t800', action='store_true',
+                    help='enable the ACWG additional (T800) instructions '
+                         '(INCLUDE_T800_OPS)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
     m = Machine(iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
-                ram_range=(0x80000000, 0x80001000))
+                ram_range=(0x80000000, 0x80001000),
+                include_t800_ops=args.t800)
     if args.loopback:
         m.engine.loopback()
     with open(args.bin, 'rb') as f:

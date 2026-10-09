@@ -220,5 +220,87 @@ class TestTimerInterruptEnable(unittest.TestCase):
         self.assertEqual(m.rword(TPTR0), NOT_PROCESS_P)   # fired after enable
 
 
+class TestT800Ops(unittest.TestCase):
+    """ACWG "additional instructions on IMS T800" (D.5.1/F.4), gated by
+    INCLUDE_T800_OPS (golden default off). Known-value checks; the RTL-vs-
+    golden trace diff lives in tests/asm/sec_t800_alu.asm."""
+
+    def machine(self, t800=True):
+        return Machine(iptr=0x80000070, wptr=MAIN_WPTR,
+                       ram_range=(0x80000000, 0x80001000),
+                       include_t800_ops=t800)
+
+    def test_gate_default_off(self):
+        m = self.machine(t800=False)
+        m.A, m.B, m.C = 7, 5, 3
+        with self.assertRaises(NotImplementedError):
+            m._secondary(0x5A)          # dup
+        with self.assertRaises(NotImplementedError):
+            m._secondary(0x74)          # crcword
+
+    def test_pop_ungated(self):
+        # pop is a T425 instruction, not part of the T800 group.
+        m = self.machine(t800=False)
+        m.A, m.B, m.C = 9, 8, 7
+        m._secondary(0x79)
+        self.assertEqual((m.A, m.B, m.C), (8, 7, 9))
+
+    def test_dup(self):
+        m = self.machine()
+        m.A, m.B, m.C = 7, 5, 3
+        m._op_dup()
+        self.assertEqual((m.A, m.B, m.C), (7, 7, 5))
+
+    def test_wsubdb(self):
+        m = self.machine()
+        m.A, m.B, m.C = 2, 3, 0xBEEF
+        m._op_wsubdb()
+        self.assertEqual(m.A, 2 + 8 * 3)
+        self.assertEqual(m.B, 0xBEEF)
+
+    def test_bitcnt(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0xF0F0, 100, 0x2222
+        m._op_bitcnt()
+        self.assertEqual(m.A, 108)
+        self.assertEqual(m.B, 0x2222)       # B := C
+        self.assertEqual(m.C, 0x2222)       # C unchanged
+
+    def test_bitrevword(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0x12345678, 5, 6
+        m._op_bitrevword()
+        self.assertEqual(m.A, 0x1E6A2C48)   # B/C unchanged
+        self.assertEqual((m.B, m.C), (5, 6))
+
+    def test_bitrevnbits(self):
+        m = self.machine()
+        m.A, m.B, m.C = 11, 0x12345678, 0x3333
+        m._op_bitrevnbits()
+        # reverse32(0x12345678) = 0x1E6A2C48, >> (32-11) = 0xF3
+        self.assertEqual(m.A, 0xF3)
+        self.assertEqual(m.B, 0x3333)       # B := C
+
+    def test_bitrevnbits_zero(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0, 0x12345678, 0x3333
+        m._op_bitrevnbits()
+        self.assertEqual(m.A, 0)
+
+    def test_crcword(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0x12345678, 0, 0x04C11DB7
+        m._op_crcword()
+        self.assertEqual(m.A, 0x12345678)   # CRC (independently recomputed)
+        self.assertEqual(m.B, 0x04C11DB7)   # B := generator
+        self.assertEqual(m.C, m.A)          # C := CRC (from github:pahihu/t4)
+
+    def test_crcbyte_uses_top_byte(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0xAB000000, 0, 0x04C11DB7
+        m._op_crcbyte()
+        self.assertEqual(m.A, 0xAB)
+
+
 if __name__ == '__main__':
     unittest.main()
