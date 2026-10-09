@@ -35,11 +35,11 @@ what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
 - `mem_ext` is the external-window stub: any address outside
   `[0x80000000, 0x80000000 + INT_RAM_WORDS*4)` completes with `mem_ready_i`
   and `rdata = 0`. The authentic T425 T-state memory controller lands here in
-  Phase 7.
-- The reserved low page (`0x80000000..#6F`) currently still lives in the
-  internal RAM image. The plan (Phase 6) is for the eight link channel words
-  to move into `link_engine` and the Event + scheduler words into a core
-  register bank, so these addresses never appear on the memory bus.
+  Phase 8.
+- The reserved low page (`0x80000000..#6F`) is **not** RAM and never appears
+  on the memory bus: the eight link channel words live in `link_engine` and
+  the Event + scheduler words in a core register bank, reached through
+  CPU-to-engine and engine-to-core register ports (Phase 6, stage B1).
 - `t425_core` is the machine. Everything below describes it.
 
 ## The instruction stream

@@ -1,0 +1,177 @@
+# Phase 7 design input: pins, core service semantics, and integration testing
+
+This page records the T425 pin inventory against the current RTL, the core
+gaps Phase 7 closes, and what moves to Phase 8. The pin list and its semantics
+come from the IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
+Line references to the datasheet text are to the extracted `t425.txt`.
+
+## 1. Scope
+
+Phase 7 closes the **core** semantic gaps so the T425's system-service and
+event pins behave as the datasheet describes, then uses link boot and the 4KB
+internal RAM to run real multi-transputer code in simulation. Phase 8 is the
+FPGA SoC: the T425 bus interface (`mem_t425bus`), external ROM
+(`mem_rom`/BootFromROM), the clock and PLL wrapper, and board bring-up. See
+`(F27)` and `(F28)` in `FINDINGS.md`.
+
+Phase 7 delivers:
+
+- the `Reset`, `Analyse`, `Error`, `ErrorIn`, `HaltOnError` and `BootFromROM`
+  core semantics;
+- the hardware event channel (`EventReq`, `EventAck`, `EventWaiting`);
+- the real-time 1 µs timer tick;
+- a simulation SoC (`t425_soc.v`) that wires the core to internal RAM and the
+  link pins without a PLL;
+- integration testing with `INMOS-ispy`: a network of transputer cores in
+  Verilator, exchanging messages over links.
+
+Phase 8 delivers the FPGA-facing SoC: `mem_t425bus` (T-state bus, `notMemS0-4`,
+`MemWait`, refresh, `MemReq`/`MemGranted`), `mem_rom` and the BootFromROM
+execute-in-place path, `ClockIn` and the PLL/`ProcSpeedSelect` wrapper, the
+external-memory backends, and board bring-up.
+
+## 2. Pin inventory
+
+Each pin is listed with the module that owns it. "Now" is the state of the RTL
+before Phase 7.
+
+### 2.1 Core (`rtl/t425/t425_core.v`)
+
+| Pin | Role (datasheet) | Now | Phase 7 |
+|---|---|---|---|
+| `Reset` | Initialise, trigger memory configuration and bootstrap. Clears `Error`, `HaltOnError` and `EnableJ0Break`, unless `Analyse` is asserted. Link outputs low during reset. | `rst_i` only | Analyse-aware reset |
+| `Analyse` | Halt at the next descheduling point, preserving as much status as possible; flags are not cleared. | absent | add `analyse_i`, halt points, `testpranal` |
+| `Error` | `OR(ErrorFlag, ErrorIn)`. Not cleared by reset; cleared only by `testerr`. | `error_o` is the fatal-decode halt only | expose `status_reg[31] \| errorin_i` |
+| `ErrorIn` | Input, ORed into `Error`. Does not otherwise change processor state. | absent | add `errorin_i` |
+| `HaltOnError` | Software flag; once `Error` is set, all processes cease. | flag `status_reg[7]` exists, no halt | halt behaviour |
+| `BootFromROM` | Sampled once before the first instruction. High: first fetch at the ROM entry. Low: wait for a link bootstrap. | `boot_en_i` (link boot) and `boot_iptr_i` (entry override) | add a `BootFromROM` select |
+| `EventReq` | External event request, asynchronous. | absent | hardware event channel |
+| `EventAck` | Taken high when both the event channel and the waiting process are ready; removed after `EventReq` goes low. | absent | hardware event channel |
+| `EventWaiting` | Asserted by an `in` on the event channel; **not** by `enbc` in an ALT. | absent | hardware event channel |
+| `LinkIn0-3`, `LinkOut0-3` | Serial links. | parallel lanes plus `link_serial` | wire pins in the SoC |
+
+### 2.2 Internal RAM and address decode
+
+| Pin | Role | Now | Phase 7 |
+|---|---|---|---|
+| `DisableIntRAM` | High: all internal addresses map to external memory. Not changed after reset. | absent | SoC/decode, not core |
+
+### 2.3 Clock and system (Phase 8: the SoC / board)
+
+| Pin | Role |
+|---|---|
+| `ClockIn` | 5 MHz reference; the PLL multiplies it to the processor clock |
+| `ProcSpeedSelect0-2` | PLL factor / processor speed (six valid settings) |
+| `CapPlus`, `CapMinus` | PLL loop-filter capacitor; not modelled digitally |
+
+The PLL is a clocking concern, so it belongs to the Phase 8 SoC wrapper, not
+the core.
+
+### 2.4 External memory interface (`mem_t425bus`, Phase 8)
+
+`ProcClockOut`, `notMemS0-4`, `notMemWrB0-3`, `notMemRd`, `notMemRf`,
+`RefreshPending`, `MemWait`, `MemConfig`, `MemReq`, `MemGranted`,
+`MemnotWrD0`, `MemnotRfD1`, `MemAD2-31`.
+
+The module also owns the post-reset sequence (`t425.txt` 3.7 and figure 3.3):
+a delay of 144 `ClockIn` periods, an external-configuration scan (144 periods),
+36 configuration read cycles on external memory using the default
+configuration, then eight refresh cycles. It holds the core in reset until the
+sequence is done, then releases it to boot. If `Analyse` is high when `Reset`
+goes low, the configuration and refresh cycles are skipped and the previous
+configuration is reused.
+
+## 3. Core semantics in detail
+
+### 3.1 Reset and Analyse
+
+`Analyse` halts the processor at the next descheduling point. The descheduling
+instructions are `out`, `outbyte`, `outword`, `taltwt`, `tin`, `stoperr`,
+`altwt`, `j`, `lend`, `endp` and `startp` (`t425.txt` 3.8). After the halt the
+registers hold the values in table 3.3 of the datasheet:
+
+- `I` = `MemStart` when bootstrapping from a link, or the external-memory
+  bootstrap address when bootstrapping from ROM;
+- `W` = `MemStart` when bootstrapping from ROM, or the first free word above
+  the link-loaded program;
+- `A` = the value of `I` at the halt;
+- `B` = the value of `W` at the halt, with the priority (the `W` descriptor);
+- `C` = the ID of the bootstrapping link.
+
+`testpranal` reports whether the processor was reset or analysed: it pushes
+FALSE after a reset and TRUE after an `Analyse` halt. Today the clone has no
+`Analyse` pin, so `testpranal` always pushes FALSE.
+
+The flags `Error`, `HaltOnError` and `EnableJ0Break` are cleared at reset
+unless `Analyse` is asserted; then they are preserved.
+
+### 3.2 Error, ErrorIn and HaltOnError
+
+`Error` is the OR of the internal `Error` flag and the `ErrorIn` input. The
+flag is set by arithmetic overflow, division by zero, a bounds violation or
+`seterr`, and cleared only by `testerr`; reset does not clear it. `ErrorIn` on
+its own changes nothing.
+
+`HaltOnError` is a software flag. Once `Error` is set while `HaltOnError` is
+set, every process ceases, but each process's state is preserved. Setting
+`HaltOnError` after `Error` does not halt the machine.
+
+The current clone has the `Error` flag (`status_reg[31]`) and the
+`HaltOnError` flag (`status_reg[7]`), but nothing halts when both are set, and
+there is no `ErrorIn` input. `error_o` today is the decode-failure halt, which
+is a different signal from the datasheet `Error` pin.
+
+### 3.3 BootFromROM
+
+`BootFromROM` is sampled once, before the first instruction after `Reset` goes
+low (`t425.txt` 3.5). With it high the processor starts at the ROM entry:
+
+- the first fetch is the word at `#7FFFFFFC`, whose top two bytes
+  (`#7FFFFFFE`) hold a backward jump into ROM;
+- `W` (workspace) points to `MemStart`;
+- the process is low priority.
+
+With it low the processor waits for a link bootstrap. This is the same two-way
+choice the current clone makes with `boot_en_i`, but the ROM path needs the
+explicit entry address and workspace. The execute-in-place ROM access itself,
+and the configuration scan that precedes it, are Phase 8 (`mem_t425bus`).
+
+### 3.4 Hardware event channel
+
+`EventReq` and `EventAck` form an asynchronous handshake between an external
+event and one internal process (`t425.txt` 6):
+
+- while `EventReq` is high the event channel is ready to communicate;
+- when a process executes an `in` on the event channel it is parked and
+  `EventWaiting` is asserted high;
+- when both the channel and the process are ready the processor takes
+  `EventAck` high and schedules the process;
+- `EventAck` is removed after `EventReq` goes low;
+- `EventWaiting` is asserted only by an `in` on the event channel, not by
+  `enbc` in an ALT;
+- only one process may use the event channel at a time;
+- `EventReq` must be low during reset, and `EventAck` is taken low by reset.
+
+The event channel is additional to the four link channels. Today address
+`#80000020` rides the soft-channel path; Phase 7 gives it the hardware
+handshake and the three pins.
+
+## 4. Integration testing with ISPY
+
+`INMOS-ispy` (`github.com/philpem/INMOS-ispy`) is the Inmos network spy. It
+lets a network of transputers be built in Verilator: one node receives a
+message over a link and forwards it to the others, so a small network exercises
+link boot, routing and the scheduler together. Phase 7 adds the repository as a
+git submodule and a small wrapper that connects its link transport to the
+Verilator model. The wrapper's shape is to be decided.
+
+The Inmos functional test tool (`wotug.org`, checksrc) is noted for later; it
+is not yet clear whether ISPY already covers that ground or what FTEST would
+add, so FTEST is deferred pending a value assessment.
+
+## 5. References
+
+- IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
+- `FINDINGS.md` F27 (BootFromROM is execute-in-place on the memory
+  controller), F28 (T425 instruction-set completion), F31 (undocumented test
+  instructions and `start`).

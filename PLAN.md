@@ -246,22 +246,47 @@ Harriman's *Transputer Instruction Set Appendix* states the occam compiler
 "generates incorrect code for start". Encoding pinned by
 `test_start_memory_code`; see FINDINGS F28/F31.
 
-**Phase 7 — FPGA bring-up (final; deferred — sim-first until here):**
-EBAZ4205 first: PL BRAM memory backend, AXI-Lite link bridge, PS-side
-iserver-like host, ILA, Fmax/LUT report. Then Spartan-3A XC3S700A /
-Cyclone II ports (mem_sdram; EP2C5-on-TRAM wrapper). Real-time timer
-mode: 1 µs master divided from procClock. Also here: `mem_t425bus`
-(synthesizable authentic external bus — T-states/`notMemS0-4`/`MemWait`/
-refresh) — a **DRAM/SRAM/EPROM controller** that is the natural home for
-`MemConfig` and `mem_rom`. **BootFromROM** is part of that controller:
-**execute-in-place** from a 32-bit-wide external ROM — **no copy step, and
-no byte-wide EPROM path** (the byte-wide variant is the separate C011 +
-link-boot scheme). Reset runs the memory-config scan (config data at
-`#7FFFFF6C`); with BootFromROM high the CPU then executes from the top word
-`#7FFFFFFC`, whose top two bytes `#7FFFFFFE` hold the backward jump
-(typically `nfix j`, −256, into ROM). `mem_t425bus` must hold the CPU core
-in reset and take over the bus (or arbitrate).
-**Gate: real occam programs run on the board.**
+**Phase 7 — Core service pins, hardware event channel, integration testing
+(in progress):** close the core semantic gaps so the T425's system-service and
+event pins behave as the datasheet describes. The pin inventory and extraction
+are in `docs/design/phase7-pins.md`. Scope:
+
+- **Reset/Analyse**: add an `analyse_i` input; halt at the next descheduling
+  point (`out/outbyte/outword/taltwt/tin/stoperr/altwt/j/lend/endp/startp`);
+  the table 3.3 register values after an Analyse halt; `testpranal` reports
+  analysed-vs-reset; reset clears `Error`/`HaltOnError`/`EnableJ0Break` unless
+  `Analyse` is asserted.
+- **Error/ErrorIn/HaltOnError**: add the `errorin_i` input; expose
+  `Error = ErrorFlag | ErrorIn` (not cleared by reset); halt every process when
+  `Error` is set with `HaltOnError`.
+- **BootFromROM**: an input selecting the ROM entry (`#7FFFFFFC`, W=MemStart,
+  low priority) over link boot. The execute-in-place ROM access and the
+  configuration scan are Phase 8.
+- **Hardware event channel**: `EventReq`/`EventAck`/`EventWaiting` for an `in`
+  on the event channel (`#80000020`), not for `enbc`; one user at a time;
+  `EventAck` low at reset.
+- **Real-time timer mode**: a 1 µs tick source as a parameter beside the
+  virtual tick.
+- **Simulation SoC** (`t425_soc.v`): core + internal RAM + link pins + the
+  service/event pins, no PLL.
+- **Integration testing**: add `INMOS-ispy` as a submodule and a wrapper that
+  connects its link transport to Verilator, so a network of transputer cores
+  exchanges messages over links in simulation. FTEST is deferred pending a
+  value assessment.
+**Gate: the core service/event semantics are trace-diffed and an ISPY network
+runs in simulation.**
+
+**Phase 8 — FPGA SoC and external memory (final; deferred):** the T425 bus
+interface `mem_t425bus` (synthesizable T-states/`notMemS0-4`/`MemWait`/refresh/
+`MemReq`/`MemGranted`), `mem_rom` and the **BootFromROM execute-in-place** path
+(32-bit external ROM, no copy and no byte-wide EPROM path), the `MemConfig`
+reset scan (config data at `#7FFFFF6C`), `ClockIn` plus the PLL/
+`ProcSpeedSelect` wrapper, `DisableIntRAM`, the external-memory backends
+(`mem_sdram`, `mem_axi`), and board bring-up (EBAZ4205 first, then Spartan-3A
+XC3S700A / Cyclone II / EP2C5-on-TRAM). `mem_t425bus` holds the core in reset
+through the post-reset sequence (144-clock delay, external-config scan, 36
+default-config reads, 8 refresh cycles) and releases it to boot. **Gate: real
+occam programs run on the board.**
 
 ## 6. Verification strategy
 
@@ -498,11 +523,12 @@ receiver was added to the sweep; `INT_RAM_WORDS` docs reconciled to 1024 words
 (4KB, F23). Gates: `make test` 165/165, `make synth-check` 8/8, `make lint` 0
 warnings.
 
-**Remaining Phase 6 immediate items (FINDINGS F35):** four-link concurrency;
-cross-core boot (one core booting another over a link); in-system CPU/engine
-memory arbitration (the design freezes the CPU in `StEngPump` while the engine
-is active, so masters don't contend in `t425_top`; only `test_mem_arb` covers
-arbitration).
+**Phase 6 immediate items — COMPLETE.** Four-link concurrency (committed;
+`tests/asm/four_link_concurrent.asm`), cross-core link boot (committed;
+`tests/channels/soc2_boot/`, `soc2.v` `boot0_en_i`/`boot1_en_i`), and the
+in-system CPU/engine memory arbitration rationale (documented, FINDINGS F37:
+`t425_top` freezes the CPU in `StEngPump`, so the corpus does not contend and
+`tests/test_mem_arb.py` tests the arbiter directly).
 
 **Phase 6 SliceCount timeslicing: COMPLETE.** A low-priority process that has
 run two slice periods is descheduled at its next `j` or loop-continue `lend`,
@@ -537,5 +563,9 @@ per `github:pahihu/t4` `D_check()` (p.c ~4737). What landed:
   pahihu's timeslice is host-TOD driven and never fires headless.
 - Gates: `make test` 171/171, `make synth-check` 8/8, `make lint` 0 warnings.
 
-**NEXT:** plan Phase 7 (FPGA bring-up + `mem_t425bus`/`mem_rom`/BootFromROM,
-real-time timer, external pins) with the user.
+**NEXT — Phase 7 (in progress):** close the core service/event pin gaps
+(`Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the hardware event
+channel), add the real-time timer tick and a simulation SoC, then integration
+test with `INMOS-ispy`. The pin inventory and extraction are in
+`docs/design/phase7-pins.md`; the T425 bus, external ROM and FPGA bring-up move
+to Phase 8.
