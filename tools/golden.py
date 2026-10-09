@@ -51,6 +51,14 @@ POINTER_S = -3                     # dual-purpose with STATE_S
 SAVE_BASE = 0x8000002C
 (WDESC_INT_SAVE, IPTR_INT_SAVE, A_INT_SAVE, B_INT_SAVE, C_INT_SAVE,
  STATUS_INT_SAVE, EREG_INT_SAVE) = range(7)
+# In-flight block-move slots. The datasheet ($11.5) stores the saved
+# source/destination pointers in BregIntSaveLoc/CregIntSaveLoc and the
+# remaining count in AregIntSave; this model instead keeps the completion-
+# visible A/B/C unchanged (matching the pahihu emulator's `move` result and
+# the whole existing corpus) and journals the move cursor in three extra
+# slots in the same reserved page. Slots 7-9 sit between SaveBase+28 and the
+# Event/scheduler bank, which the core never reads.
+(BM_SRC_INT_SAVE, BM_DST_INT_SAVE, BM_LEN_INT_SAVE) = (7, 8, 9)
 
 # timer queue heads live in RAM (TimerBase, indexed by priority)
 TIMER_BASE = 0x80000024                       # TPtr[0] @ ..24, TPtr[1] @ ..28
@@ -329,6 +337,12 @@ class Machine:
         self.SliceCount = 0    # timer-hardware detail: never incremented in ucode
         self.error = False     # StatusReg bit 31
         self.halterr = False   # StatusReg bit 7
+        # Ereg: the run-descriptor run by BlockMoveFinalStep when IOBit is set
+        # (a soft-channel rendezvous's peer), saved/restored across a
+        # preemption (t414b.occ SaveRegisters/RestoreRegisters, slot 6).
+        self.Ereg = 0
+        # in-flight block-move cursor (source, destination, bytes remaining)
+        self.bm_src = self.bm_dst = self.bm_len = 0
         self._update_wdesc(self.WdescReg)
         # --- timers (Phase 3c)
         self.ClockReg = [0, 0]        # hi-pri clock (1/quantum), lo (1/64)
@@ -416,6 +430,39 @@ class Machine:
             self.wword(front + 4 * POINTER_S, READY_P)
             self._run(front | queue)
 
+    def _delete_timer(self):
+        """Remove the running process (Wptr) from its priority timer queue.
+
+        Folds the microcode's DeleteFirstStep + (main-loop) DeleteMiddleStep*
+        + DeleteFinalStep (t414b.occ 723-768) into one step, exactly as
+        _insert_timer folds InsertFirst/Middle/Final. On return
+        B = the (new) queue head and C = the removed node's successor - the
+        register state the microcode's walk leaves behind. The process's
+        TLink.s is reset to TimeNotSet.p.
+        """
+        self.StatusReg |= TIME_DEL_BIT
+        self.TEnabled[self.Priority] = False
+        # previous is always the address of the link word whose value points
+        # at the candidate node (DeleteTest's `previous`).
+        previous = TIMER_BASE + 4 * self.Priority
+        while True:
+            subsequent = self.rword(previous)
+            if subsequent == self.Wptr:
+                break
+            # DeleteMiddleStep: previous := AtWord(subsequent, TLink.s)
+            previous = (subsequent + 4 * TLINK_S) & M32
+        # DeleteFinalStep(previous, subsequent)
+        subsequent = self.rword(self.Wptr + 4 * TLINK_S)
+        self.wword(previous, subsequent)
+        self.wword(self.Wptr + 4 * TLINK_S, TIME_NOT_SET_P)
+        head = self.rword(TIMER_BASE + 4 * self.Priority)
+        if head != NOT_PROCESS_P:
+            self.TNextReg[self.Priority] = self.rword(head + 4 * TIME_S)
+            self.TEnabled[self.Priority] = True
+        self.StatusReg &= ~TIME_DEL_BIT & M32
+        self.B = head
+        self.C = subsequent
+
     def _insert_timer(self, time):
         """Atomic timer-queue insert (InsertFirst/Test/Middle/Final merged).
 
@@ -490,7 +537,12 @@ class Machine:
             self.wword(SAVE_BASE + 4 * C_INT_SAVE, self.C)
             self.wword(SAVE_BASE + 4 * STATUS_INT_SAVE, self.StatusReg)
         if save_ereg:
-            raise NotImplementedError("SaveRegisters with MoveBit (Ereg)")
+            # Ereg + the in-flight block-move cursor. SaveEreg is only true
+            # when MoveBit is set, so slots 7-9 always hold a valid cursor.
+            self.wword(SAVE_BASE + 4 * EREG_INT_SAVE, self.Ereg)
+            self.wword(SAVE_BASE + 4 * BM_SRC_INT_SAVE, self.bm_src)
+            self.wword(SAVE_BASE + 4 * BM_DST_INT_SAVE, self.bm_dst)
+            self.wword(SAVE_BASE + 4 * BM_LEN_INT_SAVE, self.bm_len)
 
     def _restore_registers(self):
         """RestoreRegisters: load processor state back from SaveBase."""
@@ -503,7 +555,10 @@ class Machine:
             self.C = self.rword(SAVE_BASE + 4 * C_INT_SAVE)
             self.StatusReg = self.rword(SAVE_BASE + 4 * STATUS_INT_SAVE)
         if self.StatusReg & MOVE_BIT:
-            raise NotImplementedError("RestoreRegisters with MoveBit (Ereg)")
+            self.Ereg = self.rword(SAVE_BASE + 4 * EREG_INT_SAVE)
+            self.bm_src = self.rword(SAVE_BASE + 4 * BM_SRC_INT_SAVE)
+            self.bm_dst = self.rword(SAVE_BASE + 4 * BM_DST_INT_SAVE)
+            self.bm_len = self.rword(SAVE_BASE + 4 * BM_LEN_INT_SAVE)
 
     def _run(self, proc_desc):
         """Run: start/queue a process (3 cases; never stores Iptr.s)."""
@@ -555,7 +610,10 @@ class Machine:
                 elif self.Wptr == NOT_PROCESS_P:
                     pass                      # nothing runnable: idle
                 elif self.StatusReg & MOVE_BIT:
-                    raise NotImplementedError("interrupted block move")
+                    # interrupted block move: resume it (BlockMoveFirstStep
+                    # with Creg/Breg/Areg; t414b.occ 956-957). The cursor was
+                    # restored from SaveBase by _restore_registers.
+                    self._block_move_run()
         else:
             if self.FptrReg[1] != NOT_PROCESS_P:
                 self._dequeue(1)
@@ -987,15 +1045,70 @@ class Machine:
             self.A = temp & M32
             self.B = (temp >> 32) & M32
 
+    def _preempt_pending(self):
+        """True when a higher-priority timer could preempt the running
+        (low-priority) process between block-move steps.
+
+        The microcode main loop's PRI ALT (t414b.occ 2165-2197) also services a
+        hi-priority link event while a move is in flight, but this model's
+        link engine is run to quiescence only at instruction boundaries, so a
+        link event cannot arise mid-move here (documented simplification).
+        Only the hi-priority timer can, because a move advances the clocks.
+        """
+        if self.Priority == 0:
+            return False
+        return (self.TEnabled[0] and self.TimerIntEnabled[0]
+                and self.ClockReg[0] >= self.TNextReg[0])
+
+    def _block_move_run(self):
+        """Advance the in-flight block move one byte per step.
+
+        Mirrors BlockMoveFirstStep/MiddleStep: one byte at a time (the golden
+        model's byte-sequential policy, matching StMove/StChCopy), ticking the
+        clocks per step (a move takes 2w+8 cycles, so a hi-priority timer can
+        expire during it - t425.pdf 11.5 "a block move instruction can be
+        interrupted by a high priority process"). On preemption the move is
+        left suspended with MoveBit still set; `_block_move_finish` runs when
+        the count reaches zero.
+        """
+        while self.bm_len > 0:
+            if self._preempt_pending():
+                # suspend: SaveRegisters journals the cursor + Ereg
+                self.StatusReg |= MOVE_BIT
+                return
+            b = self.mem.r8(self.bm_src & M32)
+            self.wbyte(self.bm_dst & M32, b)
+            self.bm_src = (self.bm_src + 1) & M32
+            self.bm_dst = (self.bm_dst + 1) & M32
+            self.bm_len = (self.bm_len - 1) & M32
+            self._tick_clocks()
+        self._block_move_finish()
+
+    def _block_move_finish(self):
+        """BlockMoveFinalStep: clear MoveBit (and IOBit) and, for a channel
+        rendezvous, Run(Ereg) afterwards (t414b.occ 847-860)."""
+        if self.StatusReg & IO_BIT:
+            self.StatusReg &= ~MOVE_BIT & M32
+            self.StatusReg &= ~IO_BIT & M32
+            self._run(self.Ereg)
+        else:
+            self.StatusReg &= ~MOVE_BIT & M32
+
     def _op_move(self):
-        # copy A bytes from B to C; A/B/C unchanged (params by value).
-        # Byte-sequential; overlapping regions follow the read-as-you-go
-        # order (non-overlapping is the tested case; see FINDINGS.md).
+        # copy A bytes from B to C; A/B/C unchanged (params by value; the
+        # pahihu emulator's `move` leaves A/B and matches this corpus).
+        # The copy is interruptible: `_block_move_run` journals the cursor in
+        # bm_* and suspends on a hi-priority event, resuming via
+        # StartNextProcess (BlockMoveFirstStep). Byte-sequential; overlapping
+        # regions follow the read-as-you-go order (non-overlapping is tested).
         length = s32(self.A)
-        src, dst = self.C & M32, self.B & M32   # .occ: source=C, dest=B
-        for i in range(length):
-            b = self.mem.r8((src + i) & M32)
-            self.wbyte((dst + i) & M32, b)
+        if length <= 0:
+            return                          # BlockMoveFinalStep: nothing to do
+        self.StatusReg |= MOVE_BIT
+        self.bm_src = self.C & M32          # .occ: source = Creg
+        self.bm_dst = self.B & M32          # .occ: dest   = Breg
+        self.bm_len = length & M32
+        self._block_move_run()
 
     def _op_norm(self):
         v = ((self.B & M32) << 32) | (self.A & M32)
@@ -1176,7 +1289,13 @@ class Machine:
                 self.A = (self.A + 1) & M32
                 self._insert_timer(self.A)
         else:
-            raise NotImplementedError("taltwt with TLink queued (mid-insert)")
+            # TLink.s is a real queue link: the process is already linked in
+            # its priority timer queue. t414b.occ's IF (1687-1708) has no TRUE
+            # guard for this case, so the reference is silent; the deterministic
+            # reading is Wait() - the process is already waiting, so deschedule
+            # it. Unreachable in valid programs: o.talt resets TLink.s and only
+            # the process itself can insert its own node.
+            self._wait()
 
     def _op_enbt(self):
         if self.A != MACHINE_FALSE:
@@ -1203,10 +1322,13 @@ class Machine:
                 else:
                     self.A = MACHINE_FALSE
             else:
-                # process is still linked in the timer queue: needs the
-                # incremental delete machinery, reachable only via a channel
-                # wake (Phase 4)
-                raise NotImplementedError("dist on queued timer guard")
+                # Process is still linked in the timer queue (TLink.s holds
+                # the successor node, or NotProcess.p when it is the tail):
+                # remove it. Reachable when a process descheduled on a timer
+                # guard is woken by a channel before the timer fires (valid
+                # occam cancels the stale timer with `dist`).
+                self._delete_timer()
+                self.A = MACHINE_FALSE
         else:
             self.A = MACHINE_FALSE
 

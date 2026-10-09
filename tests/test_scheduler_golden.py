@@ -15,7 +15,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
-from golden import Machine, NOT_PROCESS_P          # noqa: E402
+from golden import (Machine, NOT_PROCESS_P, MOVE_BIT, EREG_INT_SAVE,  # noqa: E402
+                    BM_SRC_INT_SAVE, BM_DST_INT_SAVE, BM_LEN_INT_SAVE,
+                    SAVE_BASE)
 from tpasm import assemble                          # noqa: E402
 
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
@@ -97,6 +99,32 @@ class TestSchedulerGolden(unittest.TestCase):
         m2.run(20)
         self.assertTrue(m2.halted)
         self.assertEqual(m2.Wptr, NOT_PROCESS_P)
+
+    def test_ereg_and_move_cursor_save_restore(self):
+        # SaveRegisters with MoveBit journals Ereg (slot 6) and the in-flight
+        # block-move cursor (slots 7-9); RestoreRegisters brings them back.
+        m = Machine()
+        m.Priority = 1
+        m.Wptr = 0x1000
+        m.WdescReg = m.Wptr | 1
+        m.A, m.B, m.C = 32, 0x2000, 0x3000
+        m.Ereg = 0x1234
+        m.bm_src, m.bm_dst, m.bm_len = 0x3005, 0x2005, 27
+        m.StatusReg = MOVE_BIT
+        m._save_registers(save_ereg=True)
+        self.assertEqual(m.rword(SAVE_BASE + 4 * EREG_INT_SAVE), 0x1234)
+        self.assertEqual(m.rword(SAVE_BASE + 4 * BM_SRC_INT_SAVE), 0x3005)
+        self.assertEqual(m.rword(SAVE_BASE + 4 * BM_DST_INT_SAVE), 0x2005)
+        self.assertEqual(m.rword(SAVE_BASE + 4 * BM_LEN_INT_SAVE), 27)
+        # clobber then restore
+        m.Ereg = 0
+        m.bm_src = m.bm_dst = m.bm_len = 0
+        m._restore_registers()
+        self.assertEqual(m.Ereg, 0x1234)
+        self.assertEqual(m.bm_src, 0x3005)
+        self.assertEqual(m.bm_dst, 0x2005)
+        self.assertEqual(m.bm_len, 27)
+        self.assertTrue(m.StatusReg & MOVE_BIT)
 
 
 if __name__ == '__main__':

@@ -13,7 +13,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
-from golden import Machine, NOT_PROCESS_P, TIME_SET_P  # noqa: E402
+from golden import (Machine, NOT_PROCESS_P, TIME_SET_P, TIME_NOT_SET_P,  # noqa: E402
+                    TLINK_S, TIME_S)
 from tpasm import assemble                             # noqa: E402
 
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
@@ -74,6 +75,57 @@ class TestTimerGolden(unittest.TestCase):
         m = run_asm('timer_alt_skip')
         self.assertEqual(m.rword(MAIN_WPTR - 16), 42)
         self.assertTrue(m.halted)
+
+    def test_dist_queued_guard(self):
+        # dist against a guard still linked in the timer queue: main is woken
+        # by a channel while its timer node is queued, then unlinks it.
+        m = run_asm('timer_dist_queued')
+        base = MAIN_WPTR - 4 * 4            # main workspace after ajw -4
+        self.assertEqual(m.rword(base), 77)
+        self.assertEqual(m.rword(base + 4 * TLINK_S), TIME_NOT_SET_P)
+        self.assertEqual(m.rword(TPTR1), NOT_PROCESS_P)
+        self.assertTrue(m.halted)
+
+    def test_dist_queued_guard_midwalk(self):
+        # DeleteMiddleStep: Wptr is not the queue head, so the walk steps
+        # past the first node before unlinking. Seed a two-node queue
+        # directly (head -> nodeA -> Wptr), then dist.
+        m = Machine()
+        m.Priority = 1
+        m.Wptr = 0x80000F00
+        m.WdescReg = m.Wptr | 1
+        node_a = 0x80000E00
+        m.wword(TPTR1, node_a)
+        m.wword(node_a + 4 * TLINK_S, m.Wptr)
+        m.wword(m.Wptr + 4 * TLINK_S, NOT_PROCESS_P)
+        m.wword(node_a + 4 * TIME_S, 0x1234)
+        m.TEnabled[1] = True
+        m.TNextReg[1] = 0x1234
+        m.B = 1                                 # enabled flag
+        m._op_dist()
+        self.assertEqual(m.A, 0)                # dist returns FALSE
+        self.assertEqual(m.B, node_a)           # B := new head
+        self.assertEqual(m.C, NOT_PROCESS_P)    # C := Wptr's successor
+        self.assertEqual(m.rword(TPTR1), node_a)
+        self.assertEqual(m.rword(node_a + 4 * TLINK_S), NOT_PROCESS_P)
+        self.assertEqual(m.rword(m.Wptr + 4 * TLINK_S), TIME_NOT_SET_P)
+        self.assertTrue(m.TEnabled[1])
+        self.assertEqual(m.TNextReg[1], 0x1234)
+
+    def test_move_preempted_and_resumed(self):
+        # A hi-priority timer expiring during a low-priority `move` suspends
+        # the copy (MoveBit), the child runs, and the move resumes from the
+        # journalled cursor.
+        m = run_asm('timer_move_preempt')
+        self.assertTrue(m.halted)
+        self.assertEqual(m.rword(0x80000E00), 99)         # child ran mid-move
+        for j in range(8):
+            self.assertEqual(m.rword(0x80000D00 + 4 * j),
+                             m.rword(0x80000C00 + 4 * j))
+        self.assertEqual(m.rword(MAIN_WPTR - 64), 77)     # main slot0 (ajw -16)
+        move_recs = [r for r in m.trace if r['op'] == 0x4A]
+        self.assertEqual(len(move_recs), 1)               # one move record
+        self.assertLess(len(move_recs[0]['writes']), 32)  # suspended mid-copy
 
     def test_alt_timer_fires(self):
         m = run_asm('timer_alt_timer')

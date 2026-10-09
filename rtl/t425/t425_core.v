@@ -264,7 +264,14 @@ module t425_core #(
                      StBreak0  = 7'd85,  // read saved WPtr (MemStart + 8*pri)
                      StBreak1  = 7'd86,  // read saved IPtr
                      StBreak2  = 7'd87,  // write current Wptr
-                     StBreak3  = 7'd88;  // write current Iptr, adopt context, commit
+                     StBreak3  = 7'd88,  // write current Iptr, adopt context, commit
+                     // Phase 6: dist on a queued timer guard (Delete walk,
+                     // t414b.occ DeleteFirstStep/MiddleStep/FinalStep)
+                     StDistD1  = 7'd89,  // del: walk - test node at prev
+                     StDistD2  = 7'd90,  // del: read Wptr.TLink (successor)
+                     StDistD3  = 7'd91,  // del: unlink, read new head
+                     StDistD4  = 7'd92,  // del: read head Time.s
+                     StDistD5  = 7'd93;  // del: commit (B := head, C := successor)
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -293,7 +300,7 @@ module t425_core #(
     reg [31:0] brk_w, brk_i; // saved context latched during the swap
 
     // scheduler temporaries
-    reg [2:0]  save_cnt;     // SaveRegisters / RestoreRegisters slot index
+    reg [3:0]  save_cnt;     // SaveRegisters / RestoreRegisters slot index
     reg        deq_level;    // queue level being dequeued
     reg        act_from_op;  // StActR: trace the preempting startp/runp
     reg        endp_phase;   // endp: 0 = read count, 1 = read record Iptr
@@ -336,6 +343,9 @@ module t425_core #(
     reg [31:0] ins_prev_addr;       // insert: address of the previous link
     reg [31:0] ins_subsequent;      // insert: node after the insert point
     reg [31:0] ins_head;            // insert: new queue head descriptor
+    reg [31:0] del_prev;            // dist delete: address of the link to Wptr
+    reg [31:0] del_sub;             // dist delete: Wptr's successor node
+    reg [31:0] del_head;            // dist delete: new queue head descriptor
 
     // fetch state
     reg [31:0] ireg;                    // current instruction word
@@ -363,6 +373,8 @@ module t425_core #(
 
     // move (0x4A): copy A bytes from B to C, one byte per cycle
     reg [31:0] mv_src, mv_dst, mv_len;
+    reg        mv_resume;                // block move resumed after preemption
+    reg [31:0] ereg_r;                   // Ereg: descriptor Run() at move end
 
     // channels (Phase 4a): rendezvous state shared across the FSM chain
     reg [31:0] ch_desc;                 // parked peer's Wdesc
@@ -995,7 +1007,9 @@ module t425_core #(
                        (state == StDisc2)  || (state == StDisc3) ||
                        (state == StRst2)   || (state == StEngH1) ||
                        (state == StEngH2)  || (state == StRstH0) ||
-                       (state == StBreak0) || (state == StBreak1);
+                       (state == StBreak0) || (state == StBreak1) ||
+                       (state == StDistD1) || (state == StDistD2) ||
+                       (state == StDistD3) || (state == StDistD4);
     // read-address mux (was ram_raddr_o): the registered address the current
     // state consumes
     wire [31:0] rd_addr_mux = use_rd_addr ? rd_addr :
@@ -1131,7 +1145,7 @@ module t425_core #(
             j0break_r   <= 1'b0;
             tint_en0_r  <= 1'b1; tint_en1_r <= 1'b1;
             brk_base    <= 32'h0; brk_w <= 32'h0; brk_i <= 32'h0;
-            save_cnt    <= 3'd0;
+            save_cnt    <= 4'd0;
             deq_level   <= 1'b0;
             act_from_op <= 1'b0;
             endp_phase  <= 1'b0;
@@ -1149,6 +1163,8 @@ module t425_core #(
             tm_front    <= 32'h0;           tm_second <= 32'h0;
             ins_time    <= 32'h0;           ins_prev_addr <= 32'h0;
             ins_subsequent <= 32'h0;        ins_head <= 32'h0;
+            del_prev    <= 32'h0;           del_sub  <= 32'h0;
+            del_head    <= 32'h0;
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
@@ -1171,6 +1187,8 @@ module t425_core #(
             mv_src       <= 32'h0;
             mv_dst       <= 32'h0;
             mv_len       <= 32'h0;
+            mv_resume    <= 1'b0;
+            ereg_r       <= 32'h0;
             ch_desc      <= 32'h0;
             ch_isout     <= 1'b0;
             ch_run_after <= 1'b0;
@@ -1665,10 +1683,16 @@ module t425_core #(
                                         state        <= StDiv;
                                     end else if (op_now == SEC_MOVE) begin
                                         // copy A bytes from C (src) to B (dst),
-                                        // one per cycle (t414b.occ arg order)
+                                        // one per cycle (t414b.occ arg order).
+                                        // A <= 0 copies nothing (t414b.occ's
+                                        // length=0 / length<0 cases); only a
+                                        // positive length sets MoveBit, making
+                                        // the copy interruptible.
                                         mv_src <= creg;
                                         mv_dst <= breg;
-                                        mv_len <= areg;
+                                        mv_len <= (~areg[31] & |areg) ? areg : 32'h0;
+                                        mv_resume <= 1'b0;
+                                        status_reg[3] <= ~areg[31] & |areg;
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state  <= StMove;
@@ -1795,7 +1819,7 @@ module t425_core #(
                                             save_desc   <= areg;
                                             save_fire   <= 1'b0;
                                             act_from_op <= 1'b1;
-                                            save_cnt    <= 3'd0;
+                                            save_cnt    <= 4'd0;
                                             state       <= StSaveW;
                                         end else if (wptr == NOT_PROCESS) begin
                                             // machine idle: take it directly
@@ -2374,25 +2398,57 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 // move: one byte per cycle from mv_src to mv_dst until
-                // mv_len reaches zero; A/B/C unchanged (params by value)
+                // mv_len reaches zero; A/B/C unchanged (params by value).
+                // Interruptible (t425.pdf 11.5): a hi-priority timer that
+                // expires during the copy (the clocks tick per byte) suspends
+                // the move - MoveBit is set, the trace records the bytes so
+                // far, and the boundary fire preempts. The cursor + Ereg are
+                // journalled by SaveRegisters and the move resumes from
+                // StSnpRstN (mv_resume suppresses the second trace record).
                 StMove: begin
                     if (mv_len == 32'h0) begin
-                        oreg <= 32'h0;
-                        insn_first <= 1'b1;
+                        if (mv_resume) begin
+                            // resumed: remaining bytes were already written;
+                            // no record of its own - they belong to the next
+                            // instruction (matches golden StartNextProcess).
+                            mv_resume    <= 1'b0;
+                            status_reg[3]<= 1'b0;
+                            oreg <= 32'h0;
+                            insn_first <= 1'b1;
+                            state <= StFetch;   // fetch_addr set by StSnpRstN
+                        end else begin
+                            status_reg[3] <= 1'b0;
+                            oreg <= 32'h0;
+                            insn_first <= 1'b1;
+                            trace_valid_o <= 1'b1;
+                            trace_pc_o  <= insn_pc;
+                            trace_fn_o  <= 4'hF;
+                            trace_op_o  <= exe_op;
+                            trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                            trace_wptr_o<= wptr;
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr  <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state       <= StFetch;
+                            end else begin
+                                state <= StDecode;
+                            end
+                        end
+                    end else if (pri && ten0_r && tint_en0_r &&
+                                 (clk0_r >= tnext0_r)) begin
+                        // hi-priority timer expired mid-move: commit the
+                        // partial copy, mark MoveBit and preempt.
+                        status_reg[3] <= 1'b1;
                         trace_valid_o <= 1'b1;
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= 4'hF;
                         trace_op_o  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
-                        ibyte <= ibyte + 2'd1;
-                        if (ibyte == 2'd3) begin
-                            fetch_addr  <= ibase + 32'd4;
-                            fetch_ibyte <= 2'd0;
-                            state       <= StFetch;
-                        end else begin
-                            state <= StDecode;
-                        end
+                        tm_q      <= 1'b0;
+                        fire_idle <= 1'b0;
+                        state     <= StFireA;
                     end else begin
                         // body_rdata holds mem[mv_src & ~3] (see raddr mux);
                         // extract the source lane, write it to the dst lane
@@ -2406,6 +2462,12 @@ module t425_core #(
                         mv_src    <= mv_src + 32'd1;
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
+                        // a move takes 2w+8 cycles: tick the clocks so a
+                        // hi-priority timer can expire during it
+                        clk0_r  <= clk0_r + 32'd1;
+                        phase_r <= phase_r + 6'd1;
+                        if (phase_r == 6'h3F)
+                            clk1_r <= clk1_r + 32'd1;
                     end
                 end
 
@@ -2598,7 +2660,7 @@ module t425_core #(
                         save_desc    <= ch_desc;
                         save_fire    <= 1'b0;
                         act_from_op  <= 1'b1;
-                        save_cnt     <= 3'd0;
+                        save_cnt     <= 4'd0;
                         state        <= StSaveW;
                     end else begin
                         // machine low, low-pri peer, machine idle: activate
@@ -3077,7 +3139,7 @@ module t425_core #(
                         save_desc    <= ch_desc;
                         save_fire    <= 1'b0;
                         act_from_op  <= 1'b0;           // non-tracing activate
-                        save_cnt     <= 3'd0;
+                        save_cnt     <= 4'd0;
                         state        <= StSaveW;
                     end else begin
                         wdesc       <= ch_desc;
@@ -3242,30 +3304,42 @@ module t425_core #(
                                      StIdlePump : StHalt;
                         end
                     end else begin
-                        save_cnt <= 3'd1;
+                        save_cnt <= 4'd1;
                         rd_addr  <= SAVE_BASE + 32'd4;
                         state    <= StSnpRstN;
                     end
                 end
 
-                // Restore continued: slots 1..5 (Iptr, A, B, C, Status).
+                // Restore continued: slots 1..5 (Iptr, A, B, C, Status) plus,
+                // when the restored Status has MoveBit set, slots 6..9 (Ereg
+                // and the in-flight block-move cursor). A move restore resumes
+                // StMove (mv_resume) instead of fetching: the interrupted
+                // instruction was the `move`, and its remaining bytes belong to
+                // the next instruction's record.
                 StSnpRstN: begin
                     case (save_cnt)
-                        3'd1: begin
+                        4'd1: begin
                             fetch_addr  <= body_rdata & 32'hFFFFFFFC;
                             fetch_ibyte <= body_rdata[1:0];
                         end
-                        3'd2: areg <= body_rdata;
-                        3'd3: breg <= body_rdata;
-                        3'd4: creg <= body_rdata;
-                        3'd5: status_reg <= body_rdata;
+                        4'd2: areg <= body_rdata;
+                        4'd3: breg <= body_rdata;
+                        4'd4: creg <= body_rdata;
+                        4'd5: status_reg <= body_rdata;
+                        4'd6: ereg_r <= body_rdata;
+                        4'd7: mv_src <= body_rdata;
+                        4'd8: mv_dst <= body_rdata;
+                        4'd9: mv_len <= body_rdata;
                         default: ;
                     endcase
-                    if (save_cnt == 3'd5) begin
-                        state <= StFetch;   // real restore: fetch from slot 1
+                    if (save_cnt == 4'd5 && !body_rdata[3]) begin
+                        state <= StFetch;       // fetch from slot 1
+                    end else if (save_cnt == 4'd9) begin
+                        mv_resume <= 1'b1;
+                        state     <= StMove;    // resume the block move
                     end else begin
-                        save_cnt <= save_cnt + 3'd1;
-                        rd_addr  <= SAVE_BASE + {27'b0, save_cnt, 2'b00} + 32'd4;
+                        save_cnt <= save_cnt + 4'd1;
+                        rd_addr  <= SAVE_BASE + {26'b0, save_cnt + 4'd1, 2'b00};
                     end
                 end
 
@@ -3289,37 +3363,40 @@ module t425_core #(
                 end
 
                 // SaveRegisters: write cycles for the Wdesc slot plus the
-                // five register slots. Slots 1..5 are skipped when nothing
-                // was running (saved descriptor == NotProcess | 1), matching
-                // the golden model. The final cycle installs the newcomer's
-                // descriptor and keeps only ErrorFlag | HaltOnError in the
-                // status.
+                // five register slots (and, for an interrupted block move,
+                // Ereg + the move cursor in slots 6..9). Slots 1..5 are
+                // skipped when nothing was running (saved descriptor ==
+                // NotProcess | 1). The final cycle installs the newcomer's
+                // descriptor and keeps only ErrorFlag | HaltOnError.
                 StSaveW: begin
-                    if ((save_cnt == 3'd0) ||
+                    if ((save_cnt == 4'd0) ||
                         (wdesc != (NOT_PROCESS | 32'h1))) begin
                         wr_valid_o  <= 1'b1;
                         ram_wr_o    <= 1'b1;
-                        ram_waddr_o <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
-                        wr_addr_o   <= SAVE_BASE + {27'b0, save_cnt, 2'b00};
+                        ram_waddr_o <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
+                        wr_addr_o   <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
                         case (save_cnt)
-                            3'd0: begin ram_wdata_o <= wdesc;    wr_data_o <= wdesc; end
+                            4'd0: begin ram_wdata_o <= wdesc;    wr_data_o <= wdesc; end
                             // fire saves re-execute the interrupted
                             // instruction: its pc, not the next one
-                            3'd1: begin
+                            4'd1: begin
                                 ram_wdata_o <= save_fire ? pc_now : exe_next;
                                 wr_data_o   <= save_fire ? pc_now : exe_next;
                             end
-                            3'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
-                            3'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
-                            3'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
-                            default: begin
-                                ram_wdata_o <= status_reg;
-                                wr_data_o   <= status_reg;
-                            end
+                            4'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
+                            4'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
+                            4'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
+                            4'd5: begin ram_wdata_o <= status_reg;
+                                       wr_data_o   <= status_reg; end
+                            // interrupted block move: Ereg + cursor
+                            4'd6: begin ram_wdata_o <= ereg_r;   wr_data_o <= ereg_r; end
+                            4'd7: begin ram_wdata_o <= mv_src;   wr_data_o <= mv_src; end
+                            4'd8: begin ram_wdata_o <= mv_dst;   wr_data_o <= mv_dst; end
+                            default: begin ram_wdata_o <= mv_len; wr_data_o <= mv_len; end
                         endcase
                     end
-                    if ((save_cnt == 3'd5) ||
-                        ((save_cnt == 3'd0) &&
+                    if ((save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
+                        ((save_cnt == 4'd0) &&
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
                         // nothing left to save: activate the newcomer
                         wdesc       <= save_desc;
@@ -3327,7 +3404,7 @@ module t425_core #(
                         rd_addr     <= (save_desc & 32'hFFFFFFFE) - 32'd4;
                         state       <= StActR;
                     end else begin
-                        save_cnt <= save_cnt + 3'd1;
+                        save_cnt <= save_cnt + 4'd1;
                     end
                 end
 
@@ -3501,11 +3578,15 @@ module t425_core #(
                     // Run(front | queue id): machine low + high process
                     // preempts via SaveRegisters; low + low takes or queues.
                     save_desc <= tm_front | {31'b0, tm_q};
-                    save_fire  <= 1'b1;
+                    // A mid-move preemption resumes the move (MoveBit): the
+                    // instruction already executed, so save exe_next, not
+                    // pc_now. A plain boundary fire re-executes the
+                    // not-yet-decoded instruction, so save pc_now.
+                    save_fire  <= ~status_reg[3];
                     if (wdesc[0] == 1'b0) begin
                         state <= StFireQ;                    // machine high
                     end else if (tm_q == 1'b0) begin
-                        save_cnt    <= 3'd0;
+                        save_cnt    <= 4'd0;
                         act_from_op <= 1'b0;
                         state       <= StSaveW;              // preempt
                     end else if (wptr == NOT_PROCESS) begin
@@ -3965,7 +4046,105 @@ module t425_core #(
                         rd_addr <= wptr - 32'd20;
                         state   <= StDist3;
                     end else begin
-                        state <= StError;                    // Phase 4
+                        // TLink.s is a real queue link (or NotProcess.p when
+                        // this process is the queue tail): remove Wptr from
+                        // the timer queue (t414b.occ DeleteFirstStep ->
+                        // DeleteMiddleStep* -> DeleteFinalStep). Disarm the
+                        // queue while the walk runs (TEnabled := FALSE).
+                        if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
+                        del_prev <= TIMER_BASE + {29'b0, pri, 2'b00};
+                        rd_addr  <= TIMER_BASE + {29'b0, pri, 2'b00};
+                        state    <= StDistD1;
+                    end
+                end
+
+                // dist delete walk: rd_addr's value arrived (the candidate
+                // node). If it is Wptr, unlink it; else step to its TLink.s.
+                StDistD1: begin
+                    if (body_rdata == wptr) begin
+                        rd_addr <= wptr - 32'd16;    // successor = Wptr.TLink
+                        state   <= StDistD2;
+                    end else begin
+                        del_prev <= body_rdata - 32'd16;
+                        rd_addr  <= body_rdata - 32'd16;
+                        state    <= StDistD1;
+                    end
+                end
+
+                // Wptr.TLink.s arrived: remember the successor and unlink by
+                // writing it into the previous link word (mem[del_prev]).
+                StDistD2: begin
+                    del_sub     <= body_rdata;
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= del_prev;
+                    wr_addr_o   <= del_prev;
+                    ram_wdata_o <= body_rdata;
+                    wr_data_o   <= body_rdata;
+                    state       <= StDistD3;
+                end
+
+                // Wptr.TLink.s := TimeNotSet.p, then read the new head.
+                StDistD3: begin
+                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                    ram_waddr_o <= wptr - 32'd16;
+                    wr_addr_o   <= wptr - 32'd16;
+                    ram_wdata_o <= TIME_NOT_SET;
+                    wr_data_o   <= TIME_NOT_SET;
+                    rd_addr     <= TIMER_BASE + {29'b0, pri, 2'b00};
+                    state       <= StDistD4;
+                end
+
+                // New head arrived. If the queue is non-empty re-arm
+                // TEnabled and read the head's Time.s; else commit directly.
+                StDistD4: begin
+                    del_head <= body_rdata;
+                    if (body_rdata != NOT_PROCESS) begin
+                        rd_addr <= body_rdata - 32'd20;      // head Time.s
+                        state   <= StDistD5;
+                    end else begin
+                        if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
+                        areg <= 32'd0; breg <= body_rdata; creg <= del_sub;
+                        trace_a_o <= 32'd0; trace_b_o <= body_rdata;
+                        trace_c_o <= del_sub;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_wptr_o<= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr  <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state       <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                // Head Time.s arrived: re-arm the queue and commit.
+                StDistD5: begin
+                    if (pri) begin tnext1_r <= body_rdata; ten1_r <= 1'b1; end
+                    else     begin tnext0_r <= body_rdata; ten0_r <= 1'b1; end
+                    areg <= 32'd0; breg <= del_head; creg <= del_sub;
+                    trace_a_o <= 32'd0; trace_b_o <= del_head;
+                    trace_c_o <= del_sub;
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
                     end
                 end
 
