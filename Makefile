@@ -7,7 +7,7 @@ test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
 	@if command -v verilator >/dev/null 2>&1; then \
 	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v \
 	        && echo "verilator lint OK (link_serial)"; \

@@ -80,6 +80,26 @@ sequence is independent of the interleaving. Engine DMA writes stay off the
 CPU write channel, so the receiver reads the payload back into its workspace
 to make the transfer visible in its trace.
 
+The same cross-wire also bootstraps a core. `tests/channels/soc2_boot/` holds
+a sender (`core0.asm`) and a tiny payload (`core1.asm`): core0 is loaded
+normally and hard-outs the byte stream `[N, code...]` on Link1, while core1
+starts in link-boot mode with no RAM image, so its engine boot receiver
+count-loads the stream to MemStart and runs it there. `tb/tb_soc2.cpp
+--boot-core1` sets core1's boot enable; `tests/test_soc2_boot.py` drives it:
+
+```
+python3 scripts/run_sim.py --top soc2_boot --golden \
+    --prog  sim/build/soc2_boot_core0.bin --prog2 sim/build/soc2_boot_core1.bin \
+    --entry 0x80000070 --steps 400 --workdir sim/build/soc2_boot
+```
+
+The golden oracle `tools/golden_trace_soc2_boot.py` attaches a sink to core0's
+Link1 transmitter, acks each byte, and feeds the completed stream to a
+`BootReceiver` on core1, so the two per-core traces diff as before. The sink
+also checks that the bytes which actually crossed the link equal core1's
+intended image, so a passing run proves the transfer rather than two unrelated
+programs both running.
+
 ## Serial link tests
 
 Phase 4c adds `rtl/t425/link_serial.v`, the serializer that converts between

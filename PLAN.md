@@ -187,6 +187,17 @@ the in-flight-tick convention, per-priority.
   non-interactive dump). VIRTUAL.IN% is a linker-supplied library routine
   resolved by ilink — no decoder change (pinned by tests/test_occam_virtual.py).
 
+- **4b/4d cross-core link boot (test-only coverage):** core0 (RAM-loaded) sends
+  core1's bootstrap stream over the existing soc2 Link1↔Link2 cross-wire;
+  core1 starts in link-boot mode and its engine boot receiver loads and runs
+  it. `soc2.v` gained `boot0_en_i`/`boot1_en_i` (wired to each core, both 0 in
+  the exchange test so its trace is unchanged); `tb_soc2.cpp --boot-core1`;
+  corpus `tests/channels/soc2_boot/` (core0 sender + `data`-appended stream,
+  core1 payload); golden `tools/golden_trace_soc2_boot.py` (sink acks each
+  byte, feeds a `BootReceiver` on link 2, asserts the crossed stream equals
+  core1's image). `tests/test_soc2_boot.py`: 13 core0 / 7 core1 records,
+  trace-equivalent.
+
 **Phase 5 — C011/C012 link-adapter clone (COMPLETE, ff493cd; sim-verified, no board):**
 `link_serial` wrapped with both adapter front ends, per c011.pdf/c012.pdf:
 **Mode 1** peripheral (`c011_mode1.v` — I0-7/IValid/IAck input port +

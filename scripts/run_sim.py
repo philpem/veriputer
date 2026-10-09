@@ -38,6 +38,12 @@ def build(top, genvars=None, tag=''):
     elif top == 'soc2':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
+    elif top == 'soc2_boot':
+        # same two-core SoC RTL; the harness (tb_soc2.cpp --boot-core1) boots
+        # core1 from core0's Link1 via the engine boot receiver.
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
+        modname = 'soc2'
     elif top == 'boot_serial':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         rtl.append(os.path.join(ROOT, 'tb', 'tb_boot_serial.v'))
@@ -212,6 +218,45 @@ def main():
                  '--mem-load2', args.prog2, '--mem-base2', args.entry2,
                  '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 4000)]
+        exe = build(args.top)
+        r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
+        with open(g0) as f:
+            e0 = [json.loads(line) for line in f if line.strip()]
+        with open(g1) as f:
+            e1 = [json.loads(line) for line in f if line.strip()]
+        problems = []
+        problems += [f'core0: {p}' for p in diff_traces(project(r0), project(e0))]
+        problems += [f'core1: {p}' for p in diff_traces(project(r1), project(e1))]
+        if problems:
+            print('TRACE DIFF FAIL:')
+            for p in problems[:20]:
+                print('  ' + p)
+            sys.exit(1)
+        print(f'PASS: core0 {len(r0)} records, core1 {len(r1)} records')
+        return
+
+    if args.top == 'soc2_boot':
+        # Cross-core link boot: core0 (RAM-loaded) sends core1's bootstrap
+        # byte stream over the soc2 Link1<->Link2 cross-wire; core1's engine
+        # boot receiver loads and starts it. Per-core traces diff against the
+        # two-core golden co-simulation, which also proves the exact byte
+        # stream crossed the link (see golden_trace_soc2_boot.py).
+        if not (args.prog and args.prog2 and args.golden):
+            raise SystemExit('soc2_boot mode needs --prog, --prog2 and --golden')
+        g0 = os.path.join(wd, 'golden0.jsonl')
+        g1 = os.path.join(wd, 'golden1.jsonl')
+        stream_out = os.path.join(wd, 'boot_stream.json')
+        gtrace = [sys.executable,
+                  os.path.join(ROOT, 'tools', 'golden_trace_soc2_boot.py'),
+                  '--bin0', args.prog, '--bin1', args.prog2,
+                  '--entry0', args.entry, '--wptr0', args.wptr,
+                  '--rounds', str(args.steps),
+                  '--out0', g0, '--out1', g1,
+                  '--stream-out', stream_out]
+        subprocess.run(gtrace, check=True, cwd=ROOT)
+        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
+                 '--boot-core1', '--max-instructions', str(args.steps),
+                 '--max-cycles', str(args.steps * 40 + 200000)]
         exe = build(args.top)
         r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
         with open(g0) as f:

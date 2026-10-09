@@ -26,6 +26,7 @@ module soc2 (
 
     // -------- core 0 --------
     input  wire [31:0] boot0_iptr_i,
+    input  wire        boot0_en_i,   // link-boot mode (Phase 4d)
     input  wire        load0_en_i,
     input  wire [9:0]  load0_widx_i,
     input  wire [31:0] load0_data_i,
@@ -55,6 +56,7 @@ module soc2 (
 
     // -------- core 1 --------
     input  wire [31:0] boot1_iptr_i,
+    input  wire        boot1_en_i,   // link-boot mode (Phase 4d)
     input  wire        load1_en_i,
     input  wire [9:0]  load1_widx_i,
     input  wire [31:0] load1_data_i,
@@ -100,7 +102,7 @@ module soc2 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .boot_iptr_i      (boot0_iptr_i),
-        .boot_en_i        (1'b0),
+        .boot_en_i        (boot0_en_i),
         .load_en_i        (load0_en_i),
         .load_widx_i      (load0_widx_i),
         .load_data_i      (load0_data_i),
@@ -160,7 +162,7 @@ module soc2 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .boot_iptr_i      (boot1_iptr_i),
-        .boot_en_i        (1'b0),
+        .boot_en_i        (boot1_en_i),
         .load_en_i        (load1_en_i),
         .load_widx_i      (load1_widx_i),
         .load_data_i      (load1_data_i),

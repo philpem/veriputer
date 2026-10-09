@@ -5,12 +5,18 @@
 //              --max-instructions N --max-cycles M
 //              --trace-out c0.jsonl --trace-out2 c1.jsonl
 //              [--mem-out m0.json --mem-out2 m1.json]
+//              [--boot-core1]
 //
 // Loads one image into each core's on-chip RAM via that core's load port
 // (both cores held in reset), then runs the pair on a shared clock and
 // records one commit trace per core, in the same JSONL format as tb_t425.
 // The BSP/scheduler allocation is written into each core BEFORE its image,
 // matching the single-core harness and the golden loader.
+//
+// With --boot-core1, core1 is put in link-boot mode (boot1_en_i = 1) and no
+// image is loaded into it: its engine boot receiver loads whatever core0
+// sends over core0.Link1 -> core1.Link2 and starts it at MemStart. core0 is
+// loaded and run normally (boot0_en_i = 0).
 //
 // Exit codes: 0 = both cores halted / reached the instruction budget,
 //             3 = cycle timeout, 5 = either core fatal error.
@@ -148,6 +154,7 @@ int main(int argc, char **argv) {
     const char *prog0 = nullptr, *prog1 = nullptr;
     const char *tr0 = nullptr, *tr1 = nullptr;
     const char *mo0 = nullptr, *mo1 = nullptr;
+    bool boot_core1 = false;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) prog0 = argv[++i];
@@ -160,6 +167,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace-out2") && i + 1 < argc) tr1 = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mo0 = argv[++i];
         else if (!strcmp(argv[i], "--mem-out2") && i + 1 < argc) mo1 = argv[++i];
+        else if (!strcmp(argv[i], "--boot-core1")) boot_core1 = true;
     }
 
     auto *m = new Vsoc2;
@@ -167,6 +175,10 @@ int main(int argc, char **argv) {
 
     m->boot0_iptr_i = (uint32_t)base0;   // boot PC from the runtime boot port
     m->boot1_iptr_i = (uint32_t)base1;
+    // core1 link-boot: engine loads it from core0.Link1 -> Link2 instead of
+    // the RAM load port; core0 stays in normal (RAM-loaded) mode.
+    m->boot0_en_i = 0;
+    m->boot1_en_i = boot_core1 ? 1 : 0;
 
     m->clk_i = 0;
     m->rst_i = 1;
@@ -174,7 +186,7 @@ int main(int argc, char **argv) {
     m->eval();
 
     load_core(m, false, prog0, base0, io0.mirror);
-    load_core(m, true,  prog1, base1, io1.mirror);
+    load_core(m, true, boot_core1 ? nullptr : prog1, base1, io1.mirror);
 
     m->rst_i = 0;   // release reset; both cores fetch from their boot PC
 
