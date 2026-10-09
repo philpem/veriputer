@@ -285,6 +285,11 @@ are in `docs/design/phase7-pins.md`. Scope:
   connects its link transport to Verilator, so a network of transputer cores
   exchanges messages over links in simulation. FTEST is deferred pending a
   value assessment.
+  **Step 1 done:** `tb/tb_ispy.cpp` exposes the core's Link0 parallel byte lane
+  over an AF_UNIX socket; `tb/verilatorlink.c` is the ispy LINK-API drop-in;
+  `tests/test_ispy_transport.py` boots a program and does a poke/peek
+  round-trip over the socket. Remaining: build ispy's `check` against
+  `verilatorlink.c`, then a routed two-core network.
 **Gate: the core service/event semantics are trace-diffed and an ISPY network
 runs in simulation.**
 

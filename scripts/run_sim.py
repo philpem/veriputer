@@ -23,11 +23,21 @@ CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 def build(top, genvars=None, tag=''):
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
+    exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
     modname = top
     if top == 'tb_stub':
         rtl = [os.path.join(ROOT, 'rtl', 'tb_stub.v')]
         main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
+    elif top == 'ispy':
+        # Phase 7f: the Unix-socket host-link transport. Same RTL as t425_top
+        # (the core's Link0 parallel lane), harness tb/tb_ispy.cpp. Fixed
+        # object dir/executable name so the transport test can spawn it.
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_ispy.cpp')
+        modname = 't425_top'
+        obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy')
+        exe_name = 'ispy_sim'
     elif top == 't425_top':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
@@ -81,13 +91,13 @@ def build(top, genvars=None, tag=''):
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
-           '--top-module', modname, '-o', f'{top}_sim', '--Mdir', obj,
+           '--top-module', modname, '-o', exe_name, '--Mdir', obj,
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
     print('$', ' '.join(cmd))
     subprocess.run(cmd, check=True, cwd=ROOT)
-    return os.path.join(obj, f'{top}_sim')
+    return os.path.join(obj, exe_name)
 
 
 def run(top, exe, wd, extra):
@@ -205,10 +215,19 @@ def main():
     ap.add_argument('--race-byte', default='0x5a')           # boot: loser control
     ap.add_argument('--race-out', default=None)              # boot: race JSON
     ap.add_argument('--workdir', default=None)
+    ap.add_argument('--build-only', action='store_true',
+                    help='build the model, print the executable path and exit')
     args = ap.parse_args()
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
+
+    if args.build_only:
+        exe = build(args.top,
+                    genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
+                    tag=('_t800' if args.t800 else ''))
+        print(exe)
+        return
 
     if args.top == 'soc2':
         # Two-core mode: one image per core, cross-wired Link1<->Link2 in

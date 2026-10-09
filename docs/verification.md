@@ -390,6 +390,31 @@ The implementation conventions (the park shape, `out`-undefined routing, the
 reset ignore-until-low rule, and the out-of-scope ALT/`enbc` wake) are in
 `FINDINGS.md` F39.
 
+## ISPY host-link transport (Phase 7f)
+
+`INMOS-ispy` is the Inmos network spy: host tools for booting and diagnosing
+transputers over a link. Its link layer is byte-level - a thin wrapper over
+`read`/`write` on a device - so a simulated core joins it through its parallel
+byte lane.
+
+`tb/tb_ispy.cpp` is a Verilator harness for `t425_top` that exposes Link0's
+parallel byte lane (`link0_in_*` / `link0_out_*`) over an AF_UNIX
+`SOCK_STREAM` socket. It speaks a small framed protocol: `D` carries host to
+DUT bytes, `d` carries DUT to host bytes, and `R`, `A`, `E` and `Q` reset,
+pulse Analyse, query the Error pin and quit. The harness prints `LISTEN <path>`
+before it accepts, so a test can synchronise.
+
+`tb/verilatorlink.c` implements ispy's LINK API
+(`OpenLink`/`ReadLink`/`WriteLink`/`ResetLink`/`AnalyseLink`/`TestError`) on
+top of the same protocol, so ispy's own tools can be built against it with
+`LINKMODULE=verilatorlink` without changing the submodule.
+
+`tests/test_ispy_transport.py` drives the transport as a host link tool would:
+it resets the core, pokes a word through the boot receiver and peeks it back
+(both directions of the lane), then count-loads a program and checks the first
+commit trace record is at MemStart. Building ispy's `check` against the
+transport and a routed two-core network are the next steps.
+
 ## The golden model's limits
 
 - `ret` and all the scheduler/channel operations raise
