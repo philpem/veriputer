@@ -150,6 +150,10 @@ class HardChan:
         self.pri = 0                # priority the token exchange targeted
         self.ptr = 0                # PointerReg: transfer cursor (byte addr)
         self.cnt = 0                # CountReg: bytes remaining
+        # DataReg (the appendix's DBuffReg): the byte double-buffered against
+        # the shift register. Exposed by testhardchan's channel-stack push
+        # (Harriman Appendix, "#2D"); not otherwise observable in the trace.
+        self.dbuff = 0
         self.evt = None             # pending FromChan token
         if self.kind == 'out':      # LinkOut locals (t414b.occ 266-270)
             self.ready = True       # ready to output a byte
@@ -182,6 +186,7 @@ class HardChan:
                 self.requested = False
                 self.evt = RUN_REQUEST
                 return True
+            self.dbuff = m.mem.r8(self.ptr)          # DataReg: byte going out
             self.peer.rx_byte(m.mem.r8(self.ptr))    # LinkOutData ! byte
             self.ptr = (self.ptr + 1) & M32
             self.cnt = (self.cnt - 1) & M32
@@ -191,6 +196,7 @@ class HardChan:
         # an armed guard can notify (t414b.occ 356-382)
         if self.requested and self.ready:
             self.peer.got_ack()     # LinkInAck ! AckData first
+            self.dbuff = self.byte  # DataReg: byte arriving from the link
             m.mem.w8(self.ptr, self.byte)   # engine RAM write: not traced
             self.ptr = (self.ptr + 1) & M32
             self.cnt = (self.cnt - 1) & M32
@@ -315,7 +321,8 @@ class LinkEngine:
 
 
 class Machine:
-    def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID):
+    def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
+                 include_test_ops=True):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -327,6 +334,12 @@ class Machine:
         self.trace = []
         self._writes = []
         self._carry_writes = []
+        # INCLUDE_TEST_OPS (matches the RTL parameter): when False the
+        # undocumented register-test group (testlds/lde/ldd, teststs/ste/std,
+        # testhardchan) is not decoded - those opcodes raise like any other
+        # unimplemented secondary (StError in the RTL). testpranal is
+        # documented and stays unconditional.
+        self.include_test_ops = include_test_ops
         # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
@@ -341,6 +354,10 @@ class Machine:
         # (a soft-channel rendezvous's peer), saved/restored across a
         # preemption (t414b.occ SaveRegisters/RestoreRegisters, slot 6).
         self.Ereg = 0
+        # Dreg: the other microcode datapath register (Harriman Appendix,
+        # "Register Test Instructions"). Nothing in the modelled instruction
+        # set uses it; testldd/teststd are its only accessors here.
+        self.Dreg = 0
         # in-flight block-move cursor (source, destination, bytes remaining)
         self.bm_src = self.bm_dst = self.bm_len = 0
         self._update_wdesc(self.WdescReg)
@@ -814,8 +831,17 @@ class Machine:
             raise NotImplementedError(f"direct fn {fn:#x} ({FNAMES.get(fn)})")
 
     # -- secondary instructions (t414b.occ Secondary()) ----------------------
+    # The undocumented register-test group, gated by INCLUDE_TEST_OPS.
+    _TEST_OPS = frozenset({
+        'testldd', 'testlde', 'testlds',
+        'teststd', 'testste', 'teststs', 'testhardchan',
+    })
+
     def _secondary(self, op):
         name = SECNAMES.get(op, f"opr_{op:#x}")
+        if name in self._TEST_OPS and not self.include_test_ops:
+            raise NotImplementedError(
+                f"secondary op {name} ({op:#x}) disabled by INCLUDE_TEST_OPS")
         try:
             handler = self._SEC_HANDLERS[name]
         except KeyError:
@@ -1569,6 +1595,54 @@ class Machine:
         1921-1931; pahihu p.c case 0x2a)."""
         self.push(MACHINE_TRUE if self.analysed else MACHINE_FALSE)
 
+    # -- undocumented register-test instructions (Harriman, Transputer
+    # Instruction Set Appendix, Nov 1988, section 6). Identical semantics to
+    # t414b.occ's o.testld*/o.testst* (2094-2127): the load forms rotate the
+    # stack and push the internal register (C:=B, B:=A, A:=reg); the store
+    # forms write A into the register and pop (A:=B, B:=C, C unchanged).
+    def _op_testldd(self):
+        """testldd (0x25): C:=B, B:=A, A:=Dreg."""
+        self.push(self.Dreg)
+
+    def _op_testlde(self):
+        """testlde (0x24): C:=B, B:=A, A:=Ereg."""
+        self.push(self.Ereg)
+
+    def _op_testlds(self):
+        """testlds (0x23): C:=B, B:=A, A:=StatusReg."""
+        self.push(self.StatusReg)
+
+    def _op_teststd(self):
+        """teststd (0x28): Dreg:=A, A:=B, B:=C (C unchanged)."""
+        self.Dreg = self.A
+        self.pop()
+
+    def _op_testste(self):
+        """testste (0x27): Ereg:=A, A:=B, B:=C (C unchanged)."""
+        self.Ereg = self.A
+        self.pop()
+
+    def _op_teststs(self):
+        """teststs (0x26): StatusReg:=A, A:=B, B:=C (C unchanged)."""
+        self.StatusReg = self.A
+        self.pop()
+
+    def _op_testhardchan(self):
+        """testhardchan (0x2D): select the channel addressed by A, push B into
+        its channel stack (Count/Ptr/DBuff shift down), and pop the old DataReg
+        into A (Harriman Appendix, "#2D"; t414b.occ 2113-2127). B := C. Only
+        valid while no Links are active; selects like ChanOffset (the low three
+        bits, matching the RTL's chan_idx), a non-link operand being out of
+        contract."""
+        chan = self._chan_num(self.A) & (LINK_CHANS - 1)
+        ch = self.engine.chans[chan]
+        old_dbuff = ch.dbuff
+        ch.dbuff = ch.ptr
+        ch.ptr = ch.cnt
+        ch.cnt = self.B
+        self.A = old_dbuff
+        self.B = self.C
+
     def _break_swap(self):
         """Breakpoint context swap, shared by break (0xB1) and j0 with
         EnableJ0BreakFlag set (tn61 'Breakpoint instructions' / table 11.20).
@@ -1649,6 +1723,10 @@ class Machine:
         # Phase 6: T425 32-bit completions + debugger support
         'dup': _op_dup, 'pop': _op_pop, 'wsubdb': _op_wsubdb,
         'saveh': _op_saveh, 'savel': _op_savel, 'testpranal': _op_testpranal,
+        # undocumented register-test group (Harriman Appendix; INCLUDE_TEST_OPS)
+        'testlds': _op_testlds, 'testlde': _op_testlde, 'testldd': _op_testldd,
+        'teststs': _op_teststs, 'testste': _op_testste, 'teststd': _op_teststd,
+        'testhardchan': _op_testhardchan,
         'break': _op_break, 'clrj0break': _op_clrj0break,
         'setj0break': _op_setj0break, 'testj0break': _op_testj0break,
         'timerdisableh': _op_timerdisableh, 'timerdisablel': _op_timerdisablel,

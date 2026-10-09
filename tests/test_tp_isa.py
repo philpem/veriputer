@@ -97,6 +97,29 @@ class TestSecondaryEncoding(unittest.TestCase):
         for name, enc in cases.items():
             self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
 
+    def test_undocumented_register_test_codes(self):
+        # Harriman, "Transputer Instruction Set Appendix" (Nov 1988),
+        # "Register Testing Operation Codes" and "Processor Initialisation
+        # Operation Codes" tables (operation code -> memory code).
+        cases = {
+            'testlds':      (0x23, bytes([0x22, 0xF3])),
+            'testlde':      (0x24, bytes([0x22, 0xF4])),
+            'testldd':      (0x25, bytes([0x22, 0xF5])),
+            'teststs':      (0x26, bytes([0x22, 0xF6])),
+            'testste':      (0x27, bytes([0x22, 0xF7])),
+            'teststd':      (0x28, bytes([0x22, 0xF8])),
+            'testhardchan': (0x2D, bytes([0x22, 0xFD])),
+        }
+        for name, (op, enc) in cases.items():
+            self.assertEqual(SECONDARY[name], op, name)
+            self.assertEqual(encode_opr(SECONDARY[name]), enc, name)
+
+    def test_start_memory_code(self):
+        # start (#1FF) = pfix 1, pfix F, opr F  -> 21 2F FF (Harriman Appendix).
+        # start is not in the SECONDARY table (it is not modelled as an
+        # executable instruction; see FINDINGS); check the raw encoding.
+        self.assertEqual(encode_opr(0x1FF), bytes([0x21, 0x2F, 0xFF]))
+
 
 class TestDecodeSemantics(unittest.TestCase):
     """decode_next must reproduce the Oreg accumulation rules exactly."""

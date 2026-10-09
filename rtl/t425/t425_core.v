@@ -61,7 +61,16 @@ module t425_core #(
     // lddevid product identity (t425.pdf table 11.3: the IMS T425 is
     // allocated identity numbers 0..9 inclusive). Parameterised so a variant
     // or a different product revision can override it at elaboration.
-    parameter [31:0] DEVICE_ID = 32'h0000_0000
+    parameter [31:0] DEVICE_ID = 32'h0000_0000,
+    // INCLUDE_TEST_OPS: decode the undocumented register-test group
+    // (testlds/lde/ldd #23..#25, teststs/ste/std #26..#28, testhardchan #2D)
+    // documented in Guy Harriman's Transputer Instruction Set Appendix. These
+    // exist on all transputers and are enabled by default so behaviour matches
+    // silicon; set to 0 to omit their decode/handlers (area). When omitted the
+    // opcodes fall through to the ordinary unimplemented-secondary path
+    // (StError), never a silent mis-execute. testpranal (0x2A) is documented
+    // and stays unconditional.
+    parameter integer INCLUDE_TEST_OPS = 1
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -134,6 +143,19 @@ module t425_core #(
     input  wire        eng_pend1_valid_i,
     input  wire [2:0]  eng_pend1_hc_i,
     input  wire [2:0]  eng_pend1_tok_i,
+
+    // ------------------------------------------------------------------
+    // testhardchan channel-stack port (undocumented test group;
+    // INCLUDE_TEST_OPS). The eight hard channels' Count/Ptr/DBuff registers
+    // live in the link engine; the CPU reads the selected channel's DBuff
+    // (returned on testchan_dbuff_i) and pulses testchan_we_o to push
+    // testchan_push_o into CountReg, shifting Ptr->DBuff and Count->Ptr
+    // (Harriman Appendix, "#2D"). Combinational read, synchronous write,
+    // like the CPU->engine register port; only valid while no link is active.
+    output wire [2:0]  testchan_sel_o,   // selected hard channel 0..7
+    output wire [31:0] testchan_push_o,  // BReg value to push
+    output wire        testchan_we_o,    // pulse: shift the selected stack
+    input  wire [31:0] testchan_dbuff_i,
 
     // ------------------------------------------------------------------
     // reserved low-page register ports (stage B1; PLAN.md 4.1). The link
@@ -271,7 +293,13 @@ module t425_core #(
                      StDistD2  = 7'd90,  // del: read Wptr.TLink (successor)
                      StDistD3  = 7'd91,  // del: unlink, read new head
                      StDistD4  = 7'd92,  // del: read head Time.s
-                     StDistD5  = 7'd93;  // del: commit (B := head, C := successor)
+                     StDistD5  = 7'd93,  // del: commit (B := head, C := successor)
+                     // Phase 6: testhardchan channel-stack access (3 cycles per
+                     // the appendix). The commit reads A's channel DBuff and
+                     // pushes B into CountReg (see the FSM below).
+                     StThc0    = 7'd94,  // testhardchan: select channel
+                     StThc1    = 7'd95,  // testhardchan: stack access cycle 2
+                     StThc2    = 7'd96;  // testhardchan: push + commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -375,6 +403,8 @@ module t425_core #(
     reg [31:0] mv_src, mv_dst, mv_len;
     reg        mv_resume;                // block move resumed after preemption
     reg [31:0] ereg_r;                   // Ereg: descriptor Run() at move end
+    reg [31:0] dreg_r;                   // Dreg: microcode datapath register
+                                         // (only testldd/teststd access it)
 
     // channels (Phase 4a): rendezvous state shared across the FSM chain
     reg [31:0] ch_desc;                 // parked peer's Wdesc
@@ -386,6 +416,8 @@ module t425_core #(
     // event dispatch share these latches
     reg [2:0]  hard_hc;                 // selected hard channel number (0..7)
     reg [31:0] hard_chan_addr;          // its channel-word address
+    reg [2:0]  testchan_sel_r;          // testhardchan: selected hard channel
+    reg [31:0] testchan_push_r;         // testhardchan: BReg value to push
     reg [2:0]  eng_tok;                 // event being handled (Run/ReadyRequest)
     reg [2:0]  eng_hc;                  // its hard channel
     reg [31:0] eng_proc;                // the channel word's content
@@ -448,6 +480,14 @@ module t425_core #(
     assign eng_cmd_pri_o   = {31'b0, wdesc[0]};
     assign eng_cmd_ptr_o   = ecmd_ptr;
     assign eng_cmd_cnt_o   = ecmd_cnt;
+
+    // testhardchan channel-stack port (undocumented test group; gated). The
+    // selected channel and push value are latched at decode; the shift pulse
+    // is combinational on the final FSM cycle so the engine and the CPU's A
+    // capture see the same (pre-shift) values on one clock edge.
+    assign testchan_sel_o  = testchan_sel_r;
+    assign testchan_push_o = testchan_push_r;
+    assign testchan_we_o   = (state == StThc2) && (INCLUDE_TEST_OPS != 0);
 
     // divider (div/rem/ldiv): t425_div instance, inputs latched at decode
     reg        div_start_r;
@@ -625,7 +665,18 @@ module t425_core #(
                       SEC_TIMERDISABLEH = 32'h7A,
                       SEC_TIMERDISABLEL = 32'h7B,
                       SEC_TIMERENABLEH  = 32'h7C,
-                      SEC_TIMERENABLEL  = 32'h7D;
+                      SEC_TIMERENABLEL  = 32'h7D,
+                      // Phase 6: undocumented register-test group (Harriman
+                      // Transputer Instruction Set Appendix; INCLUDE_TEST_OPS).
+                      // testpranal (0x2A) is documented and stays above,
+                      // unconditional.
+                      SEC_TESTLDS = 32'h23,  // load StatusReg (C:=B,B:=A,A:=SR)
+                      SEC_TESTLDE = 32'h24,  // load Ereg
+                      SEC_TESTLDD = 32'h25,  // load Dreg
+                      SEC_TESTSTS = 32'h26,  // store StatusReg (SR:=A, pop)
+                      SEC_TESTSTE = 32'h27,  // store Ereg
+                      SEC_TESTSTD = 32'h28,  // store Dreg
+                      SEC_TESTHARDCHAN = 32'h2D;  // push/pop a link chan stack
 
     reg        sec_known;
     reg        sec_err;
@@ -854,6 +905,42 @@ module t425_core #(
                 // testpranal (0x2A): no Analyse pin on this clone, so reset
                 // is the only state -> push FALSE (t414b.occ 1921-1931).
                 sec_c = breg; sec_b = areg; sec_a = 32'h0; sec_known = 1'b1;
+            end
+            SEC_TESTLDS: begin
+                // testlds (0x23): C:=B, B:=A, A:=StatusReg. Gated so the
+                // opcode stays unimplemented (sec_known low -> StError) when
+                // the test group is compiled out.
+                if (INCLUDE_TEST_OPS != 0) begin
+                    sec_c = breg; sec_b = areg; sec_a = status_reg;
+                    sec_known = 1'b1;
+                end
+            end
+            SEC_TESTLDE: begin
+                // testlde (0x24): C:=B, B:=A, A:=Ereg.
+                if (INCLUDE_TEST_OPS != 0) begin
+                    sec_c = breg; sec_b = areg; sec_a = ereg_r;
+                    sec_known = 1'b1;
+                end
+            end
+            SEC_TESTLDD: begin
+                // testldd (0x25): C:=B, B:=A, A:=Dreg.
+                if (INCLUDE_TEST_OPS != 0) begin
+                    sec_c = breg; sec_b = areg; sec_a = dreg_r;
+                    sec_known = 1'b1;
+                end
+            end
+            SEC_TESTSTS, SEC_TESTSTE, SEC_TESTSTD: begin
+                // teststs/ste/std (0x26..0x28): reg:=A, A:=B, B:=C (C
+                // unchanged). Stack effect is the generic pop; the register
+                // write happens in the commit block.
+                if (INCLUDE_TEST_OPS != 0) begin
+                    sec_a = breg; sec_b = creg; sec_known = 1'b1;
+                end
+            end
+            SEC_TESTHARDCHAN: begin
+                // testhardchan (0x2D): routed to the StThc0..2 FSM, which
+                // reads the selected channel's DBuff and pushes BReg.
+                if (INCLUDE_TEST_OPS != 0) sec_known = 1'b1;
             end
             SEC_TESTJ0BREAK: begin
                 // testj0break (0xB4): push the EnableJ0Break flag (tn61).
@@ -1189,6 +1276,7 @@ module t425_core #(
             mv_len       <= 32'h0;
             mv_resume    <= 1'b0;
             ereg_r       <= 32'h0;
+            dreg_r       <= 32'h0;
             ch_desc      <= 32'h0;
             ch_isout     <= 1'b0;
             ch_run_after <= 1'b0;
@@ -1234,6 +1322,8 @@ module t425_core #(
             eng_hc          <= 3'd0;
             eng_proc        <= 32'h0;
             rst_old         <= 32'h0;
+            testchan_sel_r  <= 3'd0;
+            testchan_push_r <= 32'h0;
         end else begin
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
@@ -2109,12 +2199,35 @@ module t425_core #(
                                             rd_addr <= creg;
                                             state   <= StDisc2;
                                         end
+                                    end else if ((INCLUDE_TEST_OPS != 0) &&
+                                                 (op_now == SEC_TESTHARDCHAN)) begin
+                                        // testhardchan (0x2D): selected channel
+                                        // := A; the stack shift happens in the
+                                        // StThc0..2 FSM through the engine's
+                                        // channel-stack port (a later A read
+                                        // returns the popped DBuff). chan_idx
+                                        // masks to the low 3 bits like ChanOffset;
+                                        // a non-link operand is out of contract
+                                        // (undefined on silicon) - see FINDINGS.
+                                        exe_fn          <= 4'hF;
+                                        exe_op          <= op_now;
+                                        testchan_sel_r  <= chan_idx(areg);
+                                        testchan_push_r <= breg;
+                                        state           <= StThc0;
                                     end else begin
                                         areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                         if (sec_err) status_reg[31] <= 1'b1;
                                         if (op_now == SEC_SETHALTERR) status_reg[7] <= 1'b1;
                                         if (op_now == SEC_CLRHALTERR) status_reg[7] <= 1'b0;
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
+                                        if (INCLUDE_TEST_OPS != 0) begin
+                                            // store-register test ops: the
+                                            // register takes the old A while
+                                            // the stack pops (A:=B, B:=C).
+                                            if (op_now == SEC_TESTSTS) status_reg <= areg;
+                                            if (op_now == SEC_TESTSTE) ereg_r     <= areg;
+                                            if (op_now == SEC_TESTSTD) dreg_r     <= areg;
+                                        end
                                         if (op_now == SEC_STTIMER) begin
                                             // sttimer: both timer clocks := A
                                             clk0_r <= areg;
@@ -4295,6 +4408,42 @@ module t425_core #(
                     trace_fn_o  <= exe_fn;
                     trace_op_o  <= exe_op;
                     trace_a_o   <= areg; trace_c_o <= creg;
+                    trace_wptr_o<= wptr;
+                    ibyte <= ibyte + 2'd1;
+                    if (ibyte == 2'd3) begin
+                        fetch_addr  <= ibase + 32'd4;
+                        fetch_ibyte <= 2'd0;
+                        state       <= StFetch;
+                    end else begin
+                        state <= StDecode;
+                    end
+                end
+
+                // ------------------------------------------------------
+                // testhardchan (undocumented test group; INCLUDE_TEST_OPS).
+                // Three cycles per the appendix's "Processor Cycles 3": the
+                // selected channel's DBuff is read (StThc2) and BReg is pushed
+                // into CountReg through the engine's channel-stack port while
+                // Ptr->DBuff and Count->Ptr shift down. The trace records the
+                // single committed instruction (A := old DBuff, B := C).
+                StThc0: begin
+                    state <= StThc1;
+                end
+                StThc1: begin
+                    state <= StThc2;
+                end
+                StThc2: begin
+                    areg <= testchan_dbuff_i;   // old DBuffReg -> A
+                    breg <= creg;               // B := C (C unchanged)
+                    oreg <= 32'h0;
+                    insn_first <= 1'b1;
+                    trace_valid_o <= 1'b1;
+                    trace_pc_o  <= insn_pc;
+                    trace_fn_o  <= exe_fn;
+                    trace_op_o  <= exe_op;
+                    trace_a_o   <= testchan_dbuff_i;
+                    trace_b_o   <= creg;
+                    trace_c_o   <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin

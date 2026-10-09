@@ -63,6 +63,23 @@ byte:  [ function (high nibble) | operand (low nibble) ]
 The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
 (and in `FINDINGS.md` - see the errata for the published microcode sketch).
 
+### Undocumented test instructions
+
+The register-test group (`testlds`/`testlde`/`testldd` #23..#25,
+`teststs`/`testste`/`teststd` #26..#28, `testhardchan` #2D) is present on every
+transputer but is omitted from the `t425.pdf` opcode tables; the authoritative
+source is Guy Harriman's *Transputer Instruction Set Appendix* (see
+`FINDINGS.md` F31). The load forms rotate the stack and push an internal
+register (`StatusReg`, `Ereg`, or `Dreg`); the store forms write `A` into the
+register and pop. `testhardchan` reads and pushes the link engine's
+per-channel `Count`/`Ptr`/`DBuff` stack through a dedicated CPU-to-engine
+port. `testpranal` (#2A) is documented and separate.
+
+`t425_core`/`t425_top` carry an `INCLUDE_TEST_OPS` parameter (default `1`) that
+decodes this group. Set it to `0` to omit the decode and handlers: the opcodes
+then take the ordinary unimplemented-secondary path (`StError`) rather than
+mis-executing. `testpranal` is unaffected.
+
 ## The core FSM
 
 `t425_core.v` implements the machine as one state machine:

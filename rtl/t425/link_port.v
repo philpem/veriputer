@@ -97,7 +97,19 @@ module link_port #(
     // boot block can drop the retained copy.
     input  wire        boot_ret_valid_i,
     input  wire [7:0]  boot_ret_d_i,
-    output wire        boot_ret_ack_o
+    output wire        boot_ret_ack_o,
+
+    // testhardchan channel-stack access (undocumented test group; gated by
+    // the core's INCLUDE_TEST_OPS). cs_sel_i is the selected hard channel
+    // (0..3 = this link's out/TX, 4..7 = in/RX); cs_we_i pulses a push of
+    // cs_push_i into CountReg, shifting Ptr->DBuff and Count->Ptr. The
+    // selected channel's old DBuffReg is returned on cs_dbuff_o (Harriman
+    // Transputer Instruction Set Appendix, "#2D"). Only valid with no link
+    // active, so it never races the transport.
+    input  wire [2:0]  cs_sel_i,
+    input  wire [31:0] cs_push_i,
+    input  wire        cs_we_i,
+    output wire [31:0] cs_dbuff_o
 );
 
     // token encoding (mirrors golden.py)
@@ -123,6 +135,7 @@ module link_port #(
     /* verilator lint_on UNUSEDSIGNAL */
     reg [31:0] o_ptr;   // PointerReg: transfer cursor (byte addr)
     reg [31:0] o_cnt;   // CountReg: bytes remaining
+    reg [31:0] o_dbuff; // DataReg (DBuffReg): byte buffered to/from memory
     reg [2:0]  o_evt;   // pending event (0 = none)
     reg        o_req;   // requested (PerformIO armed)
     reg        o_rdy;   // can initiate a send
@@ -135,6 +148,7 @@ module link_port #(
     /* verilator lint_on UNUSEDSIGNAL */
     reg [31:0] i_ptr;
     reg [31:0] i_cnt;
+    reg [31:0] i_dbuff; // DataReg (DBuffReg): byte buffered to/from memory
     reg [2:0]  i_evt;
     reg        i_req;
     reg        i_rdy;   // wire byte latched, un-acked
@@ -146,6 +160,12 @@ module link_port #(
     assign out_valid_o = o_ov;
     assign out_d_o     = o_byte;
     assign in_ack_o    = step_i && !boot_active_i && cons_grant_i;
+
+    // testhardchan channel-stack access: which of this link's two channels is
+    // selected (cs_sel_i[1:0] = LINK_IDX, cs_sel_i[2] = direction).
+    wire cs_sel_out = (cs_sel_i[1:0] == LINK_IDX) && (cs_sel_i[2] == 1'b0);
+    wire cs_sel_in  = (cs_sel_i[1:0] == LINK_IDX) && (cs_sel_i[2] == 1'b1);
+    assign cs_dbuff_o = cs_sel_in ? i_dbuff : o_dbuff;
 
     // combinational RAM read/write views for the engine's second RAM port
     assign send_req_o   = o_req && o_rdy && (o_cnt != 32'd0);
@@ -184,10 +204,10 @@ module link_port #(
     // ------------------------------------------------------------------
     always @(posedge clk_i) begin
         if (rst_i) begin
-            o_pri  <= 32'h0; o_ptr <= 32'h0; o_cnt <= 32'h0;
+            o_pri  <= 32'h0; o_ptr <= 32'h0; o_cnt <= 32'h0; o_dbuff <= 32'h0;
             o_evt  <= EVT_NONE; o_req <= 1'b0; o_rdy <= 1'b1;
             o_byte <= 8'h0;  o_ov  <= 1'b0;
-            i_pri  <= 32'h0; i_ptr <= 32'h0; i_cnt <= 32'h0;
+            i_pri  <= 32'h0; i_ptr <= 32'h0; i_cnt <= 32'h0; i_dbuff <= 32'h0;
             i_evt  <= EVT_NONE; i_req <= 1'b0; i_rdy <= 1'b0;
             i_en   <= 1'b0;  i_byte <= 8'h0;
             cmd_done_o  <= 1'b0;
@@ -284,6 +304,7 @@ module link_port #(
                     // later ack can never re-present it (golden pump_one does
                     // rx_byte + ptr++ atomically)
                     o_byte <= ram_rdata_i[8*o_ptr[1:0] +: 8];
+                    o_dbuff <= {24'h0, ram_rdata_i[8*o_ptr[1:0] +: 8]};
                     o_ptr  <= o_ptr + 32'd1;
                     o_cnt  <= o_cnt - 32'd1;
                     o_rdy  <= 1'b0;      // wait for the per-byte ack
@@ -295,9 +316,11 @@ module link_port #(
                 if (!i_rdy) begin
                     if (boot_ret_valid_i) begin
                         i_byte <= boot_ret_d_i;
+                        i_dbuff <= {24'h0, boot_ret_d_i};
                         i_rdy  <= 1'b1;
                     end else if (in_valid_i) begin
                         i_byte <= in_d_i;
+                        i_dbuff <= {24'h0, in_d_i};
                         i_rdy  <= 1'b1;
                     end
                 end
@@ -319,6 +342,22 @@ module link_port #(
                         i_en  <= 1'b0;
                         i_evt <= EVT_READY;
                     end
+                end
+            end
+
+            // testhardchan channel-stack push (undocumented test group). A
+            // push shifts Count->Ptr->DBuff and injects cs_push_i at the top;
+            // placed after the transport so it wins if both somehow fire (the
+            // instruction is only valid with the link inactive).
+            if (cs_we_i) begin
+                if (cs_sel_out) begin
+                    o_dbuff <= o_ptr;
+                    o_ptr   <= o_cnt;
+                    o_cnt   <= cs_push_i;
+                end else if (cs_sel_in) begin
+                    i_dbuff <= i_ptr;
+                    i_ptr   <= i_cnt;
+                    i_cnt   <= cs_push_i;
                 end
             end
         end

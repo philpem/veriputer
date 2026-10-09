@@ -56,6 +56,13 @@ SECONDARY = {
     'dup': 0x5A, 'pop': 0x79,
     'sthf': 0x18, 'sthb': 0x50, 'stlf': 0x1C, 'stlb': 0x17, 'sttimer': 0x54,
     'ldmemstartval': 0x7E,
+    # undocumented register-test instructions (Harriman, Transputer Instruction
+    # Set Appendix, Nov 1988, "Register Testing Operation Codes" table). Present
+    # on all transputers (T212/T222/T414/T425/T800/T801/M212) with identical
+    # opcodes; omitted from the t425.pdf opcode tables. testpranal (0x2A) is the
+    # documented sibling and stays separate. Gated in RTL by INCLUDE_TEST_OPS.
+    'testlds': 0x23, 'testlde': 0x24, 'testldd': 0x25,
+    'teststs': 0x26, 'testste': 0x27, 'teststd': 0x28,
     'testhardchan': 0x2D,
     # debugger support (t425.pdf table 11.20; tn61 \\S"Breakpoint instructions").
     # NOTE: tn61/T425 order is B2=clrj0break, B3=setj0break, B4=testj0break

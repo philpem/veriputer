@@ -97,6 +97,14 @@ module link_engine (
     output wire [31:0] core_reg_wdata_o,
     input  wire [31:0] core_reg_rdata_i,
 
+    // testhardchan channel-stack access (undocumented test group; gated in
+    // the core by INCLUDE_TEST_OPS). Routed to the link port owning the
+    // selected hard channel; returns that channel's DBuffReg.
+    input  wire [2:0]  cs_sel_i,
+    input  wire [31:0] cs_push_i,
+    input  wire        cs_we_i,
+    output wire [31:0] cs_dbuff_o,
+
     // shared memif master port (stage B2). The boot receiver and the
     // hard-channel transport are muxed onto it; a low-page (#00..#6F)
     // boot access is answered locally and never presented to the bus.
@@ -214,6 +222,7 @@ module link_engine (
     wire [3:0]  lp_i_evt_valid;
     wire [2:0]  lp_i_evt      [0:3];
     wire [3:0]  lp_i_evt_pri0;
+    wire [31:0] lp_cs_dbuff   [0:3];
     wire [7:0]  lp_out_d      [0:3];
     wire [3:0]  lp_out_valid;
     wire [3:0]  lp_in_ack;
@@ -262,10 +271,18 @@ module link_engine (
             .out_ack_i       (out_ack[gi]),
             .boot_ret_valid_i(boot_ret_valid[gi]),
             .boot_ret_d_i    (boot_ret_d[8*gi +: 8]),
-            .boot_ret_ack_o  (lp_ret_ack[gi])
+            .boot_ret_ack_o  (lp_ret_ack[gi]),
+            .cs_sel_i        (cs_sel_i),
+            .cs_push_i       (cs_push_i),
+            .cs_we_i         (cs_we_i),
+            .cs_dbuff_o      (lp_cs_dbuff[gi])
         );
     end
     endgenerate
+
+    // testhardchan read mux: the selected link port returns its selected
+    // channel's DBuffReg (cs_sel_i[1:0] = link index).
+    assign cs_dbuff_o = lp_cs_dbuff[cs_sel_i[1:0]];
 
     // active while any link can progress, or while a transport memif
     // transfer is still in flight (so the CPU keeps pumping it to ready)

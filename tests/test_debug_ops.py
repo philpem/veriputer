@@ -78,6 +78,70 @@ class TestStackCompletions(unittest.TestCase):
         self.assertEqual(m.A, 0)
 
 
+class TestUndocumentedRegisterTests(unittest.TestCase):
+    """Harriman, Transputer Instruction Set Appendix (Nov 1988), section 4/6.
+    The load forms rotate the stack and push the internal register; the store
+    forms write A into the register and pop (C unchanged)."""
+
+    def machine(self, **kw):
+        return Machine(iptr=0x80000070, wptr=MAIN_WPTR,
+                       ram_range=(0x80000000, 0x80001000), **kw)
+
+    def test_dreg_roundtrip(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0x11, 0x22, 0x33
+        m._op_teststd()                          # Dreg:=A; A:=B, B:=C
+        self.assertEqual(m.Dreg, 0x11)
+        self.assertEqual((m.A, m.B, m.C), (0x22, 0x33, 0x33))   # C unchanged
+        m.A, m.B, m.C = 1, 2, 3
+        m._op_testldd()                          # C:=B, B:=A, A:=Dreg
+        self.assertEqual((m.A, m.B, m.C), (0x11, 1, 2))
+
+    def test_ereg_roundtrip(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0x44, 0x55, 0x66
+        m._op_testste()
+        self.assertEqual(m.Ereg, 0x44)
+        self.assertEqual((m.A, m.B), (0x55, 0x66))
+        m.A, m.B, m.C = 7, 8, 9
+        m._op_testlde()
+        self.assertEqual((m.A, m.B, m.C), (0x44, 7, 8))
+
+    def test_statusreg_roundtrip(self):
+        m = self.machine()
+        m.A, m.B, m.C = 0x100, 0x55, 0x66
+        m._op_teststs()
+        self.assertEqual(m.StatusReg, 0x100)
+        self.assertEqual((m.A, m.B), (0x55, 0x66))
+        m.A, m.B, m.C = 7, 8, 9
+        m._op_testlds()
+        self.assertEqual((m.A, m.B, m.C), (0x100, 7, 8))
+
+    def test_testhardchan_push_pop(self):
+        m = self.machine()
+        ch = m.engine.chans[4]                   # Link0 In (#80000010)
+        self.assertEqual((ch.cnt, ch.ptr, ch.dbuff), (0, 0, 0))
+        popped = []
+        for val in (0xAA, 0xBB, 0xCC, 0xDD):
+            m.A, m.B, m.C = 0x80000010, val, 0xCC00
+            m._op_testhardchan()
+            popped.append(m.A)
+            self.assertEqual(m.B, 0xCC00)        # B := C
+        # old DBuff pops out on the 4th push (Count/Ptr/DBuff = DD/CC/BB)
+        self.assertEqual(popped, [0, 0, 0, 0xAA])
+        self.assertEqual((ch.cnt, ch.ptr, ch.dbuff), (0xDD, 0xCC, 0xBB))
+
+    def test_include_test_ops_disabled_is_unimplemented(self):
+        m = self.machine(include_test_ops=False)
+        for op in (0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D):
+            with self.assertRaises(NotImplementedError):
+                m._secondary(op)
+        # testpranal is documented and stays unconditional
+        m.A = m.B = m.C = 0
+        m._secondary(0x2A)
+        self.assertEqual(m.A, 0)
+
+
 class TestBreakSwap(unittest.TestCase):
     def machine(self):
         return Machine(iptr=0x80000070, wptr=MAIN_WPTR,

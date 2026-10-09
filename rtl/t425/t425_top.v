@@ -11,7 +11,11 @@ module t425_top #(
     parameter ENTRY_WPTR = 32'h8000_1000,
     // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
     // addresses then fall through to the external stub). See PLAN.md 4.1.
-    parameter integer INT_RAM_WORDS = 1024
+    parameter integer INT_RAM_WORDS = 1024,
+    // decode the undocumented register-test group (see t425_core); default on
+    // to match silicon. Set 0 to omit their decode/handlers (the opcodes then
+    // take the unimplemented-secondary path).
+    parameter integer INCLUDE_TEST_OPS = 1
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -132,6 +136,12 @@ module t425_top #(
     wire [31:0] eng_reg_addr, eng_reg_wdata, eng_reg_rdata;
     wire [3:0]  eng_reg_wbe;
 
+    // testhardchan channel-stack port (undocumented test group): core ->
+    // engine selection/push/pulse, engine -> core DBuffReg.
+    wire [2:0]  testchan_sel;
+    wire [31:0] testchan_push, testchan_dbuff;
+    wire        testchan_we;
+
     // sim image-load decode: word indices 0..7 are the link pages (#00..#1C),
     // 8..27 the core bank (#20..#6F); 28+ is user RAM. The harness truncates
     // the absolute address / 4 onto the 10-bit load port, so decode on the
@@ -193,7 +203,8 @@ module t425_top #(
     );
 
     t425_core #(
-        .ENTRY_WPTR (ENTRY_WPTR)
+        .ENTRY_WPTR (ENTRY_WPTR),
+        .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
@@ -251,7 +262,11 @@ module t425_top #(
         .eng_reg_rdata_o(eng_reg_rdata),
         .reg_load_en_i  (load_en_i && load_is_core),
         .reg_load_idx_i (load_widx_i[4:0] - 5'd8),
-        .reg_load_data_i(load_data_i)
+        .reg_load_data_i(load_data_i),
+        .testchan_sel_o (testchan_sel),
+        .testchan_push_o(testchan_push),
+        .testchan_we_o  (testchan_we),
+        .testchan_dbuff_i(testchan_dbuff)
     );
 
     link_engine engine (
@@ -289,6 +304,10 @@ module t425_top #(
         .core_reg_wbe_o  (eng_reg_wbe),
         .core_reg_wdata_o(eng_reg_wdata),
         .core_reg_rdata_i(eng_reg_rdata),
+        .cs_sel_i   (testchan_sel),
+        .cs_push_i  (testchan_push),
+        .cs_we_i    (testchan_we),
+        .cs_dbuff_o (testchan_dbuff),
         .mem_req_o  (eng_mem_req),
         .mem_addr_o (eng_mem_addr),
         .mem_wr_o   (eng_mem_wr),
