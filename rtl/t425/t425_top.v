@@ -33,6 +33,10 @@ module t425_top #(
     // advance events (commit, per-byte move/2D step, running idle). Exposed
     // so a SoC can observe the core's quantum schedule.
     output wire        tmr_step_o,
+    // Phase 7 service pins: Analyse (halt at the next descheduling point) and
+    // ErrorIn (ORed into the Error pin only).
+    input  wire        analyse_i,
+    input  wire        errorin_i,
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
 
@@ -68,6 +72,7 @@ module t425_top #(
     output wire [31:0] e_wdata_o,
 
     output wire        error_o,
+    output wire        errorpin_o,        // datasheet Error pin: ErrorFlag | ErrorIn
     output wire        halted_o,          // scheduler idle (no runnable process)
     output wire        boot_done_o,       // link count-load complete (Phase 4d)
 
@@ -230,6 +235,8 @@ module t425_top #(
         .rst_i      (rst_i),
         .tick_i     (core_tick),
         .tmr_step_o (tmr_step_o),
+        .analyse_i  (analyse_i),
+        .errorin_i  (errorin_i),
         .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
         .boot_wptr_i (eng_boot_wptr),
@@ -254,6 +261,7 @@ module t425_top #(
         .wr_data_o  (wr_data_o),
         .wr_be_o    (wr_be_o),
         .error_o    (error_o),
+        .errorpin_o (errorpin_o),
         .halted_o   (halted_o),
         .eng_cmd_valid_o(eng_cmd_valid),
         .eng_cmd_hc_o   (eng_cmd_hc),

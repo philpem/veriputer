@@ -16,6 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
 ENTRY_RE = re.compile(r';\s*entry=(\S+)')
 LOOPBACK_RE = re.compile(r';\s*loopback=(\d+)')
+ANALYSE_RE = re.compile(r';\s*analyse=(\d+)')
+ERRORIN_RE = re.compile(r';\s*errorin=(\d+)')
 T800_RE = re.compile(r';\s*t800=(\d+)')
 
 
@@ -43,6 +45,10 @@ class TestT425Golden(unittest.TestCase):
         loopback = bool(lb and lb.group(1) != '0')
         t8 = T800_RE.search(src)
         t800 = bool(t8 and t8.group(1) != '0')
+        an = ANALYSE_RE.search(src)
+        analyse = bool(an and an.group(1) != '0')
+        ei = ERRORIN_RE.search(src)
+        errorin = bool(ei and ei.group(1) != '0')
 
         bindir = os.path.join(ROOT, 'sim', 'build')
         os.makedirs(bindir, exist_ok=True)
@@ -62,6 +68,10 @@ class TestT425Golden(unittest.TestCase):
             cmd.append('--loopback')
         if t800:
             cmd.append('--t800')
+        if analyse:
+            cmd.append('--analyse')
+        if errorin:
+            cmd.append('--errorin')
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0,
                          f'{stem}: {r.stdout}\n{r.stderr}')

@@ -91,6 +91,12 @@ module t425_core #(
     // cycles where tick_i is high.
     input  wire        tick_i,
     output wire        tmr_step_o,
+    // Phase 7 service pins (t425.pdf 3.8/3.9). analyse_i halts the processor
+    // at the next descheduling point and preserves Error/HaltOnError/
+    // EnableJ0Break across reset; errorin_i is ORed into the datasheet Error
+    // pin only and never changes processor state.
+    input  wire        analyse_i,
+    input  wire        errorin_i,
     input  wire [31:0] boot_iptr_i,
     // boot-from-link (Phase 4d): while boot_hold_i is high the core holds in
     // StFetch without fetching; when it drops (the engine signals the load
@@ -135,6 +141,7 @@ module t425_core #(
     output wire [3:0]  wr_be_o,
 
     output wire        error_o,               // fatal halt (unimplemented op / bad address)
+    output wire        errorpin_o,            // datasheet Error pin: ErrorFlag | ErrorIn
     output wire        halted_o,              // scheduler idle: no runnable process
 
     // link engine token interface (Phase 4b; engine lives in t425_top).
@@ -368,6 +375,14 @@ module t425_core #(
     reg        tint_en0_r;   // hi-priority timer interrupt enabled
     reg        tint_en1_r;   // lo-priority timer interrupt enabled
     reg [31:0] brk_base;     // break context word address (MemStart + 8*pri)
+    // Phase 7: latched "was analysed" (analyse_i high at reset) for testpranal.
+    reg        analysed_r;
+    // Phase 7: set when the Error flag rises 0->1 while HaltOnError is set;
+    // StFetch then halts the machine (t425.pdf 3.9).
+    reg        error_halt_r;
+    // Phase 7: set when a descheduling instruction is decoded while analyse_i
+    // is high; StFetch halts at the next fetch boundary (t425.pdf 3.8).
+    reg        analyse_halt_r;
     reg [31:0] brk_w, brk_i; // saved context latched during the swap
 
     // scheduler temporaries
@@ -609,6 +624,17 @@ module t425_core #(
                                             : (ibase + 32'd1 + {30'b0, ibyte});
     wire [31:0] pc_now    = ibase + {30'b0, ibyte};
     wire [31:0] tgt_now   = next_now + op_now;           // j/cj/call target
+    // Phase 7: was the committed instruction one of the t425.pdf 3.8
+    // descheduling points (the Analyse halt lands on the next one)?  `j` is the
+    // dfn 0 direct op; the rest are opr secondaries (dfn 0xF).
+    wire desched_trace =
+        (trace_fn_o == 4'h0) ||
+        ((trace_fn_o == 4'hF) &&
+         ((trace_op_o == 32'h03) || (trace_op_o == 32'h0B) ||
+          (trace_op_o == 32'h0E) || (trace_op_o == 32'h0F) ||
+          (trace_op_o == 32'h0D) || (trace_op_o == 32'h21) ||
+          (trace_op_o == 32'h2B) || (trace_op_o == 32'h44) ||
+          (trace_op_o == 32'h51) || (trace_op_o == 32'h55)));
     wire [31:0] a_local   = wptr + (op_now << 2);        // ldl/stl/ldlp
     wire [31:0] a_nonloc  = areg + (op_now << 2);        // ldnl/stnl
 
@@ -1039,9 +1065,12 @@ module t425_core #(
                 if (INCLUDE_T800_OPS != 0) sec_known = 1'b1;
             end
             SEC_TESTPRANAL: begin
-                // testpranal (0x2A): no Analyse pin on this clone, so reset
-                // is the only state -> push FALSE (t414b.occ 1921-1931).
-                sec_c = breg; sec_b = areg; sec_a = 32'h0; sec_known = 1'b1;
+                // testpranal (0x2A): C:=B, B:=A, A:= analysed ? 1 : 0
+                // (t414b.occ 1921-1931). "Analysed" means the Analyse pin was
+                // asserted at reset (analysed_r) or is asserted now.
+                sec_c = breg; sec_b = areg;
+                sec_a = (analysed_r | analyse_i) ? 32'd1 : 32'd0;
+                sec_known = 1'b1;
             end
             SEC_TESTLDS: begin
                 // testlds (0x23): C:=B, B:=A, A:=StatusReg. Gated so the
@@ -1389,6 +1418,7 @@ module t425_core #(
     );
 
     assign error_o     = (state == StError);
+    assign errorpin_o  = status_reg[31] | errorin_i;   // datasheet Error pin
     assign halted_o    = (state == StHalt);
 
     assign wr_be_o   = wr_be_r;
@@ -1428,11 +1458,19 @@ module t425_core #(
             wdesc       <= ENTRY_WPTR | 32'h1;
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
-            status_reg  <= 32'h0;
+            if (!analyse_i) status_reg  <= 32'h0;
+            // Analyse-gated reset (t425.pdf 3.8): Error/HaltOnError (status_reg)
+            // and EnableJ0Break are cleared at reset UNLESS Analyse is asserted,
+            // in which case they are preserved so the halted machine can be
+            // inspected. analysed_r reports the analyse reset to testpranal.
+            analysed_r   <= analyse_i;
+            error_halt_r <= 1'b0;
+            analyse_halt_r <= 1'b0;
             boot_hold_r <= 1'b0;
             // debugger / timer-interrupt flags: reset clears EnableJ0Break
-            // (t425.pdf 3.8) and leaves both timer interrupts enabled (tn61).
-            j0break_r   <= 1'b0;
+            // (unless Analyse; t425.pdf 3.8) and leaves both timer interrupts
+            // enabled (tn61).
+            if (!analyse_i) j0break_r <= 1'b0;
             tint_en0_r  <= 1'b1; tint_en1_r <= 1'b1;
             brk_base    <= 32'h0; brk_w <= 32'h0; brk_i <= 32'h0;
             save_cnt    <= 4'd0;
@@ -1544,6 +1582,13 @@ module t425_core #(
             testchan_push_r <= 32'h0;
         end else begin
             trace_valid_o <= 1'b0;
+            // Phase 7: latch a committed descheduling instruction for the
+            // Analyse halt. trace_valid_o (registered) is high the cycle after
+            // the commit, when trace_fn_o/trace_op_o hold the committed
+            // instruction; the StFetch that follows may be delayed by the
+            // memory sequencer, so latch here rather than test in StFetch.
+            if (trace_valid_o && analyse_i && desched_trace)
+                analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
@@ -1636,7 +1681,21 @@ module t425_core #(
                 // Iptr.s = next-instruction address, so the in-flight fetch
                 // is discarded; the resumed process reloads fetch state.
                 StFetch: begin
-                    if (boot_hold_i) begin
+                    if (error_halt_r || analyse_halt_r ||
+                        (trace_valid_o && analyse_i && desched_trace)) begin
+                        // Phase 7 halts (t425.pdf 3.8/3.9): HaltOnError (Error
+                        // rose 0->1 while HaltOnError set) and the Analyse
+                        // descheduling halt. Stop with no further trace; the
+                        // committing instruction's record was already emitted.
+                        // The desched_trace term catches the immediate commit;
+                        // the registered latches catch a memory-sequencer-
+                        // delayed StFetch.
+                        if (analyse_halt_r || (trace_valid_o && desched_trace))
+                            analysed_r <= 1'b1;
+                        error_halt_r   <= 1'b0;
+                        analyse_halt_r <= 1'b0;
+                        state <= StHalt;
+                    end else if (boot_hold_i) begin
                         // boot-from-link: engine has not finished loading;
                         // hold here without touching RAM or the trace
                         state <= StFetch;
@@ -1652,7 +1711,18 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 StDecode: begin
-                    if (status_reg[1]) begin
+                    if (error_halt_r || analyse_halt_r ||
+                        (trace_valid_o && analyse_i && desched_trace)) begin
+                        // Phase 7 halt (t425.pdf 3.8/3.9): the committed
+                        // instruction may loop back through StDecode (not
+                        // StFetch) when ibyte != 3, so the halt is checked at
+                        // both instruction-boundary states.
+                        if (analyse_halt_r || (trace_valid_o && desched_trace))
+                            analysed_r <= 1'b1;
+                        error_halt_r   <= 1'b0;
+                        analyse_halt_r <= 1'b0;
+                        state <= StHalt;
+                    end else if (status_reg[1]) begin
                         // deschedule requested by the previous commit:
                         // drop this decode (the process saved its Iptr)
                         state <= StSnp;
@@ -1788,7 +1858,12 @@ module t425_core #(
                                     areg <= adc_sum[31:0];
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    if (adc_ovf) status_reg[31] <= 1'b1;
+                                    if (adc_ovf) begin
+                                        status_reg[31] <= 1'b1;
+                                        // HaltOnError: only a 0->1 Error rise halts
+                                        if (!status_reg[31] && status_reg[7])
+                                            error_halt_r <= 1'b1;
+                                    end
                                     trace_valid_o <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
                                     trace_fn_o  <= dfn; trace_op_o <= op_now;
@@ -2474,7 +2549,12 @@ module t425_core #(
                                         state           <= StThc0;
                                     end else begin
                                         areg <= sec_a; breg <= sec_b; creg <= sec_c;
-                                        if (sec_err) status_reg[31] <= 1'b1;
+                                        if (sec_err) begin
+                                            status_reg[31] <= 1'b1;
+                                            // HaltOnError: only a 0->1 Error rise halts
+                                            if (!status_reg[31] && status_reg[7])
+                                                error_halt_r <= 1'b1;
+                                        end
                                         if (op_now == SEC_SETHALTERR) status_reg[7] <= 1'b1;
                                         if (op_now == SEC_CLRHALTERR) status_reg[7] <= 1'b0;
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
@@ -2694,7 +2774,12 @@ module t425_core #(
                 //   ldiv: A := quotient, B := remainder; error -> unchanged
                 StDiv: begin
                     if (div_done) begin
-                        if (div_err_r) status_reg[31] <= 1'b1;
+                        if (div_err_r) begin
+                            status_reg[31] <= 1'b1;
+                            // HaltOnError: only a 0->1 Error rise halts
+                            if (!status_reg[31] && status_reg[7])
+                                error_halt_r <= 1'b1;
+                        end
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
                         trace_valid_o <= 1'b1;
@@ -2762,8 +2847,12 @@ module t425_core #(
                             trace_b_o <= creg; trace_c_o <= creg;
                             if ((exe_op == SEC_MUL) && (|mul_product[63:32]) &&
                                 (mul_product[63:32] !=
-                                 (mul_product[31] ? 32'hFFFFFFFF : 32'h0)))
+                                 (mul_product[31] ? 32'hFFFFFFFF : 32'h0))) begin
                                 status_reg[31] <= 1'b1;
+                                // HaltOnError: only a 0->1 Error rise halts
+                                if (!status_reg[31] && status_reg[7])
+                                    error_halt_r <= 1'b1;
+                            end
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;

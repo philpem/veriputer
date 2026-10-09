@@ -38,6 +38,8 @@ int main(int argc, char **argv) {
     long max_instructions = 100;
     long max_cycles = 100000;
     bool loopback = false;
+    bool analyse = false;
+    bool errorin = false;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
@@ -48,6 +50,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--fst") && i + 1 < argc) fst_out = argv[++i];
         else if (!strcmp(argv[i], "--loopback")) loopback = true;
+        else if (!strcmp(argv[i], "--analyse")) analyse = true;
+        else if (!strcmp(argv[i], "--errorin")) errorin = true;
     }
 
     auto *m = new Vt425_top;
@@ -65,6 +69,9 @@ int main(int argc, char **argv) {
 
     // boot PC = image load base (--entry); drive before reset release
     m->boot_iptr_i = (uint32_t)mem_base;
+    // Phase 7 service pins: held high for the whole run when requested.
+    m->analyse_i = analyse ? 1 : 0;
+    m->errorin_i = errorin ? 1 : 0;
 
     // ---- load image via the load port (core held in reset) ----
     std::vector<uint32_t> image;

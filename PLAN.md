@@ -252,21 +252,21 @@ Harriman's *Transputer Instruction Set Appendix* states the occam compiler
 event pins behave as the datasheet describes. The pin inventory and extraction
 are in `docs/design/phase7-pins.md`. Scope:
 
-- **Reset/Analyse**: add an `analyse_i` input; halt at the next descheduling
-  point (`out/outbyte/outword/taltwt/tin/stoperr/altwt/j/lend/endp/startp`);
-  the table 3.3 register values after an Analyse halt; `testpranal` reports
-  analysed-vs-reset; reset clears `Error`/`HaltOnError`/`EnableJ0Break` unless
-  `Analyse` is asserted.
-- **Error/ErrorIn/HaltOnError**: add the `errorin_i` input; expose
-  `Error = ErrorFlag | ErrorIn` (not cleared by reset); halt every process when
-  `Error` is set with `HaltOnError`.
+- **Reset/Analyse** — DONE: `analyse_i` input; halts at the
+  next descheduling point (`out/outbyte/outword/taltwt/tin/stoperr/altwt/j/
+  lend/endp/startp`); `testpranal` reports analysed-vs-reset; reset clears
+  `Error`/`HaltOnError`/`EnableJ0Break` unless `Analyse` is asserted. Post-halt
+  `Iptr` reading and the two-boundary halt check are in FINDINGS F38.
+- **Error/ErrorIn/HaltOnError** — DONE: `errorin_i` input; `errorpin_o` =
+  `ErrorFlag | ErrorIn` (ErrorFlag not cleared by reset); the HaltOnError halt
+  fires only on a 0->1 `Error` rise while `HaltOnError` is set.
 - **BootFromROM**: an input selecting the ROM entry (`#7FFFFFFC`, W=MemStart,
   low priority) over link boot. The execute-in-place ROM access and the
   configuration scan are Phase 8.
 - **Hardware event channel**: `EventReq`/`EventAck`/`EventWaiting` for an `in`
   on the event channel (`#80000020`), not for `enbc`; one user at a time;
   `EventAck` low at reset.
-- **Real-time timer and tick architecture**: `clk_i` is the processor clock at
+- **Real-time timer and tick architecture** — DONE (commit 9c47a05): `clk_i` is the processor clock at
   any rate and the core assumes nothing about it; `tick_i` is the 1 µs timer
   tick (high-priority clock each tick, low-priority clock every 64th through
   the phase divider). The core drives `tmr_step_o` on each quantum event

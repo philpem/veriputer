@@ -184,6 +184,10 @@ def main():
     ap.add_argument('--loopback', action='store_true')
     ap.add_argument('--t800', action='store_true',
                     help='build/run with INCLUDE_T800_OPS=1 (ACWG T800 ops)')
+    ap.add_argument('--analyse', action='store_true',
+                    help='hold the Analyse input high (Phase 7)')
+    ap.add_argument('--errorin', action='store_true',
+                    help='hold the ErrorIn input high (Phase 7)')
     ap.add_argument('--prog2')          # soc2: second core's image
     ap.add_argument('--entry2', default='0x80000070')
     ap.add_argument('--wptr2', default='0x80001000')
@@ -379,12 +383,20 @@ def main():
             gtrace.append('--loopback')
         if args.t800:
             gtrace.append('--t800')
+        if args.analyse:
+            gtrace.append('--analyse')
+        if args.errorin:
+            gtrace.append('--errorin')
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 400)]  # scheduler ops are multi-cycle
         if args.loopback:
             extra.append('--loopback')
+        if args.analyse:
+            extra.append('--analyse')
+        if args.errorin:
+            extra.append('--errorin')
         exe = build(args.top,
                     genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
                     tag=('_t800' if args.t800 else ''))

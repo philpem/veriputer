@@ -43,6 +43,13 @@ DIST_AND_INS_BIT = 0x00000040
 HALT_ON_ERROR_BIT = 0x00000080
 ERROR_FLAG = 0x80000000
 
+# The descheduling instructions (t425.pdf 3.8): with Analyse asserted the
+# processor halts at the next one.  These are opr opcodes; `j` is a direct
+# instruction matched on its fn.
+DESCHED_OPS = frozenset({0x03, 0x0B, 0x0E, 0x0F, 0x0D, 0x21, 0x2B, 0x44,
+                         0x51, 0x55})   # endp out outbyte outword startp
+                                         # lend tin altwt taltwt stoperr
+
 # workspace slots BELOW Wptr, in words (t414b.occ lines 27-32)
 IPTR_S, LINK_S, STATE_S, TLINK_S, TIME_S = -1, -2, -3, -4, -5
 POINTER_S = -3                     # dual-purpose with STATE_S
@@ -334,7 +341,8 @@ class LinkEngine:
 
 class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
-                 include_test_ops=True, include_t800_ops=False):
+                 include_test_ops=True, include_t800_ops=False,
+                 analyse=False, error_in=False):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -405,9 +413,17 @@ class Machine:
         # disabled queue keeps counting but does not wake processes until it
         # is re-enabled. Reset leaves both enabled.
         self.TimerIntEnabled = [True, True]
-        # ResetNotAnalysed: this clone has no Analyse pin, so a reset is the
-        # only state and testpranal reports "was reset, not analysed" (A := 0).
-        self.analysed = False
+        # Analyse / Error pins (Phase 7, t425.pdf 3.8/3.9). `analyse` holds the
+        # Analyse input high: flags are preserved across reset, testpranal
+        # reports analysed, and the processor halts at the next descheduling
+        # point. `error_in` is the ErrorIn input: it is ORed into the datasheet
+        # Error pin only and never changes processor state. `error_halt` is set
+        # when the Error flag rises 0->1 while HaltOnError is set; step() then
+        # halts the machine after the current instruction's record is emitted.
+        self.analyse = bool(analyse)
+        self.error_in = bool(error_in)
+        self.analysed = self.analyse
+        self.error_halt = False
         # TPtr heads live in RAM; reset-hardware convention starts them
         # empty (invisible to the trace - not written via wword)
         for tptr_addr in (TIMER_BASE, TIMER_BASE + 4):
@@ -423,10 +439,20 @@ class Machine:
 
     @error.setter
     def error(self, val):
+        was_set = bool(self.StatusReg & ERROR_FLAG)
         if val:
             self.StatusReg |= ERROR_FLAG
+            # HaltOnError: only the 0->1 transition while HaltOnError is set
+            # halts (t425.pdf 3.9). Setting HaltOnError after Error does not.
+            if (not was_set) and (self.StatusReg & HALT_ON_ERROR_BIT):
+                self.error_halt = True
         else:
             self.StatusReg &= ~ERROR_FLAG & M32
+
+    @property
+    def error_pin(self):
+        """The datasheet Error pin: OR(ErrorFlag, ErrorIn)."""
+        return self.error or self.error_in
 
     @property
     def halterr(self):
@@ -825,7 +851,25 @@ class Machine:
         }
         self.trace.append(rec)
         self._tick_clocks()
+        # Phase 7 halts: HaltOnError (Error rose while HaltOnError set) and the
+        # Analyse descheduling halt. Both stop after the instruction's record
+        # is emitted; the RTL mirrors this (commit then StHalt).
+        if self.error_halt:
+            self.error_halt = False
+            self.halted = True
+        elif self.analyse and self._is_desched(fn, op):
+            self.analysed = True
+            self.A = self.Iptr          # table 3.3: A := I at the halt
+            self.halted = True
         return rec
+
+    @staticmethod
+    def _is_desched(fn, op):
+        """True if the executed instruction is a t425.pdf 3.8 descheduling
+        point (the Analyse halt lands on the next one)."""
+        if fn == F['j']:
+            return True
+        return fn == F_OPR and op in DESCHED_OPS
 
     def run(self, steps):
         for _ in range(steps):
@@ -1817,9 +1861,9 @@ class Machine:
         self.pop()
 
     def _op_testpranal(self):
-        """testpranal (0x2A): C:=B, B:=A, A:= analysed ? 1 : 0. This clone
-        has no Analyse pin, so reset is the only state -> 0 (t414b.occ
-        1921-1931; pahihu p.c case 0x2a)."""
+        """testpranal (0x2A): C:=B, B:=A, A:= analysed ? 1 : 0 (t414b.occ
+        1921-1931; pahihu p.c case 0x2a). "Analysed" is true after a reset
+        with Analyse asserted (Phase 7; t425.pdf 3.8)."""
         self.push(MACHINE_TRUE if self.analysed else MACHINE_FALSE)
 
     # -- undocumented register-test instructions (Harriman, Transputer

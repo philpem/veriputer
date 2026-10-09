@@ -28,12 +28,17 @@ def main():
     ap.add_argument('--t800', action='store_true',
                     help='enable the ACWG additional (T800) instructions '
                          '(INCLUDE_T800_OPS)')
+    ap.add_argument('--analyse', action='store_true',
+                    help='hold the Analyse input high (Phase 7)')
+    ap.add_argument('--errorin', action='store_true',
+                    help='hold the ErrorIn input high (Phase 7)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
     m = Machine(iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
                 ram_range=(0x80000000, 0x80001000),
-                include_t800_ops=args.t800)
+                include_t800_ops=args.t800,
+                analyse=args.analyse, error_in=args.errorin)
     if args.loopback:
         m.engine.loopback()
     with open(args.bin, 'rb') as f:
