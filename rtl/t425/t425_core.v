@@ -4028,7 +4028,7 @@ module t425_core #(
                                      (ch_desc & 32'hFFFFFFFE) : fptr1;
                             bptr1 <= ch_desc & 32'hFFFFFFFE;
                         end
-                        state <= StFetch;               // no trace
+                        state <= StDecode;              // no trace; resume mid-word
                     end else if (ch_desc[0] == 1'b0) begin
                         save_desc    <= ch_desc;
                         save_fire    <= 1'b0;
@@ -4044,7 +4044,13 @@ module t425_core #(
                 end
 
                 StEngDone: begin
-                    state <= (wptr == NOT_PROCESS) ? StIdlePump : StFetch;
+                    // Resume the running process: continue decoding the
+                    // already-fetched word. A timer fire / engine service can
+                    // land at a boundary whose next instruction starts
+                    // mid-word (e.g. after a prefixed ldc), so re-entering
+                    // StFetch here would re-read the word from its start and
+                    // re-execute the preceding bytes.
+                    state <= (wptr == NOT_PROCESS) ? StIdlePump : StDecode;
                 end
 
                 // ------------------------------------------------------
@@ -4519,8 +4525,11 @@ module t425_core #(
                         state <= StFireH;
                     end else begin
                         // already ready (ALT raced a channel) or waiting on
-                        // a channel: no Run
-                        state <= fire_idle ? StIdlePump : StFetch;
+                        // a channel: no Run. Resume the running process by
+                        // continuing the already-fetched word (StDecode, not
+                        // StFetch - a mid-word boundary must not re-read the
+                        // word from its start).
+                        state <= fire_idle ? StIdlePump : StDecode;
                     end
                 end
 
@@ -4579,7 +4588,10 @@ module t425_core #(
                                  (tm_front & 32'hFFFFFFFE) : fptr1;
                         bptr1 <= tm_front & 32'hFFFFFFFE;
                     end
-                    state <= StFetch;
+                    // Resume the running process in place: continue the
+                    // already-fetched word (see StEngDone). The fired process
+                    // was just queued behind it.
+                    state <= StDecode;
                 end
 
                 // Atomic timer-queue insert (tin / taltwt): write State.s
