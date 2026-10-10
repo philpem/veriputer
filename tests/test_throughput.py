@@ -7,15 +7,26 @@ and a prefix chain), runs each with TB_TIMING=1 and parses the
 `COMMITS <n> cycles <c> (<r> cycles/commit)` line the harness prints.
 
 F54/S5 gives the instruction fetch its own RAM port, so a word-boundary fetch is
-always hidden and every op takes its EXACT datasheet integer cycle count from
-internal RAM, independent of word alignment. The test asserts that directly:
-each fixture is run at two commit counts STEP apart and the *steady-state* delta
-(c2 - c1) must equal `cycles_per_commit * STEP` exactly, so a fractional
-average or an alignment-dependent boundary penalty fails the test. (The absolute
-cycles/commit includes a small fixed startup cost, so a delta - not the average
-- is what proves the integer rate.)
+always hidden and every op takes its EXACT datasheet per-op integer cycle count
+from internal RAM, independent of word alignment. The test asserts that
+directly: each fixture is run at two commit counts STEP apart and the
+*steady-state* delta (c2 - c1) must equal `cycles_per_commit * STEP` exactly, so
+a fractional average or an alignment-dependent boundary penalty fails the test.
+(The absolute cycles/commit includes a small fixed startup cost, so a delta -
+not the average - is what proves the integer rate.)
 
     adc/ldc 1   stl 1   ldl 2   ldnl 2   stnl 2   taken j 3   prefix ldc 7
+
+CAVEAT (FINDINGS F55; docs/design/faithful-fetch.md). The datasheet integer is
+the instruction's EXECUTION latency, not a sustained rate. The real T425
+internal RAM is single-access-per-cycle (Inmos patent US4724517: one shared
+memory interface; T805/T425 datapath figures: one RAM, one address bus), so a
+pure back-to-back store stream sustains ~1.25 cycles/instruction - the datasheet
+`stl` 1 hides the fetch in spare bandwidth. S5 hides the fetch on a dedicated
+port and is therefore FASTER than silicon on store streams. So the register,
+load and branch integers below are silicon-exact, while the pure-store `stl`
+1.00 is S5's model rate (silicon ~1.25), and `stnl` 2 is likewise S5's model
+rate. Asserted as the model rate to keep S5's behaviour pinned.
 """
 
 import os
@@ -32,7 +43,7 @@ COMMITS_RE = re.compile(r'COMMITS\s+(\d+)\s+cycles\s+(\d+)\s+\(([\d.]+)\s+cycles
 ROUND_A = 300
 STEP = 100
 
-# fixture name -> (source, datasheet-exact cycles/commit)
+# fixture name -> (source, cycles/commit model rate; see the caveat above)
 FIXTURES = {
     'reg':    ('adc 0\n' * 400, 1),
     'ldc':    ('ldc 5\n' * 400, 1),
@@ -107,7 +118,7 @@ class TestThroughput(unittest.TestCase):
                 self.assertEqual(
                     c2 - c1, per_commit * STEP,
                     f'{name}: steady-state rate {(c2 - c1) / STEP:.3f} '
-                    f'cycles/commit, datasheet-exact {per_commit}')
+                    f'cycles/commit, model rate {per_commit}')
 
 
 if __name__ == '__main__':
