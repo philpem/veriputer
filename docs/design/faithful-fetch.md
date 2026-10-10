@@ -347,3 +347,88 @@ corpus confirms either way.
 - `docs/design/internal-memory-path.md` — the coupled-port work S0–S5 and its
   hazard table; `docs/design/pipelined-core.md` — fetch-ahead M0–M5.
 - `FINDINGS.md` F47–F54; `tests/test_throughput.py`.
+
+## Crux resolution
+
+This section supersedes the "undecidable" framing in §2 and the §6
+recommendation. It consults sources beyond the reference corpus: the decoded
+T425 Rev. C microcode listing, the Inmos transputer patent, and the datasheet
+internal-datapath figures. It reaches **(b)** — one access per processor cycle —
+with **moderate confidence**.
+
+### What the decoded microcode shows
+
+The decoded T425 microcode (VBC) listing (Gavin Crate, *T425 uCode Complete
+Listing Decoded*) gives the micro-words directly. An instruction's datasheet
+cycle count equals its number of micro-words exactly, so the datasheet integers
+are per-instruction *execution* lengths. Two words are decisive for the crux:
+
+- `LDL: … MemRead AregfromDataIn DataMemAddrFromZbus Goto 1C9 ;` then
+  `1C9: … OregFrom0 Next ;` — the data read is one micro-word, the instruction
+  advance (`Next`) is the next. Two cycles, one memory access apiece.
+- `STL: … MemWrite DataRegfromAreg DataMemAddrFromZbus OregFrom0 Next ;` — one
+  micro-word asserting both a memory *write* and `Next`.
+
+`Next` is the control that "demand[s] the next instruction from the memory … to
+the instruction buffer" (patent US4724517); it shares the interface-control
+field with `MemRead`/`MemWrite`. So `STL` asks the interface for a data write
+and an instruction advance in one micro-word. This does **not** force two RAM
+accesses that cycle: the instruction streamer consumes buffered bytes and only
+refills RAM at a word boundary, and `STL` is one byte, so most `Next`s touch the
+buffer, not the RAM. The microcode fixes `stl`'s *execution* at one cycle; it
+cannot express a streamer/interface stall, so it does not fix the *sustained*
+store-stream rate. That is exactly the latency/throughput split of §2.
+
+### What the hardware sources show
+
+The datapath sources describe one shared memory port, not two:
+
+- Patent US4724517 (May/Inmos; sibling of US4680698 and US4704678, filed
+  16 Nov 1983): "a unidirectional address path 61 … and a bidirectional data
+  bus 62" form one "memory interface 14" shared by the data path and the
+  instruction buffer; a single "MEM ENABLE latch … has state 1 whenever the
+  memory interface 14 is occupied". `NEXT` fetches "from the memory 19 to the
+  instruction buffer 63" through that same interface. No second port, bus or
+  enable appears.
+- T805 datasheet Fig. 1.2: one 4 Kbyte RAM block, one address bus, one `Dbus
+  I/F`, shared by the instruction streamer (instruction ptr / operand reg) and
+  the FPU/ALU path (`/tmp/t805.txt:259`–`310`).
+- T425 datasheet Fig. 1.1: a single "4 Kbytes of On-chip RAM" block
+  (`/tmp/t425.txt:352`).
+
+The one route to two accesses per ProcClockOut is a multi-phase array: the
+patent's minor cycle "consists of two phases, a source phase and a destination
+phase", and `Tm` is half a ProcClockOut (`/tmp/t425.txt:1591`). But those are
+the register/ALU phases — source (a register drives a bus), destination (a
+register latches) — with four datapath strobes and no memory strobe; no source
+clocks the RAM on both phases. The ACWG wording points the other way: the
+prefetch mechanism "reduces the delay in 'visible' memory access for code
+fetching" (`/tmp/tis-acwg-ocr.txt:6041`) — *reduces*, not *eliminates*, which is
+what a single shared port with a prefetch buffer does.
+
+### Verdict and consequence
+
+**Verdict (b), moderate confidence.** The internal RAM is served by one shared
+memory interface; `stl` = 1 is an *execution* latency with the word-boundary
+fetch sharing (or stealing) spare bandwidth, so a pure back-to-back `stl` stream
+sustains about **1.25 cycles/instruction**, not 1.00. Confidence is moderate,
+not high: no source states the T425 internal-RAM port count verbatim (the patent
+is S42-era; the figures are structural), and the two-phase minor cycle remains a
+weak residual for (a).
+
+**Consequence for the clone.** `tests/test_throughput.py` asserts a steady-state
+`stl` of exactly **1.00**, an encoding of (a). Under (b) that integer
+over-claims: the datasheet's `stl` = 1 is the instruction's execution latency
+(what the trace-visible semantics depend on), not the sustained rate of a pure
+store stream. S5 gives the fetch its own physical port, so it is faster than (b)
+silicon on store streams — a throughput-only divergence the trace corpus cannot
+see. The disposition is to stop asserting a silicon-exact pure-store integer:
+either relax the `stl` fixture to the (b) sustained rate (~1.25), or keep 1.00
+but label it as S5's model rate (dedicated fetch port), not a silicon claim.
+This keeps S5 as the documented approximation (§6); F-B is the faithful
+realisation if store-stream fidelity is later required.
+
+- Decoded T425 microcode: `sites.google.com/site/transputeremulator/Home/
+  t425-ucode-complete-listing-decoded`; ROM format and size on the sibling page
+  `…/inmos-t414b-ucode-rom` (T425C = 118-bit micro-word, 742 words).
+- Patent US4724517 (and siblings US4680698, US4704678), Inmos/May, 1983.
