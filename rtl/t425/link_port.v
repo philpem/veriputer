@@ -61,6 +61,8 @@ module link_port #(
     input  wire        boot_active_i, // boot receiver owns the lanes/RAM port
     output wire        active_o,      // this link can make progress this cycle
     output wire        busy_o,        // requested or pending event outstanding
+    output wire        rx_busy_o,     // i_rdy: a byte is buffered in the RX path
+                                      // (fresh wire byte or retained loser byte)
 
     // out-channel RAM read arbitration (engine picks the lowest link index)
     output wire        send_req_o,    // out channel wants a RAM read this cycle
@@ -152,6 +154,7 @@ module link_port #(
     reg [2:0]  i_evt;
     reg        i_req;
     reg        i_rdy;   // wire byte latched, un-acked
+    reg        i_bootret; // i_rdy came from the boot-retained path, not the wire
     reg        i_en;    // armed ALT guard
     reg [7:0]  i_byte;  // latched byte
 
@@ -200,6 +203,7 @@ module link_port #(
     end
     assign active_o = act;
     assign busy_o   = bsy;
+    assign rx_busy_o = i_rdy;
 
     // ------------------------------------------------------------------
     always @(posedge clk_i) begin
@@ -209,20 +213,28 @@ module link_port #(
             o_byte <= 8'h0;  o_ov  <= 1'b0;
             i_pri  <= 32'h0; i_ptr <= 32'h0; i_cnt <= 32'h0; i_dbuff <= 32'h0;
             i_evt  <= EVT_NONE; i_req <= 1'b0; i_rdy <= 1'b0;
-            i_en   <= 1'b0;  i_byte <= 8'h0;
+            i_en   <= 1'b0;  i_byte <= 8'h0; i_bootret <= 1'b0;
             cmd_done_o  <= 1'b0;
             cmd_reply_o <= 3'd0;
         end else begin
             cmd_done_o <= 1'b0;
 
             // The boot receiver owns the RX lanes while boot_active: drop any
-            // wire byte this port had latched into its one-byte buffer before
-            // the boot re-arm. The boot block re-reads that byte directly from
-            // the lane (the peer holds it until it is acked), so keeping a
-            // shadow copy would deliver the byte twice - once as the bootstrap
-            // control byte and again as the first byte of the next
+            // *fresh wire* byte this port had latched into its one-byte buffer
+            // before the boot re-arm. The boot block re-reads that byte
+            // directly from the lane (the peer holds it until it is acked), so
+            // keeping a shadow copy would deliver the byte twice - once as the
+            // bootstrap control byte and again as the first byte of the next
             // hard-channel in (FINDINGS F43).
-            if (boot_active_i) begin
+            //
+            // A byte that arrived via the boot-retained path (i_bootret) is a
+            // *loser* byte: it was pulled off a non-winning link with NO ack
+            // while the bootstrap owned the fabric, and it must stay buffered
+            // (and unacked on the wire) until a later normal `in` consumes it
+            // (t425.pdf 3.5). Dropping it here would let link_boot re-read the
+            // still-valid wire byte as a new bootstrap control byte and boot
+            // the node a second time (FINDINGS F44).
+            if (boot_active_i && !i_bootret) begin
                 i_rdy <= 1'b0;
             end
 
@@ -282,6 +294,7 @@ module link_port #(
                             i_en  <= 1'b0;
                             i_rdy <= 1'b0;
                             i_byte<= 8'h0;
+                            i_bootret <= 1'b0;
                         end
                         cmd_reply_o <= REPLY_ACKRESET;
                     end
@@ -328,11 +341,13 @@ module link_port #(
                     if (boot_ret_valid_i) begin
                         i_byte <= boot_ret_d_i;
                         i_dbuff <= {24'h0, boot_ret_d_i};
-                        i_rdy  <= 1'b1;
+                        i_rdy     <= 1'b1;
+                        i_bootret <= 1'b1;
                     end else if (in_valid_i) begin
                         i_byte <= in_d_i;
                         i_dbuff <= {24'h0, in_d_i};
-                        i_rdy  <= 1'b1;
+                        i_rdy     <= 1'b1;
+                        i_bootret <= 1'b0;
                     end
                 end
 
@@ -344,6 +359,7 @@ module link_port #(
                             i_ptr <= i_ptr + 32'd1;
                             i_cnt <= i_cnt - 32'd1;
                             i_rdy <= 1'b0;
+                            i_bootret <= 1'b0;
                             if (i_cnt == 32'd1) begin
                                 i_req <= 1'b0;
                                 i_evt <= EVT_RUN;

@@ -211,6 +211,7 @@ module link_engine (
     wire [2:0]  lp_hc_in     [0:3];
     wire [3:0]  lp_active;
     wire [3:0]  lp_busy;
+    wire [3:0]  lp_rx_busy;   // each port's i_rdy (byte buffered in RX path)
     wire [3:0]  lp_send_req;
     wire [31:0] lp_send_ptr  [0:3];
     wire [3:0]  lp_send_grant;
@@ -254,6 +255,7 @@ module link_engine (
             .boot_active_i   (boot_active),
             .active_o        (lp_active[gi]),
             .busy_o          (lp_busy[gi]),
+            .rx_busy_o       (lp_rx_busy[gi]),
             .send_req_o      (lp_send_req[gi]),
             .send_ptr_o      (lp_send_ptr[gi]),
             .send_grant_i    (lp_send_grant[gi]),
@@ -553,7 +555,8 @@ module link_engine (
         .mem_rdata_i (b_rdata),
         .ret_valid_o (boot_ret_valid),
         .ret_d_o     (boot_ret_d),
-        .ret_ack_i   (boot_ret_ack)
+        .ret_ack_i   (boot_ret_ack),
+        .port_rx_busy_i (lp_rx_busy)
     );
 
     // ------------------------------------------------------------------

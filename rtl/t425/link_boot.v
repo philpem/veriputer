@@ -92,7 +92,13 @@ module link_boot #(
     // from the link that consumed the retained byte.
     output wire [3:0]  ret_valid_o,
     output wire [31:0] ret_d_o,
-    input  wire [3:0]  ret_ack_i
+    input  wire [3:0]  ret_ack_i,
+
+    // per-link link_port RX buffer occupancy (that link_port's i_rdy). A link
+    // whose port already holds a byte - a fresh wire byte latched before the
+    // re-arm, or a retained loser byte - must not be read again as a bootstrap
+    // control byte: the byte is already owned by the normal in-channel path.
+    input  wire [3:0]  port_rx_busy_i
 );
 
     // receiver states
@@ -149,27 +155,34 @@ module link_boot #(
     // one latch term per link: a non-winning inbound byte is captured with no
     // ack while boot is committed; the simultaneous-loser case is caught in
     // the commit cycle itself (sel_link), the rest once committed_r is set.
-    wire latch0 = !boot_done_o && !ret_valid[0] && in_valid[0] &&
+    // A link whose link_port already holds a byte (port_rx_busy_i) is skipped:
+    // the byte is already owned by the normal in-channel path and must not be
+    // re-latched here (that would hand it to link_port twice).
+    wire latch0 = !boot_done_o && !ret_valid[0] && !port_rx_busy_i[0] && in_valid[0] &&
                   ((committed_r && (cur_link != 2'd0)) ||
                    (!committed_r && sel_valid && (sel_link != 2'd0)));
-    wire latch1 = !boot_done_o && !ret_valid[1] && in_valid[1] &&
+    wire latch1 = !boot_done_o && !ret_valid[1] && !port_rx_busy_i[1] && in_valid[1] &&
                   ((committed_r && (cur_link != 2'd1)) ||
                    (!committed_r && sel_valid && (sel_link != 2'd1)));
-    wire latch2 = !boot_done_o && !ret_valid[2] && in_valid[2] &&
+    wire latch2 = !boot_done_o && !ret_valid[2] && !port_rx_busy_i[2] && in_valid[2] &&
                   ((committed_r && (cur_link != 2'd2)) ||
                    (!committed_r && sel_valid && (sel_link != 2'd2)));
-    wire latch3 = !boot_done_o && !ret_valid[3] && in_valid[3] &&
+    wire latch3 = !boot_done_o && !ret_valid[3] && !port_rx_busy_i[3] && in_valid[3] &&
                   ((committed_r && (cur_link != 2'd3)) ||
                    (!committed_r && sel_valid && (sel_link != 2'd3)));
 
-    // lowest-index link presenting a byte (any link can bootstrap)
+    // lowest-index link presenting a byte (any link can bootstrap). A link
+    // that already holds a byte in its link_port (port_rx_busy_i) or as a
+    // retained loser byte (ret_valid) is excluded: it cannot be a fresh
+    // bootstrap control byte, and selecting it would re-boot the node.
+    wire [3:0] sel_busy = port_rx_busy_i | ret_valid;
     reg        sel_valid;
     reg  [1:0] sel_link;
     always @* begin
         sel_valid = 1'b0;
         sel_link  = 2'd0;
         for (k = 3; k >= 0; k = k - 1)
-            if (in_valid[k]) begin
+            if (in_valid[k] && !sel_busy[k]) begin
                 sel_valid = 1'b1;
                 sel_link  = k[1:0];
             end
