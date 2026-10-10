@@ -697,6 +697,18 @@ wrapper, external-memory backends and board bring-up. `memif` is now the
 external bus, so the T-state controller sits cleanly behind it. The pin
 inventory is in `docs/design/phase7-pins.md`.
 
+**Phase 8 design note — `docs/design/phase8-mem-bus.md`.**
+Extracts the authentic T425 EMI T-state protocol (T1-T6, `Tm`, `notMemS0-4`,
+`notMemWrB0-3`, `notMemRd`/`notMemRf`, `MemWait` and the `E`/`EW` periods,
+refresh, `MemReq`/`MemGranted`), the reset memory-configuration sequence (144
+`ClockIn` delay, internal scan, 36 external config reads at table 5.10, eight
+refresh cycles, the Analyse skip), BootFromROM execute-in-place, and the
+`ClockIn`/`ProcSpeedSelect`/`DisableIntRAM` concerns. Proposes a synthesisable
+`mem_t425bus` behind the external `memif`, a behavioural memory/ROM model, and a
+staged plan **P8-0..P8-6 (simulated + yosys-verified only)**; **P8-7 (real
+board bring-up, `mem_sdram`/`mem_axi`) needs hardware and is out of reach on
+this machine**, so the Phase 8 gate is recorded as *simulation-only verified*.
+
 **Performance addendum — pipelined core (M0+M1+M2+M3 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
 on a short program, but steady-state straight-line register ops are actually
