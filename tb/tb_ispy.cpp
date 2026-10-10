@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <chrono>
 #include <csignal>
 #include <deque>
 #include <map>
@@ -385,6 +386,7 @@ int main(int argc, char **argv) {
 
     // ---- service loop ---------------------------------------------------
     int exit_code = 3;
+    auto wall_start = std::chrono::steady_clock::now();
     for (;;) {
         h.service();
         if (h.client_closed || h.quit) { exit_code = 0; break; }
@@ -420,6 +422,18 @@ int main(int argc, char **argv) {
     if (tr.tr) fclose(tr.tr);
     close(cfd);
     unlink(sock_path);
+
+    // Effective core-clock diagnostic: how fast the model actually ran.  This
+    // is a performance metric only - the emulated processor rate is set by the
+    // SoC clock/tick, not by this number.
+    {
+        double secs = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall_start).count();
+        double mhz = secs > 0.0 ? (double)h.cycles / secs / 1e6 : 0.0;
+        fprintf(stderr,
+                "effective core clock: %.3f MHz (%ld cycles, %.3f Mcyc/s, "
+                "%.2f s wall)\n", mhz, h.cycles, mhz, secs);
+    }
 
     if (mem_out) {
         // software RAM mirror (CPU writes + engine DMA), same as tb_boot.

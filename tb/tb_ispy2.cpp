@@ -27,6 +27,7 @@
 #include <cstring>
 #include <cstdint>
 #include <csignal>
+#include <chrono>
 #include <deque>
 #include <map>
 #include <string>
@@ -404,6 +405,7 @@ int main(int argc, char **argv) {
 
     // ---- service loop ---------------------------------------------------
     int exit_code = 3;
+    auto wall_start = std::chrono::steady_clock::now();
     for (;;) {
         h.service();
         if (h.client_closed || h.quit) { exit_code = 0; break; }
@@ -441,6 +443,16 @@ int main(int argc, char **argv) {
     if (tr1.tr) fclose(tr1.tr);
     close(cfd);
     unlink(sock_path);
+
+    // Effective core-clock diagnostic (performance metric only).
+    {
+        double secs = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall_start).count();
+        double mhz = secs > 0.0 ? (double)h.cycles / secs / 1e6 : 0.0;
+        fprintf(stderr,
+                "effective core clock: %.3f MHz (%ld cycles, %.3f Mcyc/s, "
+                "%.2f s wall)\n", mhz, h.cycles, mhz, secs);
+    }
 
     dump_mem(mem_out, tr0);
     dump_mem(mem_out2, tr1);
