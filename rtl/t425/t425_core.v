@@ -507,6 +507,14 @@ module t425_core #(
     reg        pf_valid;                // buffer holds a valid successor word
     reg [31:0] pf_word;                 // the buffered word
     reg [31:0] pf_addr;                 // its word-aligned address
+    // M3: branch-target prefetch. A taken direct control transfer (j, taken
+    // cj, gcall) issues a background read of the TARGET word through the same
+    // mem_pf machinery; the StFetch that follows adopts it on its ready cycle,
+    // hiding the 2-cycle target fetch. br_pf marks that wait (it is asserted
+    // on the issue cycle and default-cleared each cycle). If the prefetch
+    // cannot be issued (bus busy, low-page target) or is not ready, StFetch
+    // fetches normally - correctness never depends on the prefetch.
+    reg        br_pf;                   // a branch-target prefetch is in flight
 
     // decode/exec latches
     reg [3:0]  exe_fn;
@@ -1277,9 +1285,51 @@ module t425_core #(
     // memory sequencer keep it separate from the architectural path, it never
     // gates body_en, never arms a write and never emits a trace record.
     wire [31:0] pf_next_addr = ibase + 32'd4;          // successor word
+    // M3 branch-target prefetch. Detect a taken direct control transfer in
+    // decode and compute its target with the FSM's own arithmetic (tgt_now for
+    // j/cj; A for gcall): no re-derivation. `j` is excluded when the j0-break
+    // or the low-priority timeslice sub-case takes over (they do not redirect
+    // to the target); `cj` only when taken (A == 0); gcall (opr 0x06) targets
+    // A. `call` is not handled here: its decode arms the first of four pushes,
+    // so a prefetch issued then would collide with the write (the F48 hazard),
+    // and its redirect cycle is always the last push's write-completion cycle,
+    // leaving no free port cycle to issue a target read (see FINDINGS F50).
+    wire [31:0] br_target = (dfn == 4'hF) ? areg : tgt_now;
+    wire        dec_br    = (state == StDecode) &&
+        ( ((dfn == 4'h0) && !((op_now == 32'h0) && j0break_r) &&
+             !(pri && (slice_count_r >= 2'd2)))             ||  // direct j
+          ((dfn == 4'hA) && (areg == 32'h0))                ||  // taken cj
+          ((dfn == 4'hF) && (op_now == SEC_GCALL)) );           // gcall
+    wire [31:0] br_word   = br_target & 32'hFFFFFFFC;
+    // The sequential prefetch would occupy the single memory port for the two
+    // cycles starting on its issue cycle. If the *next decoded byte* in this
+    // same word is a control-transfer opcode, that prefetch would still be in
+    // flight when the transfer is decoded and would block the branch-target
+    // prefetch (the 4.00-cycle self-branch case: `nfix 0; j -2`, where the
+    // nfix decode otherwise steals the port the j decode needs). Suppress the
+    // sequential prefetch whenever the remainder of the current word contains
+    // a transfer opcode (j dfn 0, cj dfn A, call dfn 9, gcall dfn F/06). The
+    // speculative prefetch is always safe to skip; a transfer at byte 0 of a
+    // word is unaffected (its word was prefetched/fetched at the boundary).
+    wire [7:0]  wb1 = ireg[15: 8];
+    wire [7:0]  wb2 = ireg[23:16];
+    wire [7:0]  wb3 = ireg[31:24];
+    wire        xb1 = (wb1[7:4]==4'h0)||(wb1[7:4]==4'hA)||(wb1[7:4]==4'h9)||
+                      ((wb1[7:4]==4'hF)&&(wb1[3:0]==4'h6));
+    wire        xb2 = (wb2[7:4]==4'h0)||(wb2[7:4]==4'hA)||(wb2[7:4]==4'h9)||
+                      ((wb2[7:4]==4'hF)&&(wb2[3:0]==4'h6));
+    wire        xb3 = (wb3[7:4]==4'h0)||(wb3[7:4]==4'hA)||(wb3[7:4]==4'h9)||
+                      ((wb3[7:4]==4'hF)&&(wb3[3:0]==4'h6));
+    wire        seq_pf_suppress =
+        ((ibyte == 2'd0) && (xb1 || xb2 || xb3)) ||
+        ((ibyte == 2'd1) && (xb2 || xb3)) ||
+        ((ibyte == 2'd2) && xb3);
+    // The address this cycle's background prefetch would read: the branch
+    // target when this is a taken transfer, else the sequential successor.
+    wire [31:0] pf_issue_addr = dec_br ? br_word : pf_next_addr;
     // never prefetch the reserved low page (#80000000..#8000006F, the
     // register banks, which answer with no ready handshake)
-    wire        pf_addr_ok   = (pf_next_addr >= MEM_START);
+    wire        pf_addr_ok   = (pf_issue_addr >= MEM_START);
     // Secondary opcodes that leave StDecode for another state (RAM access,
     // iterative unit, scheduler, timer, channel, 2D move). A prefetch is only
     // issued on a decode cycle whose instruction stays in StDecode and does
@@ -1342,8 +1392,9 @@ module t425_core #(
     wire dec_load_last = (state == StDecode) && (ibyte == 2'd3) &&
                          ((dfn == 4'h7) || (dfn == 4'h3) ||
                           ((dfn == 4'hF) && (op_now == SEC_LB)));
-    wire pf_issue = (dec_reg_only || dec_load_last) && !pf_valid && pf_addr_ok &&
-                    !rd_act && !wr_act &&
+    wire pf_issue = (((dec_reg_only || dec_load_last) && !seq_pf_suppress) ||
+                     dec_br) && !pf_valid &&
+                    pf_addr_ok && !rd_act && !wr_act &&
                     !eng_pump_active_i && !eng_busy_i &&
                     !eng_pend0_valid_i && !eng_pend1_valid_i;
 
@@ -1541,7 +1592,7 @@ module t425_core #(
     // the boot receiver owns RAM); StMove/StChCopy/StM2dCopy only read while
     // copying (a 2D move reads while rows remain).
     wire rd_act = use_rd_addr ||
-                  (state == StFetch && !boot_hold_i) ||
+                  (state == StFetch && !boot_hold_i && !br_pf) ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
                   (((state == StMove) || (state == StChCopy)) &&
                    (mv_len != 32'h0));
@@ -1559,7 +1610,7 @@ module t425_core #(
     // ready handshake: a register write is always ready, a register read
     // ready the cycle after it is requested.
     wire [31:0] start_addr = rd_act ? rd_addr_mux :
-                             (pf_issue ? pf_next_addr : ram_waddr_o);
+                             (pf_issue ? pf_issue_addr : ram_waddr_o);
     wire [31:0] x_addr  = mem_busy ? mem_xaddr  : start_addr;
     wire        x_wr    = mem_busy ? mem_xwr    : (!rd_act && !pf_issue);
     wire [3:0]  x_wbe   = mem_busy ? mem_xwbe   : wr_be_r;
@@ -1763,6 +1814,7 @@ module t425_core #(
             pf_valid     <= 1'b0;
             pf_word      <= 32'h0;
             pf_addr      <= 32'h0;
+            br_pf        <= 1'b0;
             insn_pc      <= 32'h0;
             exe_fn       <= 4'h0;
             exe_op       <= 32'h0;
@@ -1865,6 +1917,7 @@ module t425_core #(
                     clk1_r <= clk1_r + 32'd1;
             end
             trace_valid_o <= 1'b0;
+            br_pf         <= 1'b0;   // re-armed by the sequencer on a branch issue
             // Phase 7: latch a committed descheduling instruction for the
             // Analyse halt. trace_valid_o (registered) is high the cycle after
             // the commit, when trace_fn_o/trace_op_o hold the committed
@@ -1946,11 +1999,14 @@ module t425_core #(
                     mem_wr_be   <= wr_be_r;
                     mem_wr_data <= ram_wdata_o;
                     mem_xwr     <= ~(rd_act || pf_issue);  // read first / prefetch is a read
-                    mem_xaddr   <= pf_issue ? pf_next_addr :
+                    mem_xaddr   <= pf_issue ? pf_issue_addr :
                                    (rd_act ? rd_addr_mux : ram_waddr_o);
                     mem_xwbe    <= (rd_act || pf_issue) ? 4'hF : wr_be_r;
                     mem_xwdata  <= (rd_act || pf_issue) ? 32'h0 : ram_wdata_o;
-                    if (pf_issue) pf_addr <= pf_next_addr;
+                    if (pf_issue) begin
+                        pf_addr <= pf_issue_addr;
+                        br_pf   <= dec_br;   // M3: adopt target in StFetch
+                    end
                  end
              end else if (mem_gap) begin
                 // one idle cycle between the read and its write so the memif
@@ -2010,6 +2066,27 @@ module t425_core #(
                         state <= StFetch;
                     end else if (status_reg[1]) begin
                         state <= StSnp;
+                    end else if (br_pf && mem_pf && ready_xfer) begin
+                        // M3: adopt the prefetched branch target on its ready
+                        // cycle. The branch issued the read in StDecode, so this
+                        // is the only wait cycle; ibase <- the prefetch address
+                        // (br_word), ibyte <- the target's byte offset. pf_valid
+                        // is cleared here (after the sequencer's fill) so the
+                        // buffered word is not adopted twice.
+                        ireg     <= rdata_xfer;
+                        ibase    <= mem_xaddr;
+                        ibyte    <= fetch_ibyte;
+                        pf_valid <= 1'b0;
+                        state    <= StDecode;
+                    end else if (br_pf && !mem_busy && pf_valid &&
+                                 (pf_addr == fetch_addr)) begin
+                        // defensive: the prefetch completed but the ready-cycle
+                        // body did not run; adopt the registered buffer.
+                        ireg     <= pf_word;
+                        ibase    <= pf_addr;
+                        ibyte    <= fetch_ibyte;
+                        pf_valid <= 1'b0;
+                        state    <= StDecode;
                     end else begin
                         ireg  <= body_rdata;
                         ibase <= fetch_addr;

@@ -183,7 +183,7 @@ memory, never architectural state.
 | Multi-cycle units (`mul`/`div`/`move`/`move2d`) | the unit occupies the FSM | Prefetch may fill during `StMul`/`StDiv` (no memory use) and is dropped during `StMove`/`StM2dCopy` (they use the bus). No interlock needed beyond the existing busy flags, because decode does not proceed until the unit commits. | The pipeline must stall fetch/decode while the unit runs, or drain it. |
 | Deschedule/scheduler ops | `j`/`lend`/`endp`/`startp`/`runp`/`stopp` redirect or switch process | Prefetch invalidated on every control transfer and on `StSnp`; switching is invisible in the trace. | Same invalidation, plus flushing the wrong-path stages. |
 | Self-modifying code | a store writes the word the prefetch holds | Precise invalidation (M2) compares the store address against `pf_addr`; the conservative M1 invalidates on *any* store. `tests/asm/read_after_write.asm` guards it. | Must snoop stores against in-flight fetch addresses. |
-| Branch/jump fetch bubble | a taken branch must fetch its target | Unavoidable 2-cycle target fetch unless M3 prefetches the target; measured `nfix 0; j` = 4 vs datasheet 3. | Same bubble. |
+| Branch/jump fetch bubble | a taken branch must fetch its target | M3 prefetches the target word in decode and adopts it on the ready cycle, so the taken `j` self-fixture is 3 from 4 (datasheet 3). `call` is not prefetched (its decode arms a write and its redirect cycle is a write-completion cycle) - see §6/M3 deviation 2. | Same bubble. |
 | Prefix across a word boundary | `pfix` at byte 3 needs the next word mid-instruction | Handled exactly as today (`t425_core.v:1943`); with fetch-ahead the boundary word is usually already buffered. | Same. |
 | `wptr` / instruction-byte fetch coupling | wptr changes might disturb fetch | None: instruction fetch uses `fetch_addr`/`fetch_ibyte`, independent of `wptr`. | None. |
 | Timer/analyse/error/reset flush | stale fetch after a flush | `pf_valid` cleared on reset, `StStart`, `analyse_halt_r`, `error_halt_r`, `StError`. | Flush every stage. |
@@ -266,10 +266,39 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   all (the write is a one-cycle pulse armed at the store decode; a prefetch then
   would drop it), so `stl` stays 3.50; store streams improve only when a
   non-store instruction issues the prefetch and the precise rule keeps it live.
-- **M3 — branch-target prefetch (optional).** `j`/`cj`/`call`/`gcall` compute
-  their target in decode; prefetch it and hide the taken-branch bubble.
-  Expected: taken two-byte `j` **4.0 → ~3.0** (datasheet 3); `call` **7 → ~6**.
-  Risk: medium — more invalidation cases, little corpus coverage of timing.
+- **M3 — branch-target prefetch (DONE).** `j`, taken `cj` and `gcall` compute
+  their target in decode; the core prefetches the target word through the same
+  `mem_pf`/`pf_*` machinery and adopts it on the prefetch's ready cycle, hiding
+  the taken-branch bubble. **Measured:** the two-byte self-branch
+  `nfix 0; j -2` (the M0 fixture, `loop: j loop`) **4.00 → 3.00**; the
+  single-byte forms reach 2.00–3.00 (a same-word target costs one decode plus
+  the adoption cycle). `call` is **not** prefetched (see the deviation below).
+  Risk: medium — handled; the corpus is byte-identical (timing only). See
+  `FINDINGS.md` F50.
+  **Deviations (recorded):**
+  1. **A look-ahead suppression of the sequential prefetch was required.** The
+     self-branch's preceding byte (the `nfix`) issues the ordinary sequential
+     prefetch of `ibase+4`, which then occupies the single memory port on the
+     cycle the branch opcode decodes — exactly the cycle the target prefetch
+     needs. The decode therefore skips the sequential prefetch whenever the
+     remainder of the current word contains a control-transfer opcode
+     (`j`/`cj`/`call`/`gcall`). This is always safe (a skipped speculative read
+     changes only timing) and costs nothing on straight-line or prefix code,
+     which contains no transfer opcodes.
+  2. **`call` is not branch-prefetched.** Its decode arms the first of four
+     pushes, so a prefetch issued then would be mis-serviced as the write (the
+     F48 hazard); and its redirect cycle is always the last push's
+     write-completion cycle, so no free port cycle exists to issue a target
+     read. The design note's `call 7 → ~6` is therefore **not** reached; the
+     `call`/`ret` loop does improve (`8.02 → 7.67`) because the `j` beside it
+     in the loop improves. A call-target prefetch would need the target read
+     overlapped with the last push, which the single-outstanding sequencer
+     cannot do.
+  3. **`gcall` targets A**; a target word equal to the current `ibase` is still
+     prefetched (a valid RAM read) rather than adopted from `ireg`, so the
+     mechanism stays uniform — this is why the single-byte `j -1` form is not
+     faster than 3.00 in the general case but the target-skips-a-prefix form
+     reaches 2.00.
 - **M4 — deeper pipeline (deferred).** Only if a >1 IPC requirement appears.
   Not needed for the datasheet peak.
 - **M5 — faster division (independent track).** Replace `t425_div` with the
@@ -278,9 +307,10 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   the golden model is the reference, and the interface is already abstracted.
 
 Do M1 first. It captures essentially the entire stated target; M2 (done) recovers
-the memory-op streams that a non-store instruction can prefetch across, M3 is the
-remaining branch op, and M5 is orthogonal. The `ldl`/`stl` floor Option A can
-reach is ~3.25/3.50; going below it needs the Option-B pipeline.
+the memory-op streams that a non-store instruction can prefetch across, M3 (done)
+hides the taken-branch target fetch bar `call`, and M5 is orthogonal. The
+`ldl`/`stl` floor Option A can reach is ~3.25/3.50; going below it needs the
+Option-B pipeline.
 
 ## 7. Feasibility, effort and risk
 
@@ -323,9 +353,9 @@ identical traces.
 for the stated target. Treat M2/M3 as follow-ups and M5 as an independent
 performance track. Do not build the full pipeline.
 
-**Status (this revision).** M0, M1 and M2 are implemented and gate-green
-(`FINDINGS.md` F48/F49; PLAN.md performance addendum). M0+M1 are committed at
-HEAD `8688035`; M2 is uncommitted. M3 and M5 remain.
+**Status (this revision).** M0, M1, M2 and M3 are implemented and gate-green
+(`FINDINGS.md` F48/F49/F50; PLAN.md performance addendum). M0+M1 are committed at
+`8688035`; M2 at `9d5270c`; M3 is uncommitted. M5 (faster division) remains.
 
 ## Sources
 

@@ -691,7 +691,7 @@ SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
 wrapper, external-memory backends and board bring-up. The pin inventory and
 extraction are in `docs/design/phase7-pins.md`.
 
-**Performance addendum — pipelined core (M0+M1+M2 DONE; see
+**Performance addendum — pipelined core (M0+M1+M2+M3 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
 on a short program, but steady-state straight-line register ops are actually
 **1.5 cycles/commit** (the rest was fixed startup/shutdown); the datasheet's
@@ -701,9 +701,10 @@ The change is a one-entry **fetch-ahead buffer** (Option A) that hides the
 fetch; it touches only the fetch path, so decode/execute hazards do not arise
 and the trace-diff corpus is unaffected.
 
-- **Status.** M0, M1 and M2 are implemented and gate-green
+- **Status.** M0, M1, M2 and M3 are implemented and gate-green
   (`make smoke` 143, `make test` 200, `make synth-check` 4/4, `make lint`
-  0 warnings). M0+M1 are committed at HEAD `8688035`; M2 is uncommitted.
+  0 warnings). M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 is
+  uncommitted.
 - **M0 — throughput regression.** `tests/test_throughput.py` builds
   `t425_top` once, assembles five fixtures (register-op stream, `ldl`, `stl`,
   taken-branch loop, prefix chain), runs each with `TB_TIMING=1` and asserts
@@ -732,6 +733,19 @@ and the trace-diff corpus is unaffected.
   register/`stl`/branch/prefix unchanged. **Deviation:** the design note's
   `ldl`/`stl` → ~2.5 is not reachable with Option A - see `FINDINGS.md` F49
   (pure-`stl` has no free bus cycle; pure-`ldl`'s Option-A floor is 3.25).
+- **M3 — branch-target prefetch (DONE).** In `rtl/t425/t425_core.v`: a taken
+  direct transfer (`j`, taken `cj`, `gcall`) prefetches its target word through
+  the `mem_pf`/`pf_*` machinery; a new `br_pf` register marks the wait and the
+  following `StFetch` adopts the word on its ready cycle (`rd_act` is gated by
+  `!br_pf` so no second read starts). The sequential prefetch is suppressed on
+  any decode whose word still contains a transfer opcode, freeing the single
+  memory port for the target read (the `nfix 0; j -2` self-branch otherwise
+  blocks it). **Measured (M2 → M3):** taken branch **4.00 → 3.00** (datasheet
+  3); register/`ldl`/`stl`/prefix unchanged (1.00/3.25/3.49/7.00). **Deviation:**
+  `call` is **not** prefetched - its decode arms a write and its redirect cycle
+  is the last push's write-completion cycle, so no free port cycle exists; the
+  note's `call 7 → ~6` is not reached (a `call`/`ret` loop still improves
+  `8.02 → 7.67` via its `j`). See `FINDINGS.md` F50.
 - **Decisions / deviations from the design note.**
   1. **No `FETCH_AHEAD` parameter** (user decision): a one-entry buffer is
      small, the parameter is not worth its cost, so it is unconditional.
@@ -752,7 +766,8 @@ and the trace-diff corpus is unaffected.
      and regressed mixed `ldl`+register streams (2.01 → 2.26).
 - **Corpus safety (verified).** All 52 `t425_top` corpus RTL traces
   (`tests/asm`, `sched`, `timer`, `channels`) are byte-identical before/after
-  M1 and M2; `tests/test_occam_btl` (engine-DMA boot) also matches.
-- **Next (not started).** M3 (branch-target prefetch: taken `j` 4.0 → ~3.0), M5
-  (faster `t425_div`). M4 (full pipeline) is explicitly **not** recommended; it
-  is the only way to push `ldl`/`stl` below Option A's ~3.25/3.50 floor.
+  M1, M2 and M3; `tests/test_occam_btl` (engine-DMA boot) also matches.
+- **Next (not started).** M5 (faster `t425_div`). M4 (full pipeline) is
+  explicitly **not** recommended; it is the only way to push `ldl`/`stl` below
+  Option A's ~3.25/3.50 floor and to overlap a `call` target read with the last
+  push. M3 is done bar `call` (see above).
