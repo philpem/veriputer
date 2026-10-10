@@ -83,7 +83,12 @@ module t425_core #(
     // domain (a separate 1us source). Leave 0 when tick_i is same-domain -
     // the fast mode (tick_i = tmr_step_o) and a SoC whose tick is divided from
     // clk_i both belong here, and synchronising them would add latency.
-    parameter integer SYNC_TICK = 0
+    parameter integer SYNC_TICK = 0,
+    // INT_RAM_WORDS (F52): size in 32-bit words of the internal user-RAM
+    // window that the coupled port A serves, [MEM_START, MEM_START +
+    // INT_RAM_WORDS*4 - 0x70). 0 = no user RAM (all internal addresses fall
+    // through to the external memif).
+    parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -147,6 +152,22 @@ module t425_core #(
     output wire [31:0] mem_wdata_o,
     input  wire        mem_ready_i,
     input  wire [31:0] mem_rdata_i,
+
+    // coupled internal user-RAM port (F52; docs/design/internal-memory-path.md).
+    // After the extraction the memif above is EXTERNAL-only; every access in
+    // the internal user-RAM window [MEM_START, +INT_RAM_WORDS*4-0x70) uses this
+    // port. cpu_ram_we_o is the routed (sequencer) write, which expects
+    // cpu_ram_ready_i the following cycle; cpu_ram_fwe_o is the fast direct
+    // stl/stnl write, fired in decode and fire-and-forget (no ready). A read
+    // strobe is answered with cpu_ram_rdata_i/cpu_ram_ready_i the next cycle.
+    output wire [31:0] cpu_ram_addr_o,
+    output wire        cpu_ram_re_o,
+    output wire        cpu_ram_we_o,
+    output wire        cpu_ram_fwe_o,
+    output wire [3:0]  cpu_ram_be_o,
+    output wire [31:0] cpu_ram_wdata_o,
+    input  wire        cpu_ram_ready_i,
+    input  wire [31:0] cpu_ram_rdata_i,
 
     // instruction-commit trace (one pulse per committed instruction)
     output reg         trace_valid_o,
@@ -411,6 +432,11 @@ module t425_core #(
 
     // debugger / breakpoint support (Phase 6; tn61, t425.pdf 3.8/11.20)
     localparam [31:0] MEM_START = 32'h80000070;
+    // top of the internal user-RAM window served by the coupled port A (F52).
+    // The low page [#80000000,#80000070) is registers, not RAM; the user
+    // window is [MEM_START, INT_END). With INT_RAM_WORDS=1024 this is
+    // [#80000070,#80001000).
+    localparam [31:0] INT_END = MEM_START + (INT_RAM_WORDS * 4) - 32'h70;
     reg        j0break_r;    // EnableJ0Break flag (reset clears it)
     reg        tint_en0_r;   // hi-priority timer interrupt enabled
     reg        tint_en1_r;   // lo-priority timer interrupt enabled
@@ -1398,16 +1424,9 @@ module t425_core #(
                     !eng_pump_active_i && !eng_busy_i &&
                     !eng_pend0_valid_i && !eng_pend1_valid_i;
 
-    // Precise store invalidation (M2). A CPU store can only corrupt the
-    // buffered word if it targets it, so compare the containing word address of
-    // the armed write against pf_addr instead of dropping the buffer on every
-    // store. `ram_waddr_o` holds the armed address on the `wr_act` cycle (it is
-    // registered alongside the `ram_wr_o` pulse and persists until the next
-    // write), and a byte store (`sb`) already pre-masks to the word base; the
-    // `& ~3` makes word stores (`stl`/`stnl`) precise too. Stores to the
-    // reserved low page never match, since pf_addr >= MEM_START.
-    wire [31:0] st_word_addr = ram_waddr_o & 32'hFFFFFFFC;
-    wire        wr_hits_pf   = wr_act && (st_word_addr == pf_addr);
+    // Precise store invalidation (M2). Moved below (with the fast-store
+    // decode) so it can also cover the decode-issued direct store; see the
+    // "fast direct store" block.
 
     // A sequential foreground memory op that reaches the word boundary
     // (ldl/ldnl completing in StRead, stl/stnl in StWrite) continues to the
@@ -1633,8 +1652,13 @@ module t425_core #(
     wire [31:0] reg_rdata = is_link_adr(x_addr) ? cpu_eng_rdata_i : core_rdata;
     wire        reg_ready = (mem_busy && mem_xwr) ? 1'b1 : reg_pend;
 
-    wire        ready_xfer = x_low ? reg_ready : mem_ready_i;
-    wire [31:0] rdata_xfer = x_low ? reg_rdata : mem_rdata_i;
+    // internal user-RAM window served by the coupled port A (F52). The low
+    // page and the external bus are excluded; reg_ready/reg_rdata answer the
+    // low-page register banks, the coupled port answers internal user RAM, and
+    // the external memif answers everything else.
+    wire        x_int = (x_addr >= MEM_START) && (x_addr < INT_END);
+    wire        ready_xfer = x_low ? reg_ready : (x_int ? cpu_ram_ready_i : mem_ready_i);
+    wire [31:0] rdata_xfer = x_low ? reg_rdata : (x_int ? cpu_ram_rdata_i : mem_rdata_i);
 
     // the FSM body runs on a cycle with no memory work, or on the cycle that
     // completes the last transfer of a step. A background prefetch (mem_pf)
@@ -1679,12 +1703,62 @@ module t425_core #(
                          !hi_timer_due_r) |
                         (body_en && (state == StIdle));
 
-    // memif: a low-page address never reaches the bus
-    assign mem_req_o   = x_req && !x_low;
+    // ---- fast direct store (S2/F52) --------------------------------------
+    // The register-relative stl/stnl forms commit in the decode cycle: the
+    // coupled store fires here (cpu_ram_fwe_o) and the trace / write-channel
+    // pulse is emitted in the StDecode body (stl) or the following StWrite
+    // body (stnl, for the datasheet's 2-cycle count). dec_op_ok mirrors the
+    // StDecode priority chain so a diverted decode (halt, scheduler, timer,
+    // engine event) never commits the store.
+    wire dec_op_ok = (state == StDecode) &&
+        !(error_halt_r || analyse_halt_r ||
+          (trace_valid_o && analyse_i && desched_trace)) &&
+        !status_reg[1] &&
+        !(insn_first && (eng_pump_active_i ||
+            (ten0_r && tint_en0_r && (clk0_eff >= tnext0_r)) ||
+            (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
+            (event_waiting_r && event_arm_r && eventreq_i && !event_pri_r) ||
+            (wdesc[0] && ten1_r && tint_en1_r && (clk1_eff >= tnext1_r)) ||
+            (wdesc[0] && eng_pend1_valid_i) ||
+            (wdesc[0] && event_waiting_r && event_arm_r && eventreq_i && event_pri_r)));
+    wire        dec_fast_store = dec_op_ok && ((dfn == 4'hD) || (dfn == 4'hE));
+    wire [31:0] dec_fwaddr    = (dfn == 4'hE) ? a_nonloc : a_local;
+    wire [31:0] dec_fwdata    = (dfn == 4'hE) ? breg     : areg;
+    // Only a store into the internal user-RAM window takes the coupled fast
+    // path, and only when port A is idle and the engine is quiet. A background
+    // prefetch may still be draining through port A (mem_busy && mem_pf), and
+    // the fast store shares the single port-A request/address, so firing then
+    // would collide; and while the link engine is active a fast CPU store would
+    // overtake an engine DMA write to the same word (the store lands one cycle
+    // earlier than the sequencer path), so the engine-pump serialisation (F37)
+    // is honoured here too - exactly the pf_issue gate. When this condition is
+    // false (low-page target, prefetch draining, or engine active) the StDecode
+    // handlers use the ordinary sequencer path, which serialises. dec_fast_we
+    // is the fast/sequencer split in those handlers.
+    wire        dec_fw_ram    = (dec_fwaddr >= MEM_START) && (dec_fwaddr < INT_END);
+    wire        dec_fast_we   = dec_fast_store && dec_fw_ram && !mem_busy &&
+                                !eng_pump_active_i && !eng_busy_i &&
+                                !eng_pend0_valid_i && !eng_pend1_valid_i;
+    // Precise prefetch invalidation (M2) also covers the fast store: the word
+    // containing the stored address is compared against the buffered word.
+    wire [31:0] st_word_addr = (dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
+    wire        wr_hits_pf   = (wr_act || dec_fast_we) && (st_word_addr == pf_addr);
+
+    // external memif: only addresses outside the internal user-RAM window
+    assign mem_req_o   = x_req && !x_low && !x_int;
     assign mem_addr_o  = x_addr;
     assign mem_wr_o    = x_wr;
     assign mem_wbe_o   = x_wbe;
     assign mem_wdata_o = x_wdata;
+
+    // coupled internal RAM port (F52): routed reads/writes (sequencer) plus
+    // the fast direct store. The fast store presents its own address/be/data.
+    assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr;
+    assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
+    assign cpu_ram_fwe_o   = dec_fast_we;
+    assign cpu_ram_addr_o  = dec_fast_we ? dec_fwaddr : x_addr;
+    assign cpu_ram_be_o    = dec_fast_we ? 4'hF    : x_wbe;
+    assign cpu_ram_wdata_o = dec_fast_we ? dec_fwdata : x_wdata;
 
     // CPU -> engine link-word register port (single-cycle, no ready)
     assign cpu_eng_valid_o = x_req && is_link_adr(x_addr);
@@ -2379,22 +2453,59 @@ module t425_core #(
                                     end
                                 end
 
-                                // stl: mem[Wptr + 4*op] := A
+                                // stl: mem[Wptr + 4*op] := A (fast direct store,
+                                // F52 S2). The coupled write fires this cycle
+                                // (cpu_ram_fwe_o in the fast-store block) and
+                                // the instruction commits in place like a
+                                // register op: stl = 1 cycle.
                                 4'hD: begin
                                     begin
-                                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                        wr_valid_o  <= 1'b1;
                                         ram_waddr_o <= a_local; wr_addr_o <= a_local;
                                         ram_wdata_o <= areg;    wr_data_o <= areg;
-                                        state     <= StWrite;
+                                        if (dec_fast_we) begin
+                                            // coupled fast store: fire this
+                                            // cycle (cpu_ram_fwe_o) and commit
+                                            // in place -> stl = 1.
+                                            oreg        <= 32'h0;
+                                            insn_first  <= 1'b1;
+                                            trace_valid_o <= 1'b1;
+                                            trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                            trace_fn_o  <= 4'hD;
+                                            trace_op_o  <= op_now;
+                                            trace_wptr_o<= wptr;
+                                            areg <= breg; breg <= creg;   // pop
+                                            trace_a_o <= breg; trace_b_o <= creg;
+                                            trace_c_o <= creg;
+                                            ibyte <= ibyte + 2'd1;
+                                            if (ibyte == 2'd3) begin
+                                                fetch_addr  <= ibase + 32'd4;
+                                                fetch_ibyte <= 2'd0;
+                                                state       <= StFetch;
+                                            end else begin
+                                                state <= StDecode;
+                                            end
+                                        end else begin
+                                            // low-page / engine-active store:
+                                            // sequencer path
+                                            ram_wr_o <= 1'b1;
+                                            state    <= StWrite;
+                                        end
                                     end
                                 end
 
-                                // stnl: mem[A + 4*op] := B
+                                // stnl: mem[A + 4*op] := B (fast direct store,
+                                // F52 S2). The coupled write fires this cycle;
+                                // the commit is the StWrite body next cycle
+                                // (no RAM transfer there), giving the
+                                // datasheet's stnl = 2 cycles.
                                 4'hE: begin
                                     begin
-                                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                        wr_valid_o  <= 1'b1;
                                         ram_waddr_o <= a_nonloc; wr_addr_o <= a_nonloc;
                                         ram_wdata_o <= breg;     wr_data_o <= breg;
+                                        if (!dec_fast_we)
+                                            ram_wr_o <= 1'b1;   // seq. path
                                         state     <= StWrite;
                                     end
                                 end

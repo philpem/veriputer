@@ -255,37 +255,72 @@ per-access count", not "reach the datasheet stream average".
 ## 5. Staged implementation plan
 
 Each stage is independently gate-green (`make smoke`, `make test`,
-`make synth-check`, `make lint`) and useful on its own.
+`make synth-check`, `make lint`) and useful on its own. Status as of the F52
+implementation session: **S0, S1, S2 DONE; S3, S4 not started.**
 
-- **S0 — extract the coupled port, timing-neutral.** New `rtl/t425/mem_core.v`
-  (a dual-port RAM: port A = the `mem_bram` handshake re-shaped into the
-  coupled `cpu_ram_*` interface, port B = the existing 2-cycle `memif`), wired
-  into `t425_top.v`. Drive port A with the *current* decode→request→ready
-  sequencing so nothing changes. Add it to `CORE_RTL` in the `Makefile`.
-  Gate: corpus byte-identical, `test_throughput.py` unchanged (`ldl` 3.25,
-  `stl` 3.49), synth-check 5/5. Risk: low. ~150–200 lines of RTL.
-- **S1 — engine port split.** Decode the engine `memif` before the bus:
-  internal → port B, external → the external arbiter; keep `mem_arb` for the
-  external bus. Gate: `test_mem_arb.py` green, `test_occam_btl` green (engine
-  DMA relocation), corpus green. Risk: low-medium. ~40–60 lines.
-- **S2 — stores commit in decode.** Move the direct `stl`/`stnl` commit into
-  `StDecode`, firing the write on port A and emitting the trace/write-channel
-  pulse there; keep `stnl` at 2 (datasheet). Gate: `read_after_write.asm`,
-  full corpus byte-identical, throughput `stl` ceiling lowered. Risk: medium —
-  trace/write-channel ordering at the decode site. ~60–100 lines.
-- **S3 — loads issue in decode.** Issue the direct `ldl`/`ldnl` read in
-  `StDecode` and commit in `StRead`'s first cycle. Gate: corpus, throughput
-  `ldl` ceiling lowered. Risk: medium-high — the single-outstanding sequencer
-  and the `body_en`/`arch_start` coupling must be relaxed for the fast path
-  only, without leaking into routed reads. ~80–150 lines.
-- **S4 — re-tune fetch-ahead for port A.** Re-point the M1–M3 prefetch at the
-  coupled port, re-evaluate the M2 last-byte refill, and re-measure. Gate:
+- **S0 — extract the coupled port, timing-neutral. DONE.** New
+  `rtl/t425/mem_core.v` (a true dual-port RAM: port A = the coupled
+  `cpu_ram_*` interface, port B = the engine 2-cycle `memif`), wired into
+  `t425_top.v` in place of `mem_bram`; the CPU's internal traffic moved off the
+  arbiter onto port A while keeping the same request/ready sequencing.
+  Added to `CORE_RTL` in the `Makefile`. Gate met: corpus byte-identical,
+  `test_throughput.py` unchanged (`ldl` 3.25, `stl` 3.49), synth-check 5/5.
+  `tb_boot_serial.cpp` updated for the `mem_core` public array (same instance
+  name `bram`). Risk: low. ~200 lines of RTL.
+- **S1 — engine port split. DONE.** The engine `memif` is decoded in
+  `t425_top.v` before the bus: an internal user-RAM address goes to port B,
+  anything else to the external arbiter; `mem_arb` is now the external-bus
+  arbiter only. The engine write observation (`e_we_o`) is centralised at the
+  top. Gate met: `test_mem_arb.py` green, `test_occam_btl` green, corpus
+  byte-identical. Risk: low-medium. ~50 lines.
+- **S2 — stores commit in decode. DONE.** The direct `stl`/`stnl` forms fire
+  the coupled write on port A in `StDecode` (`cpu_ram_fwe_o`, a fire-and-forget
+  strobe that touches no pending state); `stl` commits in place, `stnl`
+  commits in the following `StWrite` body (no RAM transfer there) for the
+  datasheet's 2. Gate met: `read_after_write.asm`, `sec_start.asm` and the full
+  corpus byte-identical, `stl` ceiling lowered. Measured: `stl` 3.49 -> 1.51
+  (`stl`+`adc` 2.00 -> 1.50), `stnl` 3.49 -> 2.53. Risk hit: **the fast store
+  must not fire while a prefetch drains port A** (same-cycle request/address
+  collision) **or while the link engine is active** (the one-cycle-earlier
+  store would overtake an engine DMA write to the same word). `dec_fast_we`
+  therefore gates on `!mem_busy` and on the same engine-idle terms as
+  `pf_issue`; otherwise the sequencer path serialises. This is what makes the
+  Phase 7f `ispy2` network corpus pass. ~120 lines.
+- **S3 — loads issue in decode. NOT STARTED.** Issue the direct `ldl`/`ldnl`
+  read in `StDecode` and commit in `StRead`'s first cycle. Only the direct
+  register-relative forms take the fast path; routed reads/writes
+  (`ret`/`lb`/`endp`/`lend`, channel, timer, scheduler) keep the two-cycle path.
+  Relax the `body_en`/`arch_start`/single-outstanding coupling for the fast
+  path ONLY (a fast `StRead` must not present `rd_act`, or `arch_start` freezes
+  the body that must commit the load). Gate: corpus byte-identical, lower the
+  `ldl`/`ldnl` ceilings. Risk: medium-high. ~80-150 lines. **Next step:** add a
+  decode-cycle `cpu_ram_re_o` strobe and a `dec_fast_load` case split for
+  `dfn == 4'h7`/`4'h3` gated like `dec_fast_we`; set `mem_rdone <= 1'b0` at the
+  issue edge so `body_rdata` passes `rdata_xfer`; exclude `StRead` from
+  `use_rd_addr` (or gate `rd_act`) while a fast load is pending; verify against
+  `read_after_write.asm` and the scheduler/timer corpus.
+- **S4 — re-tune fetch-ahead for port A. NOT STARTED.** Re-point the M1-M3
+  prefetch at the coupled port, re-evaluate the M2 last-byte refill so a load's
+  decode can issue its read when a prefetch is in flight, and re-measure. Gate:
   `test_throughput.py` ceilings re-baselined, corpus byte-identical,
-  `test_occam_btl` green. Risk: medium. ~60–120 lines.
-- **S5 — record.** New FINDINGS entry (F52): measurements before/after, the
-  per-access result vs the datasheet, any deviation (e.g. `stnl`), and the
-  final decision on `waste-N` padding. Update `pipelined-core.md`'s `ldl`/`stl`
-  floor and `PLAN.md`.
+  `test_occam_btl` green. Risk: medium. ~60-120 lines.
+- **S5 — record.** New FINDINGS entry (F52); update `pipelined-core.md` and
+  `PLAN.md`.
+
+### S2 measured table (straight-line 300-commit streams)
+
+| Stream | cycles/commit before | after | Datasheet |
+|---|---|---|---|
+| `stl 0` | 3.49 | **1.51** | 1 |
+| `stnl 0` | 3.49 | **2.53** | 2 |
+| `stl`+`adc` | 2.00 | **1.50** | - |
+| `ldl 0` | 3.25 | 3.25 | 2 |
+| `ldnl 0` | 3.27 | 3.27 | 2 |
+| `adc 0` | 1.00 | 1.00 | 1 |
+
+The `stl` residual (+0.5) is the word-boundary fetch; `stnl`'s (+0.53) is the
+one-cycle `StWrite` commit plus the boundary fetch. S4 addresses the boundary.
+
 
 ## 6. Risk, effort and recommendation
 

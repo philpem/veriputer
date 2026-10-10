@@ -780,3 +780,49 @@ and the trace-diff corpus is unaffected.
   explicitly **not** recommended; it is the only way to push `ldl`/`stl` below
   Option A's ~3.25/3.50 floor and to overlap a `call` target read with the last
   push. M3 is done bar `call` (see above).
+
+**F52 — coupled internal-RAM port (S0+S1+S2 DONE; S3+S4 not started).** See
+`docs/design/internal-memory-path.md` for the full design. The gap M1-M3 left
+was the core's own memory **sequencing**: every load/store spent a dedicated
+request cycle on top of decode (`cycles = 1 decode + 1 request + 1 ready`), even
+though the RAM is already 1-cycle and the arbiter adds none. F52 gives the core a
+coupled, full-speed port (port A) to its internal 4 KB RAM beside the engine DMA
+port (port B); `memif` becomes the external bus.
+
+- **Status.** S0, S1, S2 implemented and gate-green (`make smoke` 143,
+  `make test` 200, `make synth-check` 5/5, `make lint` 0 warnings); the whole
+  52-file corpus is byte-identical to a pristine HEAD worktree (`diff -rq`
+  IDENTICAL), and `test_mem_arb`/`test_occam_btl`/`test_boot_serial`/
+  `test_ispy2_network`/`test_ispy_topologies` all green. Uncommitted (left for
+  review).
+- **S0 — `rtl/t425/mem_core.v` (new).** A true dual-port internal RAM: port A is
+  the coupled `cpu_ram_*` interface (addr/re/we/fwe/be/wdata in; rdata/ready
+  out), port B keeps the engine's 2-cycle `memif`. `t425_top.v` instantiates it
+  as `bram` in place of `mem_bram`; the CPU's internal traffic moves off the
+  arbiter onto port A with the *same* request/ready sequencing, so timing is
+  unchanged. `Makefile CORE_RTL` gains `mem_core.v`; `tb/tb_boot_serial.cpp`
+  updated for the renamed public array.
+- **S1 — engine port split.** `t425_top.v` decodes the engine `memif` before the
+  bus: internal user-RAM -> port B, else -> the external arbiter. `mem_arb` is
+  now the external-bus arbiter only; `e_we_o` is centralised.
+- **S2 — stores commit in decode.** In `t425_core.v`, the direct `stl`/`stnl`
+  forms fire the coupled write in `StDecode` (`cpu_ram_fwe_o`, fire-and-forget)
+  and commit there (`stl`, = 1 cycle) or in the following `StWrite` body
+  (`stnl`, = 2). `dec_fast_we` gates on the user-RAM window, `!mem_busy`
+  (a draining prefetch shares port A), and the pf_issue engine-idle terms.
+  **Measured:** `stl` 3.49 -> **1.51**, `stnl` 3.49 -> **2.53**, `stl`+`adc`
+  2.00 -> **1.50**; `ldl`/`ldnl`/register ops unchanged. `test_throughput.py`
+  `stl` ceiling lowered 3.50 -> 2.00.
+- **Next (S3/S4).** S3 issues the direct `ldl`/`ldnl` read in decode (target
+  `ldl` = 2), relaxing `body_en`/`arch_start` for the fast `StRead` only; S4
+  re-points the M1-M3 prefetch at port A and re-baselines the ceilings. S3's
+  carve-out for routed reads (`ret`/`lb`/`endp`/`lend`, channel, timer,
+  scheduler) is the load-bearing risk.
+- **Hazards hit.** (1) A fast store must not fire while a prefetch drains port A
+  (same-cycle request/address collision) nor while the link engine is active
+  (the store lands one cycle earlier than the sequencer path and would overtake
+  an engine DMA write to the same word). Both gates are in `dec_fast_we`; without
+  them the Phase 7f `ispy2` network corpus broke. (2) A store to the reserved
+  low page (`stnl` to a link word, e.g. `hard_resetch.asm`) must keep the
+  sequencer path (register bank), so the fast path is windowed on the user RAM.
+

@@ -116,40 +116,56 @@ module t425_top #(
     output wire        link3_in_ack_o
 );
 
-    // CPU native memory interface (mem_arb CPU master)
+    // internal Fast RAM window [0x80000000, 0x80000000 + INT_RAM_WORDS*4).
+    // The CPU reaches this window through the coupled port A of mem_core
+    // (F52); anything outside it goes to the external arbiter. INT_BYTES = 0
+    // (no user RAM) makes every CPU access external.
+    localparam [31:0] INT_BASE  = 32'h8000_0000;
+    localparam [31:0] INT_BYTES = INT_RAM_WORDS * 4;
+
+    // CPU native memory interface. The core's memif is EXTERNAL-only (F52) and
+    // goes to the arbiter's CPU master; its coupled internal user-RAM port A
+    // goes straight to mem_core.
     wire        cpu_mem_req, cpu_mem_wr;
     wire [31:0] cpu_mem_addr, cpu_mem_wdata;
     wire [3:0]  cpu_mem_wbe;
     wire        cpu_mem_ready;
     wire [31:0] cpu_mem_rdata;
 
-    // engine native memory interface (mem_arb engine master)
+    wire [31:0] cpu_ram_addr, cpu_ram_wdata;
+    wire [3:0]  cpu_ram_be;
+    wire        cpu_ram_re, cpu_ram_we, cpu_ram_fwe;
+    wire        cpu_ram_ready;
+    wire [31:0] cpu_ram_rdata;
+
+    // engine native memory interface, decoded before the bus (F52 S1). An
+    // internal user-RAM engine address goes to mem_core port B directly;
+    // anything else goes to the external arbiter. mem_arb is now the
+    // EXTERNAL-bus arbiter only (CPU-external master vs engine-external).
     wire        eng_mem_req, eng_mem_wr;
     wire [31:0] eng_mem_addr, eng_mem_wdata;
     wire [3:0]  eng_mem_wbe;
     wire        eng_mem_ready;
     wire [31:0] eng_mem_rdata;
 
-    // arbiter backend -> internal/external decode. The CPU (incl. prefetch)
-    // has priority over the engine (stage B2; PLAN.md 4.1).
+    wire        eng_int_sel = ((eng_mem_addr - INT_BASE) < INT_BYTES);
+    wire        eng_int_req = eng_mem_req &  eng_int_sel;
+    wire        eng_ext_req = eng_mem_req & ~eng_int_sel;
+    wire        eng_bram_ready;
+    wire [31:0] eng_bram_rdata;
+    wire        arb_eng_ready;
+    wire [31:0] arb_eng_rdata;
+    assign      eng_mem_ready = eng_int_sel ? eng_bram_ready : arb_eng_ready;
+    assign      eng_mem_rdata = eng_int_sel ? eng_bram_rdata : arb_eng_rdata;
+
+    // external-bus backend (arbiter -> mem_ext). The arbiter carries only the
+    // CPU-external and engine-external masters now, so its backend bus is
+    // always external; the internal branches are the coupled port A / port B.
     wire        bus_req, bus_wr;
     wire [31:0] bus_addr, bus_wdata;
     wire [3:0]  bus_wbe;
-    wire        bus_ready;
-    wire [31:0] bus_rdata;
-    wire        bram_ready, ext_ready;
-    wire [31:0] bram_rdata, ext_rdata;
-
-    // internal/external decode: the internal Fast RAM window is
-    // [0x80000000, 0x80000000 + INT_RAM_WORDS*4). Outside it the external
-    // stub answers (stage A placeholder; real bus is Phase 7).
-    localparam [31:0] INT_BASE  = 32'h8000_0000;
-    localparam [31:0] INT_BYTES = INT_RAM_WORDS * 4;
-    wire int_sel  = ((bus_addr - INT_BASE) < INT_BYTES);
-    wire bram_req = bus_req &  int_sel;
-    wire ext_req  = bus_req & ~int_sel;
-    assign bus_ready = int_sel ? bram_ready : ext_ready;
-    assign bus_rdata = int_sel ? bram_rdata : ext_rdata;
+    wire        ext_ready;
+    wire [31:0] ext_rdata;
 
     // core <-> engine token/event interface
     wire        eng_cmd_valid, eng_cmd_done, eng_step;
@@ -209,10 +225,17 @@ module t425_top #(
     // core's output above, so when SELF_TICK == 0 the external input is used.
     wire core_tick = (SELF_TICK != 0) ? tmr_step_o : tick_i;
 
-    // Shared memory-bus arbiter (stage B2; PLAN.md 4.1): CPU/prefetch wins,
-    // link-engine DMA is lower priority but reaches any memory. The engine's
-    // write observation for the testbench mirror (M5) comes from here - it
-    // never appears on the CPU write-trace channel.
+    // External-bus arbiter (stage B2; PLAN.md 4.1): CPU-external wins, the
+    // engine's external DMA is lower priority. After S1 the engine's internal
+    // traffic bypasses this arbiter (port B); CPU-internal bypasses it too
+    // (port A). The engine write observation for the testbench mirror is
+    // produced centrally below, so the arbiter's own eng_w* side band is left
+    // unconnected here.
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire        arb_eng_wr;
+    wire [31:0] arb_eng_waddr, arb_eng_wdata;
+    wire [3:0]  arb_eng_wbe;
+    /* verilator lint_on UNUSEDSIGNAL */
     mem_arb arb (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
@@ -223,31 +246,41 @@ module t425_top #(
         .cpu_wdata_i(cpu_mem_wdata),
         .cpu_ready_o(cpu_mem_ready),
         .cpu_rdata_o(cpu_mem_rdata),
-        .eng_req_i  (eng_mem_req),
+        .eng_req_i  (eng_ext_req),
         .eng_addr_i (eng_mem_addr),
         .eng_wr_i   (eng_mem_wr),
         .eng_wbe_i  (eng_mem_wbe),
         .eng_wdata_i(eng_mem_wdata),
-        .eng_ready_o(eng_mem_ready),
-        .eng_rdata_o(eng_mem_rdata),
-        .eng_wr_o   (e_we_o),
-        .eng_waddr_o(e_waddr_o),
-        .eng_wbe_o  (e_wbe_o),
-        .eng_wdata_o(e_wdata_o),
+        .eng_ready_o(arb_eng_ready),
+        .eng_rdata_o(arb_eng_rdata),
+        .eng_wr_o   (arb_eng_wr),
+        .eng_waddr_o(arb_eng_waddr),
+        .eng_wbe_o  (arb_eng_wbe),
+        .eng_wdata_o(arb_eng_wdata),
         .mem_req_o  (bus_req),
         .mem_addr_o (bus_addr),
         .mem_wr_o   (bus_wr),
         .mem_wbe_o  (bus_wbe),
         .mem_wdata_o(bus_wdata),
-        .mem_ready_i(bus_ready),
-        .mem_rdata_i(bus_rdata)
+        .mem_ready_i(ext_ready),
+        .mem_rdata_i(ext_rdata)
     );
+
+    // Engine write observation for the testbench RAM mirror (M5): covers both
+    // the internal (port B) and external paths, so a DMA write the CPU port
+    // cannot see is still tracked. The engine holds its payload until ready,
+    // so re-sampling across the request/ready cycles is idempotent.
+    assign e_we_o     = eng_mem_req & eng_mem_wr;
+    assign e_waddr_o  = eng_mem_addr;
+    assign e_wbe_o    = eng_mem_wbe;
+    assign e_wdata_o  = eng_mem_wdata;
 
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
-        .SYNC_TICK  (SYNC_TICK)
+        .SYNC_TICK  (SYNC_TICK),
+        .INT_RAM_WORDS (INT_RAM_WORDS)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
@@ -273,6 +306,14 @@ module t425_top #(
         .mem_wdata_o (cpu_mem_wdata),
         .mem_ready_i (cpu_mem_ready),
         .mem_rdata_i (cpu_mem_rdata),
+        .cpu_ram_addr_o (cpu_ram_addr),
+        .cpu_ram_re_o   (cpu_ram_re),
+        .cpu_ram_we_o   (cpu_ram_we),
+        .cpu_ram_fwe_o  (cpu_ram_fwe),
+        .cpu_ram_be_o   (cpu_ram_be),
+        .cpu_ram_wdata_o(cpu_ram_wdata),
+        .cpu_ram_ready_i(cpu_ram_ready),
+        .cpu_ram_rdata_i(cpu_ram_rdata),
         .trace_valid_o(trace_valid_o),
         .trace_pc_o (trace_pc_o),
         .trace_fn_o (trace_fn_o),
@@ -397,28 +438,39 @@ module t425_top #(
         .link3_in_ack_o(link3_in_ack_o)
     );
 
-    // internal Fast RAM (shared memif backend behind mem_arb)
-    mem_bram #(
+    // internal Fast RAM (dual-port mem_core). Port A is the coupled CPU port
+    // (F52); port B is the engine's internal user-RAM path (S1), decoded from
+    // the engine memif before the external arbiter.
+    mem_core #(
         .INT_RAM_WORDS (INT_RAM_WORDS)
     ) bram (
         .clk_i      (clk_i),
         .load_en_i  (load_en_i && !load_is_core),
         .load_widx_i({2'b00, load_widx_i}),
         .load_data_i(load_data_i),
-        .mem_req_i  (bram_req),
-        .mem_addr_i (bus_addr),
-        .mem_wr_i   (bus_wr),
-        .mem_wbe_i  (bus_wbe),
-        .mem_wdata_i(bus_wdata),
-        .mem_ready_o(bram_ready),
-        .mem_rdata_o(bram_rdata)
+        .cpu_ram_addr_i (cpu_ram_addr),
+        .cpu_ram_re_i   (cpu_ram_re),
+        .cpu_ram_we_i   (cpu_ram_we),
+        .cpu_ram_fwe_i  (cpu_ram_fwe),
+        .cpu_ram_be_i   (cpu_ram_be),
+        .cpu_ram_wdata_i(cpu_ram_wdata),
+        .cpu_ram_ready_o(cpu_ram_ready),
+        .cpu_ram_rdata_o(cpu_ram_rdata),
+        .eng_mem_req_i  (eng_int_req),
+        .eng_mem_addr_i (eng_mem_addr),
+        .eng_mem_wr_i   (eng_mem_wr),
+        .eng_mem_wbe_i  (eng_mem_wbe),
+        .eng_mem_wdata_i(eng_mem_wdata),
+        .eng_mem_ready_o(eng_bram_ready),
+        .eng_mem_rdata_o(eng_bram_rdata)
     );
 
     // external-memory stub: answers out-of-range transfers (stage A
-    // placeholder; see mem_ext.v)
+    // placeholder; see mem_ext.v). After S1 the arbiter backend is always
+    // external, so it feeds the stub directly.
     mem_ext ext (
         .clk_i      (clk_i),
-        .mem_req_i  (ext_req),
+        .mem_req_i  (bus_req),
         .mem_wr_i   (bus_wr),
         .mem_addr_i (bus_addr),
         .mem_wbe_i  (bus_wbe),

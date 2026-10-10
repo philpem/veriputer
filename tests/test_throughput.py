@@ -9,9 +9,11 @@ branch loop and a prefix chain), runs each with TB_TIMING=1 and parses the
 The ceilings are set a little above the pre-fetch-ahead baseline so the test
 passes on both the old and the new core and fails only on a real slowdown:
 
-    register op   1.50    ldl  3.50    stl  3.50    branch  4.00    prefix 10.50
+    register op   1.50    ldl  3.50    stl  2.00    branch  4.00    prefix 10.50
 
-(with fetch-ahead: register 1.00, prefix 7.00, the rest unchanged).
+(with fetch-ahead: register 1.00, prefix 7.00. F52 S2 moved the direct stl
+commit into decode: stl now runs at 1.51, so its ceiling is lowered to 2.00.
+ldl is unchanged until F52 S3 issues loads in decode.)
 """
 
 import os
@@ -28,7 +30,7 @@ COMMITS_RE = re.compile(r'COMMITS\s+(\d+)\s+cycles\s+(\d+)\s+\(([\d.]+)\s+cycles
 FIXTURES = {
     'reg':    ('adc 0\n' * 400, 300, 1.60),
     'ldl':    ('ajw -4\n' + 'ldl 0\n' * 400, 300, 3.70),
-    'stl':    ('ajw -4\n' + 'stl 0\n' * 400, 300, 3.70),
+    'stl':    ('ajw -4\n' + 'stl 0\n' * 400, 300, 2.00),
     'branch': ('loop:  j loop\n', 300, 4.25),
     'prefix': ('ldc 0x1234567\n' * 480, 450, 11.0),
 }
