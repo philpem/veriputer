@@ -351,10 +351,16 @@ occam programs run on the board.**
 2. Program-level: compiled occam on RTL + emulator; diff final memory + channel output.
 3. Link protocol conformance incl. ack timing/backpressure; oversample ratio swept.
 4. Assertions on DMA/CPU arbitration; decode coverage matrix; CI on every push.
-5. **Synthesizability gate**: `make synth-check` runs Yosys generic `synth` on the RTL
-   after every structural change — the Verilog must stay synthesis-clean for
-   ISE/Quartus II later (Verilog-2001 discipline). Yosys ≠ final timing/fit, but it
-   catches latches, multiple drivers, unsupported constructs early.
+5. **Synthesizability gate**: `make synth-check` runs Yosys generic `synth` on the
+   RTL modules that go to hardware — the core (`t425_top` in its default and
+   `INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
+   adaptors. Harness/wrapper tops (`soc2`, `ispy2`) are checked by `make lint`
+   (Verilator elaboration) only. The Verilog must stay synthesis-clean for
+   ISE/Quartus II later (Verilog-2001 discipline). Yosys ≠ final timing/fit, but
+   it catches latches, multiple drivers, unsupported constructs early. Test
+   tiers: `make smoke` (pure-Python, ~1 s), `make test` (syntax + full
+   regression, ~1.5 min), `make check` (syntax + synthesis, merge gate), `make
+   ci` (tests + synthesis).
 
 ## 6b. Findings / errata
 

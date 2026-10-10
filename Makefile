@@ -1,10 +1,39 @@
 PYTHON ?= python3
 YOSYS  ?= $(shell command -v yosys 2>/dev/null)
 
-.PHONY: test lint sim-stub synth-check docs docs-serve clean
+# Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
+CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v \
+           rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v \
+           rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \
+           rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v
+C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
+           rtl/t425/c011_serial.v
 
+# Test tiers, fastest to slowest:
+#   make smoke       pure-Python golden/unit tests, no Verilator   (~seconds)
+#   make test-one T=...   one module: make test-one T=tests.test_ispy2_network
+#   make test        syntax + full unit/corpus regression          (~1.5 min)
+#   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
+#   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
+#   make ci          everything: test + synth-check                 (~5 min)
+.PHONY: test test-one smoke check ci lint synth-check sim-stub docs docs-serve clean
+
+# Full regression suite: Python syntax + lint, then every test.
 test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
+
+# One targeted module (or a few, space-separated): make test-one T=tests.test_boot
+test-one:
+	PYTHONPATH=tools $(PYTHON) -m unittest -v $(T)
+
+# Smoke: the pure-Python golden/unit tests. No Verilator build, so it is fast
+# enough to run before every commit; the RTL paths are covered by `make test`.
+smoke:
+	PYTHONPATH=tools $(PYTHON) -m unittest -v \
+	    tests.test_tp_isa tests.test_tpasm_golden tests.test_debug_ops \
+	    tests.test_analyse_golden tests.test_scheduler_golden \
+	    tests.test_timer_golden tests.test_channels_golden \
+	    tests.test_timeslice_golden tests.test_ptrstore_golden
 
 lint:
 	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
@@ -15,50 +44,51 @@ lint:
 	        && echo "verilator lint OK (c011_mode1)"; \
 	    verilator --lint-only -Wno-fatal --top-module c011_mode2 rtl/t425/c011_mode2.v \
 	        && echo "verilator lint OK (c011_mode2)"; \
-	    verilator --lint-only -Wno-fatal --top-module c011_serial rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v \
+	    verilator --lint-only -Wno-fatal --top-module c011_serial $(C011_RTL) \
 	        && echo "verilator lint OK (c011_serial)"; \
-	    verilator --lint-only -Wno-fatal --top-module c012 rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v \
+	    verilator --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/t425/c012.v \
 	        && echo "verilator lint OK (c012)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
+	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL) \
 	        && echo "verilator lint OK (t425_top, -Wall)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
+	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL) \
 	        && echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v \
+	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL) \
 	        && echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v \
+	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v \
 	        && echo "verilator lint OK (soc2, -Wall)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 \
-	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/ispy2.v \
+	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v \
 	        && echo "verilator lint OK (ispy2, -Wall)"; \
 	fi
 
+# Minimal covering synthesis set. Every RTL module and every parameter branch
+# that matters is elaborated exactly once:
+#   * t425_top (default: T800 off, TEST_OPS on) - the core and all its children;
+#   * t425_top with T800=1 AND TEST_OPS=0     - the other branch of each decode
+#     gate, in a single pass (the two gates are independent);
+#   * c011_serial MODE=1                        - the Mode 1 front end;
+#   * c012 (Mode 2)                             - the Mode 2 front end + link_serial.
+# soc2/ispy2 are wire-only wrappers of the already-synthesised t425_top, so they
+# are covered by `make lint` (Verilator elaborates them) and need no extra
+# (double-core) synthesis pass.
 synth-check:
 ifndef YOSYS
 	@echo "yosys not installed - skipping (see PLAN.md checklist)"
 else
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v; chparam -set INCLUDE_TEST_OPS 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys t425_top (INCLUDE_TEST_OPS=0) synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v; chparam -set INCLUDE_T800_OPS 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys t425_top (INCLUDE_T800_OPS=1) synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v; hierarchy -check -top soc2; proc; opt; synth -top soc2; stat"
-	@echo "yosys soc2 synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/ispy2.v; hierarchy -check -top ispy2; proc; opt; synth -top ispy2; stat"
-	@echo "yosys ispy2 synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/link_serial.v; hierarchy -check -top link_serial; proc; opt; synth -top link_serial; stat"
-	@echo "yosys link_serial synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
-	@echo "yosys c011_serial (MODE 2) synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v; chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
+	@yosys -q -p "read_verilog $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys t425_top synth-check OK"
+	@yosys -q -p "read_verilog $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys t425_top (T800=1, TEST_OPS=0) synth-check OK"
+	@yosys -q -p "read_verilog $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
-	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
-	@echo "yosys c012 synth-check OK"
+	@yosys -q -p "read_verilog $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
+	@echo "yosys c012 (MODE 2) synth-check OK"
 endif
+
+# Merge gate: static syntax + Verilog lint + synthesis.
+check: lint synth-check
+
+# CI: the full regression suite plus synthesis.
+ci: test synth-check
 
 sim-stub:
 	PYTHONPATH=tools $(PYTHON) scripts/run_sim.py --top tb_stub \
@@ -71,4 +101,4 @@ docs-serve:
 	python3 -m mkdocs serve
 
 clean:
-	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj_dir sim/build
+	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj_dir* sim/build

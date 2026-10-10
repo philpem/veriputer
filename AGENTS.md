@@ -41,12 +41,21 @@ self-contained work to subagents:
 ## Gates before every commit (required)
 
 ```
-make test          # verilator lint + unit tests + RTL-vs-golden trace diff
-make synth-check   # yosys elaboration (skips gracefully if not installed)
+make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
+make test          # syntax + lint + full unit/corpus regression   (~1.5 min)
+make synth-check   # minimal covering yosys synthesis              (~3 min)
 ```
 
-Both must pass. If a change is golden-model-only, `make test` still guards
-the existing corpus — run it anyway.
+`make test` is the everyday gate; `make synth-check` guards that the RTL stays
+synthesisable (it is the slow one, so keep it out of the fast loop). Both must
+pass before a commit. `make check` is syntax + lint + synthesis (the merge
+gate); `make ci` is tests + synthesis. `make test-one T=tests.test_x` runs a
+single module.
+
+Note: `make synth-check` deliberately covers only modules that go to hardware
+(the core and the C011/C012 adaptors). Harness/wrapper tops (`soc2`, `ispy2`)
+are checked by `make lint` only; they are not silicon. If a change is
+golden-model-only, `make test` still guards the corpus — run it anyway.
 
 ## Engineering rules
 

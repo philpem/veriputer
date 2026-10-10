@@ -20,11 +20,24 @@ instruction - including every memory write - on the whole corpus.
 
 ## Running the gates
 
+The test tiers run from fastest to slowest:
+
 ```
-make test          # lint + unit tests + Verilator build + corpus trace-diff
-make synth-check   # Yosys generic synthesis (needs yosys on PATH)
+make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
+make test-one T=tests.test_boot   # one module
+make test          # syntax + lint + full unit/corpus regression   (~1.5 min)
+make check         # syntax + lint + yosys synthesis (merge gate)  (~3 min)
+make synth-check   # yosys synthesis only (minimal covering set)
+make ci            # everything: test + synth-check
 make sim-stub      # Phase 1 stub regression (kept as a harness sanity check)
 ```
+
+`make test` is the everyday gate. `make synth-check` synthesises only the
+modules that go to hardware - the core (`t425_top`, in its default and
+`INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
+adaptors - so that unsynthesisable RTL is caught early. The harness/wrapper
+tops (`soc2`, `ispy2`) are wire-only and are checked by `make lint`
+(Verilator elaboration) instead; they are not silicon.
 
 The t425 corpus runs every `tests/asm/*.asm` file:
 
