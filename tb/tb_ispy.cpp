@@ -111,6 +111,11 @@ struct Ispy {
     long entry;
     long max_cycles;
     long cycles = 0;
+    // timer tick source: 0 = fast (feed the core's own tmr_step_o pulse back,
+    // one cycle late); >0 = model an N-MHz processor, tick_i high one cycle in
+    // every N (so 1 tick = 1 us when N = the processor MHz).
+    long clk_mhz = 0;
+    bool last_tmr = false;
 
     // Link0 input lane: present a byte (valid high) until the core acks it.
     std::deque<uint8_t> in_fifo;
@@ -229,6 +234,10 @@ struct Ispy {
 
     // ---- one reference-clock cycle --------------------------------------
     void tick() {
+        // drive the reference-clock timer tick (see clk_mhz above)
+        if (clk_mhz > 0) m->tick_i = ((cycles % clk_mhz) == 0) ? 1 : 0;
+        else             m->tick_i = last_tmr ? 1 : 0;
+
         m->clk_i = 0; m->eval();
 
         // sample the out lane (combinational; based on state from the last
@@ -256,6 +265,7 @@ struct Ispy {
         bool ack = m->link0_in_ack_o != 0;
 
         m->clk_i = 1; m->eval();
+        last_tmr = (m->tmr_step_o != 0);  // for the fast-mode feedback tick
 
         if (tr) {
             if (m->e_we_o) tr->note_engine(m->e_waddr_o, m->e_wbe_o, m->e_wdata_o);
@@ -291,6 +301,7 @@ int main(int argc, char **argv) {
     long steps = 400;
     long max_cycles = 20000000L;
     int timeout_secs = 10;
+    long clk_mhz = 0;   // 0 = fast; >0 = N-MHz real-time timer tick
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--socket") && i + 1 < argc) sock_path = argv[++i];
@@ -300,6 +311,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--timeout-secs") && i + 1 < argc) timeout_secs = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--clk-mhz") && i + 1 < argc) clk_mhz = atol(argv[++i]);
     }
     if (!sock_path) {
         fprintf(stderr, "usage: ispy_sim --socket PATH [--entry 0x...] "
@@ -311,6 +323,7 @@ int main(int argc, char **argv) {
     Ispy h;
     h.entry = entry;
     h.max_cycles = max_cycles;
+    h.clk_mhz = clk_mhz;
     auto *m = new Vt425_top;
     h.m = m;
     Trace tr;

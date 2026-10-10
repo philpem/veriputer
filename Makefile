@@ -54,6 +54,8 @@ lint:
 	        && echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
 	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL) \
 	        && echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL) \
+	        && echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v \
 	        && echo "verilator lint OK (soc2, -Wall)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v \

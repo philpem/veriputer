@@ -667,6 +667,19 @@ per `github:pahihu/t4` `D_check()` (p.c ~4737). What landed:
   pahihu's timeslice is host-TOD driven and never fires headless.
 - Gates: `make test` 171/171, `make synth-check` 8/8, `make lint` 0 warnings.
 
+**Real-time timer clocks (Phase 7 addendum).** The hi/lo timer clocks now
+advance on every external tick, not only at commit/move/idle states: the
+advance is one free-running block keyed on the tick, and `tmr_step_o` is
+redefined to exactly the union of the old per-site conditions so the fast
+(corpus) schedule is unchanged. `t425_core` gains a `SYNC_TICK` parameter (a
+two-flop synchroniser + rising-edge detect) for an asynchronous `tick_i` from
+another clock domain. The ispy harness gains `--clk-mhz N` (drive `tick_i` one
+cycle in N = true 1 us at N MHz) and prints an effective-MHz performance
+metric; `t425_top` exposes `timer_hi_o`/`timer_lo_o`. Verified by
+`tests/test_timer_rate.py` (hi = cycles/N, lo = cycles/64N, SYNC_TICK 0 and 1).
+See FINDINGS F46. The corpus stays in the fast per-instruction mode; the full
+cycle-accurate corpus mode remains deferred.
+
 **NEXT — Phase 8 (planning).** Phase 7 is complete: the core service/event pins
 (`Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the timer tick and
 the hardware event channel), the ISPY link transport, `check` to completion,

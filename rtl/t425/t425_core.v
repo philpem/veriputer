@@ -77,7 +77,13 @@ module t425_core #(
     // gated off by default (user decision): set to 1 to enable. When 0 the
     // opcodes fall through to the ordinary unimplemented-secondary path
     // (StError), never a silent mis-execute.
-    parameter integer INCLUDE_T800_OPS = 0
+    parameter integer INCLUDE_T800_OPS = 0,
+    // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
+    // the timer clocks. Set to 1 when tick_i comes from a *different* clock
+    // domain (a separate 1us source). Leave 0 when tick_i is same-domain -
+    // the fast mode (tick_i = tmr_step_o) and a SoC whose tick is divided from
+    // clk_i both belong here, and synchronising them would add latency.
+    parameter integer SYNC_TICK = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -91,6 +97,11 @@ module t425_core #(
     // cycles where tick_i is high.
     input  wire        tick_i,
     output wire        tmr_step_o,
+    // Phase 7 timer clocks, exposed for SoC observation and rate checks: the
+    // hi-priority clock (one tick per quantum) and the lo-priority clock (one
+    // tick per 64th quantum, TN51 1:64). These are the clk0_r/clk1_r regs.
+    output wire [31:0] timer_hi_o,
+    output wire [31:0] timer_lo_o,
     // Phase 7 service pins (t425.pdf 3.8/3.9). analyse_i halts the processor
     // at the next descheduling point and preserves Error/HaltOnError/
     // EnableJ0Break across reset; errorin_i is ORed into the datasheet Error
@@ -1344,24 +1355,38 @@ module t425_core #(
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
+    // ---- optional tick synchroniser (SYNC_TICK) --------------------------
+    // tick_i may be an asynchronous 1us tick from another clock domain. Two
+    // flip-flops bring it into clk_i, and a rising-edge detect turns the
+    // (possibly multi-cycle) level into a single-cycle tick_s, so the timer
+    // clocks advance exactly once per external tick. Provided clk_i is faster
+    // than the tick rate (a processor clock > 1MHz for a 1us tick) no tick is
+    // missed and none is counted twice. With SYNC_TICK=0 (tick_i same-domain:
+    // fast mode, or a SoC tick divided from clk_i) tick_s is tick_i directly.
+    reg tick_meta_r, tick_sync_r, tick_sync_d_r;
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            tick_meta_r   <= 1'b0;
+            tick_sync_r   <= 1'b0;
+            tick_sync_d_r <= 1'b0;
+        end else begin
+            tick_meta_r   <= tick_i;
+            tick_sync_r   <= tick_meta_r;
+            tick_sync_d_r <= tick_sync_r;
+        end
+    end
+    wire tick_s = (SYNC_TICK != 0) ? (tick_sync_r & ~tick_sync_d_r) : tick_i;
+
     // Timer clocks including the in-flight tick from a tick pulse in the
     // current cycle (used by the boundary fire check). The lo clock gains a
     // tick only when the phase divider is about to roll over (TN51 1:64).
-    wire [31:0] clk0_eff = clk0_r + {31'b0, tick_i};
-    wire [31:0] clk1_eff = clk1_r + {31'b0, tick_i & (phase_r == 6'h3F)};
+    wire [31:0] clk0_eff = clk0_r + {31'b0, tick_s};
+    wire [31:0] clk1_eff = clk1_r + {31'b0, tick_s & (phase_r == 6'h3F)};
 
-    // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
-    // cycles that advance the timer clocks: a committed instruction (the
-    // registered commit pulse), each per-byte block-move / 2D-move step, and
-    // each process-running idle iteration. In the default fast mode t425_top
-    // feeds this back as tick_i (SELF_TICK=1), so the tick schedule is
-    // model-independent; a SoC can also observe it. It reads no timer-clock
-    // register (only FSM/count state), so tmr_step_o -> tick_i -> clk0_r is a
-    // register-bounded path, never a combinational loop.
-    assign tmr_step_o = trace_valid_o |
-                        ((state == StMove)    && (mv_len   != 32'h0)) |
-                        ((state == StM2dCopy) && (m2d_rows != 32'h0)) |
-                        (state == StIdle);
+    // exposed timer clocks (raw, without the in-flight tick)
+    assign timer_hi_o = clk0_r;
+    assign timer_lo_o = clk1_r;
+
     // start (0x1FF): the soft-reset pulse is presented to t425_top, which
     // forwards it to the link engine's boot re-arm.
     assign start_rst_o = start_rst_r;
@@ -1451,6 +1476,37 @@ module t425_core #(
     wire body_en = (!mem_busy && !mem_start) ||
                    (read_phase  && ready_xfer && !mem_wr_pend) ||
                    (write_phase && ready_xfer);
+
+    // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
+    // cycles that advance the timer clocks: a committed instruction (the
+    // registered commit pulse), each per-byte block-move / 2D-move step, and
+    // each process-running idle iteration. In the default fast mode t425_top
+    // feeds this back as tick_i (SELF_TICK=1), so the tick schedule is
+    // model-independent; a SoC can also observe it. It reads the timer-clock
+    // register only through a comparison (the mid-move preemption test), so
+    // tmr_step_o -> tick_i -> clk0_r is a register-bounded path, never a
+    // combinational loop.
+    //
+    // `body_en` is required for exact fast-mode equivalence: the old per-site
+    // advance lived inside the FSM body, which only runs on body_en cycles,
+    // yet a plain (state==StMove && mv_len!=0) term is high on the memory-wait
+    // cycles in between. Keying the now-centralised advance on tick_i alone
+    // means tmr_step_o must match the body cycles, so the move terms are
+    // gated by body_en.
+    //
+    // `!hi_timer_due_r` covers the mid-move preemption cycle: there the
+    // StMove/StM2dCopy body takes the expiry branch and deliberately does NOT
+    // advance the clocks (the golden `_block_move_run` checks
+    // `_preempt_pending()` and returns before `_tick_clocks`), so that cycle's
+    // pulse must be suppressed or fast mode would over-tick and shift the
+    // preemption.
+    wire hi_timer_due_r = pri && ten0_r && tint_en0_r && (clk0_r >= tnext0_r);
+    assign tmr_step_o = trace_valid_o |
+                        (body_en && (state == StMove)    && (mv_len   != 32'h0) &&
+                         !hi_timer_due_r) |
+                        (body_en && (state == StM2dCopy) && (m2d_rows != 32'h0) &&
+                         !hi_timer_due_r) |
+                        (body_en && (state == StIdle));
 
     // memif: a low-page address never reaches the bus
     assign mem_req_o   = x_req && !x_low;
@@ -1663,6 +1719,27 @@ module t425_core #(
             testchan_sel_r  <= 3'd0;
             testchan_push_r <= 32'h0;
         end else begin
+            // Phase 7: free-running timer-clock advance. Whenever the tick
+            // source is high this cycle, the hi clock ticks and the 6-bit
+            // phase divider advances; the lo clock ticks on every 64th
+            // rollover (TN51 1:64). Centralising it here means a real-time
+            // tick_i (SELF_TICK=0) advances the clocks on every cycle the
+            // external pulse is high, independent of which FSM state the
+            // core is in (previously the advance was duplicated at the
+            // commit / move / 2D-move / idle sites, so ticks were dropped
+            // whenever the core sat in fetch/decode/scheduler states). In
+            // fast mode tick_i == tmr_step_o, which is high on exactly the
+            // cycles those four sites gated on, so the schedule is
+            // unchanged. sttimer's later ClockReg write in this same block
+            // wins over this increment (last assignment), and it leaves
+            // phase_r alone, matching the golden model's deterministic
+            // divider (golden.py _tick_clocks).
+            if (tick_s) begin
+                clk0_r  <= clk0_r + 32'd1;
+                phase_r <= phase_r + 6'd1;
+                if (phase_r == 6'h3F)
+                    clk1_r <= clk1_r + 32'd1;
+            end
             trace_valid_o <= 1'b0;
             // Phase 7: latch a committed descheduling instruction for the
             // Analyse halt. trace_valid_o (registered) is high the cycle after
@@ -1695,23 +1772,12 @@ module t425_core #(
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)
             end
-            // Timer clocks tick once per committed instruction: the pulse
-            // read here is the one registered by the previous cycle, so
-            // the increment lands one cycle after each commit - matching
-            // the golden model's post-commit tick. The lo clock ticks on
-            // every 64th quantum (phase rollover) - TN51 1:64 ratio. The
-            // clocks advance only when tick_i is high (Phase 7); the
-            // SliceCount divider below is independent of the tick source and
-            // still advances on every commit.
+            // SliceCount divider: one increment per 1024 hi-clocks, kept
+            // across a fire (github:pahihu/t4 update_time count3). The
+            // timer-clock advance itself is centralised at the top of this
+            // block (Phase 7); this divider is independent of the tick
+            // source and still advances on every commit.
             if (trace_valid_o) begin
-                if (tick_i) begin
-                    clk0_r  <= clk0_r + 32'd1;
-                    phase_r <= phase_r + 6'd1;
-                    if (phase_r == 6'h3F)
-                        clk1_r <= clk1_r + 32'd1;
-                end
-                // SliceCount divider: one increment per 1024 hi-clocks, kept
-                // across a fire (github:pahihu/t4 update_time count3).
                 if (slice_ticks_r == 10'd1023) begin
                     slice_ticks_r <= 10'd0;
                     if (slice_count_r < 2'd2)
@@ -3089,16 +3155,10 @@ module t425_core #(
                         mv_src    <= mv_src + 32'd1;
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
-                        // a move takes 2w+8 cycles: tick the clocks so a
-                        // hi-priority timer can expire during it (Phase 7:
-                        // only when tick_i is high). The slice divider is
-                        // independent of the tick source.
-                        if (tick_i) begin
-                            clk0_r  <= clk0_r + 32'd1;
-                            phase_r <= phase_r + 6'd1;
-                            if (phase_r == 6'h3F)
-                                clk1_r <= clk1_r + 32'd1;
-                        end
+                        // the clocks are advanced by the central
+                        // free-running tick block (Phase 7), so a
+                        // hi-priority timer can expire during a move. The
+                        // slice divider is independent of the tick source.
                         if (slice_ticks_r == 10'd1023) begin
                             slice_ticks_r <= 10'd0;
                             if (slice_count_r < 2'd2)
@@ -3235,14 +3295,9 @@ module t425_core #(
                         m2d_src <= m2d_src + 32'd1;
                         m2d_dst <= m2d_dst + 32'd1;
                         m2d_col <= m2d_col + 32'd1;
-                        // tick the clocks per byte (Phase 7: only when tick_i
-                        // is high); the slice divider is not tick-gated.
-                        if (tick_i) begin
-                            clk0_r  <= clk0_r + 32'd1;
-                            phase_r <= phase_r + 6'd1;
-                            if (phase_r == 6'h3F)
-                                clk1_r <= clk1_r + 32'd1;
-                        end
+                        // the clocks are advanced by the central
+                        // free-running tick block (Phase 7); the slice
+                        // divider is not tick-gated.
                         if (slice_ticks_r == 10'd1023) begin
                             slice_ticks_r <= 10'd0;
                             if (slice_count_r < 2'd2)
@@ -4407,16 +4462,10 @@ module t425_core #(
                 // (hi timer, engine pri0, lo timer, engine pri1); halt when
                 // nothing is left. Mirrors Machine.step()'s idle branch.
                 StIdle: begin
-                    // Phase 7: the idle iteration advances the timer clocks
-                    // (only when tick_i is high). tmr_step_o pulses here so
-                    // that in fast mode tick_i is high every idle iteration,
-                    // keeping the schedule identical.
-                    if (tick_i) begin
-                        clk0_r  <= clk0_r + 32'd1;
-                        phase_r <= phase_r + 6'd1;
-                        if (phase_r == 6'h3F)
-                            clk1_r <= clk1_r + 32'd1;
-                    end
+                    // Phase 7: the idle iteration's clock advance is handled
+                    // by the central free-running tick block; tmr_step_o
+                    // pulses here so that in fast mode tick_i is high every
+                    // idle iteration, keeping the schedule identical.
                     // No SliceCount advance while idle: the process slice
                     // counts only running time, so the (transport-dependent)
                     // idle iterations stay invisible (see golden _tick_clocks).

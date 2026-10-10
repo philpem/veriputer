@@ -105,6 +105,10 @@ module tb_boot_serial #(
     ) dut (
         .clk_i        (clk_i),
         .rst_i        (rst_i),
+        // core quantum pulse and timer clocks: observation-only here.
+        .tmr_step_o   (),
+        .timer_hi_o   (),
+        .timer_lo_o   (),
         .boot_iptr_i  (boot_iptr_i),
         .boot_en_i    (boot_en_i),
         .load_en_i    (load_en_i),

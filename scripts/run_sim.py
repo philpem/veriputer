@@ -47,6 +47,9 @@ def build(top, genvars=None, tag=''):
         modname = 't425_top'
         obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy')
         exe_name = 'ispy_sim'
+        # The harness drives tick_i (an N-MHz real-time tick, or the core's own
+        # tmr_step_o fed back for the fast mode), so disable the top's self-tick.
+        genvars = list(genvars or []) + ['-GSELF_TICK=0']
     elif top == 'ispy2':
         # Phase 7f step 2: routed two-node network. rtl/t425/ispy2.v wraps two
         # t425_top (node0.Link0 -> host socket, node0.Link1 <-> node1.Link1);
@@ -71,6 +74,16 @@ def build(top, genvars=None, tag=''):
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_boot.cpp')
         modname = 't425_top'
+    elif top == 'timer':
+        # Phase 7 rate check: the same t425_top RTL, but SELF_TICK=0 so an
+        # external tick_i (pulsed by tb/tb_timer.cpp) drives the timer clocks.
+        # Prints a TIMER line for tests/test_timer_rate.py to assert on.
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_timer.cpp')
+        modname = 't425_top'
+        obj = os.path.join(ROOT, 'obj_dir_t425_top_timer' + tag)
+        exe_name = 'timer_sim'
+        genvars = list(genvars or []) + ['-GSELF_TICK=0']
     elif top == 'soc2':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
@@ -214,6 +227,11 @@ def main():
     ap.add_argument('--prog')
     ap.add_argument('--raw-prog')
     ap.add_argument('--steps', type=int, default=80)
+    # timer mode: reference-cycle count and external tick period (1 tick in N)
+    ap.add_argument('--cycles', type=int, default=4000)
+    ap.add_argument('--tick-period', type=int, default=20)
+    ap.add_argument('--sync-tick', action='store_true',
+                    help='build t425_top with SYNC_TICK=1 (timer mode)')
     ap.add_argument('--entry', default='0x80000000')
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--golden', action='store_true')
@@ -265,6 +283,24 @@ def main():
                     genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
                     tag=('_t800' if args.t800 else ''))
         print(exe)
+        return
+
+    if args.top == 'timer':
+        # Build (once) and run the rate-check harness; it prints a TIMER line
+        # that tests/test_timer_rate.py asserts on.
+        if not args.prog:
+            raise SystemExit('timer mode needs --prog')
+        gv = ['-GSYNC_TICK=1'] if args.sync_tick else None
+        exe = build('timer', genvars=gv, tag=('_sync' if args.sync_tick else ''))
+        extra = ['--prog', os.path.abspath(args.prog),
+                 '--mem-base', args.entry, '--entry', args.entry,
+                 '--cycles', str(args.cycles),
+                 '--tick-period', str(args.tick_period)]
+        r = subprocess.run([exe, *extra], capture_output=True, text=True, cwd=ROOT)
+        sys.stdout.write(r.stdout)
+        if r.returncode != 0:
+            sys.stderr.write(r.stderr)
+            sys.exit(r.returncode)
         return
 
     if args.top == 'soc2':

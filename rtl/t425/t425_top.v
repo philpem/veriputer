@@ -23,7 +23,10 @@ module t425_top #(
     // tmr_step_o quantum pulse (fast mode) - every existing testbench uses
     // the default and its trace is unchanged. 0 selects the external tick_i
     // input (cycle-accurate SoC; the SoC divides clk_i by the speed grade).
-    parameter integer SELF_TICK = 1
+    parameter integer SELF_TICK = 1,
+    // SYNC_TICK: passed to t425_core; set 1 when an external tick_i
+    // (SELF_TICK=0) comes from another clock domain. Default 0.
+    parameter integer SYNC_TICK = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -33,6 +36,10 @@ module t425_top #(
     // advance events (commit, per-byte move/2D step, running idle). Exposed
     // so a SoC can observe the core's quantum schedule.
     output wire        tmr_step_o,
+    // Phase 7 timer clocks (raw clk0_r/clk1_r of the core), exposed for SoC
+    // observation and rate checks.
+    output wire [31:0] timer_hi_o,
+    output wire [31:0] timer_lo_o,
     // Phase 7 service pins: Analyse (halt at the next descheduling point) and
     // ErrorIn (ORed into the Error pin only).
     input  wire        analyse_i,
@@ -239,12 +246,15 @@ module t425_top #(
     t425_core #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
-        .INCLUDE_T800_OPS (INCLUDE_T800_OPS)
+        .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
+        .SYNC_TICK  (SYNC_TICK)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
         .tick_i     (core_tick),
         .tmr_step_o (tmr_step_o),
+        .timer_hi_o (timer_hi_o),
+        .timer_lo_o (timer_lo_o),
         .analyse_i  (analyse_i),
         .errorin_i  (errorin_i),
         .eventreq_i (eventreq_i),

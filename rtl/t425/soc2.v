@@ -107,6 +107,8 @@ module soc2 (
         // 0 PINMISSING warnings).
         .tick_i           (1'b0),
         .tmr_step_o       (),
+        .timer_hi_o       (),
+        .timer_lo_o       (),
         .analyse_i        (1'b0),
         .errorin_i        (1'b0),
         .eventreq_i       (1'b0),
@@ -177,6 +179,8 @@ module soc2 (
         // Phase 7 timer tick: see u_core0 (SELF_TICK default).
         .tick_i           (1'b0),
         .tmr_step_o       (),
+        .timer_hi_o       (),
+        .timer_lo_o       (),
         .analyse_i        (1'b0),
         .errorin_i        (1'b0),
         .eventreq_i       (1'b0),
