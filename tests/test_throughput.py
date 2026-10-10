@@ -13,7 +13,10 @@ passes on both the old and the new core and fails only on a real slowdown:
 
 (with fetch-ahead: register 1.00, prefix 7.00. F52 S2 moved the direct stl
 commit into decode: stl now runs at 1.51, so its ceiling is lowered to 2.00.
-ldl is unchanged until F52 S3 issues loads in decode.)
+F52 S3 issues the direct ldl/ldnl read in decode (committing in the single
+StRead cycle): ldl drops to 2.25 and ldnl to 2.29, so their ceilings are
+lowered to 2.60/2.65. The residual +0.25 is the word-boundary successor fetch,
+which a single-port RAM cannot overlap with the load.)
 """
 
 import os
@@ -29,7 +32,12 @@ COMMITS_RE = re.compile(r'COMMITS\s+(\d+)\s+cycles\s+(\d+)\s+\(([\d.]+)\s+cycles
 # fixture name -> (source, commit rounds, ceiling cycles/commit)
 FIXTURES = {
     'reg':    ('adc 0\n' * 400, 300, 1.60),
-    'ldl':    ('ajw -4\n' + 'ldl 0\n' * 400, 300, 3.70),
+    'ldl':    ('ajw -4\n' + 'ldl 0\n' * 400, 300, 2.60),
+    # ldnl needs A to stay a valid internal pointer: store the pointer's own
+    # address at 0x80000800 and reload A with it, so each ldnl reads a
+    # self-pointer and the stream is pure ldnl (the setup is 4 instructions).
+    'ldnl':   ('ajw -512\nldc 0x80000800\nstl 0\nldc 0x80000800\n'
+               + 'ldnl 0\n' * 400, 300, 2.65),
     'stl':    ('ajw -4\n' + 'stl 0\n' * 400, 300, 2.00),
     'branch': ('loop:  j loop\n', 300, 4.25),
     'prefix': ('ldc 0x1234567\n' * 480, 450, 11.0),

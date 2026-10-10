@@ -140,19 +140,31 @@ and `core_regs.v` with no bus, and never reach either RAM port.
 ```verilog
 // presented by the core in cycle T:
 output [31:0] cpu_ram_addr_o;   // word-aligned internal user-RAM address
-output        cpu_ram_re_o;     // read strobe (one cycle)
-output        cpu_ram_we_o;     // write strobe (one cycle)
+output        cpu_ram_re_o;     // routed read strobe (ready in T+1)
+output        cpu_ram_fre_o;    // fast read strobe (S3): data in T+1, no pending
+output        cpu_ram_we_o;     // routed write strobe (ready in T+1)
+output        cpu_ram_fwe_o;    // fast write strobe (S2): fire-and-forget
 output [3:0]  cpu_ram_be_o;
 output [31:0] cpu_ram_wdata_o;
 // returned by the RAM:
 input  [31:0] cpu_ram_rdata_i;  // valid in T+1 for a read issued in T
-input         cpu_ram_ready_i;  // high in T (write) / T+1 (read)
+input         cpu_ram_ready_i;  // high in T (write) / T+1 (routed read)
 ```
 
 This is the same 1-cycle BRAM read `mem_bram` already implements; the
 difference is *who* asserts the strobe and *when*. The port is decoded in the
 core (or in a new `mem_core` with a `MEM_START`/`INT_RAM_WORDS` parameter), so
 the core controls the issue cycle directly.
+
+**As built (deviation).** The direct store (S2) fired a fire-and-forget write
+strobe (`cpu_ram_fwe_o`) that touches no pending state. The direct load (S3)
+needs the same property on the read side, so it uses a distinct
+`cpu_ram_fre_o` rather than `cpu_ram_re_o`: `re` asserts the 2-cycle
+pending/ready shape, which would both drop the S4 boundary prefetch issued on
+the load's ready cycle and let a following fast load hijack the shared port-A
+address while a prefetch drains. `fre` latches the word like `re` but occupies
+no pending state, leaving port A free the next cycle. The routed `re`/`we`
+strobes keep their 2-cycle shape unchanged.
 
 ### Cycle semantics
 
@@ -255,8 +267,8 @@ per-access count", not "reach the datasheet stream average".
 ## 5. Staged implementation plan
 
 Each stage is independently gate-green (`make smoke`, `make test`,
-`make synth-check`, `make lint`) and useful on its own. Status as of the F52
-implementation session: **S0, S1, S2 DONE; S3, S4 not started.**
+`make synth-check`, `make lint`) and useful on its own. Status as of the F53
+implementation session: **S0, S1, S2, S3, S4 DONE.**
 
 - **S0 — extract the coupled port, timing-neutral. DONE.** New
   `rtl/t425/mem_core.v` (a true dual-port RAM: port A = the coupled
@@ -286,26 +298,49 @@ implementation session: **S0, S1, S2 DONE; S3, S4 not started.**
   therefore gates on `!mem_busy` and on the same engine-idle terms as
   `pf_issue`; otherwise the sequencer path serialises. This is what makes the
   Phase 7f `ispy2` network corpus pass. ~120 lines.
-- **S3 — loads issue in decode. NOT STARTED.** Issue the direct `ldl`/`ldnl`
-  read in `StDecode` and commit in `StRead`'s first cycle. Only the direct
-  register-relative forms take the fast path; routed reads/writes
-  (`ret`/`lb`/`endp`/`lend`, channel, timer, scheduler) keep the two-cycle path.
-  Relax the `body_en`/`arch_start`/single-outstanding coupling for the fast
-  path ONLY (a fast `StRead` must not present `rd_act`, or `arch_start` freezes
-  the body that must commit the load). Gate: corpus byte-identical, lower the
-  `ldl`/`ldnl` ceilings. Risk: medium-high. ~80-150 lines. **Next step:** add a
-  decode-cycle `cpu_ram_re_o` strobe and a `dec_fast_load` case split for
-  `dfn == 4'h7`/`4'h3` gated like `dec_fast_we`; set `mem_rdone <= 1'b0` at the
-  issue edge so `body_rdata` passes `rdata_xfer`; exclude `StRead` from
-  `use_rd_addr` (or gate `rd_act`) while a fast load is pending; verify against
-  `read_after_write.asm` and the scheduler/timer corpus.
-- **S4 — re-tune fetch-ahead for port A. NOT STARTED.** Re-point the M1-M3
-  prefetch at the coupled port, re-evaluate the M2 last-byte refill so a load's
-  decode can issue its read when a prefetch is in flight, and re-measure. Gate:
-  `test_throughput.py` ceilings re-baselined, corpus byte-identical,
-  `test_occam_btl` green. Risk: medium. ~60-120 lines.
-- **S5 — record.** New FINDINGS entry (F52); update `pipelined-core.md` and
-  `PLAN.md`.
+- **S3 — loads issue in decode. DONE.** The direct `ldl`/`ldnl` forms issue a
+  coupled read on port A in `StDecode` and commit in the single `StRead` cycle;
+  only the direct forms take the fast path, so routed reads/writes
+  (`ret`/`lb`/`endp`/`lend`, channel, timer, scheduler) keep the two-cycle
+  sequencer path. Two additions make it work: a dedicated fire-and-forget read
+  strobe (`cpu_ram_fre_o`, S3) that latches data without occupying the
+  port-A ready/pending state, and `fast_ld_r`, which excludes the fast `StRead`
+  from `use_rd_addr` so the body runs (no `rd_act`/`arch_start` freeze) and
+  `body_rdata` reads `cpu_ram_rdata_i` directly. **Deviation from the sketch:**
+  the note proposed asserting `cpu_ram_re_o`; that cannot compose with S4 (a
+  routed `re` sets a 2-cycle pending, so a next-cycle prefetch is dropped and a
+  same-cycle fast load hijacks the shared address). Measured `ldl` 3.25 ->
+  2.50 (S3 only). Gate met: corpus byte-identical, `read_after_write.asm`,
+  `sec_start.asm`, the scheduler/timer corpus pass.
+- **S4 — re-tune fetch-ahead for port A. DONE.** The M1-M3 prefetch already
+  reads internal RAM through port A (S0: `x_int` selects `cpu_ram_re_i`).
+  Re-tuning: on a fast load's `StRead` cycle, port A is free again (the decode
+  read was fire-and-forget), so a word-boundary load issues the successor-word
+  prefetch there (`pf_issue_ld`); the following `StFetch` adopts it
+  (`seq_pf_wait`) instead of paying two fresh fetch cycles. This recovers one
+  cycle at the boundary: `ldl` 2.50 -> **2.25** (`ldnl` 2.29). The single
+  port-A read cannot overlap a load's decode with its successor's fetch, so the
+  boundary residual (+0.25; +1 cycle every fourth instruction) is the floor,
+  matching the note's "~2.0-2.25". `tests/test_throughput.py` ceilings lowered:
+  `ldl` 3.70 -> 2.60, new `ldnl` fixture at 2.65. Gate met: corpus
+  byte-identical, `test_occam_btl` green.
+- **S5 — record. DONE.** FINDINGS F53; this page updated.
+
+### S3/S4 measured table (straight-line 300-commit streams)
+
+| Stream | S2 | S3 only | S3+S4 | Datasheet |
+|---|---|---|---|---|
+| `ldl 0` | 3.25 | 2.50 | **2.25** | 2 |
+| `ldnl 0` (self-pointer) | 3.28 | 2.29 | **2.29** | 2 |
+| `stl 0` | 1.51 | 1.51 | 1.51 | 1 |
+| `stnl 0` | 2.53 | 2.55 | 2.55 | 2 |
+| `adc 0` | 1.00 | 1.00 | 1.00 | 1 |
+
+The `ldl` residual (+0.25) is the word-boundary successor fetch, which a single
+port-A read cannot overlap with the load; S4 halves it (2.50 -> 2.25) by issuing
+the successor prefetch on the load's `StRead` cycle. The per-*access* count is
+datasheet-exact (`ldl` 2, `ldnl` 2); only the straight-line average carries the
+boundary residual.
 
 ### S2 measured table (straight-line 300-commit streams)
 

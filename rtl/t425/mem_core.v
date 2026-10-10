@@ -51,7 +51,14 @@ module mem_core #(
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire [31:0] cpu_ram_addr_i,
     /* verilator lint_on UNUSEDSIGNAL */
-    input  wire        cpu_ram_re_i,     // read strobe
+    input  wire        cpu_ram_re_i,     // routed read strobe (ready next cycle)
+    input  wire        cpu_ram_fre_i,    // fast read strobe (S3/F52): latch the
+                                         // word like re, but fire-and-forget -
+                                         // it does NOT occupy the ready/pending
+                                         // state, so port A is free the next
+                                         // cycle for a prefetch or another fast
+                                         // access (the direct ldl/ldnl issue
+                                         // their read in decode).
     input  wire        cpu_ram_we_i,     // routed write strobe (ready next cycle)
     input  wire        cpu_ram_fwe_i,    // fast write strobe (fire-and-forget)
     input  wire [3:0]  cpu_ram_be_i,
@@ -145,13 +152,16 @@ module mem_core #(
             // following cycle), matching the sequencer's req->ready shape. The
             // fast direct store (fwe) is fire-and-forget: it uses the same
             // single write statement and touches no pending state, so it
-            // cannot block the next port A access.
+            // cannot block the next port A access. The fast direct load
+            // (fre, S3) shares the one registered read; it also touches no
+            // pending state, so the very next cycle's port A request (a
+            // prefetch or another fast access) is accepted normally.
             if (a_wr) begin
                 if (cpu_ram_be_i[0]) mem[a_word][7:0]   <= cpu_ram_wdata_i[7:0];
                 if (cpu_ram_be_i[1]) mem[a_word][15:8]  <= cpu_ram_wdata_i[15:8];
                 if (cpu_ram_be_i[2]) mem[a_word][23:16] <= cpu_ram_wdata_i[23:16];
                 if (cpu_ram_be_i[3]) mem[a_word][31:24] <= cpu_ram_wdata_i[31:24];
-            end else if (cpu_ram_re_i && !a_pend) begin
+            end else if (cpu_ram_fre_i || (cpu_ram_re_i && !a_pend)) begin
                 a_rdata <= mem[a_word];
             end
             // only the routed paths (re/we) occupy the port for a cycle;

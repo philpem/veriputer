@@ -134,7 +134,7 @@ module t425_top #(
 
     wire [31:0] cpu_ram_addr, cpu_ram_wdata;
     wire [3:0]  cpu_ram_be;
-    wire        cpu_ram_re, cpu_ram_we, cpu_ram_fwe;
+    wire        cpu_ram_re, cpu_ram_we, cpu_ram_fwe, cpu_ram_fre;
     wire        cpu_ram_ready;
     wire [31:0] cpu_ram_rdata;
 
@@ -310,6 +310,7 @@ module t425_top #(
         .cpu_ram_re_o   (cpu_ram_re),
         .cpu_ram_we_o   (cpu_ram_we),
         .cpu_ram_fwe_o  (cpu_ram_fwe),
+        .cpu_ram_fre_o  (cpu_ram_fre),
         .cpu_ram_be_o   (cpu_ram_be),
         .cpu_ram_wdata_o(cpu_ram_wdata),
         .cpu_ram_ready_i(cpu_ram_ready),
@@ -450,6 +451,7 @@ module t425_top #(
         .load_data_i(load_data_i),
         .cpu_ram_addr_i (cpu_ram_addr),
         .cpu_ram_re_i   (cpu_ram_re),
+        .cpu_ram_fre_i  (cpu_ram_fre),
         .cpu_ram_we_i   (cpu_ram_we),
         .cpu_ram_fwe_i  (cpu_ram_fwe),
         .cpu_ram_be_i   (cpu_ram_be),
