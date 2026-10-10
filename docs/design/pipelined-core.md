@@ -191,8 +191,10 @@ memory, never architectural state.
 | Low-page register reads (no ready) | `core_regs` answers with no handshake | Prefetch never targets the low page: code lives at `MemStart+`, and the prefetch address is masked into the RAM window. | Same. |
 
 Worst-case throughput: a taken two-byte branch stays ~4 cycles (datasheet 3);
-foreground memory ops stay ~3.5 until M2. The register-op peak improves to
-~1.0. Nothing in Option A makes any instruction slower than today.
+with M2 the foreground memory-op figures are `ldl` 3.25, `stl` 3.50 (the note's
+earlier "~3.5 until M2" is superseded — see §6/M2 and `FINDINGS.md` F49). The
+register-op peak improves to ~1.0. Nothing in Option A makes any instruction
+slower than today.
 
 ## 5. Corpus safety
 
@@ -248,11 +250,22 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   streams **1.5 → ~1.0**; prefix chains **10.47 → ~8**. Risk: medium-low — the
   ~45 word-boundary commit sites must be centralised without disturbing
   `insn_first`/`insn_pc`; a missed invalidation is caught by the corpus.
-- **M2 — precise store invalidation + refill across memory ops.** Compare the
-  store address against `pf_addr` instead of dropping on every store, and keep
-  the buffer live across `ldl`/`stl`. Expected: `ldl`/`stl` streams **3.48 →
-  ~2.5**. Risk: medium — self-modifying-code correctness, guarded by
-  `read_after_write.asm`.
+- **M2 — precise store invalidation + refill across memory ops (DONE).**
+  Compare the store address against `pf_addr` instead of dropping on every
+  store, and keep the buffer live across `ldl`/`stl`. **Measured:** `ldl` streams
+  **3.50 → 3.25**; `ldc`+`ldl` **2.50 → 2.00**; `stl`+register **2.76 → 2.01**;
+  register/`stl`/branch/prefix unchanged. Risk: medium — self-modifying-code
+  correctness, guarded by `read_after_write.asm`.
+  **Deviation (recorded in `FINDINGS.md` F49):** the note predicted
+  `ldl`/`stl` → ~2.5. That is not reachable with Option A. A pure-`ldl` word is
+  4 reads (8 bus cycles) + 1 fetch (2) = 10 bus cycles, but the FSM decodes only
+  outside a memory state, so four decode cycles are bus-idle and the word costs
+  14; the refill recovers one (the prefetch ready cycle doubles as the read
+  start) → 13/4 = 3.25. The 2.5 figure (10/4) assumes decode overlaps the bus,
+  which needs the Option-B pipeline. A pure-`stl` word has no free bus cycle at
+  all (the write is a one-cycle pulse armed at the store decode; a prefetch then
+  would drop it), so `stl` stays 3.50; store streams improve only when a
+  non-store instruction issues the prefetch and the precise rule keeps it live.
 - **M3 — branch-target prefetch (optional).** `j`/`cj`/`call`/`gcall` compute
   their target in decode; prefetch it and hide the taken-branch bubble.
   Expected: taken two-byte `j` **4.0 → ~3.0** (datasheet 3); `call` **7 → ~6**.
@@ -264,8 +277,10 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   (`PLAN.md` §Phase 2): `div` **~64–70 → ~35–40** (datasheet). Risk: medium;
   the golden model is the reference, and the interface is already abstracted.
 
-Do M1 first. It captures essentially the entire stated target; M2–M3 are the
-remaining memory/branch ops, and M5 is orthogonal.
+Do M1 first. It captures essentially the entire stated target; M2 (done) recovers
+the memory-op streams that a non-store instruction can prefetch across, M3 is the
+remaining branch op, and M5 is orthogonal. The `ldl`/`stl` floor Option A can
+reach is ~3.25/3.50; going below it needs the Option-B pipeline.
 
 ## 7. Feasibility, effort and risk
 
@@ -307,6 +322,10 @@ identical traces.
 **Recommendation.** Proceed with M0 then M1, behind `FETCH_AHEAD`. Stop there
 for the stated target. Treat M2/M3 as follow-ups and M5 as an independent
 performance track. Do not build the full pipeline.
+
+**Status (this revision).** M0, M1 and M2 are implemented and gate-green
+(`FINDINGS.md` F48/F49; PLAN.md performance addendum). M0+M1 are committed at
+HEAD `8688035`; M2 is uncommitted. M3 and M5 remain.
 
 ## Sources
 

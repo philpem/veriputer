@@ -691,7 +691,7 @@ SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
 wrapper, external-memory backends and board bring-up. The pin inventory and
 extraction are in `docs/design/phase7-pins.md`.
 
-**Performance addendum — pipelined core (M0+M1 DONE; see
+**Performance addendum — pipelined core (M0+M1+M2 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
 on a short program, but steady-state straight-line register ops are actually
 **1.5 cycles/commit** (the rest was fixed startup/shutdown); the datasheet's
@@ -701,9 +701,9 @@ The change is a one-entry **fetch-ahead buffer** (Option A) that hides the
 fetch; it touches only the fetch path, so decode/execute hazards do not arise
 and the trace-diff corpus is unaffected.
 
-- **Status.** M0 and M1 are implemented and gate-green
+- **Status.** M0, M1 and M2 are implemented and gate-green
   (`make smoke` 143, `make test` 200, `make synth-check` 4/4, `make lint`
-  0 warnings). Uncommitted at the time of writing.
+  0 warnings). M0+M1 are committed at HEAD `8688035`; M2 is uncommitted.
 - **M0 — throughput regression.** `tests/test_throughput.py` builds
   `t425_top` once, assembles five fixtures (register-op stream, `ldl`, `stl`,
   taken-branch loop, prefix chain), runs each with `TB_TIMING=1` and asserts
@@ -718,13 +718,27 @@ and the trace-diff corpus is unaffected.
   (nonblocking last-assignment-wins). **Measured:** register-op and `add`
   streams **1.00** cycles/commit (from 1.50); prefix chain **7.00** (from
   10.50); `ldl`/`stl`/branch unchanged (M2/M3 territory).
+- **M2 — precise store invalidation + refill (DONE).** In `rtl/t425/t425_core.v`:
+  (a) the store invalidation is precise - `wr_hits_pf = wr_act &&
+  ((ram_waddr_o & ~3) == pf_addr)` replaces M1's drop-on-any-store, so the
+  buffer stays live across `ldl`/`stl` workspace traffic; (b) the centralised
+  adopt also fires when a sequential memory op (`ldl`/`ldnl` in `StRead`,
+  `stl`/`stnl` in `StWrite`, `dec_mem_seq`) completes its word's last byte; and
+  (c) `pf_issue` also fires on a *load's* last-byte decode (`dec_load_last`:
+  `ldl`/`ldnl`/`lb` at `ibyte==3`), so a pure-load word refills. Stores are
+  excluded from the refill (a prefetch on a store decode would drop the
+  one-cycle write pulse - the F48 hazard). **Measured (M1 → M2):** `ldl` **3.50
+  → 3.25**; `ldc`+`ldl` **2.50 → 2.00**; `stl`+register **2.76 → 2.01**;
+  register/`stl`/branch/prefix unchanged. **Deviation:** the design note's
+  `ldl`/`stl` → ~2.5 is not reachable with Option A - see `FINDINGS.md` F49
+  (pure-`stl` has no free bus cycle; pure-`ldl`'s Option-A floor is 3.25).
 - **Decisions / deviations from the design note.**
   1. **No `FETCH_AHEAD` parameter** (user decision): a one-entry buffer is
      small, the parameter is not worth its cost, so it is unconditional.
-  2. Adoption is restricted to `state == StDecode` **register-op** boundaries
-     (`dec_reg_only`) and refused for same-cycle stores (`dec_store`); the
-     central override means the ~56 `state <= StFetch` word-boundary sites are
-     untouched.
+  2. Adoption is restricted to sequential boundaries (register ops via
+     `dec_reg_only`, memory ops via `dec_mem_seq`) and refused for same-cycle
+     stores (`dec_store`); the central override means the ~56 `state <= StFetch`
+     word-boundary sites are untouched.
   3. `pf_valid` is also invalidated on **link-engine activity**
      (`eng_pump_active_i`/`eng_busy_i`/`eng_pend*`): the engine DMA-writes RAM
      (boot load, hard-channel `in`), including code, invisibly to the CPU - the
@@ -733,10 +747,12 @@ and the trace-diff corpus is unaffected.
   4. `pf_issue` requires `!rd_act && !wr_act`: a commit can arm a read/write one
      cycle before its transfer starts, and servicing that pending transfer as a
      prefetch drops it (caught by `asm_four_link_concurrent`).
+  5. M2's refill is **last-byte-of-a-load only**, not every load decode: issuing
+     earlier is redundant when a register op later in the word would issue it,
+     and regressed mixed `ldl`+register streams (2.01 → 2.26).
 - **Corpus safety (verified).** All 52 `t425_top` corpus RTL traces
   (`tests/asm`, `sched`, `timer`, `channels`) are byte-identical before/after
-  (SHA-256 match); `tests/test_occam_btl` (engine-DMA boot) also matches.
-- **Next (not started).** M2 (precise store invalidation + keep the buffer live
-  across `ldl`/`stl`: 3.50 → ~2.5), M3 (branch-target prefetch: taken `j`
-  4.0 → ~3.0), M5 (faster `t425_div`). M4 (full pipeline) is explicitly **not**
-  recommended.
+  M1 and M2; `tests/test_occam_btl` (engine-DMA boot) also matches.
+- **Next (not started).** M3 (branch-target prefetch: taken `j` 4.0 → ~3.0), M5
+  (faster `t425_div`). M4 (full pipeline) is explicitly **not** recommended; it
+  is the only way to push `ldl`/`stl` below Option A's ~3.25/3.50 floor.

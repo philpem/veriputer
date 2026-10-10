@@ -1333,10 +1333,41 @@ module t425_core #(
     // engine is active/busy or has a pending event: the CPU must not put new
     // bus traffic in front of the engine's DMA (FINDINGS F37 - the CPU freezes
     // in StEngPump so the two masters never contend).
-    wire pf_issue = dec_reg_only && !pf_valid && pf_addr_ok &&
+    // M2 refill: a pure memory-op word has no register-op decode to issue the
+    // successor prefetch, so also issue it on a load's last-byte decode. The
+    // prefetch's ready cycle doubles as the read's start cycle (body_en is low
+    // while mem_pf), so it costs one cycle and hides the two-cycle boundary
+    // fetch. Stores are excluded: a store's write is a one-cycle pulse that a
+    // prefetch would drop.
+    wire dec_load_last = (state == StDecode) && (ibyte == 2'd3) &&
+                         ((dfn == 4'h7) || (dfn == 4'h3) ||
+                          ((dfn == 4'hF) && (op_now == SEC_LB)));
+    wire pf_issue = (dec_reg_only || dec_load_last) && !pf_valid && pf_addr_ok &&
                     !rd_act && !wr_act &&
                     !eng_pump_active_i && !eng_busy_i &&
                     !eng_pend0_valid_i && !eng_pend1_valid_i;
+
+    // Precise store invalidation (M2). A CPU store can only corrupt the
+    // buffered word if it targets it, so compare the containing word address of
+    // the armed write against pf_addr instead of dropping the buffer on every
+    // store. `ram_waddr_o` holds the armed address on the `wr_act` cycle (it is
+    // registered alongside the `ram_wr_o` pulse and persists until the next
+    // write), and a byte store (`sb`) already pre-masks to the word base; the
+    // `& ~3` makes word stores (`stl`/`stnl`) precise too. Stores to the
+    // reserved low page never match, since pf_addr >= MEM_START.
+    wire [31:0] st_word_addr = ram_waddr_o & 32'hFFFFFFFC;
+    wire        wr_hits_pf   = wr_act && (st_word_addr == pf_addr);
+
+    // A sequential foreground memory op that reaches the word boundary
+    // (ldl/ldnl completing in StRead, stl/stnl in StWrite) continues to the
+    // sequential successor, so it may adopt the buffered word exactly like a
+    // register op. Routed reads in StRead (ret/lb/endp/lend) have exe_fn 4'hF
+    // and are excluded; a store that hit pf_addr has already cleared pf_valid
+    // via wr_hits_pf before this boundary is reached.
+    wire        dec_mem_seq  = ((state == StRead)  &&
+                                ((exe_fn == 4'h7) || (exe_fn == 4'h3))) ||
+                               ((state == StWrite) &&
+                                ((exe_fn == 4'hD) || (exe_fn == 4'hE)));
 
     // ------------------------------------------------------------------
     // ACWG additional (T800) non-FP helpers: bit reverse, population count
@@ -1843,19 +1874,21 @@ module t425_core #(
                 analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
-            // Fetch-ahead invalidation (pipelined-core M1). The buffer only
+            // Fetch-ahead invalidation (pipelined-core M1/M2). The buffer only
             // describes the successor of the word being decoded, so it is
             // dropped whenever the core restarts a fetch (control transfer or
-            // fallback), halts or errors, and on any CPU store (conservative
-            // M1: a store may have rewritten the buffered word). It is also
-            // dropped while the link engine is active/busy or has a pending
-            // event: the engine DMA can write RAM (boot load and hard-channel
-            // in), including code, and such a write is invisible to the CPU -
-            // dropping the whole buffer is the conservative guard. This runs
-            // before the sequencer below, so a prefetch completing in the same
-            // cycle still fills the buffer; the following cycle's clear then
-            // removes it before any decode could adopt it.
-            if (wr_act || (state == StFetch) || (state == StError) ||
+            // fallback), halts or errors. A CPU store is precise (M2): it drops
+            // the buffer only when the armed write targets the buffered word
+            // (wr_hits_pf), so a store elsewhere - including any `ldl`/`stl`
+            // workspace traffic - leaves the buffer live across the memory op.
+            // It is also dropped while the link engine is active/busy or has a
+            // pending event: the engine DMA can write RAM (boot load and
+            // hard-channel in), including code, and such a write is invisible to
+            // the CPU - dropping the whole buffer is the conservative guard.
+            // This runs before the sequencer below, so a prefetch completing in
+            // the same cycle still fills the buffer; the following cycle's clear
+            // then removes it before any decode could adopt it.
+            if (wr_hits_pf || (state == StFetch) || (state == StError) ||
                 (state == StHalt) || eng_pump_active_i || eng_busy_i ||
                 eng_pend0_valid_i || eng_pend1_valid_i)
                 pf_valid <= 1'b0;
@@ -5500,21 +5533,23 @@ module t425_core #(
             endcase
 
             // ------------------------------------------------------------------
-            // Fetch-ahead adoption (pipelined-core M1). This centralises the
+            // Fetch-ahead adoption (pipelined-core M1/M2). This centralises the
             // word-boundary decision so every sequential commit site is
             // uniform: on the cycle a *register* instruction commits its
-            // word's last byte, and the fetch-ahead buffer already holds the
-            // successor word, load it and stay in StDecode (skipping the two
-            // StFetch memory cycles). Placing it after the case lets the
-            // nonblocking assignment override the site's `state <= StFetch`.
-            // It fires only for a StDecode register decode (dec_reg_only, no
+            // word's last byte, or a sequential *memory* op (ldl/ldnl/stl/stnl)
+            // completes its word's last byte, and the fetch-ahead buffer
+            // already holds the successor word, load it and stay in StDecode
+            // (skipping the two StFetch memory cycles). Placing it after the
+            // case lets the nonblocking assignment override the site's
+            // `state <= StFetch`. It fires only for a sequential decode (no
             // store, no redirect and no multi-cycle routing), so branches and
             // stores fall back to the ordinary StFetch path; ibase/ibyte/
             // insn_first bookkeeping set by the site is preserved, and the
             // pipelined register reads (pc_now/next_now) see the new ibase on
             // the next cycle.
-            if ((state == StDecode) && (ibyte == 2'd3) && dec_reg_only &&
-                !dec_store && pf_valid && (pf_addr == pf_next_addr) &&
+            if ( (((state == StDecode) && dec_reg_only && !dec_store) ||
+                  dec_mem_seq) &&
+                (ibyte == 2'd3) && pf_valid && (pf_addr == pf_next_addr) &&
                 !eng_pump_active_i && !eng_busy_i &&
                 !eng_pend0_valid_i && !eng_pend1_valid_i) begin
                 ireg     <= pf_word;
