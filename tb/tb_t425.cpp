@@ -246,7 +246,8 @@ int main(int argc, char **argv) {
         m->clk_i = 0; m->eval();
     };
 
-    for (long cyc = 0; cyc < max_cycles; cyc++) {
+    long cyc = 0;
+    for (; cyc < max_cycles; cyc++) {
         cur_cycle = cyc;
         // EventReq: low through reset (set above), then per the run policy.
         int ev_level = 0;
@@ -264,6 +265,13 @@ int main(int argc, char **argv) {
 
     if (tr) fclose(tr);
     if (pins) fclose(pins);
+
+    // cycle/commit diagnostic (instruction-timing work): cycles per committed
+    // instruction, excluding any trailing idle.
+    if (getenv("TB_TIMING")) {
+        fprintf(stderr, "COMMITS %d cycles %ld (%.2f cycles/commit)\n",
+                records, cyc, records ? (double)cyc / records : 0.0);
+    }
 
     if (mem_out) {
         FILE *mf = fopen(mem_out, "w");
