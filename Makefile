@@ -58,6 +58,8 @@ lint:
 	        && echo "verilator lint OK (soc2, -Wall)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v \
 	        && echo "verilator lint OK (ispy2, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/t425/ispy_net.v \
+	        && echo "verilator lint OK (ispy_net ring3, -Wall)"; \
 	fi
 
 # Minimal covering synthesis set. Every RTL module and every parameter branch

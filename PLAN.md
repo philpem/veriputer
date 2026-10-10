@@ -328,10 +328,30 @@ are in `docs/design/phase7-pins.md`. Scope:
   `0 T425a-255 32.0M 0 [ HOST 1:1 ... ... ]` and
   `1 T425a-255 432k 1 [ ... 0:1 ... ... ]`. `ispy2` added to `make lint`
   (-Wall, 0 warnings) and `make synth-check`. Next: the ISPY post-probe
-  segfault under template matching (check.c, host-side, when `-x` is omitted) —
-  not required for network discovery.
-  **Gate: the core service/event semantics are trace-diffed and an ISPY network
-  runs in simulation.**
+   segfault under template matching (check.c, host-side, when `-x` is omitted) —
+   not required for network discovery.
+   **Step 3 done: parameterised topology regression harness.** `rtl/t425/ispy_net.v`
+   is one wrapper parameterised by `TOPOLOGY` (integer code) + `NODES`: it
+   instantiates 1..3 `t425_top`, wires node0.Link0 to the host ports and the
+   remaining links per a top table (`single`, `line`, `ring`, `ring3`, `all`),
+   and ties off unused lanes; nodes beyond `NODES` are not elaborated but their
+   observation ports are still driven (constant 0). `tb/tb_ispy_net.cpp` mirrors
+   `tb_ispy2.cpp` over three nodes (per-node `--trace-out{,2,3}` /
+   `--mem-out{,2,3}`). `scripts/run_sim.py --top ispy_net --topology <name>`
+   maps the name to `-GTOPOLOGY`/`-GNODES` and builds into a distinct
+   `obj_dir_ispy_net_<name>`. `tests/test_ispy_topologies.py` builds each model,
+   runs `check -x -i`, and asserts the final map. **`single` and `line` fully
+   discover** (`0 … [ HOST ... ... ... ]`; `0 … [ HOST 1:1 ... ... ]` +
+   `1 … [ ... 0:1 ... ... ]`). **`ring`/`ring3`/`all` do not** (known ISPY probe
+   limitation, FINDINGS F45): the probe aborts at the first multi-link node, so
+   only the root appears with its first network link unprobed
+   (`0 T425a-255 32.0M 0 [ HOST ??? ... ... ]`, `check` rc 1). Those tests assert
+   the stable root row and record the full map each SHOULD reach
+   (`EXPECTED_FULL`) so they can be tightened once pacing lands; they run
+   concurrently because each idles on ISPY's probe timeout. `ispy_net` added to
+   `make lint` (-Wall via ring3, 0 warnings).
+   **Gate: the core service/event semantics are trace-diffed and an ISPY network
+   runs in simulation.**
 
 **Phase 8 — FPGA SoC and external memory (final; deferred):** the T425 bus
 interface `mem_t425bus` (synthesizable T-states/`notMemS0-4`/`MemWait`/refresh/
@@ -354,7 +374,8 @@ occam programs run on the board.**
 5. **Synthesizability gate**: `make synth-check` runs Yosys generic `synth` on the
    RTL modules that go to hardware — the core (`t425_top` in its default and
    `INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
-   adaptors. Harness/wrapper tops (`soc2`, `ispy2`) are checked by `make lint`
+   adaptors. Harness/wrapper tops (`soc2`, `ispy2`, `ispy_net`) are checked by
+   `make lint`
    (Verilator elaboration) only. The Verilog must stay synthesis-clean for
    ISE/Quartus II later (Verilog-2001 discipline). Yosys ≠ final timing/fit, but
    it catches latches, multiple drivers, unsupported constructs early. Test

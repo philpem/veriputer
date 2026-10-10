@@ -20,6 +20,15 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
+# ispy_net topology name -> (TOPOLOGY code, NODES), matching rtl/t425/ispy_net.v.
+TOPO_NET = {
+    'single': (0, 1),
+    'line':   (1, 2),
+    'ring':   (2, 2),
+    'ring3':  (3, 3),
+    'all':    (4, 2),
+}
+
 
 def build(top, genvars=None, tag=''):
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
@@ -47,6 +56,14 @@ def build(top, genvars=None, tag=''):
         modname = 'ispy2'
         obj = os.path.join(ROOT, 'obj_dir_ispy2')
         exe_name = 'ispy2_sim'
+    elif top == 'ispy_net':
+        # Parameterised 1..3-node network. rtl/t425/ispy_net.v selects the
+        # topology via -GTOPOLOGY/-GNODES; harness tb/tb_ispy_net.cpp is the
+        # socket host + node0 Link0 lane driver. Each topology builds into a
+        # distinct obj_dir (obj_dir_ispy_net_<name>) via the tag below.
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_ispy_net.cpp')
+        modname = 'ispy_net'
     elif top == 't425_top':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
@@ -226,10 +243,22 @@ def main():
     ap.add_argument('--workdir', default=None)
     ap.add_argument('--build-only', action='store_true',
                     help='build the model, print the executable path and exit')
+    ap.add_argument('--topology', default='line',
+                    choices=sorted(TOPO_NET),
+                    help='ispy_net network topology (ispy_net build)')
     args = ap.parse_args()
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
+
+    if args.top == 'ispy_net':
+        # Parameterised network: build one model per topology into its own
+        # obj_dir. The test harness spawns the printed executable itself.
+        code, nodes = TOPO_NET[args.topology]
+        genvars = [f'-GTOPOLOGY={code}', f'-GNODES={nodes}']
+        exe = build('ispy_net', genvars=genvars, tag='_' + args.topology)
+        print(exe)
+        return
 
     if args.build_only:
         exe = build(args.top,
