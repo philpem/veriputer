@@ -1,6 +1,25 @@
-// t425_div - iterative restoring divider: unsigned 64-bit dividend by
-// 32-bit divisor, 64 cycles per operation (no combinational divider: those
+// t425_div - iterative NON-RESTORING divider: unsigned 64-bit dividend by
+// 32-bit divisor, 32 steps per operation (no combinational divider: those
 // hang synthesis tools and wreck the EP2C5 resource budget).
+//
+// Algorithm (Gavin Crate's recovered-T425 microcode recurrence, PLAN.md
+// Phase 2): keep a signed working remainder R and, for each of the 32
+// dividend bits (most-significant low-word bit first), shift R left one
+// place bringing in the next dividend bit, then add or subtract the divisor
+// according to R's *previous* sign, and emit the quotient bit from the new
+// sign:
+//
+//   R' = (R << 1) | dividend_bit;
+//   R  = R' - D  if R >= 0 else R' + D;
+//   q  = ~R[sign];
+//
+// A final correction adds D back when R ended negative, leaving the
+// non-negative remainder. The 32-bit div/rem case starts R at 0 (the
+// dividend's high word is zero); the 64-bit ldiv case starts R at the high
+// word, which is why the same 32 steps cover both. Restoring and
+// non-restoring division produce identical quotient and remainder for every
+// non-zero divisor, so this is a drop-in replacement for the former 64-step
+// restoring unit (verified against it for all valid inputs; see PLAN.md M5).
 //
 // Signed division (div/rem) is handled by the core: it divides magnitudes
 // and applies the sign to the results, matching the T414 microcode:
@@ -9,8 +28,12 @@
 //   rem: same error rule; A := B rem A (sign of dividend), B := C
 //   ldiv: unsigned (C:B) / A; error if C >= A; A := quotient, B := remainder
 //
-// One start pulse begins a 64-cycle shift-subtract; `done` pulses for one
-// cycle with `quot`/`rem` valid. New starts are ignored while busy.
+// One start pulse begins a 32-step shift-add-subtract; `done` pulses for one
+// cycle with `quot`/`rem` valid. New starts are ignored while busy. The
+// quotient is returned with a zero high word (it always fits 32 bits for the
+// div/rem and valid-ldiv cases the core commits); on the error cases
+// (divisor=0, ldiv C>=A) the outputs are discarded by the core and the high
+// word is not architecturally meaningful.
 
 `default_nettype none
 
@@ -31,20 +54,29 @@ module t425_div (
 );
 
     reg        running;
-    reg [63:0] dd_r;                    // dividend, shifted left each cycle
+    reg [33:0] rem_r;                   // signed working remainder, 34-bit
     reg [31:0] dv_r;                    // divisor
-    /* verilator lint_off UNUSEDSIGNAL */
-    reg [32:0] rem_r;                   // partial remainder (33 bits; bit 32 is the compare borrow)
-    /* verilator lint_on UNUSEDSIGNAL */
-    /* verilator lint_off UNUSEDSIGNAL */
-    reg [63:0] quo_r;                   // bit 63 lands on the final shift
-    /* verilator lint_on UNUSEDSIGNAL */
-    reg [6:0]  cnt;                     // shift counter, 0..63
+    reg [31:0] dd_r;                    // low dividend word, shifted left
+    reg [30:0] quo_r;                   // quotient bits 0..30 before the last step
+    reg [4:0]  cnt;                     // step counter, 0..31
 
-    wire [32:0] rem_sh = {rem_r[31:0], dd_r[63]};
-    wire        rem_ge  = (rem_sh >= {1'b0, dv_r});
+    // Divisor zero-extended to 34 bits: positive as a two's-complement value
+    // (its magnitude is at most 2^32-1, so bit 33 is clear).
+    wire [33:0] dv34 = {2'b0, dv_r};
 
-    wire [31:0] rem_out = rem_ge ? rem_sh[31:0] - dv_r : rem_sh[31:0];
+    // Arithmetic left shift by one place, bringing in the next low-word bit.
+    // Bit 33 is the working remainder's sign; |R| < divisor <= 2^32-1, so the
+    // shift cannot overflow the 34-bit field.
+    wire [33:0] rem_sh = {rem_r[32:0], dd_r[31]};
+
+    // Add or subtract per the previous sign; q is the *new* sign (1 = R>=0).
+    wire [33:0] rem_sum = rem_r[33] ? (rem_sh + dv34) : (rem_sh - dv34);
+    wire        q_bit   = ~rem_sum[33];
+
+    // Final correction: a negative remainder is made non-negative. Only the
+    // low 32 bits are kept (the corrected remainder is < divisor <= 2^32-1).
+    wire [31:0] rem_fin = rem_sum[33] ? (rem_sum[31:0] + dv_r)
+                                      : rem_sum[31:0];
 
     always @(posedge clk_i) begin
         done_o <= 1'b0;
@@ -52,28 +84,30 @@ module t425_div (
             // Reset the control/accumulator state (docs/maintenance.md reset
             // discipline); the unit is idle and quot/rem read zero.
             running <= 1'b0;
-            dd_r    <= 64'h0;
+            rem_r   <= 34'h0;
             dv_r    <= 32'h0;
-            rem_r   <= 33'h0;
-            quo_r   <= 64'h0;
-            cnt     <= 7'd0;
+            dd_r    <= 32'h0;
+            quo_r   <= 31'h0;
+            cnt     <= 5'd0;
             quot_o  <= 64'h0;
             rem_o   <= 32'h0;
         end else if (start_i) begin
-            dd_r    <= dividend_i;
+            // Div/rem arrive with a zero high word (R starts at 0); ldiv
+            // starts R at the high word so the same 32 steps divide (C:B)/A.
+            rem_r   <= {2'b0, dividend_i[63:32]};
             dv_r    <= divisor_i;
-            rem_r   <= 33'h0;
-            quo_r   <= 64'h0;
-            cnt     <= 7'd0;
+            dd_r    <= dividend_i[31:0];
+            quo_r   <= 31'h0;
+            cnt     <= 5'd0;
             running <= 1'b1;
         end else if (running) begin
-            rem_r <= rem_ge ? (rem_sh - {1'b0, dv_r}) : rem_sh;
-            quo_r <= {quo_r[62:0], rem_ge};
+            rem_r <= rem_sum;
+            quo_r <= {quo_r[29:0], q_bit};
             dd_r  <= dd_r << 1;
-            cnt   <= cnt + 7'd1;
-            if (cnt == 7'd63) begin
-                quot_o  <= {quo_r[62:0], rem_ge};   // post-shift quotient
-                rem_o   <= rem_out;
+            cnt   <= cnt + 5'd1;
+            if (cnt == 5'd31) begin
+                quot_o  <= {32'b0, quo_r, q_bit};   // 32-bit quotient
+                rem_o   <= rem_fin;
                 running <= 1'b0;
                 done_o  <= 1'b1;
             end

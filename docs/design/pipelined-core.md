@@ -71,7 +71,7 @@ programs, so the fixed startup/shutdown is amortised away.
 | Taken branch | `nfix 0; j -2` | **4.00** | 2 decode + 2 fetch |
 | Prefix chain | `ldc 0x1234567` (8 bytes) | 10.47 | 8 decode + 4 fetch |
 | `mul` | 2×`ldc` + `mul` | mul ≈ 35–37 | `StMul` ≈ 34 (`t425_mul.v:10`) |
-| `div` | 2×`ldc` + `div` | div ≈ 64–70 | `StDiv` ≈ 64 (`PLAN.md` §Phase 2) |
+| `div` | 2×`ldc` + `div` | div ≈ 64–70 (pre-M5) | `StDiv` ≈ 64 (`PLAN.md` §Phase 2); **M5: 32** |
 | F47 headline program | `ldc/add ×3, stopp` (7 commits) | **2.43** | 1.5×7 + ≈6.5 fixed |
 
 The model behind the table is simply
@@ -301,10 +301,17 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
      reaches 2.00.
 - **M4 — deeper pipeline (deferred).** Only if a >1 IPC requirement appears.
   Not needed for the datasheet peak.
-- **M5 — faster division (independent track).** Replace `t425_div` with the
-  recovered non-restoring divider behind the existing request/done interface
-  (`PLAN.md` §Phase 2): `div` **~64–70 → ~35–40** (datasheet). Risk: medium;
-  the golden model is the reference, and the interface is already abstracted.
+- **M5 — faster division (DONE).** Replaced `t425_div` with the recovered
+  32-step non-restoring divider behind the existing request/done interface
+  (`PLAN.md` §Phase 2). **Measured:** the unit is **64 → 32 cycles**; a `div`/
+  `rem`/`ldiv` instruction drops by exactly **32 cycles** (fixtures: `div`
+  15598 → 9198, `ldiv` 16548 → 10148 total sim cycles for 200 ops), i.e.
+  ~68 → ~37 instruction cycles, meeting the datasheet's div/rem 39/37.
+  Outputs are bit-identical to the old restoring unit for every valid input
+  (verified by a 600k-case direct Verilator unit test plus a Python model
+  cross-check); the error paths (divisor 0, ldiv C≥A) are unchanged
+  architecturally. Risk: medium; the golden model is the reference, and the
+  interface was already abstracted. See `FINDINGS.md` F51.
 
 Do M1 first. It captures essentially the entire stated target; M2 (done) recovers
 the memory-op streams that a non-store instruction can prefetch across, M3 (done)
@@ -353,9 +360,11 @@ identical traces.
 for the stated target. Treat M2/M3 as follow-ups and M5 as an independent
 performance track. Do not build the full pipeline.
 
-**Status (this revision).** M0, M1, M2 and M3 are implemented and gate-green
-(`FINDINGS.md` F48/F49/F50; PLAN.md performance addendum). M0+M1 are committed at
-`8688035`; M2 at `9d5270c`; M3 is uncommitted. M5 (faster division) remains.
+**Status (this revision).** M0, M1, M2, M3 and M5 are implemented and
+gate-green (`FINDINGS.md` F48/F49/F50/F51; PLAN.md performance addendum).
+M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 at `6945273`; M5 is
+uncommitted. M4 (full pipeline) remains deferred; it is the only way to push
+`ldl`/`stl` below the ~3.25/3.50 Option-A floor.
 
 ## Sources
 

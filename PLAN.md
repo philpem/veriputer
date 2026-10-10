@@ -31,7 +31,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
-| Arithmetic hardware | Small iterative units now (t425_div 64-cycle, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks (e.g. the recovered-microcode non-restoring divider) without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
+| Arithmetic hardware | Small iterative units now (t425_div 32-cycle non-restoring per M5, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
 | Timing modes | **Fast** (default): one quantum/instruction — the core drives `tmr_step_o` on each quantum event (commit, per-byte move/2D step, process-running idle) and the corpus ties `tick_i` to it, so the tick schedule is model-independent. **Cycle-accurate**: each instruction takes its datasheet cycle count from internal RAM, so `tick_i` can follow a true clk:tick ratio; needs the same counts in golden + RTL, not a copy of the Inmos microarchitecture. Both keep the trace-diff invariant |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) is NOT a hard channel** — chanNum 8 rides the soft path; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
@@ -767,7 +767,16 @@ and the trace-diff corpus is unaffected.
 - **Corpus safety (verified).** All 52 `t425_top` corpus RTL traces
   (`tests/asm`, `sched`, `timer`, `channels`) are byte-identical before/after
   M1, M2 and M3; `tests/test_occam_btl` (engine-DMA boot) also matches.
-- **Next (not started).** M5 (faster `t425_div`). M4 (full pipeline) is
+- **M5 (faster `t425_div`) — DONE (uncommitted).** `t425_div` replaced by the
+  recovered 32-step non-restoring divider behind the same request/done
+  interface: the unit is 64 → 32 cycles, so `div`/`rem`/`ldiv` drop by exactly
+  32 cycles (~68 → ~37 instruction cycles, meeting the datasheet 39/37).
+  Outputs are bit-identical to the old restoring unit for every valid input
+  (600k-case direct Verilator unit test + Python model cross-check); error
+  paths (divisor 0, ldiv C≥A) unchanged architecturally. Corpus byte-identity:
+  all 52 `t425_top` traces and `tests/test_occam_btl` green; `make
+  smoke`/`test`/`synth-check`/`lint` green. See `FINDINGS.md` F51 and
+  `docs/design/pipelined-core.md` §6/M5. M4 (full pipeline) is
   explicitly **not** recommended; it is the only way to push `ldl`/`stl` below
   Option A's ~3.25/3.50 floor and to overlap a `call` target read with the last
   push. M3 is done bar `call` (see above).
