@@ -680,16 +680,22 @@ metric; `t425_top` exposes `timer_hi_o`/`timer_lo_o`. Verified by
 See FINDINGS F46. The corpus stays in the fast per-instruction mode; the full
 cycle-accurate corpus mode remains deferred.
 
-**NEXT — Phase 8 (planning).** Phase 7 is complete: the core service/event pins
-(`Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the timer tick and
-the hardware event channel), the ISPY link transport, `check` to completion,
-and the topology regression harness (single + line discover; ring/ring3/all are
-documenting tests pending the retained-byte/probe interaction). Deferred from
-Phase 7 into Phase 8 or later: the emulated-time pacing hook, the
-cycle-accurate timing mode, and a dedicated `t425_soc.v`. Phase 8 is the FPGA
-SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
-wrapper, external-memory backends and board bring-up. The pin inventory and
-extraction are in `docs/design/phase7-pins.md`.
+**NEXT — Phase 8 (planning).** Phases 0-7 are complete, and a substantial
+performance thread has landed on top: the pipelined-core milestones (M0/M1/M2/
+M3 fetch-ahead + M5 divider) and the internal-memory-path stages (S0-S4 coupled
+CPU port) are all committed and gate-green with the corpus byte-identical
+throughout. Phase 7 delivered the core service/event pins (`Analyse`,
+`Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the timer tick and the hardware
+event channel), the real-time timer clocks, the ISPY link transport, `check` to
+completion, and the topology regression harness (single + line discover;
+ring/ring3/all are documenting tests pending the retained-byte/probe
+interaction). Deferred: the emulated-time pacing hook and cycle-accurate
+instruction timing (accepted as a throughput gap - the register-op peak is
+matched and the datasheet sustained rate is beaten). Phase 8 is the FPGA SoC:
+`mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
+wrapper, external-memory backends and board bring-up. `memif` is now the
+external bus, so the T-state controller sits cleanly behind it. The pin
+inventory is in `docs/design/phase7-pins.md`.
 
 **Performance addendum — pipelined core (M0+M1+M2+M3 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
@@ -703,8 +709,8 @@ and the trace-diff corpus is unaffected.
 
 - **Status.** M0, M1, M2 and M3 are implemented and gate-green
   (`make smoke` 143, `make test` 200, `make synth-check` 4/4, `make lint`
-  0 warnings). M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 is
-  uncommitted.
+  0 warnings). M0+M1 at `8688035`; M2 at `9d5270c`; M3 at
+  `6945273`; M5 at `6bac057`.
 - **M0 — throughput regression.** `tests/test_throughput.py` builds
   `t425_top` once, assembles five fixtures (register-op stream, `ldl`, `stl`,
   taken-branch loop, prefix chain), runs each with `TB_TIMING=1` and asserts
@@ -767,7 +773,7 @@ and the trace-diff corpus is unaffected.
 - **Corpus safety (verified).** All 52 `t425_top` corpus RTL traces
   (`tests/asm`, `sched`, `timer`, `channels`) are byte-identical before/after
   M1, M2 and M3; `tests/test_occam_btl` (engine-DMA boot) also matches.
-- **M5 (faster `t425_div`) — DONE (uncommitted).** `t425_div` replaced by the
+- **M5 (faster `t425_div`) — DONE (committed `6bac057`).** `t425_div` replaced by the
   recovered 32-step non-restoring divider behind the same request/done
   interface: the unit is 64 → 32 cycles, so `div`/`rem`/`ldiv` drop by exactly
   32 cycles (~68 → ~37 instruction cycles, meeting the datasheet 39/37).
@@ -794,8 +800,8 @@ port (port B); `memif` becomes the external bus.
   52-file corpus is byte-identical to a pristine HEAD worktree (`cmp`
   IDENTICAL over all 52 `rtl.jsonl` + `mem.json`), and
   `test_mem_arb`/`test_occam_btl`/`test_boot_serial`/`test_ispy2_network`/
-  `test_ispy_topologies`/`test_throughput` all green. Uncommitted (left for
-  review). See FINDINGS F53.
+  `test_ispy_topologies`/`test_throughput` all green. Committed (`0f3a069`
+  S0-S2, `48ae6ab` S3/S4). See FINDINGS F53.
 - **S0 — `rtl/t425/mem_core.v` (new).** A true dual-port internal RAM: port A is
   the coupled `cpu_ram_*` interface (addr/re/fre/we/fwe/be/wdata in; rdata/ready
   out), port B keeps the engine's 2-cycle `memif`. `t425_top.v` instantiates it
