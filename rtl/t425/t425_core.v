@@ -496,6 +496,18 @@ module t425_core #(
     reg        insn_first;              // next byte starts a new instruction
     reg [31:0] insn_pc;                 // first byte address of current insn
 
+    // fetch-ahead buffer (pipelined-core design note, milestone M1). A
+    // one-entry, *unconditional* prefetch of the sequential next word
+    // (ibase + 4) hides the 2-cycle block-RAM instruction fetch behind
+    // decode. It is speculative: it never gates body_en, never arms a write
+    // and never emits a trace record, so the commit trace is untouched. It is
+    // invalidated on any CPU store, on any link-engine activity (which can
+    // DMA-write RAM), and whenever the core fetches a fresh word (control
+    // transfer or fallback) or halts.
+    reg        pf_valid;                // buffer holds a valid successor word
+    reg [31:0] pf_word;                 // the buffered word
+    reg [31:0] pf_addr;                 // its word-aligned address
+
     // decode/exec latches
     reg [3:0]  exe_fn;
     reg [31:0] exe_op;                  // full accumulated operand
@@ -671,6 +683,7 @@ module t425_core #(
     reg [3:0]  mem_xwbe;
     reg [31:0] mem_xwdata;
     reg [31:0] mem_rdata_r;   // captured read data (consumed by the body)
+    reg        mem_pf;        // the in-flight transfer is a background prefetch
 
     // captured read data for the FSM body: the bus data on the read-
     // completion cycle, else the register captured earlier (read+write step).
@@ -1257,6 +1270,75 @@ module t425_core #(
     wire [31:0] altend_target = exe_next + body_rdata;
 
     // ------------------------------------------------------------------
+    // Fetch-ahead prefetch control (pipelined-core M1). A background read of
+    // the sequential successor word (ibase + 4) overlaps with decode and is
+    // adopted at the word boundary, hiding the 2-cycle block-RAM fetch. The
+    // buffer is speculative: mem_pf marks its bus transfer so body_en and the
+    // memory sequencer keep it separate from the architectural path, it never
+    // gates body_en, never arms a write and never emits a trace record.
+    wire [31:0] pf_next_addr = ibase + 32'd4;          // successor word
+    // never prefetch the reserved low page (#80000000..#8000006F, the
+    // register banks, which answer with no ready handshake)
+    wire        pf_addr_ok   = (pf_next_addr >= MEM_START);
+    // Secondary opcodes that leave StDecode for another state (RAM access,
+    // iterative unit, scheduler, timer, channel, 2D move). A prefetch is only
+    // issued on a decode cycle whose instruction stays in StDecode and does
+    // not touch the bus, so it can never race a foreground transfer for the
+    // single-outstanding memory port. Conservative: an opcode listed here
+    // simply skips the prefetch that cycle.
+    wire sec_routes =
+        (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
+        (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
+        (op_now == SEC_LB)      || (op_now == SEC_SB)     ||
+        (op_now == SEC_DIVX)    || (op_now == SEC_REMX)   ||
+        (op_now == SEC_LDIVX)   || (op_now == SEC_MOVE)   ||
+        (op_now == SEC_MUL)     || (op_now == SEC_PROD)   ||
+        (op_now == SEC_LMUL)    || (op_now == SEC_STARTP) ||
+        (op_now == SEC_ENDP)    || (op_now == SEC_LEND)   ||
+        (op_now == SEC_RUNP)    || (op_now == SEC_STOPP)  ||
+        (op_now == SEC_STOPERR) || (op_now == SEC_START)  ||
+        (op_now == SEC_SAVEH)   || (op_now == SEC_SAVEL)  ||
+        (op_now == SEC_BREAK)   || (op_now == SEC_TIN)    ||
+        (op_now == SEC_ALT)     || (op_now == SEC_TALT)   ||
+        (op_now == SEC_ALTWT)   || (op_now == SEC_ALTEND) ||
+        (op_now == SEC_ENBS)    || (op_now == SEC_TALTWT) ||
+        (op_now == SEC_ENBT)    || (op_now == SEC_DIST)   ||
+        (op_now == SEC_IN)      || (op_now == SEC_OUT)    ||
+        (op_now == SEC_OUTWORD) || (op_now == SEC_OUTBYTE)||
+        (op_now == SEC_RESETCH) || (op_now == SEC_ENBC)   ||
+        (op_now == SEC_DISC)    || (op_now == SEC_MOVE2DINIT) ||
+        (op_now == SEC_MOVE2DALL) || (op_now == SEC_MOVE2DNZ) ||
+        (op_now == SEC_MOVE2DZ) || (op_now == SEC_TESTHARDCHAN);
+    // The decoded instruction stays in StDecode, touches no memory and does
+    // not redirect: the direct register ops, or a secondary that is not one of
+    // the routed opcodes above.
+    wire dec_reg_only = (state == StDecode) &&
+        (  (dfn == 4'h1) || (dfn == 4'h2) || (dfn == 4'h4) || (dfn == 4'h5) ||
+           (dfn == 4'h6) || (dfn == 4'h8) || (dfn == 4'hB) || (dfn == 4'hC) ||
+           ((dfn == 4'hF) && sec_known && !sec_routes) );
+    // Same-cycle StDecode stores: adoption is refused for these so a
+    // prefetched word is never taken on the very cycle a store could change it
+    // (the registered wr_act clear below covers stores in later states).
+    wire dec_store = (state == StDecode) &&
+        (  (dfn == 4'hD) || (dfn == 4'hE) || (dfn == 4'h9) ||
+           ((dfn == 4'hF) &&
+            ((op_now == SEC_SB)    || (op_now == SEC_RUNP)    ||
+             (op_now == SEC_STOPP) || (op_now == SEC_STOPERR) ||
+             (op_now == SEC_ALT)   || (op_now == SEC_ENBS))) );
+    // issue a background prefetch this cycle (adoption happens at the boundary).
+    // Only when the bus is genuinely idle: `!rd_act && !wr_act` keeps a
+    // prefetch from racing (or mis-labelling) an architectural transfer - a
+    // commit can arm a read/write one cycle before its transfer starts, and
+    // servicing it as a prefetch would drop it. Also suppressed while the link
+    // engine is active/busy or has a pending event: the CPU must not put new
+    // bus traffic in front of the engine's DMA (FINDINGS F37 - the CPU freezes
+    // in StEngPump so the two masters never contend).
+    wire pf_issue = dec_reg_only && !pf_valid && pf_addr_ok &&
+                    !rd_act && !wr_act &&
+                    !eng_pump_active_i && !eng_busy_i &&
+                    !eng_pend0_valid_i && !eng_pend1_valid_i;
+
+    // ------------------------------------------------------------------
     // ACWG additional (T800) non-FP helpers: bit reverse, population count
     // and the MSB-first CRC recurrence (ACWG 8.2/F.4). Combinational; the
     // datasheet's per-op cycle counts collapse into the single commit record
@@ -1434,7 +1516,7 @@ module t425_core #(
                    (mv_len != 32'h0));
     wire wr_act = ram_wr_o;
 
-    wire mem_start   = !rst_i && !mem_busy && (rd_act || wr_act);
+    wire mem_start   = !rst_i && !mem_busy && (rd_act || wr_act || pf_issue);
     wire read_phase  =  mem_busy && !mem_xwr && !mem_gap;
     wire write_phase =  mem_busy &&  mem_xwr;
 
@@ -1445,9 +1527,10 @@ module t425_core #(
     // low-page transfer is answered by the engine/core register bank with no
     // ready handshake: a register write is always ready, a register read
     // ready the cycle after it is requested.
-    wire [31:0] start_addr = rd_act ? rd_addr_mux : ram_waddr_o;
+    wire [31:0] start_addr = rd_act ? rd_addr_mux :
+                             (pf_issue ? pf_next_addr : ram_waddr_o);
     wire [31:0] x_addr  = mem_busy ? mem_xaddr  : start_addr;
-    wire        x_wr    = mem_busy ? mem_xwr    : ~rd_act;
+    wire        x_wr    = mem_busy ? mem_xwr    : (!rd_act && !pf_issue);
     wire [3:0]  x_wbe   = mem_busy ? mem_xwbe   : wr_be_r;
     wire [31:0] x_wdata = mem_busy ? mem_xwdata : ram_wdata_o;
     wire        x_low   = is_link_adr(x_addr) || is_core_adr(x_addr);
@@ -1472,10 +1555,16 @@ module t425_core #(
     wire [31:0] rdata_xfer = x_low ? reg_rdata : mem_rdata_i;
 
     // the FSM body runs on a cycle with no memory work, or on the cycle that
-    // completes the last transfer of a step
-    wire body_en = (!mem_busy && !mem_start) ||
-                   (read_phase  && ready_xfer && !mem_wr_pend) ||
-                   (write_phase && ready_xfer);
+    // completes the last transfer of a step. A background prefetch (mem_pf)
+    // does NOT gate the body: decode continues while it drains, and a
+    // foreground transfer simply waits for it (the single-outstanding
+    // sequencer cannot start a second transfer); only the architectural
+    // transfer participates in body_en.
+    wire arch_start = !rst_i && !mem_busy && (rd_act || wr_act);
+    wire body_en = ((!mem_busy || (mem_busy && mem_pf && !(rd_act || wr_act))) &&
+                    !arch_start) ||
+                   (read_phase  && ready_xfer && !mem_wr_pend && !mem_pf) ||
+                   (write_phase && ready_xfer && !mem_pf);
 
     // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
     // cycles that advance the timer clocks: a committed instruction (the
@@ -1640,6 +1729,9 @@ module t425_core #(
             ireg         <= 32'h0;
             ibase        <= 32'h0;
             ibyte        <= 2'd0;
+            pf_valid     <= 1'b0;
+            pf_word      <= 32'h0;
+            pf_addr      <= 32'h0;
             insn_pc      <= 32'h0;
             exe_fn       <= 4'h0;
             exe_op       <= 32'h0;
@@ -1698,6 +1790,7 @@ module t425_core #(
             mem_xwbe     <= 4'hF;
             mem_xwdata   <= 32'h0;
             mem_rdata_r  <= 32'h0;
+            mem_pf       <= 1'b0;
             // link engine interface
             eng_step_o      <= 1'b0;
             hard_hc         <= 3'd0;
@@ -1750,6 +1843,22 @@ module t425_core #(
                 analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
             ram_wr_o      <= 1'b0;
+            // Fetch-ahead invalidation (pipelined-core M1). The buffer only
+            // describes the successor of the word being decoded, so it is
+            // dropped whenever the core restarts a fetch (control transfer or
+            // fallback), halts or errors, and on any CPU store (conservative
+            // M1: a store may have rewritten the buffered word). It is also
+            // dropped while the link engine is active/busy or has a pending
+            // event: the engine DMA can write RAM (boot load and hard-channel
+            // in), including code, and such a write is invisible to the CPU -
+            // dropping the whole buffer is the conservative guard. This runs
+            // before the sequencer below, so a prefetch completing in the same
+            // cycle still fills the buffer; the following cycle's clear then
+            // removes it before any decode could adopt it.
+            if (wr_act || (state == StFetch) || (state == StError) ||
+                (state == StHalt) || eng_pump_active_i || eng_busy_i ||
+                eng_pend0_valid_i || eng_pend1_valid_i)
+                pf_valid <= 1'b0;
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
             mul_start_r <= 1'b0;
@@ -1797,15 +1906,18 @@ module t425_core #(
             if (!mem_busy) begin
                 if (mem_start) begin
                     mem_busy    <= 1'b1;
+                    mem_pf      <= pf_issue;     // prefetch vs architectural
                     mem_wr_pend <= wr_act;
-                    mem_rdone   <= ~rd_act;
+                    mem_rdone   <= ~(rd_act || pf_issue);
                     mem_wr_addr <= ram_waddr_o;
                     mem_wr_be   <= wr_be_r;
                     mem_wr_data <= ram_wdata_o;
-                    mem_xwr     <= ~rd_act;      // read first if present
-                    mem_xaddr   <= rd_act ? rd_addr_mux : ram_waddr_o;
-                    mem_xwbe    <= rd_act ? 4'hF : wr_be_r;
-                    mem_xwdata  <= rd_act ? 32'h0 : ram_wdata_o;
+                    mem_xwr     <= ~(rd_act || pf_issue);  // read first / prefetch is a read
+                    mem_xaddr   <= pf_issue ? pf_next_addr :
+                                   (rd_act ? rd_addr_mux : ram_waddr_o);
+                    mem_xwbe    <= (rd_act || pf_issue) ? 4'hF : wr_be_r;
+                    mem_xwdata  <= (rd_act || pf_issue) ? 32'h0 : ram_wdata_o;
+                    if (pf_issue) pf_addr <= pf_next_addr;
                  end
              end else if (mem_gap) begin
                 // one idle cycle between the read and its write so the memif
@@ -1818,10 +1930,18 @@ module t425_core #(
                 mem_gap     <= 1'b0;
             end else if (!mem_xwr) begin
                 if (ready_xfer) begin
-                    mem_rdata_r <= rdata_xfer;
-                    mem_rdone   <= 1'b1;
-                    if (mem_wr_pend) mem_gap    <= 1'b1;
-                    else             mem_busy   <= 1'b0;
+                    if (mem_pf) begin
+                        // background prefetch: fill the buffer, never the
+                        // architectural read-data or trace path
+                        pf_word  <= rdata_xfer;
+                        pf_valid <= 1'b1;
+                        mem_busy <= 1'b0;
+                    end else begin
+                        mem_rdata_r <= rdata_xfer;
+                        mem_rdone   <= 1'b1;
+                        if (mem_wr_pend) mem_gap    <= 1'b1;
+                        else             mem_busy   <= 1'b0;
+                    end
                 end
             end else begin
                 if (ready_xfer)
@@ -5378,6 +5498,31 @@ module t425_core #(
                 // ------------------------------------------------------
                 default: state <= StError;
             endcase
+
+            // ------------------------------------------------------------------
+            // Fetch-ahead adoption (pipelined-core M1). This centralises the
+            // word-boundary decision so every sequential commit site is
+            // uniform: on the cycle a *register* instruction commits its
+            // word's last byte, and the fetch-ahead buffer already holds the
+            // successor word, load it and stay in StDecode (skipping the two
+            // StFetch memory cycles). Placing it after the case lets the
+            // nonblocking assignment override the site's `state <= StFetch`.
+            // It fires only for a StDecode register decode (dec_reg_only, no
+            // store, no redirect and no multi-cycle routing), so branches and
+            // stores fall back to the ordinary StFetch path; ibase/ibyte/
+            // insn_first bookkeeping set by the site is preserved, and the
+            // pipelined register reads (pc_now/next_now) see the new ibase on
+            // the next cycle.
+            if ((state == StDecode) && (ibyte == 2'd3) && dec_reg_only &&
+                !dec_store && pf_valid && (pf_addr == pf_next_addr) &&
+                !eng_pump_active_i && !eng_busy_i &&
+                !eng_pend0_valid_i && !eng_pend1_valid_i) begin
+                ireg     <= pf_word;
+                ibase    <= pf_addr;
+                ibyte    <= 2'd0;
+                pf_valid <= 1'b0;
+                state    <= StDecode;
+            end
             end   // if (body_en)
         end
     end

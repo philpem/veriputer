@@ -691,16 +691,52 @@ SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
 wrapper, external-memory backends and board bring-up. The pin inventory and
 extraction are in `docs/design/phase7-pins.md`.
 
-**Performance addendum — pipelined core (planned; see
+**Performance addendum — pipelined core (M0+M1 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
 on a short program, but steady-state straight-line register ops are actually
 **1.5 cycles/commit** (the rest was fixed startup/shutdown); the datasheet's
 *sustained* rate (~2.08 cyc/instr, 12 MIPS at 25 MHz) is already beaten, and
 the only gap to the 1-cycle peak is the non-overlapped 2-cycle block-RAM fetch.
-The plan is a one-entry **fetch-ahead buffer** (Option A) behind a
-`FETCH_AHEAD` parameter — it hides the fetch (1.5 → ~1.0 cycles/reg op) and
-touches only the fetch path, so decode/execute hazards do not arise and the
-trace-diff corpus is unaffected (run both ways, require identical traces).
-Staged M0 (a `TB_TIMING` throughput regression), M1 (fetch-ahead), then M2/M3
-(memory/branch, optional) and M5 (faster divider). The full three-stage
-pipeline is explicitly **not** recommended.
+The change is a one-entry **fetch-ahead buffer** (Option A) that hides the
+fetch; it touches only the fetch path, so decode/execute hazards do not arise
+and the trace-diff corpus is unaffected.
+
+- **Status.** M0 and M1 are implemented and gate-green
+  (`make smoke` 143, `make test` 200, `make synth-check` 4/4, `make lint`
+  0 warnings). Uncommitted at the time of writing.
+- **M0 — throughput regression.** `tests/test_throughput.py` builds
+  `t425_top` once, assembles five fixtures (register-op stream, `ldl`, `stl`,
+  taken-branch loop, prefix chain), runs each with `TB_TIMING=1` and asserts
+  cycles/commit below a ceiling slightly above the pre-change baseline
+  (reg 1.50, ldl/stl 3.50, branch 4.00, prefix 10.50). It passes on both the
+  old and the new core, so it only fires on a real slowdown.
+- **M1 — fetch-ahead buffer (the win).** In `rtl/t425/t425_core.v`: a
+  one-entry `{pf_valid, pf_word, pf_addr}` buffer, a background read of
+  `ibase+4` through the existing sequencer (new `mem_pf` bit distinguishes it),
+  and a **single centralised adopt** after the FSM case that overrides a
+  register-op word-boundary `state <= StFetch` with the buffered word
+  (nonblocking last-assignment-wins). **Measured:** register-op and `add`
+  streams **1.00** cycles/commit (from 1.50); prefix chain **7.00** (from
+  10.50); `ldl`/`stl`/branch unchanged (M2/M3 territory).
+- **Decisions / deviations from the design note.**
+  1. **No `FETCH_AHEAD` parameter** (user decision): a one-entry buffer is
+     small, the parameter is not worth its cost, so it is unconditional.
+  2. Adoption is restricted to `state == StDecode` **register-op** boundaries
+     (`dec_reg_only`) and refused for same-cycle stores (`dec_store`); the
+     central override means the ~56 `state <= StFetch` word-boundary sites are
+     untouched.
+  3. `pf_valid` is also invalidated on **link-engine activity**
+     (`eng_pump_active_i`/`eng_busy_i`/`eng_pend*`): the engine DMA-writes RAM
+     (boot load, hard-channel `in`), including code, invisibly to the CPU - the
+     design note only anticipated CPU stores. Without this, `tests/test_occam_btl`
+     (real occam `.btl` booted over the serial link) diverged.
+  4. `pf_issue` requires `!rd_act && !wr_act`: a commit can arm a read/write one
+     cycle before its transfer starts, and servicing that pending transfer as a
+     prefetch drops it (caught by `asm_four_link_concurrent`).
+- **Corpus safety (verified).** All 52 `t425_top` corpus RTL traces
+  (`tests/asm`, `sched`, `timer`, `channels`) are byte-identical before/after
+  (SHA-256 match); `tests/test_occam_btl` (engine-DMA boot) also matches.
+- **Next (not started).** M2 (precise store invalidation + keep the buffer live
+  across `ldl`/`stl`: 3.50 → ~2.5), M3 (branch-target prefetch: taken `j`
+  4.0 → ~3.0), M5 (faster `t425_div`). M4 (full pipeline) is explicitly **not**
+  recommended.

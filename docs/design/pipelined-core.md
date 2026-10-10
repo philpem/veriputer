@@ -222,14 +222,15 @@ overlapping fetch could leak into the trace, and how each is kept:
   exactly, so this bookkeeping is the fiddliest part of M1 — but it changes
   neither ordering nor values.
 
-**Parameter or replacement?** Put the buffer behind a parameter
-(`parameter integer FETCH_AHEAD = 0|1`, the `INCLUDE_T800_OPS` pattern). During
-bring-up, build and run the corpus **both ways** and diff the traces: they must
-be byte-identical. Once green, default `FETCH_AHEAD = 1`; keeping the parameter
-costs nothing and preserves a functional fallback and a route to a
-cycle-accurate comparison. The pipelined path should not silently replace the
-old one, because the trace-diff gate cannot detect a timing bug on its own —
-the `TB_TIMING` regression (M0) is what catches that.
+**Parameter or replacement?** The plan originally proposed a
+`parameter integer FETCH_AHEAD = 0|1`. On implementation the buffer proved
+small (three registers plus a handful of control wires, no synthesis penalty
+worth a gate), so it is **built unconditionally** rather than behind a
+parameter — the trade-off a parameter would buy (a runtime fallback) is not
+worth the extra branch. Correctness is still guarded the same way: the corpus
+must produce byte-identical traces with the buffer present (run against the
+previous revision), and the `TB_TIMING` regression (M0) catches any throughput
+change, since the trace itself is cycle-agnostic.
 
 ## 6. Staging
 
