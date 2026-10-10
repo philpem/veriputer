@@ -252,7 +252,7 @@ the construction entry (see FINDINGS F31/F40). Encoding pinned by
 `test_start_memory_code`; trace-diffed by `tests/asm/sec_start.asm`.
 
 **Phase 7 — Core service pins, hardware event channel, integration testing
-(in progress):** close the core semantic gaps so the T425's system-service and
+(complete — see NEXT at end):** close the core semantic gaps so the T425's system-service and
 event pins behave as the datasheet describes. The pin inventory and extraction
 are in `docs/design/phase7-pins.md`. Scope:
 
@@ -284,7 +284,9 @@ are in `docs/design/phase7-pins.md`. Scope:
   `tick_i` to `tmr_step_o`, and the SoC divides `clk_i` by the speed grade.
   Default 20:1 (T425-20), testable at 25:1/30:1.
 - **Simulation SoC** (`t425_soc.v`): core + internal RAM + link pins + the
-  service/event pins, no PLL.
+  service/event pins, no PLL. **Deferred:** `t425_top` already serves as the
+  sim top (it carries the service/event pins and the link lanes); a dedicated
+  `t425_soc.v` adds little until the FPGA SoC (Phase 8).
 - **Integration testing**: add `INMOS-ispy` as a submodule and a wrapper that
   connects its link transport to Verilator, so a network of transputer cores
   exchanges messages over links in simulation. FTEST is deferred pending a
@@ -349,9 +351,25 @@ are in `docs/design/phase7-pins.md`. Scope:
    the stable root row and record the full map each SHOULD reach
    (`EXPECTED_FULL`) so they can be tightened once pacing lands; they run
    concurrently because each idles on ISPY's probe timeout. `ispy_net` added to
-   `make lint` (-Wall via ring3, 0 warnings).
-   **Gate: the core service/event semantics are trace-diffed and an ISPY network
-   runs in simulation.**
+    `make lint` (-Wall via ring3, 0 warnings).
+   **Blocker (FINDINGS F44) — FIXED:** a byte retained unacked on a losing link
+   was handed to `link_port`'s RX buffer and then dropped by the `start`
+   re-arm, so the still-valid wire byte was re-read as a bootstrap control byte
+   and a node reachable over two links was booted twice. `link_port` now flags
+   boot-retained bytes (`i_bootret`) and the flush drops only fresh wire bytes;
+   `link_boot` skips any link whose port already holds a byte
+   (`port_rx_busy_i`). This removed the double-boot; the multi-link *discovery*
+   limitation below is separate.
+   **Deferred (was 7e):** the emulated-time *pacing hook* (a socket command
+   exposing the emulated 1 µs so ISPY times out in machine time) and the
+   cycle-accurate timing mode. Measured simulation speed is **≈0.70 Mcyc/s**
+   (≈0.7 MHz equivalent, ~28× *slower* than a T425-20), so ISPY's 4 s host
+   timeout already far exceeds the DUT's own probe timeout; the multi-link
+   failure is a DUT-side blocked hard `in` (the `handle.boot` vs probe-service
+   interaction, FINDINGS F45), which no timeout change fixes. `ring`/`ring3`/
+   `all` therefore stay documenting tests until that interaction is addressed.
+   **Gate: the core service/event semantics are trace-diffed and an ISPY
+   network (single + line) runs in simulation.**
 
 **Phase 8 — FPGA SoC and external memory (final; deferred):** the T425 bus
 interface `mem_t425bus` (synthesizable T-states/`notMemS0-4`/`MemWait`/refresh/
@@ -649,10 +667,13 @@ per `github:pahihu/t4` `D_check()` (p.c ~4737). What landed:
   pahihu's timeslice is host-TOD driven and never fires headless.
 - Gates: `make test` 171/171, `make synth-check` 8/8, `make lint` 0 warnings.
 
-**NEXT — Phase 7 (in progress):** the core service/event pins are now
-complete — `Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the
-real-time timer tick and the hardware event channel (F39) are DONE. Remaining:
-the simulation SoC (`t425_soc.v`) that ties the service/event pins together,
-then integration test with `INMOS-ispy`. The pin inventory and extraction are
-in `docs/design/phase7-pins.md`; the T425 bus, external ROM and FPGA bring-up
-move to Phase 8.
+**NEXT — Phase 8 (planning).** Phase 7 is complete: the core service/event pins
+(`Analyse`, `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the timer tick and
+the hardware event channel), the ISPY link transport, `check` to completion,
+and the topology regression harness (single + line discover; ring/ring3/all are
+documenting tests pending the retained-byte/probe interaction). Deferred from
+Phase 7 into Phase 8 or later: the emulated-time pacing hook, the
+cycle-accurate timing mode, and a dedicated `t425_soc.v`. Phase 8 is the FPGA
+SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
+wrapper, external-memory backends and board bring-up. The pin inventory and
+extraction are in `docs/design/phase7-pins.md`.
