@@ -31,6 +31,9 @@ lint:
 	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 \
 	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v \
 	        && echo "verilator lint OK (soc2, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 \
+	        rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/ispy2.v \
+	        && echo "verilator lint OK (ispy2, -Wall)"; \
 	fi
 
 synth-check:
@@ -45,6 +48,8 @@ else
 	@echo "yosys t425_top (INCLUDE_T800_OPS=1) synth-check OK"
 	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/soc2.v; hierarchy -check -top soc2; proc; opt; synth -top soc2; stat"
 	@echo "yosys soc2 synth-check OK"
+	@yosys -q -p "read_verilog rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_ext.v rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v rtl/t425/ispy2.v; hierarchy -check -top ispy2; proc; opt; synth -top ispy2; stat"
+	@echo "yosys ispy2 synth-check OK"
 	@yosys -q -p "read_verilog rtl/t425/link_serial.v; hierarchy -check -top link_serial; proc; opt; synth -top link_serial; stat"
 	@echo "yosys link_serial synth-check OK"
 	@yosys -q -p "read_verilog rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v rtl/t425/c011_serial.v; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"

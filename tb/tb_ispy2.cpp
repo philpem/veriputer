@@ -1,0 +1,450 @@
+// tb_ispy2.cpp - Unix-socket host-link transport for a routed TWO-node T425.
+//
+// Two t425_top cores are wrapped by rtl/t425/ispy2.v: node 0's Link0 parallel
+// byte lane is exposed on the AF_UNIX socket ispy speaks, and node 0's Link1
+// is cross-wired to node 1's Link1. Node 0 count-loads its bootstrap from the
+// host; node 1 count-loads its bootstrap from node 0 over the network link.
+//
+// The socket protocol, reset/hold convention, lane handshake, trace / RAM
+// mirror and exit codes mirror tb/tb_ispy.cpp exactly. The only differences
+// are that both cores are reset together (timer heads initialised in each),
+// node 1 has no RAM image, and each core gets its own commit trace / mirror.
+//
+//   ./ispy2_sim --socket /tmp/t425-ispy.sock [--entry 0x80000070]
+//               [--steps 400] [--max-cycles 20000000]
+//               [--trace-out rtl0.jsonl] [--trace-out2 rtl1.jsonl]
+//               [--mem-out mem0.json] [--mem-out2 mem1.json]
+//               [--timeout-secs 10]
+//
+// Readiness: prints "LISTEN <socket-path>\n" (flushed) before accept().
+// Exit codes: 0 = 'Q'/client close, 2 = usage error, 3 = max-cycles,
+//             4 = accept timeout, 5 = core fatal error.
+
+#include "Vispy2.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cstdint>
+#include <csignal>
+#include <deque>
+#include <map>
+#include <string>
+#include <vector>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/select.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+
+// ---- CPU write mirror + commit trace (same contract as tb_t425) ---------
+struct Trace {
+    std::map<uint32_t, uint32_t> mirror;   // software RAM image (old values)
+    std::vector<uint32_t> wa, wo, wn;      // pending writes since last commit
+    FILE *tr = nullptr;
+    long records = 0;
+    long steps = 400;
+
+    void note_word(uint32_t a, uint32_t nv) {
+        uint32_t ov = 0;
+        auto it = mirror.find(a);
+        if (it != mirror.end()) ov = it->second;
+        mirror[a] = nv;
+        wa.push_back(a); wo.push_back(ov); wn.push_back(nv);
+    }
+    void note_byte(uint32_t a, uint32_t be, uint32_t data) {
+        uint32_t base = a & ~3u, lane = (uint32_t)__builtin_ctz(be);
+        uint32_t shift = 8 * lane, oldw = 0;
+        auto it = mirror.find(base);
+        if (it != mirror.end()) oldw = it->second;
+        uint32_t oldb = (oldw >> shift) & 0xFF;
+        uint32_t newb = (data >> shift) & 0xFF;
+        mirror[base] = (oldw & ~(0xFFu << shift)) | (newb << shift);
+        wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
+    }
+    // engine DMA writes (boot load / hard-channel in) never reach the CPU
+    // write channel, but the mirror must track them so a later CPU store over
+    // a DMA-received address reports the right old value.
+    void note_engine(uint32_t addr, uint32_t be, uint32_t data) {
+        if (be == 0xF) { mirror[addr] = data; return; }
+        uint32_t base = addr & ~3u, oldw = 0;
+        auto it = mirror.find(base);
+        if (it != mirror.end()) oldw = it->second;
+        for (int lane = 0; lane < 4; lane++) {
+            if (be & (1u << lane)) {
+                uint32_t sh = 8u * (uint32_t)lane;
+                oldw = (oldw & ~(0xFFu << sh)) |
+                       (((data >> sh) & 0xFFu) << sh);
+            }
+        }
+        mirror[base] = oldw;
+    }
+    void emit(uint32_t pc, uint32_t fn, uint32_t op, uint32_t a, uint32_t b,
+              uint32_t c, uint32_t wptr) {
+        if (!tr) { wa.clear(); wo.clear(); wn.clear(); return; }
+        std::string writes = "[";
+        for (size_t i = 0; i < wa.size(); i++) {
+            char buf[80];
+            snprintf(buf, sizeof buf, "%s[%u,%u,%u]", i ? ", " : "",
+                     wa[i], wo[i], wn[i]);
+            writes += buf;
+        }
+        writes += "]";
+        fprintf(tr, "{\"pc\":%u,\"fn\":%u,\"op\":%u,\"A\":%u,\"B\":%u,\"C\":%u,"
+                    "\"Wptr\":%u,\"writes\":%s}\n",
+                pc, fn, op, a, b, c, wptr, writes.c_str());
+        fflush(tr);   // let the host poll the trace while the run continues
+        wa.clear(); wo.clear(); wn.clear();
+    }
+};
+
+// ---- link-lane driver + socket server -----------------------------------
+struct Ispy {
+    Vispy2 *m;
+    long entry;
+    long max_cycles;
+    long cycles = 0;
+
+    // node0 host (Link0) input lane: present a byte until the core acks it.
+    std::deque<uint8_t> in_fifo;
+    bool    in_present = false;
+    uint8_t in_byte = 0;
+
+    // node0 Link0 output lane: bytes captured from the core, framed as 'd'.
+    std::vector<uint8_t> out_fifo;
+
+    // socket framing
+    int cfd = -1;
+    std::vector<uint8_t> rxbuf;
+    std::vector<uint8_t> outbuf;
+    bool client_closed = false;
+
+    // control flags raised by frame parsing
+    bool reset_requested = false;
+    bool analyse_pulse = false;
+    bool error_query = false;
+    bool quit = false;
+
+    Trace *tr0 = nullptr;
+    Trace *tr1 = nullptr;
+
+    void queue_frame(uint8_t type, const uint8_t *payload, int len) {
+        outbuf.push_back(type);
+        outbuf.push_back((uint8_t)(len & 0xFF));
+        outbuf.push_back((uint8_t)((len >> 8) & 0xFF));
+        for (int i = 0; i < len; i++) outbuf.push_back(payload[i]);
+    }
+
+    void flush_out() {
+        while (!outbuf.empty()) {
+            ssize_t n = send(cfd, outbuf.data(), outbuf.size(), MSG_NOSIGNAL);
+            if (n > 0) {
+                outbuf.erase(outbuf.begin(), outbuf.begin() + n);
+            } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                break;
+            } else {
+                client_closed = true;
+                break;
+            }
+        }
+    }
+
+    void service() {
+        uint8_t buf[4096];
+        for (;;) {
+            ssize_t n = recv(cfd, buf, sizeof buf, 0);
+            if (n > 0) {
+                rxbuf.insert(rxbuf.end(), buf, buf + n);
+            } else if (n == 0) {
+                client_closed = true;
+                return;
+            } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break;
+            } else {
+                client_closed = true;
+                return;
+            }
+        }
+        size_t i = 0;
+        while (i < rxbuf.size()) {
+            uint8_t t = rxbuf[i];
+            if (t == 'D' || t == 'd') {
+                if (rxbuf.size() - i < 3) break;
+                int len = rxbuf[i + 1] | (rxbuf[i + 2] << 8);
+                if (rxbuf.size() - i < (size_t)(3 + len)) break;
+                if (t == 'D')
+                    for (int k = 0; k < len; k++)
+                        in_fifo.push_back(rxbuf[i + 3 + k]);
+                if (getenv("ISPYSOCK_DEBUG")) {
+                    fprintf(stderr, "RX %c len=%d:", t, len);
+                    for (int k = 0; k < len; k++)
+                        fprintf(stderr, " %02x", rxbuf[i + 3 + k]);
+                    fprintf(stderr, "\n");
+                }
+                i += (size_t)(3 + len);
+            } else if (t == 'R') { reset_requested = true; i += 1; }
+            else if (t == 'A') { analyse_pulse = true; i += 1; }
+            else if (t == 'Q') { quit = true; i += 1; }
+            else if (t == 'E') { error_query = true; i += 1; }
+            else { i += 1; }
+        }
+        rxbuf.erase(rxbuf.begin(), rxbuf.begin() + i);
+    }
+
+    static void load_timer_heads(Vispy2 *m, bool core1, Trace *tr) {
+        for (int ti = 0; ti < 2; ti++) {
+            uint32_t a = 0x80000024u + 4u * (uint32_t)ti;
+            if (core1) {
+                m->load1_en_i = 1; m->load1_widx_i = (int)(a / 4);
+                m->load1_data_i = 0x80000000u;
+            } else {
+                m->load0_en_i = 1; m->load0_widx_i = (int)(a / 4);
+                m->load0_data_i = 0x80000000u;
+            }
+            m->clk_i = 1; m->eval();
+            m->clk_i = 0; m->eval();
+            if (tr) tr->mirror[a] = 0x80000000u;
+        }
+        if (core1) m->load1_en_i = 0; else m->load0_en_i = 0;
+    }
+
+    // reset both cores (timer-queue heads re-initialised in each)
+    void do_reset() {
+        m->rst_i = 1;
+        m->boot0_en_i = 1; m->boot0_iptr_i = (uint32_t)entry;
+        m->boot1_en_i = 1; m->boot1_iptr_i = (uint32_t)entry;
+        m->load0_en_i = 0; m->load1_en_i = 0;
+        m->host_in_valid_i = 0;
+        m->host_out_ack_i = 0;
+        for (int c = 0; c < 32; c++) {
+            m->clk_i = 0; m->eval();
+            m->clk_i = 1; m->eval();
+        }
+        load_timer_heads(m, false, tr0);
+        load_timer_heads(m, true, tr1);
+        m->rst_i = 0;
+        in_present = false;
+        in_byte = 0;
+        m->clk_i = 0; m->eval();
+    }
+
+    // one reference-clock cycle
+    void tick() {
+        m->clk_i = 0; m->eval();
+
+        // sample node0's Link0 out lane (combinational)
+        bool ov = m->host_out_valid_o != 0;
+        uint8_t od = (uint8_t)m->host_out_d_o;
+
+        // drive node0's Link0 in lane
+        if (in_present) {
+            m->host_in_d_i = in_byte;
+            m->host_in_valid_i = 1;
+        } else if (!in_fifo.empty()) {
+            in_byte = in_fifo.front(); in_fifo.pop_front();
+            in_present = true;
+            m->host_in_d_i = in_byte;
+            m->host_in_valid_i = 1;
+        } else {
+            m->host_in_valid_i = 0;
+        }
+        m->host_out_ack_i = ov ? 1 : 0;
+        m->eval();
+
+        bool ack = m->host_in_ack_o != 0;
+
+        m->clk_i = 1; m->eval();
+
+        // ---- node0 trace / mirror ----
+        if (tr0) {
+            if (m->e0_we_o) tr0->note_engine(m->e0_waddr_o, m->e0_wbe_o, m->e0_wdata_o);
+            if (m->wr0_valid_o) {
+                if (m->wr0_be_o == 0xF) tr0->note_word(m->wr0_addr_o, m->wr0_data_o);
+                else                    tr0->note_byte(m->wr0_addr_o, m->wr0_be_o, m->wr0_data_o);
+            }
+            if (m->trace0_valid_o && tr0->records < tr0->steps) {
+                tr0->emit(m->trace0_pc_o, m->trace0_fn_o, m->trace0_op_o,
+                          m->trace0_a_o, m->trace0_b_o, m->trace0_c_o, m->trace0_wptr_o);
+                tr0->records++;
+            }
+        }
+        // ---- node1 trace / mirror ----
+        if (tr1) {
+            if (m->e1_we_o) tr1->note_engine(m->e1_waddr_o, m->e1_wbe_o, m->e1_wdata_o);
+            if (m->wr1_valid_o) {
+                if (m->wr1_be_o == 0xF) tr1->note_word(m->wr1_addr_o, m->wr1_data_o);
+                else                    tr1->note_byte(m->wr1_addr_o, m->wr1_be_o, m->wr1_data_o);
+            }
+            if (m->trace1_valid_o && tr1->records < tr1->steps) {
+                tr1->emit(m->trace1_pc_o, m->trace1_fn_o, m->trace1_op_o,
+                          m->trace1_a_o, m->trace1_b_o, m->trace1_c_o, m->trace1_wptr_o);
+                tr1->records++;
+            }
+        }
+
+        if (ov) out_fifo.push_back(od);
+        if (in_present && ack) in_present = false;
+
+        m->clk_i = 0; m->eval();
+        m->host_out_ack_i = 0;
+        m->eval();
+        cycles++;
+    }
+};
+
+static void dump_mem(const char *path, Trace &tr) {
+    if (!path) return;
+    FILE *mf = fopen(path, "w");
+    if (!mf) return;
+    fprintf(mf, "{");
+    bool first = true;
+    for (auto &kv : tr.mirror) {
+        fprintf(mf, "%s\"%08x\": %u", first ? "" : ", ", kv.first, kv.second);
+        first = false;
+    }
+    fprintf(mf, "}\n");
+    fclose(mf);
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    signal(SIGPIPE, SIG_IGN);
+
+    const char *sock_path = nullptr;
+    const char *trace_out = nullptr, *trace_out2 = nullptr;
+    const char *mem_out = nullptr, *mem_out2 = nullptr;
+    long entry = 0x80000070L;
+    long steps = 400;
+    long max_cycles = 20000000L;
+    int timeout_secs = 10;
+
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--socket") && i + 1 < argc) sock_path = argv[++i];
+        else if (!strcmp(argv[i], "--entry") && i + 1 < argc) entry = strtol(argv[++i], nullptr, 0);
+        else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--max-cycles") && i + 1 < argc) max_cycles = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
+        else if (!strcmp(argv[i], "--trace-out2") && i + 1 < argc) trace_out2 = argv[++i];
+        else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
+        else if (!strcmp(argv[i], "--mem-out2") && i + 1 < argc) mem_out2 = argv[++i];
+        else if (!strcmp(argv[i], "--timeout-secs") && i + 1 < argc) timeout_secs = atoi(argv[++i]);
+    }
+    if (!sock_path) {
+        fprintf(stderr, "usage: ispy2_sim --socket PATH [--entry 0x...] "
+                        "[--steps N] [--max-cycles M] [--trace-out F] "
+                        "[--trace-out2 F] [--mem-out F] [--mem-out2 F] "
+                        "[--timeout-secs S]\n");
+        return 2;
+    }
+
+    Ispy h;
+    h.entry = entry;
+    h.max_cycles = max_cycles;
+    auto *m = new Vispy2;
+    h.m = m;
+    Trace tr0, tr1;
+    tr0.tr = trace_out ? fopen(trace_out, "w") : nullptr;
+    tr1.tr = trace_out2 ? fopen(trace_out2, "w") : nullptr;
+    tr0.steps = steps;
+    tr1.steps = steps;
+    h.tr0 = &tr0;
+    h.tr1 = &tr1;
+
+    // ---- bring both cores up held in reset, timer heads initialised ------
+    m->clk_i = 0;
+    m->rst_i = 1;
+    m->load0_en_i = 0; m->load1_en_i = 0;
+    m->boot0_en_i = 1; m->boot0_iptr_i = (uint32_t)entry;
+    m->boot1_en_i = 1; m->boot1_iptr_i = (uint32_t)entry;
+    m->analyse0_i = 0;
+    m->host_in_d_i = 0; m->host_in_valid_i = 0; m->host_out_ack_i = 0;
+    m->eval();
+
+    Ispy::load_timer_heads(m, false, &tr0);
+    Ispy::load_timer_heads(m, true, &tr1);
+    m->rst_i = 0;   // release; both cores wait for their link boot
+    m->clk_i = 0; m->eval();
+
+    // ---- create / bind / listen the Unix socket -------------------------
+    unlink(sock_path);
+    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (lfd < 0) { perror("socket"); return 2; }
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
+    if (bind(lfd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+        perror("bind"); close(lfd); return 2;
+    }
+    if (listen(lfd, 1) < 0) { perror("listen"); close(lfd); return 2; }
+
+    printf("LISTEN %s\n", sock_path);
+    fflush(stdout);
+
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(lfd, &rfds);
+    struct timeval tv;
+    tv.tv_sec = timeout_secs;
+    tv.tv_usec = 0;
+    int sel = select(lfd + 1, &rfds, nullptr, nullptr, &tv);
+    if (sel <= 0) {
+        fprintf(stderr, "accept timeout\n");
+        close(lfd); unlink(sock_path);
+        delete m;
+        return 4;
+    }
+    int cfd = accept(lfd, nullptr, nullptr);
+    close(lfd);
+    if (cfd < 0) { perror("accept"); unlink(sock_path); delete m; return 2; }
+    int fl = fcntl(cfd, F_GETFL, 0);
+    fcntl(cfd, F_SETFL, fl | O_NONBLOCK);
+    h.cfd = cfd;
+
+    // ---- service loop ---------------------------------------------------
+    int exit_code = 3;
+    for (;;) {
+        h.service();
+        if (h.client_closed || h.quit) { exit_code = 0; break; }
+        if (h.cycles >= max_cycles) { exit_code = 3; break; }
+
+        if (h.reset_requested) { h.do_reset(); h.reset_requested = false; }
+
+        bool an = h.analyse_pulse;
+        h.analyse_pulse = false;
+        if (h.error_query) {
+            h.error_query = false;
+            uint8_t v = m->errorpin0_o ? 1 : 0;
+            h.queue_frame('e', &v, 1);
+        }
+        m->analyse0_i = an ? 1 : 0;
+
+        h.tick();
+        m->analyse0_i = 0;
+
+        if (!h.out_fifo.empty()) {
+            h.queue_frame('d', h.out_fifo.data(), (int)h.out_fifo.size());
+            h.out_fifo.clear();
+        }
+        h.flush_out();
+
+        if (m->error0_o || m->error1_o) {
+            fprintf(stderr, "CORE ERROR (fatal halt) core%d\n",
+                    m->error0_o ? 0 : 1);
+            exit_code = 5;
+            break;
+        }
+    }
+
+    if (tr0.tr) fclose(tr0.tr);
+    if (tr1.tr) fclose(tr1.tr);
+    close(cfd);
+    unlink(sock_path);
+
+    dump_mem(mem_out, tr0);
+    dump_mem(mem_out2, tr1);
+
+    delete m;
+    return exit_code;
+}

@@ -316,8 +316,22 @@ are in `docs/design/phase7-pins.md`. Scope:
   three link probes and prints `Matching network to template`; it then segfaults
   in its own network-matching code (host-side, past the link-probe stage).
   Next: the routed two-core network, and the ISPY post-probe segfault (check.c).
-**Gate: the core service/event semantics are trace-diffed and an ISPY network
-runs in simulation.**
+  **Step 2 done (milestone 3): routed two-node network.** `rtl/t425/ispy2.v`
+  wraps two `t425_top`: node0.Link0 is brought out to the host socket and
+  node0.Link1 cross-wired to node1.Link1 (node1 link-boots from node0's probe
+  bootstrap over the network link, no RAM image). Harness `tb/tb_ispy2.cpp`
+  reuses the `tb_ispy.cpp` socket protocol / lane handshake / trace+mirror,
+  resetting both cores together (timer heads in each) and recording a per-core
+  commit trace. `scripts/run_sim.py --top ispy2` builds it;
+  `tests/test_ispy2_network.py` runs INMOS-ispy `check -x -i` and asserts both
+  nodes appear with the link occupied. `check` output (rc=0):
+  `0 T425a-255 32.0M 0 [ HOST 1:1 ... ... ]` and
+  `1 T425a-255 432k 1 [ ... 0:1 ... ... ]`. `ispy2` added to `make lint`
+  (-Wall, 0 warnings) and `make synth-check`. Next: the ISPY post-probe
+  segfault under template matching (check.c, host-side, when `-x` is omitted) —
+  not required for network discovery.
+  **Gate: the core service/event semantics are trace-diffed and an ISPY network
+  runs in simulation.**
 
 **Phase 8 — FPGA SoC and external memory (final; deferred):** the T425 bus
 interface `mem_t425bus` (synthesizable T-states/`notMemS0-4`/`MemWait`/refresh/

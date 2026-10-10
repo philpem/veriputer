@@ -38,6 +38,15 @@ def build(top, genvars=None, tag=''):
         modname = 't425_top'
         obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy')
         exe_name = 'ispy_sim'
+    elif top == 'ispy2':
+        # Phase 7f step 2: routed two-node network. rtl/t425/ispy2.v wraps two
+        # t425_top (node0.Link0 -> host socket, node0.Link1 <-> node1.Link1);
+        # harness tb/tb_ispy2.cpp is the socket host + node0 Link0 lane driver.
+        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        main = os.path.join(ROOT, 'tb', 'tb_ispy2.cpp')
+        modname = 'ispy2'
+        obj = os.path.join(ROOT, 'obj_dir_ispy2')
+        exe_name = 'ispy2_sim'
     elif top == 't425_top':
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
