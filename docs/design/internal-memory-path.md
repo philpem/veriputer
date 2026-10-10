@@ -267,8 +267,8 @@ per-access count", not "reach the datasheet stream average".
 ## 5. Staged implementation plan
 
 Each stage is independently gate-green (`make smoke`, `make test`,
-`make synth-check`, `make lint`) and useful on its own. Status as of the F53
-implementation session: **S0, S1, S2, S3, S4 DONE.**
+`make synth-check`, `make lint`) and useful on its own. Status as of the F54
+implementation session: **S0, S1, S2, S3, S4, S5 DONE.**
 
 - **S0 — extract the coupled port, timing-neutral. DONE.** New
   `rtl/t425/mem_core.v` (a true dual-port RAM: port A = the coupled
@@ -324,7 +324,40 @@ implementation session: **S0, S1, S2, S3, S4 DONE.**
   matching the note's "~2.0-2.25". `tests/test_throughput.py` ceilings lowered:
   `ldl` 3.70 -> 2.60, new `ldnl` fixture at 2.65. Gate met: corpus
   byte-identical, `test_occam_btl` green.
-- **S5 — record. DONE.** FINDINGS F53; this page updated.
+- **S5 — dedicated instruction-fetch path. DONE.** The demand `StFetch` read
+  and the M1-M3 prefetch move off port A onto a dedicated coupled read port on
+  `mem_core`'s second physical port, time-multiplexed with the engine memif
+  (engine wins; the engine only starts a transfer on a `step_i` pump, so the
+  two never assert together). Port A then serves CPU *data* only. With the
+  boundary fetch decoupled, the M2 refill is widened to *any* byte of a load
+  (`dec_load_any`), a new refill fires on the fast `stl`/`stnl` decode
+  (`dec_store_fast_pf`, excluding a store that targets the prefetched word),
+  and a boundary `stl` adopts the prefetched successor (`store_bd_adopt`,
+  guarded by `!wr_hits_pf`). **Every op now takes its exact datasheet integer
+  count from internal RAM, independent of word alignment:** `adc`/`ldc` 1,
+  `stl` 1, `ldl` 2, `ldnl` 2, `stnl` 2, taken `j` 3. `tests/test_throughput.py`
+  asserts the steady-state integer directly. Gate met: corpus byte-identical,
+  all listed hazard tests green, `make synth-check` 4/4, lint 0 warnings.
+  **Deviation from the sketch:** the engine-priority mux is kept as written
+  (fetch-priority was not needed), but reaching the integer counts also required
+  the refill widening and the `stl` boundary adopt - see FINDINGS F54. ~200
+  lines of RTL.
+
+### S5 measured table (straight-line 300-commit streams; `TB_TIMING=1`)
+
+| Stream | S4 | S5 | Datasheet |
+|---|---|---|---|
+| `adc 0` / `ldc 5` | 1.00 | **1.00** | 1 |
+| `stl 0` | 1.51 | **1.01** | 1 |
+| `ldl 0` | 2.25 | **2.00** | 2 |
+| `ldnl 0` (self-pointer) | 2.29 | **2.04** | 2 |
+| `stnl 0` | 2.55 | **2.04** | 2 |
+| taken `j` loop | 3.00 | **3.00** | 3 |
+| prefix `ldc 0x1234567` | 7.00 | **7.00** | 7 |
+
+The small absolute residual (e.g. `ldnl` 2.04) is the fixed startup/setup cost;
+the N=300->400 steady-state delta is exactly the datasheet integer for every
+op, which is what `tests/test_throughput.py` now asserts.
 
 ### S3/S4 measured table (straight-line 300-commit streams)
 

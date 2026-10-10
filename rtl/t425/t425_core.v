@@ -174,6 +174,18 @@ module t425_core #(
     input  wire        cpu_ram_ready_i,
     input  wire [31:0] cpu_ram_rdata_i,
 
+    // dedicated instruction-fetch port (F54; docs/design/internal-memory-path.md
+    // S5). The demand StFetch read and the M1-M3 prefetch read use this coupled
+    // port instead of port A, so a foreground CPU data access (fast ldl/stl,
+    // routed reads/writes) never contends with an instruction fetch. It shares
+    // the internal RAM's second physical port with the engine memif; the core
+    // is frozen during engine activity, so the two never collide in practice.
+    // Shape mirrors the routed cpu_ram read: strobe in T, ready/rdata in T+1.
+    output wire [31:0] fetch_ram_addr_o,
+    output wire        fetch_ram_re_o,
+    input  wire        fetch_ram_ready_i,
+    input  wire [31:0] fetch_ram_rdata_i,
+
     // instruction-commit trace (one pulse per committed instruction)
     output reg         trace_valid_o,
     output reg  [31:0] trace_pc_o,
@@ -723,6 +735,10 @@ module t425_core #(
     reg [31:0] mem_xwdata;
     reg [31:0] mem_rdata_r;   // captured read data (consumed by the body)
     reg        mem_pf;        // the in-flight transfer is a background prefetch
+    // F54/S5: the in-flight transfer is an instruction fetch (a demand StFetch
+    // read or a prefetch), which is serviced on the dedicated fetch port rather
+    // than port A. mem_pf is the strict subset that is speculative.
+    reg        mem_xpf;
 
     // S3/F52 fast direct load. A register-relative ldl/ldnl issues its read on
     // the coupled port A in StDecode (cpu_ram_fre_o) and commits in the single
@@ -1432,14 +1448,13 @@ module t425_core #(
     // bus traffic in front of the engine's DMA (FINDINGS F37 - the CPU freezes
     // in StEngPump so the two masters never contend).
     // M2 refill: a pure memory-op word has no register-op decode to issue the
-    // successor prefetch, so also issue it on a load's last-byte decode. The
-    // prefetch's ready cycle doubles as the read's start cycle (body_en is low
-    // while mem_pf), so it costs one cycle and hides the two-cycle boundary
-    // fetch. Stores are excluded: a store's write is a one-cycle pulse that a
-    // prefetch would drop.
-    wire dec_load_last = (state == StDecode) && (ibyte == 2'd3) &&
-                         ((dfn == 4'h7) || (dfn == 4'h3) ||
-                          ((dfn == 4'hF) && (op_now == SEC_LB)));
+    // successor prefetch, so also issue it on a load's decode. F54/S5: with the
+    // fetch prefetch on its own port, this can fire on *any* byte of a load
+    // (not just the last), so the successor word is buffered well before the
+    // word boundary and the boundary fetch is hidden for every alignment.
+    wire dec_load_any = (state == StDecode) &&
+                        ((dfn == 4'h7) || (dfn == 4'h3) ||
+                         ((dfn == 4'hF) && (op_now == SEC_LB)));
 
     // S3/F52: the direct register-relative loads (ldl dfn 7 / ldnl dfn 3) issue
     // their read on the coupled port A in the decode cycle, mirroring the S2
@@ -1447,29 +1462,48 @@ module t425_core #(
     // reserved low page keeps the register-bank path); eng_idle mirrors the
     // fast-store engine gate - a one-cycle-earlier access must never overtake an
     // engine DMA write to the same word. eng_idle is shared with the fast-store
-    // gate below. dec_ld_last_fast suppresses the M2 last-byte refill on a fast
-    // load's decode cycle: the load owns port A that cycle, so the successor
-    // prefetch is re-issued on the fast StRead cycle instead (S4, pf_issue_ld).
+    // gate below.
     wire [31:0] dec_ld_addr = (dfn == 4'h3) ? a_nonloc : a_local;
     wire        dec_ld_ram  = (dec_ld_addr >= MEM_START) && (dec_ld_addr < INT_END);
     wire        eng_idle    = !eng_pump_active_i && !eng_busy_i &&
                               !eng_pend0_valid_i && !eng_pend1_valid_i;
+    // A *data*-port (port A) transfer is in flight. A fetch/prefetch owns port B
+    // instead, so it does not block the fast load/store; a routed read/write
+    // does. F54/S5.
+    wire        portA_busy  = mem_busy && !mem_xpf;
+    // F54/S5: the fast load/store no longer shares a port with the fetch, so it
+    // is gated only by a *data*-port (port A) transfer in flight, not by any
+    // mem_busy. A background prefetch (mem_busy && mem_pf) owns port B, leaving
+    // port A free. Filled in below (portA_busy); forward-referenced here.
     wire        dec_ld_fast = (state == StDecode) &&
                               ((dfn == 4'h7) || (dfn == 4'h3)) &&
-                              dec_ld_ram && !mem_busy && eng_idle;
-    wire        dec_ld_last_fast = dec_ld_fast && (ibyte == 2'd3);
-    wire pf_issue = (((dec_reg_only || dec_load_last) && !seq_pf_suppress) ||
-                     dec_br) && !pf_valid &&
-                    pf_addr_ok && !rd_act && !wr_act &&
-                    !eng_pump_active_i && !eng_busy_i &&
-                    !eng_pend0_valid_i && !eng_pend1_valid_i &&
-                    !dec_ld_last_fast;
+                              dec_ld_ram && !portA_busy && eng_idle;
 
-    // S4/F52: on the fast load's StRead commit cycle, port A is free again (the
-    // decode issued a fire-and-forget read), so a word-boundary load issues the
-    // successor-word prefetch here. It is internal-RAM only (the fast load is),
-    // so it is ready exactly one cycle later, when the StFetch that follows
-    // adopts it (seq_pf_wait) instead of paying the two-cycle fetch.
+    // F54/S5: also refill on the *fast store* decode. The store's write pulse
+    // and the prefetch are on different ports now, so the F48 hazard (a
+    // prefetch dropping the store's one-cycle write) no longer applies. A store
+    // that targets the very word being prefetched (self-modifying code) must
+    // not race the prefetch read, so it is excluded - the boundary then keeps
+    // the ordinary StFetch path and stays correct.
+    wire [31:0] dec_sw_pf_addr = (dfn == 4'hE) ? a_nonloc : a_local;
+    wire        dec_store_fast_pf =
+        (state == StDecode) && ((dfn == 4'hD) || (dfn == 4'hE)) &&
+        (dec_sw_pf_addr >= MEM_START) && (dec_sw_pf_addr < INT_END) &&
+        ((dec_sw_pf_addr & 32'hFFFFFFFC) != pf_next_addr) &&
+        !portA_busy && eng_idle;
+
+    wire pf_issue = (((dec_reg_only || dec_load_any) && !seq_pf_suppress) ||
+                     dec_store_fast_pf ||
+                     dec_br) && !pf_valid &&
+                    pf_addr_ok && !rd_act && !wr_act && eng_idle;
+
+    // S4/F52, retained as a fallback after F54/S5: normally the successor-word
+    // prefetch is already issued on the load's decode (dec_load_any), so
+    // pf_valid is set by the boundary and the central adopt handles it. If that
+    // prefetch was suppressed (e.g. a transfer opcode follows in the word), a
+    // word-boundary fast load re-issues it on its StRead cycle; the following
+    // StFetch then adopts it (seq_pf_wait) instead of paying the two-cycle
+    // fetch. Internal-RAM only (the fast load is).
     wire        pf_issue_ld = fast_ld_wait && (ibyte == 2'd3) && !pf_valid &&
                               (pf_issue_addr >= MEM_START) &&
                               (pf_issue_addr < INT_END) &&
@@ -1667,8 +1701,11 @@ module t425_core #(
     // the boot receiver owns RAM) and by br_pf/seq_pf_wait (a prefetch is
     // already in flight for this word); StMove/StChCopy/StM2dCopy only read
     // while copying (a 2D move reads while rows remain).
+    // F54/S5: fetch_rd_act is the demand instruction-fetch read; together with
+    // pf_any it selects the dedicated fetch port (x_fetch) instead of port A.
+    wire fetch_rd_act = (state == StFetch && !boot_hold_i && !br_pf && !seq_pf_wait);
     wire rd_act = use_rd_addr ||
-                  (state == StFetch && !boot_hold_i && !br_pf && !seq_pf_wait) ||
+                  fetch_rd_act ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
                   (((state == StMove) || (state == StChCopy)) &&
                    (mv_len != 32'h0));
@@ -1714,8 +1751,18 @@ module t425_core #(
     // low-page register banks, the coupled port answers internal user RAM, and
     // the external memif answers everything else.
     wire        x_int = (x_addr >= MEM_START) && (x_addr < INT_END);
-    wire        ready_xfer = x_low ? reg_ready : (x_int ? cpu_ram_ready_i : mem_ready_i);
-    wire [31:0] rdata_xfer = x_low ? reg_rdata : (x_int ? cpu_ram_rdata_i : mem_rdata_i);
+    // F54/S5: a transfer is serviced on the dedicated fetch port only when it
+    // is a *read* that is an instruction fetch (demand or prefetch). A pending
+    // store is combined with the following fetch read (read phase first, then
+    // the write phase): the read phase is a fetch, the write phase is CPU data
+    // on port A. x_wr distinguishes them.
+    wire        x_fetch = (mem_busy ? mem_xpf : (fetch_rd_act || pf_any)) && !x_wr;
+    wire        ready_xfer = x_low ? reg_ready :
+                             (x_int ? (x_fetch ? fetch_ram_ready_i : cpu_ram_ready_i)
+                                    : mem_ready_i);
+    wire [31:0] rdata_xfer = x_low ? reg_rdata :
+                             (x_int ? (x_fetch ? fetch_ram_rdata_i : cpu_ram_rdata_i)
+                                    : mem_rdata_i);
 
     // the FSM body runs on a cycle with no memory work, or on the cycle that
     // completes the last transfer of a step. A background prefetch (mem_pf)
@@ -1782,18 +1829,18 @@ module t425_core #(
     wire [31:0] dec_fwaddr    = (dfn == 4'hE) ? a_nonloc : a_local;
     wire [31:0] dec_fwdata    = (dfn == 4'hE) ? breg     : areg;
     // Only a store into the internal user-RAM window takes the coupled fast
-    // path, and only when port A is idle and the engine is quiet. A background
-    // prefetch may still be draining through port A (mem_busy && mem_pf), and
-    // the fast store shares the single port-A request/address, so firing then
-    // would collide; and while the link engine is active a fast CPU store would
-    // overtake an engine DMA write to the same word (the store lands one cycle
-    // earlier than the sequencer path), so the engine-pump serialisation (F37)
-    // is honoured here too - exactly the pf_issue gate. When this condition is
-    // false (low-page target, prefetch draining, or engine active) the StDecode
-    // handlers use the ordinary sequencer path, which serialises. dec_fast_we
-    // is the fast/sequencer split in those handlers.
+    // path, and only when port A is idle and the engine is quiet. F54/S5: a
+    // background prefetch now drains on the *fetch* port, so it no longer
+    // blocks the fast store (portA_busy excludes fetch transfers); the store
+    // still yields while the link engine is active, because a fast CPU store
+    // would overtake an engine DMA write to the same word (the store lands one
+    // cycle earlier than the sequencer path), honouring the engine-pump
+    // serialisation (F37). When this condition is false (low-page target, a
+    // data-port transfer draining, or engine active) the StDecode handlers use
+    // the ordinary sequencer path, which serialises. dec_fast_we is the
+    // fast/sequencer split in those handlers.
     wire        dec_fw_ram    = (dec_fwaddr >= MEM_START) && (dec_fwaddr < INT_END);
-    wire        dec_fast_we   = dec_fast_store && dec_fw_ram && !mem_busy &&
+    wire        dec_fast_we   = dec_fast_store && dec_fw_ram && !portA_busy &&
                                 eng_idle;
 
     // ---- fast direct load (S3/F52) ---------------------------------------
@@ -1803,13 +1850,20 @@ module t425_core #(
     // decode. dec_op_ok mirrors the StDecode priority chain so a diverted
     // decode never issues a spurious read; dec_ld_ram/eng_idle mirror the
     // fast-store window and engine gate (see above). When this is false
-    // (low-page or external target, prefetch draining, or engine active) the
-    // handlers use the ordinary sequencer path, which serialises.
+    // (low-page or external target, a data-port transfer draining, or engine
+    // active) the handlers use the ordinary sequencer path, which serialises.
     wire        dec_fast_ld   = dec_op_ok && dec_ld_fast;
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
     wire        wr_hits_pf   = (wr_act || dec_fast_we) && (st_word_addr == pf_addr);
+    // F54/S5: a fast store that reaches its word's last byte adopts the
+    // prefetched successor word (skipping StFetch) exactly like a register op,
+    // *provided* it does not target that very word (self-modifying code:
+    // !wr_hits_pf). A sequencer-path store is handled by dec_mem_seq at
+    // StWrite instead.
+    wire        store_bd_adopt = (state == StDecode) && dec_fast_we &&
+                                 (dfn == 4'hD) && (ibyte == 2'd3) && !wr_hits_pf;
 
     // external memif: only addresses outside the internal user-RAM window
     assign mem_req_o   = x_req && !x_low && !x_int;
@@ -1821,7 +1875,7 @@ module t425_core #(
     // coupled internal RAM port (F52): routed reads/writes (sequencer) plus
     // the fast direct store and load. The fast paths present their own
     // address; the fast load drives the fire-and-forget read strobe.
-    assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr;
+    assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr && !x_fetch;
     assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
     assign cpu_ram_fwe_o   = dec_fast_we;
     assign cpu_ram_fre_o   = dec_fast_ld;
@@ -1829,6 +1883,12 @@ module t425_core #(
                              (dec_fast_we ? dec_fwaddr : x_addr);
     assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we) ? 4'hF : x_wbe;
     assign cpu_ram_wdata_o = dec_fast_we ? dec_fwdata : x_wdata;
+
+    // dedicated instruction-fetch port (F54/S5): the demand StFetch read and
+    // the prefetch read. Internal user RAM only; an external fetch keeps the
+    // memif path above.
+    assign fetch_ram_re_o   = x_req && !x_low && x_int && !x_wr && x_fetch;
+    assign fetch_ram_addr_o = x_addr;
 
     // CPU -> engine link-word register port (single-cycle, no ready)
     assign cpu_eng_valid_o = x_req && is_link_adr(x_addr);
@@ -2018,6 +2078,7 @@ module t425_core #(
             mem_xwdata   <= 32'h0;
             mem_rdata_r  <= 32'h0;
             mem_pf       <= 1'b0;
+            mem_xpf      <= 1'b0;
             fast_ld_r    <= 1'b0;
             seq_pf_wait  <= 1'b0;
             // link engine interface
@@ -2141,6 +2202,7 @@ module t425_core #(
                 if (mem_start) begin
                     mem_busy    <= 1'b1;
                     mem_pf      <= pf_any;       // prefetch vs architectural
+                    mem_xpf     <= fetch_rd_act || pf_any;  // fetch-port transfer
                     mem_wr_pend <= wr_act;
                     mem_rdone   <= ~(rd_act || pf_any);
                     mem_wr_addr <= ram_waddr_o;
@@ -5841,7 +5903,7 @@ module t425_core #(
             // pipelined register reads (pc_now/next_now) see the new ibase on
             // the next cycle.
             if ( (((state == StDecode) && dec_reg_only && !dec_store) ||
-                  dec_mem_seq) &&
+                  dec_mem_seq || store_bd_adopt) &&
                 (ibyte == 2'd3) && pf_valid && (pf_addr == pf_next_addr) &&
                 !eng_pump_active_i && !eng_busy_i &&
                 !eng_pend0_valid_i && !eng_pend1_valid_i) begin

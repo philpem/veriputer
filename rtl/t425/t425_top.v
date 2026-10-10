@@ -138,6 +138,13 @@ module t425_top #(
     wire        cpu_ram_ready;
     wire [31:0] cpu_ram_rdata;
 
+    // dedicated instruction-fetch port (F54/S5): the core's demand StFetch and
+    // prefetch reads, serviced on mem_core's second physical port (muxed with
+    // the engine memif).
+    wire [31:0] fetch_ram_addr;
+    wire        fetch_ram_re, fetch_ram_ready;
+    wire [31:0] fetch_ram_rdata;
+
     // engine native memory interface, decoded before the bus (F52 S1). An
     // internal user-RAM engine address goes to mem_core port B directly;
     // anything else goes to the external arbiter. mem_arb is now the
@@ -315,6 +322,10 @@ module t425_top #(
         .cpu_ram_wdata_o(cpu_ram_wdata),
         .cpu_ram_ready_i(cpu_ram_ready),
         .cpu_ram_rdata_i(cpu_ram_rdata),
+        .fetch_ram_addr_o (fetch_ram_addr),
+        .fetch_ram_re_o   (fetch_ram_re),
+        .fetch_ram_ready_i(fetch_ram_ready),
+        .fetch_ram_rdata_i(fetch_ram_rdata),
         .trace_valid_o(trace_valid_o),
         .trace_pc_o (trace_pc_o),
         .trace_fn_o (trace_fn_o),
@@ -464,7 +475,11 @@ module t425_top #(
         .eng_mem_wbe_i  (eng_mem_wbe),
         .eng_mem_wdata_i(eng_mem_wdata),
         .eng_mem_ready_o(eng_bram_ready),
-        .eng_mem_rdata_o(eng_bram_rdata)
+        .eng_mem_rdata_o(eng_bram_rdata),
+        .fetch_addr_i   (fetch_ram_addr),
+        .fetch_re_i     (fetch_ram_re),
+        .fetch_ready_o  (fetch_ram_ready),
+        .fetch_rdata_o  (fetch_ram_rdata)
     );
 
     // external-memory stub: answers out-of-range transfers (stage A

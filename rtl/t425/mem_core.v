@@ -10,7 +10,10 @@
 //   Port B (engine memif, eng_mem_*): the link engine's DMA (boot load and
 //     hard-channel in). Keeps the same 2-cycle req->ready shape as mem_bram
 //     so the engine FSM, the boot receiver and the mem_ready_i-based cursor
-//     advance are untouched.
+//     advance are untouched. F54/S5 time-multiplexes this physical port with
+//     the dedicated instruction-fetch read (fetch_*): the core freezes during
+//     engine activity, so the engine and the fetch never assert together; the
+//     engine has priority if they ever do.
 //
 // S0 extracted this as a timing-neutral refactor (port A reproduced
 // mem_bram's 2-cycle handshake); S2 added the fast write strobe
@@ -75,7 +78,19 @@ module mem_core #(
     input  wire [3:0]  eng_mem_wbe_i,
     input  wire [31:0] eng_mem_wdata_i,
     output wire        eng_mem_ready_o,
-    output wire [31:0] eng_mem_rdata_o
+    output wire [31:0] eng_mem_rdata_o,
+
+    // Port B2: dedicated instruction-fetch read (F54/S5). Shares the second
+    // physical RAM port with the engine memif: the core is frozen during engine
+    // activity (StEngPump / boot) so the two never assert in the same cycle;
+    // the engine wins if they ever do. Read-only; same 1-cycle shape as the
+    // routed CPU read (strobe in T, ready/rdata in T+1).
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [31:0] fetch_addr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
+    input  wire        fetch_re_i,
+    output wire        fetch_ready_o,
+    output wire [31:0] fetch_rdata_o
 );
 
     // ceil(log2()) as a Verilog-2001 constant function (no $clog2).
@@ -107,42 +122,71 @@ module mem_core #(
     // Per-port pending-ready registers (the ready response, one cycle after a
     // request) and registered read data. Both ports share the single write
     // block below so the array has one driver.
-    reg        a_pend, b_pend;
-    reg [31:0] a_rdata, b_rdata;
+    //
+    // F54/S5: the second physical port (B) is time-multiplexed between the
+    // engine memif and the dedicated instruction fetch. b_pend/b_rdata are
+    // shared; b_is_eng records which master owns the in-flight transfer so the
+    // ready line is routed back to the right one. The two masters are mutually
+    // exclusive in practice (the core freezes during engine activity); the
+    // engine has priority if a fetch request is ever asserted alongside it.
+    reg        a_pend;
+    reg [31:0] a_rdata;
+    reg        b_pend, b_is_eng;
+    reg [31:0] b_rdata;
 
     wire        a_req = cpu_ram_re_i | cpu_ram_we_i;
     wire        a_wr  = cpu_ram_we_i | cpu_ram_fwe_i;  // port-A write (routed or fast)
     wire        a_act = a_req | cpu_ram_fwe_i;
-    wire        b_req = eng_mem_req_i & ~b_pend;
     wire [IHI:2] a_word = cpu_ram_addr_i[IHI:2];
     wire [IHI:2] b_word = eng_mem_addr_i[IHI:2];
+    wire [IHI:2] f_word = fetch_addr_i[IHI:2];
+    // engine request/ownership; the engine holds its req high until ready, so
+    // b_eng_holds stays true through the pending cycle.
+    wire        b_eng_req   = eng_mem_req_i & ~b_pend;
+    wire        b_eng_holds = b_eng_req | (b_pend & b_is_eng);
+    // fetch request: only accepted when the engine does not own port B.
+    wire        b_fetch_req = fetch_re_i & ~b_pend & ~b_eng_holds;
     // same-word write/write collision: CPU (port A) wins, engine (port B) held
-    wire        col = a_act & b_req & (a_word == b_word) &
+    wire        col = a_act & b_eng_req & (a_word == b_word) &
                       (cpu_ram_we_i | cpu_ram_fwe_i | eng_mem_wr_i);
+    // port-B access decode: the engine owns the access (and wins a collision);
+    // otherwise the fetch may access. Exactly one read OR one write statement
+    // below, so the second physical port keeps the canonical synchronous
+    // block-RAM idiom (one write + one registered read per port).
+    wire        b_acc_eng  = b_eng_req & ~col;
+    wire        b_acc_fet  = b_fetch_req & ~b_acc_eng;
+    wire        b_acc      = b_acc_eng | b_acc_fet;
+    wire        b_acc_wr   = b_acc_eng & eng_mem_wr_i;
+    wire [IHI:2] b_acc_word = b_acc_eng ? b_word : f_word;
 
     always @(posedge clk_i) begin
         if (load_en_i) begin
             // image load overrides any in-flight access
-            a_pend <= 1'b0;
-            b_pend <= 1'b0;
+            a_pend  <= 1'b0;
+            b_pend  <= 1'b0;
+            b_is_eng <= 1'b0;
             /* verilator lint_off WIDTHTRUNC */
             mem[load_widx_i] <= load_data_i;
             /* verilator lint_on WIDTHTRUNC */
         end else begin
-            // ---- port B (engine memif): write applied / read latched on the
-            // request cycle, ready the following cycle. Held on a collision.
-            if (b_req && !col) begin
-                b_pend <= 1'b1;
-                if (eng_mem_wr_i) begin
-                    if (eng_mem_wbe_i[0]) mem[b_word][7:0]   <= eng_mem_wdata_i[7:0];
-                    if (eng_mem_wbe_i[1]) mem[b_word][15:8]  <= eng_mem_wdata_i[15:8];
-                    if (eng_mem_wbe_i[2]) mem[b_word][23:16] <= eng_mem_wdata_i[23:16];
-                    if (eng_mem_wbe_i[3]) mem[b_word][31:24] <= eng_mem_wdata_i[31:24];
-                end else begin
-                    b_rdata <= mem[b_word];
-                end
+            // ---- port B (engine memif OR instruction fetch; engine wins): the
+            // write is applied / the word latched on the request cycle, ready
+            // the following cycle. The engine's write is held (not dropped) on a
+            // collision with a port-A write.
+            if (b_acc_wr) begin
+                if (eng_mem_wbe_i[0]) mem[b_acc_word][7:0]   <= eng_mem_wdata_i[7:0];
+                if (eng_mem_wbe_i[1]) mem[b_acc_word][15:8]  <= eng_mem_wdata_i[15:8];
+                if (eng_mem_wbe_i[2]) mem[b_acc_word][23:16] <= eng_mem_wdata_i[23:16];
+                if (eng_mem_wbe_i[3]) mem[b_acc_word][31:24] <= eng_mem_wdata_i[31:24];
+                b_pend   <= 1'b1;
+                b_is_eng <= 1'b1;
+            end else if (b_acc) begin
+                b_rdata  <= mem[b_acc_word];
+                b_pend   <= 1'b1;
+                b_is_eng <= b_acc_eng;
             end else if (b_pend) begin
-                b_pend <= 1'b0;
+                b_pend   <= 1'b0;
+                b_is_eng <= 1'b0;
             end
 
             // ---- port A (coupled CPU port). One write statement and one
@@ -176,8 +220,10 @@ module mem_core #(
 
     assign cpu_ram_ready_o = a_pend;
     assign cpu_ram_rdata_o = a_rdata;
-    assign eng_mem_ready_o = b_pend;
+    assign eng_mem_ready_o = b_pend & b_is_eng;
     assign eng_mem_rdata_o = b_rdata;
+    assign fetch_ready_o   = b_pend & ~b_is_eng;
+    assign fetch_rdata_o   = b_rdata;
 
 endmodule
 

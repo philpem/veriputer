@@ -787,7 +787,7 @@ and the trace-diff corpus is unaffected.
   Option A's ~3.25/3.50 floor and to overlap a `call` target read with the last
   push. M3 is done bar `call` (see above).
 
-**F52 — coupled internal-RAM port (S0-S4 DONE).** See
+**F52 — coupled internal-RAM port (S0-S5 DONE).** See
 `docs/design/internal-memory-path.md` for the full design. The gap M1-M3 left
 was the core's own memory **sequencing**: every load/store spent a dedicated
 request cycle on top of decode (`cycles = 1 decode + 1 request + 1 ready`), even
@@ -845,5 +845,34 @@ port (port B); `memif` becomes the external bus.
   `ldl`/`ldnl`. (3) The fast read must be fire-and-forget (`fre`), or the S4
   boundary prefetch is dropped and a same-cycle fast load corrupts the drained
   prefetch.
+
+**F54 — dedicated instruction-fetch RAM path (S5 DONE).** The demand `StFetch`
+read and the M1-M3 prefetch move off port A onto a dedicated coupled read port
+on `mem_core`'s second physical port, time-multiplexed with the engine memif
+(engine wins; the engine only starts a transfer on a `step_i` pump, so the two
+never assert together). Port A now serves CPU *data* only.
+
+- **Status.** S5 implemented and gate-green (`make smoke` 143, `make test` 200,
+  `make synth-check` 4/4, `make lint` 0 warnings); the 52-file corpus is
+  byte-identical to a pristine HEAD 48ae6ab worktree (`diff -rq` zero diffs over
+  all 52 `rtl.jsonl` + `mem.json`); `test_mem_arb`/`test_occam_btl`/
+  `test_boot_serial`/`test_ispy2_network`/`test_ispy_topologies`/
+  `test_throughput` green. Uncommitted (review only). See FINDINGS F54.
+- **RTL.** `mem_core.v` gains `fetch_*` (shares port B via `b_is_eng`; one write
+  + one registered read per port, BRAM idiom preserved). `t425_core.v` splits
+  `rd_act` into `fetch_rd_act`, selects the fetch port via `x_fetch` (gated by
+  `!x_wr` so a store combined with a following fetch read sends only its read
+  phase to the fetch port), latches `mem_xpf`, and defines
+  `portA_busy = mem_busy && !mem_xpf`. `t425_top.v` wires it through.
+- **Timing.** Widened the refill to any load decode (`dec_load_any`) and added a
+  fast-store refill (`dec_store_fast_pf`) plus a boundary `stl` adopt
+  (`store_bd_adopt`, `!wr_hits_pf`), all now safe because the fetch has its own
+  port. Exact integer counts: `adc`/`ldc` 1, `stl` 1, `ldl` 2, `ldnl` 2,
+  `stnl` 2, taken `j` 3 (prefix `ldc` 7). `tests/test_throughput.py` asserts the
+  N=300->400 steady-state delta equals the integer exactly.
+- **Hazards hit.** (1) `mem_xpf` for a combined fetch+store marked the *write*
+  phase as a fetch -> hang; fixed by `x_fetch && !x_wr`. (2) `store_bd_adopt`
+  initially fired for `stnl` in `StDecode`, skipping its `StWrite` commit; fixed
+  by restricting it to `stl` (dfn D).
 
 
