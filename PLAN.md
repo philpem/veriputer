@@ -690,3 +690,17 @@ cycle-accurate timing mode, and a dedicated `t425_soc.v`. Phase 8 is the FPGA
 SoC: `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
 wrapper, external-memory backends and board bring-up. The pin inventory and
 extraction are in `docs/design/phase7-pins.md`.
+
+**Performance addendum — pipelined core (planned; see
+`docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
+on a short program, but steady-state straight-line register ops are actually
+**1.5 cycles/commit** (the rest was fixed startup/shutdown); the datasheet's
+*sustained* rate (~2.08 cyc/instr, 12 MIPS at 25 MHz) is already beaten, and
+the only gap to the 1-cycle peak is the non-overlapped 2-cycle block-RAM fetch.
+The plan is a one-entry **fetch-ahead buffer** (Option A) behind a
+`FETCH_AHEAD` parameter — it hides the fetch (1.5 → ~1.0 cycles/reg op) and
+touches only the fetch path, so decode/execute hazards do not arise and the
+trace-diff corpus is unaffected (run both ways, require identical traces).
+Staged M0 (a `TB_TIMING` throughput regression), M1 (fetch-ahead), then M2/M3
+(memory/branch, optional) and M5 (faster divider). The full three-stage
+pipeline is explicitly **not** recommended.
