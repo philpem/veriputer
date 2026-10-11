@@ -28,6 +28,7 @@
  *       third_party/INMOS-ispy/cklib.c verilatorlink.o \
  *       -Ithird_party/INMOS-ispy -DDEFAULTLINK='"/tmp/t425-ispy.sock"'
  *   ISPYSOCK=/tmp/t425-ispy.sock ./ispy ...
+ *   T425_READ_TIMEOUT_MS=1000 ./ispy ...   (ReadLink wait override only)
  *
  * (equivalently: copy verilatorlink.c into the ispy tree and run
  *  make LINKMODULE=verilatorlink.)
@@ -39,6 +40,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <poll.h>
+#include <limits.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -68,6 +70,28 @@ static int vl_timeout_ms(int Timeout)
     /* ispy passes timeouts in tenths of a second (iserver.h TIMEOUT == 10
      * means one second); 0 selects a 10 s default. */
     return (Timeout > 0) ? Timeout * 100 : 10000;
+}
+
+/* Optional host-wait allowance for slow external-tick simulations. This
+ * affects ReadLink only: device protocol timeouts and other LINK calls keep
+ * their existing semantics. Invalid/nonpositive values retain the default. */
+static int vl_read_timeout_ms(int Timeout)
+{
+    const char *value = getenv("T425_READ_TIMEOUT_MS");
+    const char *digit;
+    char *end;
+    long milliseconds;
+    int fallback = vl_timeout_ms(Timeout);
+    if (!value || !*value)
+        return fallback;
+    for (digit = value; *digit; ++digit)
+        if (*digit < '0' || *digit > '9')
+            return fallback;
+    errno = 0;
+    milliseconds = strtol(value, &end, 10);
+    if (errno || *end || milliseconds <= 0 || milliseconds > INT_MAX)
+        return fallback;
+    return (int)milliseconds;
 }
 
 static int vl_read_full(int fd, unsigned char *buf, int n, int timeout_ms)
@@ -192,7 +216,7 @@ PUBLIC int CloseLink(LINK LinkId)
 PUBLIC int ReadLink(LINK LinkId, char *Buffer, unsigned int Count, int Timeout)
 {
     unsigned int got = 0;
-    int timeout_ms = vl_timeout_ms(Timeout);
+    int timeout_ms = vl_read_timeout_ms(Timeout);
 
     if (LinkId != ActiveLink)
         return ER_LINK_BAD;

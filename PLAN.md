@@ -1066,7 +1066,7 @@ Long-shift out-of-domain evidence covers count 65; other counts >64 clear by
 project policy. XWORD negative-A evidence covers #80000000 only. No silicon
 suite contents were vendored or committed.
 
-### Next: ISPY cyclic-network investigation
+### ISPY cyclic-network investigation — done
 
 TVS1 acceptance is complete. The ISPY repairs below now establish exact
 full maps for all five topologies with State.s at Wptr-12; never restore
@@ -1075,7 +1075,7 @@ full TVS1, generic synthesis, FPGA BRAM checks and strict docs. Preserve
 unequal-index ACK coverage and require complete maps in the topology tests.
 TVS2 and physical Phase 8 work remain deferred.
 
-Investigation is **in progress** after TVS1. The opt-in timing infrastructure
+Investigation began after TVS1 and is now **done**. The opt-in timing infrastructure
 is committed as `bd7f6a2` (165 smoke / 329 regression tests and strict docs).
 Fresh baseline captures in ignored `sim/build/ispy-investigation/` isolated
 spurious soft-channel input resumption. Bounded scheduler snapshots confirm
@@ -1116,9 +1116,9 @@ each repair separate. Final timing and full TVS1 must cover repaired RTL.
 
 The first scheduler repair is **done**: 165 smoke tests, 331 full regression
 tests, generic synthesis, strict docs, FPGA BRAM checks and the
-54-case TVS replay pass against an isolated matching model. The network
-investigation remains **in progress**. User confirms remaining failures are
-to be pursued as RTL defects, rather than changing ISPY assumptions.
+54-case TVS replay pass against an isolated matching model. The subsequent repairs below complete the network investigation. User
+confirmed failures should be pursued as RTL defects rather than changing
+ISPY assumptions.
 Its matrix records the parent revision from the dirty build;
 the isolated model manifest's source hashes identify the actual repaired RTL.
 External timer capture identifies the next concrete defect: clock1=5 and
@@ -1164,6 +1164,20 @@ map assertions. Independent START and six handover tests pass. Finish
 FPGA checks and the final timing matrix
 with adequate per-read allowance and full TVS1 on final RTL.
 
+Final timing validation is **done**: all32 cases in
+`sim/build/ispy-investigation/start-final-timing/results.md` pass exact full
+maps with both exits0. Four topologies × two timer policies × delays0/14/28/56,
+max3 harnesses, external tickperiod20 and40s per individual hostread. Source
+hashes stayed unchanged; executable fingerprints match the build manifests.
+No failure is attributable to the tested link delays; this does not establish
+serial-link timing equivalence. Final fullTVS1 replay is **done**:54/54 full cases,3,179,360 input packets,
+no byte mismatches/missing/extra output,3 workers. Matrix and source hashes
+are at `sim/build/ispy-investigation/start-final-tvs1/results.md` and JSON;
+the isolated model manifest matches the final22 source files. Summed case
+durations are973.680seconds; this is local simulator work, not GH minutes.
+Its revision label precedes the host-only commit; model source hashes bind
+it to the tested final RTL.
+
 The external-timer control also exposed a map-reader defect: ISPY's padded
 part identity `T425a- 0` was skipped by `parse_map`. Accept its documented
 field width while preserving exact node/link checks. Independent captured
@@ -1171,6 +1185,24 @@ map fixtures in `tests/test_ispy_map.py` check all nodes and reject partial
 maps. This reporting repair is **done** separately from START: 165 smoke and
 338 full regression tests pass. RTL is unchanged from the passing synthesis
 and FPGA checks.
+
+The host control is now available from the repository as opt-in
+`T425_READ_TIMEOUT_MS=40000` in `tb/verilatorlink.c`, affecting ReadLink
+alone. The independent real-socket regression checks short default waits,
+delayed successful reads with the override and invalid-value fallback.
+This harness change is **done** in its own commit. The repository-built
+host integration control **passes** the complete external line map with the
+environment setting alone:21,945,327 cycles in73.398seconds, both exits0
+(`repo-timeout-control/results.md`). Final timing used the equivalent ignored
+40-second control. 165 smoke and340 full regression tests, final generic synthesis, FPGA
+BRAM checks, strict docs and the full54-case TVS1 replay pass.
+
+Next work is the requested CI pilot strategy above/below: select an external
+suite URL/checksum and measure actual GitHub runner setup/build/execution
+before enabling recurring TVS1. TVS2 and physical Phase8 remain deferred;
+physical serial-link timing, device fit and board operation are not covered
+by this simulation matrix. Preserve default fast links and all full-map
+regressions. The ignored restart notes and Hindsight record this checkpoint.
 
 ### CI feasibility follow-up (requested; not enabled)
 

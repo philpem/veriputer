@@ -510,26 +510,34 @@ ticks. Vary timer policy independently of byte delay: delayed transfers
 alone do not establish serial-link equivalence or a particular speed ratio.
 The harness prints a `TIMING` JSON record with the configuration and cycles.
 
-The initial virtual-timer matrix, before the START repair, varies byte delay
-independently across four network topologies. Each historical result below
-holds at delays 0, 14, 28 and 56 clocks.
+For slow external-tick simulations, set `T425_READ_TIMEOUT_MS=40000` when
+running the ISPY host tool. This overrides the socket read-wait allowance used by `ReadLink` in
+`tb/verilatorlink.c`; valid values are positive decimal milliseconds up to
+INT_MAX. The allowance applies to each socket poll while reading a frame,
+not to a deadline for the entire call. Missing or invalid values preserve
+the LINK API timeout. Choose
+an allowance longer than the simulated probe deadline at the observed
+simulation rate, and retain an overall run limit.
 
-| Topology | Virtual-timer result at all four delays |
-|----------|----------------------------------------|
-| `line` | Exact full map |
-| `ring3` | Exact full map |
-| `ring` | Partial map; additional edge omitted |
-| `all` | Partial map; additional edges omitted |
+The final repaired matrix passes all 32 cases. Each row below requires the
+exact complete map, T425a parts and zero exit codes from both processes.
+External timers use period 20; the host permits 40 seconds per individual
+read. At most three independent harnesses run concurrently.
 
-The initial external-tick matrix hit host read timeouts, including line.
-After both timer-read repairs, a control with 40 seconds per individual host
-read passes the exact line map: 10,617,690 cycles in 32.592 seconds, with
-period 20 and zero byte delay. The earlier fourfold timeout still expired
-before the first simulated response; the host's handling of negative read
-returns corrupted packet collection. Rerun cyclic timing experiments with
-sufficient per-read wall-clock allowance. Delay alone does not explain the
-previous virtual-timer partial maps. Final timing checks must use the START
-repair as well.
+| Topology | Instruction-driven timers, delays 0/14/28/56 | External timers, delays 0/14/28/56 |
+|----------|---------------------------------------------|----------------------------------|
+| `line` | All four pass | All four pass |
+| `ring` | All four pass | All four pass |
+| `ring3` | All four pass | All four pass |
+| `all` | All four pass | All four pass |
+
+Results and source/executable fingerprints are retained in
+`sim/build/ispy-investigation/start-final-timing/`. The initial external
+matrix's host timeouts were misleading: even its fourfold per-read
+allowance could expire before a simulated response, after which the host
+mishandled negative read returns. Adequate wall-clock allowance and the
+RTL repairs establish complete discovery under both timer policies.
+The tested byte delays do not reproduce the earlier missing-edge failure.
 
 At zero delay, captured gaps between consumed network bytes have a minimum
 of six and a median of nine processor clocks. At a nominal 20 MHz, an
@@ -672,8 +680,11 @@ extend the formal instruction guarantees.
 
 The final combined replay passes all 54 cases byte-for-byte, consumes all
 3,179,360 input packets and rejects missing or extra output. Smoke, the full
-327-test regression, generic synthesis, FPGA BRAM checks and strict MkDocs
-pass. ISPY discovery of additional edges between the same two nodes remains unresolved.
+340-test regression, generic synthesis, FPGA BRAM checks and strict MkDocs
+pass after the ISPY repairs. All five ISPY topology maps are complete, and
+all32 timing cases pass. The matching final TVS1 matrix and build manifest
+are in `sim/build/ispy-investigation/start-final-tvs1/`; the external suite
+remains outside the repository.
 
 The three-worker local replay took 358.167 seconds using a prebuilt simulator
 while regression ran concurrently; summed case durations were 978.398 seconds.
