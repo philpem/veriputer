@@ -1064,3 +1064,7 @@ complete suite. The restored origin is a local bundle; no GitHub job has run.
 
 For this repair batch the user authorizes synthesis once at the end; smoke
 and full regression still precede every individual repair commit.
+
+CFLERR implemented with packed exponent classification and sticky Error;
+all128 TVS vectors, independent boundary tests, smoke and298 regression
+tests pass.

@@ -1408,6 +1408,14 @@ class Machine:
         self.BptrReg[1] = self.A
         self.pop()
 
+    def _op_cflerr(self):
+        """Set sticky Error for either infinity or any NaN; preserve stack.
+
+        ACWG 7.11.3; t414b.occ 2069–2074.
+        """
+        if (self.A & 0x7F800000) == 0x7F800000:
+            self.error = True
+
     def _op_ldinf(self):
         """Push positive IEEE single infinity (t414b.occ 2063–2067)."""
         self.push(0x7F800000)
@@ -2200,6 +2208,7 @@ class Machine:
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
+        'cflerr': _op_cflerr,
         'ldinf': _op_ldinf,
         'fptesterr': _op_fptesterr,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,

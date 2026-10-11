@@ -81,6 +81,11 @@ pattern (#7F800000), moving the previous `A` to `B` and `B` to `C`. It leaves
 the Error flag unchanged and works without an FPU (ACWG section 7.11.3;
 `t414b.occ`, lines 2063–2067).
 
+`cflerr` (#73) checks the packed single-precision value in `A`. Either sign
+of infinity and every NaN set the sticky Error flag; finite values leave it
+unchanged. The instruction preserves `A`, `B`, and `C` and uses the normal
+HaltOnError behavior (ACWG section 7.11.3; `t414b.occ`, lines 2069–2074).
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

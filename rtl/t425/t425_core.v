@@ -909,6 +909,7 @@ module t425_core #(
                       SEC_STHB    = 32'h50,  // store high priority back ptr
                       SEC_STLF    = 32'h1C,  // store low priority front ptr
                       SEC_STLB    = 32'h17,  // store low priority back ptr
+                      SEC_CFLERR  = 32'h73, // check packed single infinity/NaN
                       SEC_LDINF   = 32'h71, // push IEEE single +infinity
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
                       // processor initialisation (t425.pdf table 11.10)
@@ -1152,6 +1153,13 @@ module t425_core #(
                 // store a queue pointer: pop the stack, A := B, B := C. The
                 // register file write is done in the commit block below.
                 sec_a = breg; sec_b = creg; sec_c = creg;
+                sec_known = 1'b1;
+            end
+            SEC_CFLERR: begin
+                // Both signs of infinity and every NaN have exponent #FF.
+                // Preserve A/B/C; shared commit applies sticky Error and
+                // the existing HaltOnError rising-edge rule (ACWG 7.11.3).
+                sec_err = (areg & 32'h7F800000) == 32'h7F800000;
                 sec_known = 1'b1;
             end
             SEC_LDINF: begin
