@@ -320,3 +320,19 @@ On DIV error, A keeps the divisor and B/C keep old C. Zero-divisor REM
 returns the old dividend in A and old C in B/C. Invalid LDIV returns old B
 in A and old C in B/C. These choices preserve Error and HaltOnError behavior;
 they are compatibility observations, not additional architectural guarantees.
+
+## Simulation host timing
+
+The ISPY socket harnesses use a monotonic processor-cycle counter and a
+nominal processor frequency to enforce host read deadlines. Reset clocks
+advance this counter. `tb/ispy_read_protocol.h` owns the shared deadline and
+output queue for single-node, two-node and parameterized network harnesses.
+The harness captures and acknowledges link output bytes, then retains them
+until a negotiated host read requests them. One deadline covers the requested
+count; bytes beyond that count or after its deadline remain available to a
+later read. Every read ends with a completion or expiry reply.
+
+Wall-clock execution speed does not set semantic expiry. The C host adapter
+uses a separate monotonic wall watchdog for a stalled or broken socket
+exchange. See [Verification](verification.md) for protocol fields, nominal
+clock settings and watchdog configuration.

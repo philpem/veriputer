@@ -10,7 +10,11 @@
  *
  * Protocol (little-endian multi-byte fields):
  *   'D' 0x44 host->DUT  u16 len + payload   (WriteLink)
- *   'd' 0x64 DUT->host  u16 len + payload   (ReadLink)
+ *   'V' / 'v' u16 len + version 1          (required capability)
+ *   'r' host->DUT u32 count + u64 simulated duration in microseconds
+ *   'd' DUT->host u16 len + payload, followed by 't' u16 len=1 status
+ *   't' status 0=complete, 1=simulated expiry (partial/zero is valid)
+ *   'P' / 'p' u16 len=1 readiness          (nonconsuming TestRead)
  *   'R' 0x52            reset               (ResetLink)
  *   'A' 0x41            pulse Analyse       (AnalyseLink)
  *   'E' 0x45 / 'e' 0x65 query Error pin     (TestError)
@@ -28,7 +32,7 @@
  *       third_party/INMOS-ispy/cklib.c verilatorlink.o \
  *       -Ithird_party/INMOS-ispy -DDEFAULTLINK='"/tmp/t425-ispy.sock"'
  *   ISPYSOCK=/tmp/t425-ispy.sock ./ispy ...
- *   T425_READ_TIMEOUT_MS=1000 ./ispy ...   (ReadLink wait override only)
+ *   T425_HOST_WATCHDOG_MS=300000 ./ispy ... (wall-clock fault watchdog)
  *
  * (equivalently: copy verilatorlink.c into the ispy tree and run
  *  make LINKMODULE=verilatorlink.)
@@ -41,6 +45,8 @@
 #include <errno.h>
 #include <poll.h>
 #include <limits.h>
+#include <stdint.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -60,108 +66,109 @@
 /* one active link, as in b004link.c */
 static LINK ActiveLink = NULL_LINK;
 
-/* current 'd'/'e' frame payload, drained by ReadLink */
+/* Frames are consumed completely within one synchronous exchange. */
 static unsigned char vl_payload[65536];
-static int vl_payload_len = 0;
-static int vl_payload_pos = 0;
+static int vl_payload_len;
+static int vl_payload_pos;
 
 static int vl_timeout_ms(int Timeout)
 {
-    /* ispy passes timeouts in tenths of a second (iserver.h TIMEOUT == 10
-     * means one second); 0 selects a 10 s default. */
-    return (Timeout > 0) ? Timeout * 100 : 10000;
+    return Timeout > INT_MAX / 100 ? INT_MAX :
+           (Timeout > 0 ? Timeout * 100 : 10000);
 }
 
-/* Optional host-wait allowance for slow external-tick simulations. This
- * affects ReadLink only: device protocol timeouts and other LINK calls keep
- * their existing semantics. Invalid/nonpositive values retain the default. */
-static int vl_read_timeout_ms(int Timeout)
+/* Wall time guards a broken/slow transport; simulated time decides expiry. */
+static int vl_watchdog_ms(void)
 {
-    const char *value = getenv("T425_READ_TIMEOUT_MS");
-    const char *digit;
+    const char *s = getenv("T425_HOST_WATCHDOG_MS"), *digit;
     char *end;
-    long milliseconds;
-    int fallback = vl_timeout_ms(Timeout);
-    if (!value || !*value)
-        return fallback;
-    for (digit = value; *digit; ++digit)
-        if (*digit < '0' || *digit > '9')
-            return fallback;
+    long value;
+    if (!s || !*s) return 300000;
+    for (digit = s; *digit; ++digit)
+        if (*digit < '0' || *digit > '9') return 300000;
     errno = 0;
-    milliseconds = strtol(value, &end, 10);
-    if (errno || *end || milliseconds <= 0 || milliseconds > INT_MAX)
-        return fallback;
-    return (int)milliseconds;
+    value = strtol(s, &end, 10);
+    return errno || *end || value <= 0 || value > INT_MAX ? 300000 : (int)value;
 }
 
-static int vl_read_full(int fd, unsigned char *buf, int n, int timeout_ms)
+static int64_t vl_now_ms(void)
 {
-    int got = 0;
-    while (got < n) {
-        struct pollfd p;
-        int pr;
-        p.fd = fd;
-        p.events = POLLIN;
-        p.revents = 0;
-        pr = poll(&p, 1, timeout_ms);
-        if (pr < 0)
-            return -1;
-        if (pr == 0)
-            return got;   /* timed out */
-        {
-            ssize_t r = recv(fd, buf + got, (size_t)(n - got), 0);
-            if (r <= 0)
-                return -1;
-            got += (int)r;
-        }
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return -1;
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static int64_t vl_deadline(int milliseconds)
+{
+    int64_t now = vl_now_ms();
+    return now < 0 ? -1 : now + milliseconds;
+}
+
+static int vl_fault(const char *reason)
+{
+    fprintf(stderr, "verilatorlink: transport fault: %s\n", reason);
+    if (ActiveLink != NULL_LINK) close(ActiveLink);
+    ActiveLink = NULL_LINK;
+    vl_payload_len = vl_payload_pos = 0;
+    return -1;
+}
+
+/* One absolute watchdog covers all fragmented headers/payloads in a call. */
+static int vl_io(int fd, unsigned char *buf, int size, int writing, int64_t deadline)
+{
+    int done = 0;
+    while (done < size) {
+        struct pollfd pollfd;
+        int64_t now = vl_now_ms(), remaining;
+        int result;
+        ssize_t amount;
+        if (now < 0 || deadline < 0) return vl_fault("monotonic clock failed");
+        remaining = deadline - now;
+        if (remaining <= 0) return vl_fault("host watchdog expired");
+        pollfd.fd = fd;
+        pollfd.events = writing ? POLLOUT : POLLIN;
+        pollfd.revents = 0;
+        result = poll(&pollfd, 1, remaining > INT_MAX ? INT_MAX : (int)remaining);
+        if (result < 0 && errno == EINTR) continue;
+        if (result == 0) return vl_fault("host watchdog expired");
+        if (result < 0 || (pollfd.revents & (POLLERR | POLLNVAL)))
+            return vl_fault("socket poll failed");
+        amount = writing ? send(fd, buf + done, (size_t)(size - done), MSG_NOSIGNAL | MSG_DONTWAIT) :
+                           recv(fd, buf + done, (size_t)(size - done), MSG_DONTWAIT);
+        if (amount < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (amount <= 0) return vl_fault("socket disconnected");
+        done += (int)amount;
     }
-    return got;
+    return done;
 }
 
-static int vl_write_full(int fd, const unsigned char *buf, int n, int timeout_ms)
+static int vl_write_full(int fd, const unsigned char *buf, int size, int timeout_ms)
 {
-    int sent = 0;
-    while (sent < n) {
-        struct pollfd p;
-        int pr;
-        p.fd = fd;
-        p.events = POLLOUT;
-        p.revents = 0;
-        pr = poll(&p, 1, timeout_ms);
-        if (pr < 0)
-            return -1;
-        if (pr == 0)
-            return -1;
-        {
-            ssize_t r = send(fd, buf + sent, (size_t)(n - sent), MSG_NOSIGNAL);
-            if (r <= 0)
-                return -1;
-            sent += (int)r;
-        }
-    }
-    return sent;
+    return vl_io(fd, (unsigned char *)buf, size, 1, vl_deadline(timeout_ms));
 }
 
-/* read one framed message into vl_payload; returns the frame type or -1 */
-static int vl_read_frame(int fd, int timeout_ms)
+static int vl_frame(int fd, int64_t deadline)
 {
-    unsigned char type;
-    unsigned char hdr[2];
-    int len;
-    if (vl_read_full(fd, &type, 1, timeout_ms) != 1)
-        return -1;
-    if (type != FRAME_d && type != FRAME_e)
-        return (int)type;             /* control/unknown: no length field */
-    if (vl_read_full(fd, hdr, 2, timeout_ms) != 2)
-        return -1;
-    len = hdr[0] | (hdr[1] << 8);
-    if (len > (int)sizeof(vl_payload))
-        return -1;
-    if (len > 0 && vl_read_full(fd, vl_payload, len, timeout_ms) != len)
-        return -1;
-    vl_payload_len = len;
+    unsigned char header[3];
+    if (vl_io(fd, header, 3, 0, deadline) < 0) return -1;
+    if (header[0] != 'd' && header[0] != 'e' && header[0] != 'v' &&
+        header[0] != 't' && header[0] != 'p') return vl_fault("unknown frame");
+    vl_payload_len = header[1] | (header[2] << 8);
     vl_payload_pos = 0;
-    return (int)type;
+    if (vl_io(fd, vl_payload, vl_payload_len, 0, deadline) < 0) return -1;
+    return header[0];
+}
+
+static int vl_query(int fd, unsigned char request, int response)
+{
+    int64_t deadline = vl_deadline(vl_watchdog_ms());
+    int type;
+    if (vl_io(fd, &request, 1, 1, deadline) < 0) return -1;
+    type = vl_frame(fd, deadline);
+    if (type < 0) return -1;
+    if (type != response || vl_payload_len != 1 || vl_payload[0] > 1)
+        return vl_fault("malformed query reply");
+    return vl_payload[0];
 }
 
 /*
@@ -195,6 +202,11 @@ PUBLIC LINK OpenLink(char *Name)
     }
 
     ActiveLink = fd;
+    vl_payload_len = vl_payload_pos = 0;
+    if (vl_query(fd, 'V', 'v') != 1) {
+        if (ActiveLink != NULL_LINK) vl_fault("simulated-time capability required");
+        return ER_LINK_CANT;
+    }
     return fd;
 }
 
@@ -203,10 +215,11 @@ PUBLIC LINK OpenLink(char *Name)
  */
 PUBLIC int CloseLink(LINK LinkId)
 {
-    if (LinkId != ActiveLink)
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK)
         return -1;
     close(ActiveLink);
     ActiveLink = NULL_LINK;
+    vl_payload_len = vl_payload_pos = 0;
     return TRUE;
 }
 
@@ -215,31 +228,35 @@ PUBLIC int CloseLink(LINK LinkId)
  */
 PUBLIC int ReadLink(LINK LinkId, char *Buffer, unsigned int Count, int Timeout)
 {
-    unsigned int got = 0;
-    int timeout_ms = vl_read_timeout_ms(Timeout);
-
-    if (LinkId != ActiveLink)
-        return ER_LINK_BAD;
-
-    while (got < Count) {
-        if (vl_payload_pos >= vl_payload_len) {
-            int type = vl_read_frame(LinkId, timeout_ms);
-            if (type < 0)
-                return got ? (int)got : ER_LINK_NODATA;
-            if (type != FRAME_d)
-                continue;   /* skip an unexpected 'e'/control frame */
-        }
-        {
-            unsigned int avail = (unsigned int)(vl_payload_len - vl_payload_pos);
-            unsigned int n = Count - got;
-            if (n > avail)
-                n = avail;
-            memcpy(Buffer + got, vl_payload + vl_payload_pos, n);
-            got += n;
-            vl_payload_pos += (int)n;
-        }
+    unsigned char request[13];
+    unsigned int got = 0, i;
+    uint64_t duration = Timeout > 0 ? (uint64_t)Timeout * 100000 : 10000000;
+    int64_t deadline;
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK) return ER_LINK_BAD;
+    if (Count > INT_MAX || (Count && !Buffer)) return ER_LINK_BAD;
+    if (!Count) return 0;
+    deadline = vl_deadline(vl_watchdog_ms());
+    request[0] = 'r';
+    for (i = 0; i < 4; ++i) request[1+i] = (unsigned char)(Count >> (8*i));
+    for (i = 0; i < 8; ++i) request[5+i] = (unsigned char)(duration >> (8*i));
+    if (vl_io(LinkId, request, sizeof request, 1, deadline) < 0) return -1;
+    for (;;) {
+        int type = vl_frame(LinkId, deadline);
+        if (type < 0) return -1;
+        if (type == 'd') {
+            if (!vl_payload_len || (unsigned int)vl_payload_len > Count - got)
+                return vl_fault("read payload exceeds requested count");
+            memcpy(Buffer + got, vl_payload, (size_t)vl_payload_len);
+            got += (unsigned int)vl_payload_len;
+        } else if (type == 't') {
+            if (vl_payload_len != 1 || vl_payload[0] > 1 ||
+                (vl_payload[0] == 0 && got != Count) ||
+                (vl_payload[0] == 1 && got == Count))
+                return vl_fault("malformed read terminal marker");
+            vl_payload_len = vl_payload_pos = 0;
+            return (int)got; /* Ordinary simulated expiry returns partial/zero. */
+        } else return vl_fault("unexpected frame during read");
     }
-    return (int)got;
 }
 
 /*
@@ -250,7 +267,7 @@ PUBLIC int WriteLink(LINK LinkId, char *Buffer, unsigned int Count, int Timeout)
     unsigned char hdr[3];
     int timeout_ms = vl_timeout_ms(Timeout);
 
-    if (LinkId != ActiveLink)
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK)
         return ER_LINK_BAD;
     if (Count > 65535)
         Count = 65535;
@@ -272,7 +289,7 @@ PUBLIC int WriteLink(LINK LinkId, char *Buffer, unsigned int Count, int Timeout)
 PUBLIC int ResetLink(LINK LinkId)
 {
     unsigned char b = FRAME_R;
-    if (LinkId != ActiveLink)
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK)
         return -1;
     if (vl_write_full(LinkId, &b, 1, vl_timeout_ms(0)) < 0)
         return -1;
@@ -285,7 +302,7 @@ PUBLIC int ResetLink(LINK LinkId)
 PUBLIC int AnalyseLink(LINK LinkId)
 {
     unsigned char b = FRAME_A;
-    if (LinkId != ActiveLink)
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK)
         return -1;
     if (vl_write_full(LinkId, &b, 1, vl_timeout_ms(0)) < 0)
         return -1;
@@ -297,30 +314,15 @@ PUBLIC int AnalyseLink(LINK LinkId)
  */
 PUBLIC int TestError(LINK LinkId)
 {
-    unsigned char b = FRAME_E;
-    int type;
-    if (LinkId != ActiveLink)
-        return -1;
-    if (vl_write_full(LinkId, &b, 1, vl_timeout_ms(0)) < 0)
-        return -1;
-    type = vl_read_frame(LinkId, vl_timeout_ms(0));
-    if (type != FRAME_e || vl_payload_len < 1)
-        return -1;
-    return (int)vl_payload[0];
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK) return -1;
+    return vl_query(LinkId, 'E', 'e');
 }
 
-/*
- *   Test Read - is a DUT->host frame available?
- */
+/* Nonconsuming readiness query; demand reads do not stream unsolicited data. */
 PUBLIC int TestRead(LINK LinkId)
 {
-    struct pollfd p;
-    if (LinkId != ActiveLink)
-        return -1;
-    p.fd = LinkId;
-    p.events = POLLIN;
-    p.revents = 0;
-    return (poll(&p, 1, 0) > 0) ? 1 : 0;
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK) return -1;
+    return vl_query(LinkId, 'P', 'p');
 }
 
 /*
@@ -328,7 +330,7 @@ PUBLIC int TestRead(LINK LinkId)
  */
 PUBLIC int TestWrite(LINK LinkId)
 {
-    if (LinkId != ActiveLink)
+    if (LinkId != ActiveLink || ActiveLink == NULL_LINK)
         return -1;
     return 1;
 }

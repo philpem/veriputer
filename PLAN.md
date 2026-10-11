@@ -43,6 +43,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
+| Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -1186,11 +1187,12 @@ maps. This reporting repair is **done** separately from START: 165 smoke and
 338 full regression tests pass. RTL is unchanged from the passing synthesis
 and FPGA checks.
 
-The host control is now available from the repository as opt-in
+The earlier host control was introduced at623fccb as opt-in
 `T425_READ_TIMEOUT_MS=40000` in `tb/verilatorlink.c`, affecting ReadLink
 alone. The independent real-socket regression checks short default waits,
 delayed successful reads with the override and invalid-value fallback.
-This harness change is **done** in its own commit. The repository-built
+This temporary workaround was committed separately and is superseded by
+the simulator-time protocol below. The repository-built
 host integration control **passes** the complete external line map with the
 environment setting alone:21,945,327 cycles in73.398seconds, both exits0
 (`repo-timeout-control/results.md`). Final timing used the equivalent ignored
@@ -1203,6 +1205,43 @@ before enabling recurring TVS1. TVS2 and physical Phase8 remain deferred;
 physical serial-link timing, device fit and board operation are not covered
 by this simulation matrix. Preserve default fast links and all full-map
 regressions. The ignored restart notes and Hindsight record this checkpoint.
+
+### Simulator-time host read deadlines — done
+
+Replaced the wall-clock read workaround with simulator-time expiry using a
+negotiated demand-read protocol shared by all three socket
+harnesses (`tb/tb_ispy.cpp`, `tb/tb_ispy2.cpp`, `tb/tb_ispy_net.cpp`).
+`V` negotiates version 1; `r` carries bytecount and timeout microseconds;
+`d` returns requested bytes and `t` terminates every read with success/expiry.
+Keep legacy raw clients on their existing push protocol. `P/p` tests buffered
+readiness without consuming data. A single simulated cycle deadline applies
+to the entire read, including partial data; ordinary expiry returns actual
+bytes or zero, avoiding ISPY negative-return buffer corruption.
+
+Use declared nominal processor MHz for conversion; keep simulated time
+monotonic across reset and include bytes at the deadline boundary. Keep a
+separate configurable monotonic wall watchdog for a hung/broken transport;
+remove T425_READ_TIMEOUT_MS. Test boundary/partial/queued/fragmented reads,
+slow versus fast simulator execution and distinct watchdog failure. Run full
+regression, exact maps under both timer policies and required synthesis before
+committing. RTL and the TVS1 harness are unchanged; the previous full 54-case model
+manifest still matches all 22 source files, so fullTVS1 coverage remains
+applicable. Current gates: 165 smoke, 354 full regression and generic
+synthesis pass; all 16 focused protocol tests pass, including 5 actual RTL
+checks. The no-override 32-case timing matrix passes exact full maps for all 32 cases
+(four topologies × two timer policies × delays 0/14/28/56), all check/harness exits 0,
+max 3 harnesses and default 300000 ms wall watchdog. Longest wall run 110.228 s.
+Evidence: `sim/build/read-deadlines/timing/results.md`/JSON; provenance
+separates model RTL+harness+header inputs from the independently compiled
+C host transport, with matching source and executable hashes. Strict docs,
+independent client/server review and diff checks pass. No RTL or third-party
+sources changed. All required gates passed before the feature commit.
+
+Next: preserve simulated deadlines as the default, including zero/partial
+expiry counts and mandatory terminal markers. Wall-watchdog failures are
+transport failures, not simulated timeout evidence. Keep the declared clock
+consistent with the intended processor frequency when configuring experiments.
+The CI feasibility pilot below, TVS2 and physical Phase 8 remain deferred.
 
 ### CI feasibility follow-up (requested; not enabled)
 

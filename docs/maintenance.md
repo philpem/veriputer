@@ -274,3 +274,13 @@ t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479
 ### Repair: core-command
 
 A link port can defer a CPU token until accepted DMA or input data retires. Keep one command outstanding and wait for cmd_done before using its reply. Submit each token only when its state advances, preventing repeated commands while a memory transfer holds that state. Pause decode during the wait and allow StatusEnquiry followed by Enable without a spare cycle. t414b.occ resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require the handshake or status reply before continuation.
+
+### Simulated host read deadlines
+
+Keep deadline accounting in `tb/ispy_read_protocol.h` shared by all three
+ISPY socket harnesses. Use declared nominal processor cycles, including
+reset clocks, for semantic expiry. Keep the host's monotonic wall watchdog
+separate and terminate each demand-read reply even after partial expiry.
+Never restart a read deadline when a byte or frame arrives. Test exact-cycle
+boundaries, queued excess bytes and execution-speed independence alongside
+legacy socket clients and complete ISPY maps.

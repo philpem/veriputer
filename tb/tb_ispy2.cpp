@@ -17,11 +17,17 @@
 //               [--timeout-secs 10]
 //
 // Readiness: prints "LISTEN <socket-path>\n" (flushed) before accept().
+// Optional demand reads: first command 'V' -> framed 'v' version 1.
+// 'r' + u32 count + u64 microseconds requests bytes up to one simulated
+// deadline; framed 'd' payloads end with 't' status 0 (full) or 1 (expired).
+// 'P' -> framed 'p' readiness byte; excess output remains queued.
+// --clock-mhz sets nominal read time independently of RTL timer policy.
 // Exit codes: 0 = 'Q'/client close, 2 = usage error, 3 = max-cycles,
 //             4 = accept timeout, 5 = core fatal error.
 
 #include "Vispy2.h"
 #include "verilated.h"
+#include "ispy_read_protocol.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -106,6 +112,11 @@ struct Ispy {
     long entry;
     long max_cycles;
     long cycles = 0;
+    uint64_t read_cycles = 0;  // Includes every reset/load rising edge.
+    uint64_t clock_mhz = 20;
+    IspyReadProtocol reads;
+    bool command_seen = false;
+    bool protocol_error = false;
 
     // node0 host (Link0) input lane: present a byte until the core acks it.
     std::deque<uint8_t> in_fifo;
@@ -135,6 +146,12 @@ struct Ispy {
         outbuf.push_back((uint8_t)(len & 0xFF));
         outbuf.push_back((uint8_t)((len >> 8) & 0xFF));
         for (int i = 0; i < len; i++) outbuf.push_back(payload[i]);
+    }
+
+    void progress_reads() {
+        reads.progress(read_cycles, [&](uint8_t type, const uint8_t *data, int len) {
+            queue_frame(type, data, len);
+        });
     }
 
     void flush_out() {
@@ -170,10 +187,40 @@ struct Ispy {
         size_t i = 0;
         while (i < rxbuf.size()) {
             uint8_t t = rxbuf[i];
-            if (t == 'D' || t == 'd') {
+            if (t != 'V') command_seen = true;
+            if (t == 'V') {
+                if (command_seen || !reads.negotiate()) {
+                    protocol_error = true; client_closed = true; return;
+                }
+                command_seen = true;
+                const uint8_t version = 1;
+                queue_frame('v', &version, 1);
+                i++;
+            } else if (t == 'r') {
+                if (rxbuf.size() - i < 13) break;
+                uint32_t count = 0;
+                uint64_t timeout_us = 0;
+                for (int k = 0; k < 4; k++)
+                    count |= uint32_t(rxbuf[i + 1 + k]) << (8 * k);
+                for (int k = 0; k < 8; k++)
+                    timeout_us |= uint64_t(rxbuf[i + 5 + k]) << (8 * k);
+                if (!reads.start(count, timeout_us, clock_mhz, read_cycles)) {
+                    protocol_error = true; client_closed = true; return;
+                }
+                progress_reads();
+                command_seen = true;
+                i += 13;
+            } else if (t == 'P' && reads.demand()) {
+                const uint8_t ready = reads.ready() ? 1 : 0;
+                queue_frame('p', &ready, 1);
+                i++;
+            } else if (t == 'D' || t == 'd') {
                 if (rxbuf.size() - i < 3) break;
                 int len = rxbuf[i + 1] | (rxbuf[i + 2] << 8);
                 if (rxbuf.size() - i < (size_t)(3 + len)) break;
+                if (t == 'd' && reads.demand()) {
+                    protocol_error = true; client_closed = true; return;
+                }
                 if (t == 'D')
                     for (int k = 0; k < len; k++)
                         in_fifo.push_back(rxbuf[i + 3 + k]);
@@ -188,12 +235,15 @@ struct Ispy {
             else if (t == 'A') { analyse_pulse = true; i += 1; }
             else if (t == 'Q') { quit = true; i += 1; }
             else if (t == 'E') { error_query = true; i += 1; }
-            else { i += 1; }
+            else {
+                if (reads.demand()) { protocol_error = true; client_closed = true; return; }
+                i++;  // Preserve legacy handling of unknown commands.
+            }
         }
         rxbuf.erase(rxbuf.begin(), rxbuf.begin() + i);
     }
 
-    static void load_timer_heads(Vispy2 *m, bool core1, Trace *tr) {
+    void load_timer_heads(Vispy2 *m, bool core1, Trace *tr) {
         for (int ti = 0; ti < 2; ti++) {
             uint32_t a = 0x80000024u + 4u * (uint32_t)ti;
             if (core1) {
@@ -203,7 +253,9 @@ struct Ispy {
                 m->load0_en_i = 1; m->load0_widx_i = (int)(a / 4);
                 m->load0_data_i = 0x80000000u;
             }
+            if (!m->clk_i) read_cycles++;
             m->clk_i = 1; m->eval();
+            progress_reads();
             m->clk_i = 0; m->eval();
             if (tr) tr->mirror[a] = 0x80000000u;
         }
@@ -220,7 +272,9 @@ struct Ispy {
         m->host_out_ack_i = 0;
         for (int c = 0; c < 32; c++) {
             m->clk_i = 0; m->eval();
+            if (!m->clk_i) read_cycles++;
             m->clk_i = 1; m->eval();
+            progress_reads();
         }
         load_timer_heads(m, false, tr0);
         load_timer_heads(m, true, tr1);
@@ -284,13 +338,17 @@ struct Ispy {
             }
         }
 
-        if (ov) out_fifo.push_back(od);
+        if (ov) {
+            if (reads.demand()) reads.capture(od, read_cycles + 1);
+            else out_fifo.push_back(od);
+        }
         if (in_present && ack) in_present = false;
 
         m->clk_i = 0; m->eval();
         m->host_out_ack_i = 0;
         m->eval();
         cycles++;
+        read_cycles++;
     }
 };
 
@@ -319,6 +377,7 @@ int main(int argc, char **argv) {
     long steps = 400;
     long max_cycles = 20000000L;
     int timeout_secs = 10;
+    long nominal_clock_mhz = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--socket") && i + 1 < argc) sock_path = argv[++i];
@@ -329,19 +388,33 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace-out2") && i + 1 < argc) trace_out2 = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out2") && i + 1 < argc) mem_out2 = argv[++i];
+        else if (!strcmp(argv[i], "--clock-mhz")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "--clock-mhz requires a positive integer\n");
+                return 2;
+            }
+            char *end = nullptr;
+            errno = 0;
+            nominal_clock_mhz = strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end || errno == ERANGE || nominal_clock_mhz <= 0) {
+                fprintf(stderr, "--clock-mhz requires a positive integer\n");
+                return 2;
+            }
+        }
         else if (!strcmp(argv[i], "--timeout-secs") && i + 1 < argc) timeout_secs = atoi(argv[++i]);
     }
     if (!sock_path) {
         fprintf(stderr, "usage: ispy2_sim --socket PATH [--entry 0x...] "
                         "[--steps N] [--max-cycles M] [--trace-out F] "
                         "[--trace-out2 F] [--mem-out F] [--mem-out2 F] "
-                        "[--timeout-secs S]\n");
+                        "[--timeout-secs S] [--clock-mhz MHz]\n");
         return 2;
     }
 
     Ispy h;
     h.entry = entry;
     h.max_cycles = max_cycles;
+    h.clock_mhz = nominal_clock_mhz > 0 ? nominal_clock_mhz : 20;
     auto *m = new Vispy2;
     h.m = m;
     Trace tr0, tr1;
@@ -362,8 +435,8 @@ int main(int argc, char **argv) {
     m->host_in_d_i = 0; m->host_in_valid_i = 0; m->host_out_ack_i = 0;
     m->eval();
 
-    Ispy::load_timer_heads(m, false, &tr0);
-    Ispy::load_timer_heads(m, true, &tr1);
+    h.load_timer_heads(m, false, &tr0);
+    h.load_timer_heads(m, true, &tr1);
     m->rst_i = 0;   // release; both cores wait for their link boot
     m->clk_i = 0; m->eval();
 
@@ -408,7 +481,7 @@ int main(int argc, char **argv) {
     auto wall_start = std::chrono::steady_clock::now();
     for (;;) {
         h.service();
-        if (h.client_closed || h.quit) { exit_code = 0; break; }
+        if (h.client_closed || h.quit) { exit_code = h.protocol_error ? 2 : 0; break; }
         if (h.cycles >= max_cycles) { exit_code = 3; break; }
 
         if (h.reset_requested) { h.do_reset(); h.reset_requested = false; }
@@ -429,6 +502,7 @@ int main(int argc, char **argv) {
             h.queue_frame('d', h.out_fifo.data(), (int)h.out_fifo.size());
             h.out_fifo.clear();
         }
+        h.progress_reads();
         h.flush_out();
 
         if (m->error0_o || m->error1_o) {

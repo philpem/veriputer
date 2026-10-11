@@ -510,19 +510,45 @@ ticks. Vary timer policy independently of byte delay: delayed transfers
 alone do not establish serial-link equivalence or a particular speed ratio.
 The harness prints a `TIMING` JSON record with the configuration and cycles.
 
-For slow external-tick simulations, set `T425_READ_TIMEOUT_MS=40000` when
-running the ISPY host tool. This overrides the socket read-wait allowance used by `ReadLink` in
-`tb/verilatorlink.c`; valid values are positive decimal milliseconds up to
-INT_MAX. The allowance applies to each socket poll while reading a frame,
-not to a deadline for the entire call. Missing or invalid values preserve
-the LINK API timeout. Choose
-an allowance longer than the simulated probe deadline at the observed
-simulation rate, and retain an overall run limit.
+Host `ReadLink` deadlines use simulated processor time. `OpenLink` first
+negotiates demand-read protocol version 1 with the simulator. Each read sends
+its requested byte count and timeout duration; the simulator buffers output,
+returns up to that count and terminates the reply with completion or expiry.
+The LINK API timeout is in tenths of a simulated second: timeout 40 allows
+4 simulated seconds, or 80 million processor cycles at 20 MHz. Nonpositive
+API timeouts retain the previous 10-second default. One deadline covers the
+whole read; receiving partial data does not extend it. Bytes at the deadline
+are included. Expiry returns the partial count or zero, rather than a
+negative result that ISPY could misinterpret.
 
-The final repaired matrix passes all 32 cases. Each row below requires the
-exact complete map, T425a parts and zero exit codes from both processes.
-External timers use period 20; the host permits 40 seconds per individual
-read. At most three independent harnesses run concurrently.
+All three ISPY harnesses accept `--clock-mhz MHz` to declare the nominal
+processor frequency used for read deadlines. The single-node harness uses
+its existing positive `--clk-mhz` setting, or 20 MHz when unset; the two-node
+harness defaults to 20 MHz. `ispy_net` defaults to its `--tick-period` value
+(20). An explicit `--clock-mhz` overrides these defaults. This frequency is
+independent of measured wall-clock throughput and of instruction-driven
+versus external RTL timer policy. The read cycle
+counter includes reset clocks and never resets during a connection.
+
+`T425_HOST_WATCHDOG_MS` sets a separate wall-clock watchdog, default 300000
+milliseconds, for a complete read or protocol query. Partial frames and
+bytes do not restart it. It detects a hung simulator, socket failure or
+unusable transport, reports a transport fault and closes the connection;
+it does not report simulated expiry. The former `T425_READ_TIMEOUT_MS`
+workaround is removed. Keep the harness cycle limit and overall test-run
+watchdog as independent bounds.
+
+The negotiated extension uses `V`/framed `v` for version 1, `r` followed by a
+little-endian 32-bit count and 64-bit timeout in microseconds, framed `d` data
+and framed `t` with status 0 (complete) or 1 (expired). `P`/framed `p` queries
+readiness without consuming bytes. Legacy raw clients that omit negotiation
+retain the original unsolicited `d` frames. Clients using the C LINK adapter
+require the new simulator capability; rebuild both sides together.
+
+The negotiated-read matrix passes all 32 cases with no timeout overrides.
+Each row below requires the exact complete map, T425a parts and zero exit codes from both processes.
+External timers use period 20; the separate wall watchdog uses its
+300-second default. At most three independent harnesses run concurrently.
 
 | Topology | Instruction-driven timers, delays 0/14/28/56 | External timers, delays 0/14/28/56 |
 |----------|---------------------------------------------|----------------------------------|
@@ -532,11 +558,16 @@ read. At most three independent harnesses run concurrently.
 | `all` | All four pass | All four pass |
 
 Results and source/executable fingerprints are retained in
+`sim/build/read-deadlines/timing/`. The longest case took 110.228 seconds
+of wall time; no semantic timeout depends on that runtime. All 354 regression
+tests pass, including 16 deadline/protocol tests and 5 actual RTL checks.
+The earlier RTL-repair matrix is retained in
 `sim/build/ispy-investigation/start-final-timing/`. The initial external
 matrix's host timeouts were misleading: even its fourfold per-read
 allowance could expire before a simulated response, after which the host
-mishandled negative read returns. Adequate wall-clock allowance and the
-RTL repairs establish complete discovery under both timer policies.
+mishandled negative read returns. Those controls isolated the RTL repairs;
+the negotiated protocol now establishes the same complete discovery using
+simulated-time read deadlines.
 The tested byte delays do not reproduce the earlier missing-edge failure.
 
 At zero delay, captured gaps between consumed network bytes have a minimum
@@ -680,8 +711,9 @@ extend the formal instruction guarantees.
 
 The final combined replay passes all 54 cases byte-for-byte, consumes all
 3,179,360 input packets and rejects missing or extra output. Smoke, the full
-340-test regression, generic synthesis, FPGA BRAM checks and strict MkDocs
-pass after the ISPY repairs. All five ISPY topology maps are complete, and
+354-test regression, generic synthesis and strict MkDocs pass, including
+the simulator-time host reads. RTL and the TVS1 harness are unchanged since
+the passing FPGA BRAM checks and full TVS1 replay. All five ISPY topology maps are complete, and
 all32 timing cases pass. The matching final TVS1 matrix and build manifest
 are in `sim/build/ispy-investigation/start-final-tvs1/`; the external suite
 remains outside the repository.
