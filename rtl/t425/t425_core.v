@@ -461,6 +461,10 @@ module t425_core #(
     reg [31:0] brk_base;     // break context word address (MemStart + 8*pri)
     // Phase 7: latched "was analysed" (analyse_i high at reset) for testpranal.
     reg        analysed_r;
+    // Table 3.3 snapshots belong to the halted process, not reset's boot PC.
+    reg [31:0] analyse_iptr_r;
+    reg [31:0] analyse_wdesc_r;
+    wire analyse_rom_wait = analysed_r && analyse_i && bootfromrom_i;
     // Phase 7: set when the Error flag rises 0->1 while HaltOnError is set;
     // StFetch then halts the machine (t425.pdf 3.9).
     reg        error_halt_r;
@@ -1716,7 +1720,7 @@ module t425_core #(
     // while copying (a 2D move reads while rows remain).
     // F54/S5: fetch_rd_act is the demand instruction-fetch read; together with
     // pf_any it selects the dedicated fetch port (x_fetch) instead of port A.
-    wire fetch_rd_act = (state == StFetch && !boot_hold_i && !br_pf && !seq_pf_wait);
+    wire fetch_rd_act = (state == StFetch && !boot_hold_i && !analyse_rom_wait && !br_pf && !seq_pf_wait);
     wire rd_act = use_rd_addr ||
                   fetch_rd_act ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
@@ -1969,7 +1973,13 @@ module t425_core #(
                            (boot_iptr_i & 32'hFFFFFFFC);
             fetch_ibyte <= bootfromrom_i ? 2'b00 : boot_iptr_i[1:0];
             insn_first  <= 1'b1;
-            areg <= 32'h0; breg <= 32'h0; creg <= 32'h0;
+            areg <= analyse_i ? analyse_iptr_r : 32'h0;
+            breg <= analyse_i ? analyse_wdesc_r : 32'h0;
+            creg <= 32'h0;
+            if (!analyse_i) begin
+                analyse_iptr_r <= 32'h0;
+                analyse_wdesc_r <= 32'h0;
+            end
             oreg <= 32'h0;
             // boot descriptor: entry workspace, LOW priority (matches the
             // t4 emulator loader convention Wptr | LoPriority; BootFromROM
@@ -1977,7 +1987,7 @@ module t425_core #(
             wdesc       <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
-            if (!analyse_i) status_reg  <= 32'h0;
+            status_reg <= analyse_i ? (status_reg & 32'h80000080) : 32'h0;
             // Analyse-gated reset (t425.pdf 3.8): Error/HaltOnError (status_reg)
             // and EnableJ0Break are cleared at reset UNLESS Analyse is asserted,
             // in which case they are preserved so the halted machine can be
@@ -2292,12 +2302,15 @@ module t425_core #(
                         // The desched_trace term catches the immediate commit;
                         // the registered latches catch a memory-sequencer-
                         // delayed StFetch.
-                        if (analyse_halt_r || (trace_valid_o && desched_trace))
+                        if (analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) begin
                             analysed_r <= 1'b1;
+                            analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
+                            analyse_wdesc_r <= wdesc;
+                        end
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
-                    end else if (boot_hold_i && !bootfromrom_i) begin
+                    end else if ((boot_hold_i && !bootfromrom_i) || analyse_rom_wait) begin
                         // boot-from-link: engine has not finished loading;
                         // hold here without touching RAM or the trace
                         state <= StFetch;
@@ -2359,8 +2372,11 @@ module t425_core #(
                         // instruction may loop back through StDecode (not
                         // StFetch) when ibyte != 3, so the halt is checked at
                         // both instruction-boundary states.
-                        if (analyse_halt_r || (trace_valid_o && desched_trace))
+                        if (analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) begin
                             analysed_r <= 1'b1;
+                            analyse_iptr_r <= pc_now;
+                            analyse_wdesc_r <= wdesc;
+                        end
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;

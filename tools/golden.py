@@ -442,6 +442,8 @@ class Machine:
         self.error_in = bool(error_in)
         self.analysed = self.analyse
         self.error_halt = False
+        self._analyse_iptr = 0
+        self._analyse_wdesc = 0
         # --- hardware event channel (Phase 7c; t425.pdf section 6) ----------
         # `event_req` is the EventReq input level. An `in` on hc 8 parks and
         # raises event_waiting; when event_req is high a RunRequest on hc 8
@@ -815,6 +817,8 @@ class Machine:
         (instruction-accurate simplification of the microcode's mid-op
         preemption - see PLAN.md).
         """
+        if self.bootfromrom and self.analysed and self.analyse:
+            return None
         self._writes = self._carry_writes
         self._carry_writes = []
         # EventReq level handling (t425.pdf section 6): a low input re-arms the
@@ -915,7 +919,8 @@ class Machine:
             self.halted = True
         elif self.analyse and self._is_desched(fn, op):
             self.analysed = True
-            self.A = self.Iptr          # table 3.3: A := I at the halt
+            self._analyse_iptr = self.Iptr
+            self._analyse_wdesc = self.WdescReg
             self.halted = True
         return rec
 
@@ -1417,6 +1422,48 @@ class Machine:
         """ldmemstartval (0x7E): push MemStart = #80000070 (t425.pdf 4 and
         table 11.10)."""
         self.push(MEM_START)
+
+    def reset(self, *, analyse=None, bootfromrom=None, boot_iptr=None,
+              boot_wptr=None, boot_c=None):
+        """External reset/bootstrap lifecycle (t425 section 3.8, Table 3.3).
+
+        RAM, including timer heads, is preserved. Software must initialize
+        stale heads before re-enabling alarms; reset disables both alarms.
+        ROM execution remains held until Analyse goes low. Link bootstrap
+        supplies W/C independently of the retained halted I/W snapshot.
+        """
+        if analyse is not None:
+            self.analyse = bool(analyse)
+        if bootfromrom is not None:
+            self.bootfromrom = bool(bootfromrom)
+        self.analysed = self.analyse
+        self.A = self._analyse_iptr if self.analyse else 0
+        self.B = self._analyse_wdesc if self.analyse else 0
+        self.C = 0 if boot_c is None else boot_c & M32
+        self.Iptr = (ROM_ENTRY if self.bootfromrom else
+                     (self._reset_iptr if boot_iptr is None else boot_iptr)) & M32
+        self._update_wdesc((MEM_START if self.bootfromrom else
+                            (self._reset_wptr if boot_wptr is None else boot_wptr)) | 1)
+        self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
+        self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
+        self.StatusReg = (self.StatusReg & (ERROR_FLAG | HALT_ON_ERROR_BIT)
+                          if self.analyse else 0)
+        if not self.analyse:
+            self.j0break = False
+        self.error_halt = False
+        self.halted = False
+        self.TEnabled = [False, False]
+        self.TimerIntEnabled = [True, True]
+        self.TNextReg = [0, 0]
+        self.ClockReg = [0, 0]
+        self._phase = 0
+        self.SliceCount = 0
+        self._slice_ticks = 0
+        self.event_ack = False
+        self.event_waiting = False
+        self.event_enabled = False
+        self.event_notified = False
+        self.event_req_seen_low = not self.event_req
 
     def _op_start(self):
         """start (0x1FF): reset the processor (t425.pdf 3.5/3.7).

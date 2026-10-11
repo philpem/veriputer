@@ -39,6 +39,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | Single and line require full maps. Ring, ring3 and all remain incomplete with correct ALT State.s handling; earlier ring3 completion used the incorrect ReadyRequest offset |
+| Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 ## 3. Reference corpus
 
@@ -985,4 +986,8 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 
 **Adversarial repair move-wakes — done.** t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair analyse-bootstrap — done.** T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

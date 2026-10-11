@@ -467,3 +467,11 @@ The existing trace convention emits one instruction record even when a copy
 is suspended. That record contains the writes completed before interruption;
 resumed writes accompany the next committed instruction. Tests therefore
 check the saved cursor and final data separately from the record count.
+
+
+## Analyse lifecycle tests
+
+`tests/test_analyse_bootstrap.py` drives Analyse and reset on an already
+running core, checks the retained A/B values and flags, and exercises ROM
+hold/release and link bootstrap. It also preserves stale timer heads across
+the restart, initializes them in the loaded program, and verifies a fresh tin.

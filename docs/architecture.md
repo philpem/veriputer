@@ -177,3 +177,16 @@ the same service decision and retain their row/column cursor and strides.
 Context save records the cursor before running the high-priority process;
 the interrupted process resumes at the first byte still to copy.
 A soft-channel peer becomes runnable only after the copy finishes.
+
+
+## Analyse bootstrap state
+
+Analyse retains the halted Iptr and workspace descriptor for bootstrap A/B
+(T425 section 3.8, Table 3.3). The bootstrap adopts its own entry and workspace
+without replacing those snapshots. Analyse reset retains Error/HaltOnError
+and clears transient scheduling flags. ROM entry waits until Analyse goes
+low; link bootstrap can proceed while it remains high.
+
+Analyse and `start` preserve low-page memory. Cold timer-head values are not
+specified; software initializes both heads before using timer queues. Reset
+disables alarms so stale heads do not trigger a timer walk during bootstrap.

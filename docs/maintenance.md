@@ -188,3 +188,8 @@ T425 section 6 requires ALT readiness without acknowledging the event. Keep guar
 ### Repair: move-wakes
 
 t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
+
+
+### Repair: analyse-bootstrap
+
+T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
