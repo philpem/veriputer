@@ -6020,7 +6020,7 @@ module t425_core #(
             // insn_first bookkeeping set by the site is preserved, and the
             // pipelined register reads (pc_now/next_now) see the new ibase on
             // the next cycle.
-            if ( (((state == StDecode) && dec_reg_only && !dec_store) ||
+            if ( (((state == StDecode) && dec_op_ok && dec_reg_only && !dec_store) ||
                   dec_mem_seq || store_bd_adopt) &&
                 (ibyte == 2'd3) && pf_valid && (pf_addr == pf_next_addr) &&
                 !eng_pump_active_i && !eng_busy_i &&

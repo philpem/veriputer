@@ -991,3 +991,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair analyse-bootstrap — done.** T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair event-fetch-adoption — done.** Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

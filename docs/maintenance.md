@@ -193,3 +193,8 @@ t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalSte
 ### Repair: analyse-bootstrap
 
 T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
+
+
+### Repair: event-fetch-adoption
+
+Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
