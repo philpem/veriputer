@@ -143,3 +143,8 @@ Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin 
 ### Repair: slice
 
 SliceCount advances from the selected timer tick while a process runs. External-tick slices no longer depend on instruction or copy latency; SELF_TICK retains virtual quanta. Public scheduler traces compare register and divide workloads at two tick rates.
+
+
+### Repair: memory-reset
+
+Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.

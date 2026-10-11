@@ -13,6 +13,7 @@
 
 module mem_ext (
     input  wire        clk_i,
+    input  wire        rst_i,  // synchronous control reset; RAM contents survive
     input  wire        mem_req_i,
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire        mem_wr_i,
@@ -26,7 +27,8 @@ module mem_ext (
 
     reg pend;
     always @(posedge clk_i) begin
-        if (mem_req_i && !pend) pend <= 1'b1;
+        if (rst_i) pend <= 1'b0;
+        else if (mem_req_i && !pend) pend <= 1'b1;
         else if (pend)          pend <= 1'b0;
     end
 

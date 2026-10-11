@@ -457,6 +457,7 @@ module t425_top #(
         .INT_RAM_WORDS (INT_RAM_WORDS)
     ) bram (
         .clk_i      (clk_i),
+        .rst_i      (rst_i),
         .load_en_i  (load_en_i && !load_is_core),
         .load_widx_i({2'b00, load_widx_i}),
         .load_data_i(load_data_i),
@@ -487,6 +488,7 @@ module t425_top #(
     // external, so it feeds the stub directly.
     mem_ext ext (
         .clk_i      (clk_i),
+        .rst_i      (rst_i),
         .mem_req_i  (bus_req),
         .mem_wr_i   (bus_wr),
         .mem_addr_i (bus_addr),

@@ -40,6 +40,7 @@ module mem_core #(
     parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
+    input  wire        rst_i,  // synchronous control reset; RAM contents survive
 
     // sim-only image load port (harness / boot aid); highest priority.
     // 12-bit word index covers the default 4096-word array; t425_top
@@ -168,6 +169,10 @@ module mem_core #(
             /* verilator lint_off WIDTHTRUNC */
             mem[load_widx_i] <= load_data_i;
             /* verilator lint_on WIDTHTRUNC */
+        end else if (rst_i) begin
+            a_pend <= 1'b0;
+            b_pend <= 1'b0;
+            b_is_eng <= 1'b0;
         end else begin
             // ---- port B (engine memif OR instruction fetch; engine wins): the
             // write is applied / the word latched on the request cycle, ready

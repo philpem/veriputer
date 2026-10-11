@@ -26,6 +26,7 @@ module mem_bram #(
     parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
+    input  wire        rst_i,  // synchronous control reset; RAM contents survive
 
     // sim-only image load port (harness / boot aid); highest priority.
     // 12-bit word index: covers the default 4096-word array; t425_top
@@ -88,6 +89,8 @@ module mem_bram #(
             /* verilator lint_off WIDTHTRUNC */
             mem[load_widx_i] <= load_data_i;
             /* verilator lint_on WIDTHTRUNC */
+        end else if (rst_i) begin
+            cpu_pend <= 1'b0;
         end else begin
             if (mem_req_i && !cpu_pend) begin
                 cpu_pend <= 1'b1;

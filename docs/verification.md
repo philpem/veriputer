@@ -438,3 +438,11 @@ transport and a routed two-core network are the next steps.
 - The golden model is deliberately strict about addresses, so it fails the
   same way the RTL fails. If golden and RTL disagree about *whether* an
   access is legal, fix the model first, then the RTL.
+
+
+## Memory reset and collisions
+
+`tests/test_memory_reset.py` exercises the memory backends without an image
+load first. It starts control state nonzero, resets pending transfers, and
+checks that accepted writes survive reset. This prevents Verilator's usual
+zero startup from hiding missing control resets.

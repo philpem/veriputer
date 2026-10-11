@@ -23,15 +23,13 @@ what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
                     +--------------------------------------------------+
 ```
 
-- `mem_bram` holds the internal fast RAM (default 1024 words = 4KB, the
-  T425's internal memory; the `INT_RAM_WORDS` parameter allows more, less, or
-  none). It is an address-decoded **2-cycle synchronous block RAM**: the core
-  asserts `mem_req_o` with the address and consumes `mem_rdata_i` on the cycle
-  `mem_ready_i` is high, so the array infers FPGA block RAM rather than
-  distributed LUT RAM. A single registered *memory sequencer* in `t425_core`
-  freezes the one-stage FSM while a transfer is outstanding (`body_en`); a
-  read is always issued before an armed write, so a same-address read sees the
-  pre-write value. The sim-only load port initialises the image.
+- `mem_core` holds the internal user RAM (default 1024 words = 4 KB).
+  Its registered port A serves CPU data accesses; port B serves instruction
+  fetch and link DMA, with the engine taking priority over fetch. Fast CPU
+  accesses issue from decode; routed accesses use the memory sequencer's
+  request/ready handshake. `mem_bram` remains a standalone backend.
+  Reset clears pending responses and port ownership without clearing the
+  user RAM array. The simulation load port has priority over control reset.
 - `mem_ext` is the external-window stub: any address outside
   `[0x80000000, 0x80000000 + INT_RAM_WORDS*4)` completes with `mem_ready_i`
   and `rdata = 0`. The authentic T425 T-state memory controller lands here in

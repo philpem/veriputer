@@ -1,0 +1,45 @@
+#include "Vmemory_reset_dut.h"
+#include "verilated.h"
+#include <cstdlib>
+#include <string>
+#include <iostream>
+// Force otherwise uninitialized control flops high: reset must clear them.
+static int init_powerup() { Verilated::randReset(1); return 0; }
+static const int powerup = init_powerup();
+static Vmemory_reset_dut d;
+static void tick() { d.clk_i=0; d.eval(); d.clk_i=1; d.eval(); }
+static void check(bool ok) { if (!ok) { std::cerr << "memory reset regression failed\n"; std::exit(1); } }
+static void idle() {
+ d.cpu_ram_re_i=d.cpu_ram_we_i=d.cpu_ram_fre_i=d.cpu_ram_fwe_i=0;
+ d.eng_mem_req_i=d.fetch_re_i=0;
+}
+static void reset() {
+ d.rst_i=1; tick();
+ check(!d.cpu_ram_ready_o && !d.eng_mem_ready_o && !d.fetch_ready_o && !d.bram_ready_o && !d.ext_ready_o);
+ d.rst_i=0; idle(); tick();
+}
+int main(int argc, char **argv) {
+ Verilated::commandArgs(argc,argv);
+ d.rst_i=0; d.load_widx_i=0; d.load_data_i=0;
+ d.cpu_ram_addr_i=0; d.cpu_ram_wdata_i=0;
+ d.eng_mem_addr_i=0; d.eng_mem_wdata_i=0; d.eng_mem_wr_i=0;
+ d.fetch_addr_i=0;
+ idle(); d.load_en_i=0; d.cpu_ram_be_i=d.eng_mem_wbe_i=15;
+ reset(); // No image loader has touched pending state.
+ d.cpu_ram_re_i=1; d.eng_mem_req_i=1; tick();
+ check(d.cpu_ram_ready_o && d.bram_ready_o && d.eng_mem_ready_o && d.ext_ready_o);
+ reset(); // Pending reads and engine owner are discarded.
+ d.cpu_ram_we_i=1; d.cpu_ram_wdata_i=0x12345678; tick();
+ reset(); // Accepted writes survive cancellation of their response.
+ d.cpu_ram_re_i=1; tick(); check(d.cpu_ram_rdata_o==0x12345678 && d.bram_rdata_o==0x12345678);
+ idle(); tick();
+ d.rst_i=1; d.cpu_ram_we_i=1; d.cpu_ram_wdata_i=0xffffffff; tick();
+ d.rst_i=0; idle(); tick(); d.cpu_ram_re_i=1; tick();
+ check(d.cpu_ram_rdata_o==0x12345678 && d.bram_rdata_o==0x12345678);
+ idle(); tick();
+ // Loader remains usable while reset is asserted.
+ d.rst_i=1; d.load_en_i=1; d.load_data_i=0xaabbccdd; tick();
+ d.load_en_i=0; reset(); d.fetch_re_i=1; tick();
+ check(d.fetch_ready_o && d.fetch_rdata_o==0xaabbccdd); reset();
+ std::cout << "memory reset checks passed\n";
+}
