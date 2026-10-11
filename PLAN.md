@@ -982,3 +982,7 @@ Next: finish the remaining independent defect repairs and run ISPY topology chec
 
 **Adversarial repair event-alt — done.** T425 section 6 requires ALT readiness without acknowledging the event. Keep guard enable separate from EventWaiting and consume only with the selected input.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair move-wakes — done.** t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

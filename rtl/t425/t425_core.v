@@ -1813,11 +1813,15 @@ module t425_core #(
     // pulse must be suppressed or fast mode would over-tick and shift the
     // preemption.
     wire hi_timer_due_r = pri && ten0_r && tint_en0_r && deadline_reached(clk0_r, tnext0_r);
+    // Copy checkpoints observe the same high-priority sources as decode.
+    wire hi_move_wake = pri && (hi_timer_due_r ||
+        (eng_pend0_valid_i && eng_pend0_tok_i != ENG_EVT_FALSE) ||
+        (event_pending && !event_pri_r));
     assign tmr_step_o = trace_valid_o |
-                        (body_en && (state == StMove)    && (mv_len   != 32'h0) &&
-                         !hi_timer_due_r) |
+                        (body_en && ((state == StMove) || (state == StChCopy)) && (mv_len   != 32'h0) &&
+                         !hi_move_wake && !eng_pump_active_i) |
                         (body_en && (state == StM2dCopy) && (m2d_rows != 32'h0) &&
-                         !hi_timer_due_r) |
+                         !hi_move_wake && !eng_pump_active_i) |
                         (body_en && (state == StIdle));
 
     // ---- fast direct store (S2/F52) --------------------------------------
@@ -1830,7 +1834,7 @@ module t425_core #(
     wire dec_op_ok = (state == StDecode) &&
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
-        !status_reg[1] &&
+        !status_reg[1] && !status_reg[3] &&
         !(insn_first && (eng_pump_active_i ||
             (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
@@ -2411,6 +2415,16 @@ module t425_core #(
                         eng_is_event <= 1'b1;
                         eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
+                    end else if (status_reg[3]) begin
+                        fetch_addr <= pc_now & 32'hFFFFFFFC;
+                        fetch_ibyte <= pc_now[1:0];
+                        if (status_reg[9]) begin
+                            m2d_resume <= 1'b1;
+                            state <= StM2dCopy;
+                        end else begin
+                            mv_resume <= 1'b1;
+                            state <= StMove;
+                        end
                     end else begin
                         if (insn_first) begin
                             insn_pc    <= pc_now;
@@ -3627,7 +3641,12 @@ module t425_core #(
                 // StSnpRstN (mv_resume suppresses the second trace record).
                 StMove: begin
                     if (mv_len == 32'h0) begin
-                        if (mv_resume) begin
+                        if (mv_resume && status_reg[2]) begin
+                            status_reg[3] <= 1'b0;
+                            status_reg[2] <= 1'b0;
+                            ch_desc <= ereg_r;
+                            state <= StEngRun;
+                        end else if (mv_resume) begin
                             // resumed: remaining bytes were already written;
                             // no record of its own - they belong to the next
                             // instruction (matches golden StartNextProcess).
@@ -3655,20 +3674,33 @@ module t425_core #(
                                 state <= StDecode;
                             end
                         end
-                    end else if (pri && ten0_r && tint_en0_r &&
-                                 deadline_reached(clk0_r, tnext0_r)) begin
-                        // hi-priority timer expired mid-move: commit the
+                    end else if (eng_pump_active_i) begin
+                        // Let a link transfer complete at this copy checkpoint.
+                        eng_step_o <= 1'b1;
+                    end else if (hi_move_wake) begin
+                        // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        trace_valid_o <= !mv_resume;
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= 4'hF;
                         trace_op_o  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
-                        tm_q      <= 1'b0;
-                        fire_idle <= 1'b0;
-                        state     <= StFireA;
+                        // The instruction is committed once here. Fetch/decode
+                        // selects timer, link, then event via shared paths.
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        if (mv_resume) begin
+                            state <= StFetch;
+                        end else begin
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else state <= StDecode;
+                        end
                     end else begin
                         // body_rdata holds mem[mv_src & ~3] (see raddr mux);
                         // extract the source lane, write it to the dst lane
@@ -3781,21 +3813,34 @@ module t425_core #(
                         end else begin
                             state <= StM2dDone;
                         end
-                    end else if (pri && ten0_r && tint_en0_r &&
-                                 deadline_reached(clk0_r, tnext0_r)) begin
-                        // hi-priority timer expired mid-move: commit the
+                    end else if (eng_pump_active_i) begin
+                        // Let a link transfer complete at this copy checkpoint.
+                        eng_step_o <= 1'b1;
+                    end else if (hi_move_wake) begin
+                        // high-priority wake at a copy checkpoint: commit the
                         // partial copy, keep MoveBits set and preempt.
                         status_reg[9] <= 1'b1;
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        trace_valid_o <= !m2d_resume;
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= 4'hF;
                         trace_op_o  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
-                        tm_q      <= 1'b0;
-                        fire_idle <= 1'b0;
-                        state     <= StFireA;
+                        // The instruction is committed once here. Fetch/decode
+                        // selects timer, link, then event via shared paths.
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        if (m2d_resume) begin
+                            state <= StFetch;
+                        end else begin
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else state <= StDecode;
+                        end
                     end else begin
                         if ((m2d_variant == 2'd0) ||
                             ((m2d_variant == 2'd1) && (m2d_byte != 8'h0)) ||
@@ -3927,6 +3972,7 @@ module t425_core #(
                 end
 
                 StIo2: begin
+                    mv_resume <= 1'b0;
                     if (ch_isout) begin
                         if (body_rdata == ENABLING_P) begin
                             // ALT-enabling inputter: mark Ready, park self
@@ -3964,7 +4010,13 @@ module t425_core #(
                             mv_src      <= creg;
                             mv_len      <= areg;
                             breg        <= body_rdata;      // B := dest
-                            state       <= (areg == 32'h0) ? StChRun : StChCopy;
+                            ereg_r <= ch_desc;
+                            status_reg[2] <= 1'b1;
+                            status_reg[3] <= (areg != 32'h0);
+                            ereg_r <= ch_desc;
+                        status_reg[2] <= 1'b1;
+                        status_reg[3] <= (areg != 32'h0);
+                        state       <= (areg == 32'h0) ? StChRun : StChCopy;
                         end
                     end else begin
                         // input second arrival: clear word, copy to A-reg buf
@@ -3978,6 +4030,9 @@ module t425_core #(
                         mv_len      <= areg;
                         breg        <= creg;                 // B := old C
                         creg        <= body_rdata;          // C := source
+                        ereg_r <= ch_desc;
+                        status_reg[2] <= 1'b1;
+                        status_reg[3] <= (areg != 32'h0);
                         state       <= (areg == 32'h0) ? StChRun : StChCopy;
                     end
                 end
@@ -4035,6 +4090,33 @@ module t425_core #(
                 StChCopy: begin
                     if (mv_len == 32'h0) begin
                         state <= StChRun;                // copy done: Run(peer)
+                    end else if (eng_pump_active_i) begin
+                        // Let a link transfer complete at this copy checkpoint.
+                        eng_step_o <= 1'b1;
+                    end else if (hi_move_wake) begin
+                        // high-priority wake at a copy checkpoint: commit the
+                        // partial copy, mark MoveBit and preempt.
+                        status_reg[3] <= 1'b1;
+                        trace_valid_o <= !mv_resume;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        // The instruction is committed once here. Fetch/decode
+                        // selects timer, link, then event via shared paths.
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        if (mv_resume) begin
+                            state <= StFetch;
+                        end else begin
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else state <= StDecode;
+                        end
                     end else begin
                         // body_rdata holds mem[mv_src & ~3] (see raddr mux)
                         ram_wr_o    <= 1'b1;
@@ -4051,6 +4133,8 @@ module t425_core #(
                 end
 
                 StChRun: begin
+                    status_reg[3] <= 1'b0;
+                    status_reg[2] <= 1'b0;
                     if ((wdesc[0] == 1'b0) ||
                         ((ch_desc[0] == 1'b1) && (wptr != NOT_PROCESS))) begin
                         // machine high, or machine low + low-pri peer while
@@ -4600,7 +4684,10 @@ module t425_core #(
                                      (ch_desc & 32'hFFFFFFFE) : fptr1;
                             bptr1 <= ch_desc & 32'hFFFFFFFE;
                         end
-                        state <= StDecode;              // no trace; resume mid-word
+                        if (mv_resume) begin
+                            mv_resume <= 1'b0;
+                            state <= StFetch;
+                        end else state <= StDecode; // no trace; resume mid-word
                     end else if (ch_desc[0] == 1'b0) begin
                         save_desc    <= ch_desc;
                         save_fire    <= 1'b0;
@@ -4870,8 +4957,12 @@ module t425_core #(
                             // fire saves re-execute the interrupted
                             // instruction: its pc, not the next one
                             4'd1: begin
-                                ram_wdata_o <= save_fire ? pc_now : exe_next;
-                                wr_data_o   <= save_fire ? pc_now : exe_next;
+                                ram_wdata_o <= (mv_resume || m2d_resume) ?
+                                    (fetch_addr | {30'b0, fetch_ibyte}) :
+                                    (save_fire ? pc_now : exe_next);
+                                wr_data_o   <= (mv_resume || m2d_resume) ?
+                                    (fetch_addr | {30'b0, fetch_ibyte}) :
+                                    (save_fire ? pc_now : exe_next);
                             end
                             4'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
                             4'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
@@ -4907,6 +4998,8 @@ module t425_core #(
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
                         // nothing left to save: activate the newcomer
                         wdesc       <= save_desc;
+                        mv_resume <= 1'b0;
+                        m2d_resume <= 1'b0;
                         status_reg  <= status_reg & 32'h80000080;
                         rd_addr     <= (save_desc & 32'hFFFFFFFE) - 32'd4;
                         state       <= StActR;

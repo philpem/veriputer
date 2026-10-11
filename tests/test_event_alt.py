@@ -10,8 +10,8 @@ from tpasm import assemble
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build_harness(name):
-    obj = ROOT / ('obj_dir_' + name + '_focused')
+def build_harness(name, genvars=(), tag=''):
+    obj = ROOT / ('obj_dir_' + name + tag + '_focused')
     wrapper = ROOT / 'tb' / (name + '_dut.v')
     top = name + '_dut' if wrapper.exists() else 't425_top'
     inputs = list((ROOT / 'rtl/t425').glob('*.v')) + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
@@ -21,6 +21,7 @@ def build_harness(name):
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '--top-module', top, '--Mdir', str(obj), '-o', name,
            '-CFLAGS', '-std=c++17']
+    cmd += list(genvars)
     cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
     if wrapper.exists(): cmd.append(str(wrapper))
     cmd += [str(ROOT / 'tb' / ('tb_' + name + '.cpp'))]

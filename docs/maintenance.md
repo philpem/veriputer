@@ -183,3 +183,8 @@ Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b
 ### Repair: event-alt
 
 T425 section 6 requires ALT readiness without acknowledging the event. Keep guard enable separate from EventWaiting and consume only with the selected input.
+
+
+### Repair: move-wakes
+
+t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.

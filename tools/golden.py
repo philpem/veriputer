@@ -881,6 +881,15 @@ class Machine:
                     continue
                 if self._event_consume(1):
                     continue
+            if self.StatusReg & MOVE_BIT:
+                # A stale Ready/Run request may not activate another process.
+                # Finish the committed move before decoding its successor.
+                if self.StatusReg & MOVE2D_BIT:
+                    self._move2d_run()
+                else:
+                    self._block_move_run()
+                if self.StatusReg & MOVE_BIT:
+                    continue
             break
         pc = self.Iptr
         next_iptr, fn, op = decode_next(self._mem_bytes_view, pc)
@@ -1243,19 +1252,22 @@ class Machine:
             self.B = (temp >> 32) & M32
 
     def _preempt_pending(self):
-        """True when a higher-priority timer could preempt the running
-        (low-priority) process between block-move steps.
+        """Copy checkpoint: service transport and observe high-priority wakes.
 
-        The microcode main loop's PRI ALT (t414b.occ 2165-2197) also services a
-        hi-priority link event while a move is in flight, but this model's
-        link engine is run to quiescence only at instruction boundaries, so a
-        link event cannot arise mid-move here (documented simplification).
-        Only the hi-priority timer can, because a move advances the clocks.
+        ReadyRequest merely wakes an ALT; only an input consumes EventReq.
+        Pending requests are dispatched by the shared boundary scheduler.
         """
+        self._service_event_level()
+        self.engine.pump()
         if self.Priority == 0:
             return False
-        return (self.TEnabled[0] and self.TimerIntEnabled[0]
-                and ((self.ClockReg[0] - self.TNextReg[0]) & M32) < 0x80000000)
+        return ((self.TEnabled[0] and self.TimerIntEnabled[0]
+                 and ((self.ClockReg[0] - self.TNextReg[0]) & M32) < 0x80000000)
+                or self.engine.pending_hc(0) is not None
+                or (self.event_req and self.event_req_seen_low
+                    and self.event_pri == 0
+                    and (self.event_waiting or
+                         (self.event_enabled and not self.event_notified))))
 
     def _block_move_run(self):
         """Advance the in-flight block move one byte per step.
@@ -1674,10 +1686,14 @@ class Machine:
         self.wword(self.Wptr + 4 * POINTER_S, self.C)
         self.StatusReg |= GOTO_SNP_BIT
 
-    def _block_copy(self, src, dst, count):
-        """BlockMove: byte-sequential (matches _op_move's trace policy)."""
-        for i in range(count):
-            self.wbyte((dst + i) & M32, self.mem.r8((src + i) & M32))
+    def _soft_block_move(self, peer):
+        """Input/Output use interruptible BlockMoveFirstStep (occ 1019ff)."""
+        self.Ereg = peer
+        self.StatusReg |= MOVE_BIT | IO_BIT
+        self.bm_src = self.C & M32
+        self.bm_dst = self.B & M32
+        self.bm_len = max(0, s32(self.A))
+        self._block_move_run()
 
     def _op_in(self):
         chan = self.B
@@ -1704,10 +1720,9 @@ class Machine:
             self.wword(chan, NOT_PROCESS_P)          # .occ clears word first
             peer = word & 0xFFFFFFFE
             source = self.rword(peer + 4 * POINTER_S)
-            self._block_copy(source, self.C, s32(self.A))
             self.B = self.C                          # .occ: Breg := Creg
             self.C = source                          # .occ: Creg := sourcePtr
-            self._run(word)                          # BlockMoveFinalStep: Run(Ereg)
+            self._soft_block_move(word)              # BlockMoveFinalStep: Run(Ereg)
 
     def _op_out(self):
         chan = self.B
@@ -1737,9 +1752,8 @@ class Machine:
             self._save_soft_io(chan)                 # no Run
         else:                                        # valid pointer: plain inputter
             self.wword(chan, NOT_PROCESS_P)
-            self._block_copy(self.C, dest, s32(self.A))
             self.B = dest                            # .occ: Breg := destPtr (C unchanged)
-            self._run(word)
+            self._soft_block_move(word)
 
     def _op_outword(self):
         self.wword(self.Wptr, self.A)                # datum parked at Wptr[0]

@@ -454,3 +454,16 @@ The memory collision tests cover fast and routed CPU accesses against engine
 reads/writes, plus a CPU store against fetch. They require a withheld response
 on collision and the correct data after retry, independent of FPGA-specific
 read-during-write behaviour.
+
+
+## Copy interruption checks
+
+`tests/test_move_wakes.py` checks event and link wakeups during 1D and 2D
+copies, exact byte values and addresses after resumption, and soft-channel
+peer completion. `tests/timer/timer_softcopy_preempt.asm` compares complete
+RTL/model traces for a timer interrupt during a soft rendezvous.
+
+The existing trace convention emits one instruction record even when a copy
+is suspended. That record contains the writes completed before interruption;
+resumed writes accompany the next committed instruction. Tests therefore
+check the saved cursor and final data separately from the record count.

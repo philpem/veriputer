@@ -29,6 +29,8 @@ int main(int argc, char **argv) {
     auto load=[&](uint32_t a,uint32_t d){m.load_en_i=1;m.load_widx_i=(a/4)&1023;m.load_data_i=d;cycle();};
     for(uint32_t a=0x80000000;a<0x80000070;a+=4)load(a,0x80000000);
     for(size_t i=0;i<b.size();i+=4){uint32_t d=0;for(size_t j=0;j<4&&i+j<b.size();j++)d|=uint32_t(b[i+j])<<(8*j);load(0x80000070+i,d);}
+    for(uint32_t i=0;i<128;i+=4)load(0x80000500+i,
+        i | ((i+1)<<8) | ((i+2)<<16) | ((i+3)<<24));
     m.load_en_i=0;m.rst_i=0;
     int commits=0,copies=0; bool fired=false,link_done=false;
     for(int c=0;c<30000;c++){

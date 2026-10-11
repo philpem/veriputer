@@ -167,3 +167,13 @@ EventReq reports readiness; a parked ALT is woken through its State.s slot
 at Wptr - 12. `disc` disables the guard and participates in selection.
 Only the selected `in` consumes the event and raises EventAck. A held request
 cannot be consumed twice; EventReq must go low before the next event.
+
+
+## Interrupted copies
+
+Low-priority moves and soft-channel rendezvous copies check high-priority
+timers, links and events at byte checkpoints. The optional 2D operations use
+the same service decision and retain their row/column cursor and strides.
+Context save records the cursor before running the high-priority process;
+the interrupted process resumes at the first byte still to copy.
+A soft-channel peer becomes runnable only after the copy finishes.
