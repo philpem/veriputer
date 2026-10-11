@@ -730,6 +730,18 @@ module t425_core #(
         (mul_a_r[31] ? mul_b_r : 32'h0) -
         (mul_b_r[31] ? mul_a_r : 32'h0);
 
+    // ACWG 5.3.6: signed Q1.31 product, nearest with ties to even.
+    // Correct t414b.occ's TwoToThe31/30 shifts to 31/30. The signed
+    // product's low 31 bits are the nonnegative residue below floor(P/2^31),
+    // including negative P; bit 31 is the retained result's parity.
+    wire fmul_round = mul_product[30] &&
+                      ((|mul_product[29:0]) || mul_product[31]);
+    wire [31:0] fmul_floor = {mul_signed_hi[30:0], mul_product[31]};
+    wire [31:0] fmul_result = fmul_floor +
+                             {31'b0, fmul_round};
+    wire fmul_overflow = (mul_a_r == 32'h80000000) &&
+                         (mul_b_r == 32'h80000000);
+
     reg [6:0]  state;
 
     // start (0x1FF) soft reset: a one-cycle pulse that ORs into the main
@@ -864,7 +876,7 @@ module t425_core #(
     localparam [31:0] SEC_ADD   = 32'h05, SEC_SUB   = 32'h0C,
                       SEC_MUL   = 32'h53, SEC_GT    = 32'h09,
                       SEC_DIFF  = 32'h04, SEC_SUM   = 32'h52,
-                      SEC_PROD  = 32'h08, SEC_AND   = 32'h46,
+                      SEC_PROD  = 32'h08, SEC_FMUL = 32'h72, SEC_AND   = 32'h46,
                       SEC_OR    = 32'h4B, SEC_XOR   = 32'h33,
                       SEC_NOT   = 32'h32, SEC_SHL   = 32'h41,
                       SEC_SHR   = 32'h40, SEC_BSUB  = 32'h02,
@@ -988,6 +1000,7 @@ module t425_core #(
             SEC_SUM: begin
                 sec_a = breg + areg; sec_b = creg; sec_known = 1'b1;
             end
+            SEC_FMUL: sec_known = 1'b1;    // routed: signed Q1.31 via StMul
             SEC_PROD: sec_known = 1'b1;    // routed: StMul (iterative unit)
             SEC_AND: begin
                 sec_a = areg & breg; sec_b = creg; sec_known = 1'b1;
@@ -1483,6 +1496,7 @@ module t425_core #(
         (op_now == SEC_DIVX)    || (op_now == SEC_REMX)   ||
         (op_now == SEC_LDIVX)   || (op_now == SEC_MOVE)   ||
         (op_now == SEC_MUL)     || (op_now == SEC_PROD)   ||
+        (op_now == SEC_FMUL)    ||
         (op_now == SEC_LMUL)    || (op_now == SEC_STARTP) ||
         (op_now == SEC_ENDP)    || (op_now == SEC_LEND)   ||
         (op_now == SEC_RUNP)    || (op_now == SEC_STOPP)  ||
@@ -2959,6 +2973,7 @@ module t425_core #(
                                         state   <= StM2dL0;
                                     end else if ((op_now == SEC_MUL) ||
                                              (op_now == SEC_PROD) ||
+                                             (op_now == SEC_FMUL) ||
                                              (op_now == SEC_LMUL)) begin
                                     // multiply: (B*A [+ C]) via the iterative
                                     // unit; the low 32 bits are sign-agnostic
@@ -3696,6 +3711,7 @@ module t425_core #(
                 // mul/prod/lmul: iterative unit done; commit per the latched
                 // op. mul: A := low word, B := C, overflow -> error flag;
                 // prod: same without the error rule; lmul: (B:A) := product.
+                // fmul: signed Q1.31 product rounded to nearest, ties to even.
                 StMul: begin
                     if (mul_done) begin
                         oreg <= 32'h0;
@@ -3712,6 +3728,20 @@ module t425_core #(
                             trace_a_o <= mul_product[31:0];
                             trace_b_o <= mul_product[63:32];
                             trace_c_o <= creg;
+                        end else if (exe_op == SEC_FMUL) begin
+                            areg <= fmul_result;
+                            breg <= creg;
+                            // Defined A/B follow ACWG. Preserve observed
+                            // silicon C: unrounded signed scaled product.
+                            creg <= fmul_floor;
+                            trace_a_o <= fmul_result;
+                            trace_b_o <= creg; trace_c_o <= fmul_floor;
+                            // Only (-1)*(-1) lies outside signed Q1.31.
+                            if (fmul_overflow) begin
+                                status_reg[31] <= 1'b1;
+                                if (!status_reg[31] && status_reg[7])
+                                    error_halt_r <= 1'b1;
+                            end
                         end else begin
                             areg <= mul_product[31:0];
                             breg <= creg;

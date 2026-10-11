@@ -258,3 +258,17 @@ on-chip parallel links. Historical resource budgets were planning targets;
 BRAM mapping checks do not establish logic area, device fit or achievable
 clock frequency. Vendor implementation and board operation remain to be
 validated.
+
+## Fractional multiplication
+
+`fmul` (secondary `0x72`) multiplies signed Q1.31 operands in A and B using
+the iterative multiplier. It rounds the scaled product to nearest, choosing
+an even result at an exact half-step, then pops B from C. C retains the
+unrounded signed product shifted right by 31, matching the silicon reference
+outputs even though ACWG leaves C undefined. Only MinInt times
+MinInt overflows; the wrapped result is MinInt and Error is set. Existing
+Error remains sticky, with the normal HaltOnError transition rule.
+
+ACWG section 5.3.6 specifies fractional multiplication. The corresponding
+`t414b.occ` sketch uses off-by-one shift constants: the scaling and halfway
+thresholds are `1 << 31` and `1 << 30`, respectively.

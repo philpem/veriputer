@@ -106,3 +106,46 @@ class TestRemainderErratum(unittest.TestCase):
             m._op_rem()
             self.assertEqual((m.A, m.B), (0, 0x12345678))
             self.assertEqual(m.error, old_error)
+
+
+class TestFmulGolden(unittest.TestCase):
+    """Literal results guard against shared RTL/golden rounding mistakes."""
+    def machine(self, text):
+        blob, _ = assemble(text)
+        m = Machine(iptr=0x80000070, include_test_ops=False,
+                    include_t800_ops=False)
+        m.mem.load(0x80000070, blob)
+        return m
+
+    def test_opcode(self):
+        self.assertEqual(assemble('fmul\n')[0], b'\x27\xf2')
+
+    def test_vectors(self):
+        from tests.fmul_vectors import VECTORS, FLOORS
+        for (left, right, expected, error), floor in zip(VECTORS, FLOORS):
+            with self.subTest(left=left, right=right):
+                m = self.machine(f'ldc 77\nldc {left}\nldc {right}\nfmul\n')
+                for _ in range(4): m.step()
+                self.assertEqual((m.A, m.B, m.C), (expected, 77, floor))
+                self.assertEqual(m.error, error)
+                self.assertEqual(m.trace[-1]['op'], 0x72)
+
+    def test_sticky_error(self):
+        m = self.machine('seterr\nldc 0x40000000\nldc 0x40000000\nfmul\n')
+        for _ in range(4): m.step()
+        self.assertTrue(m.error)
+        self.assertEqual(m.A, 0x20000000)
+
+    def test_halt_on_error_transition(self):
+        for old_error in (False, True):
+            with self.subTest(old_error=old_error):
+                prefix = 'seterr\n' if old_error else ''
+                m = self.machine(prefix + 'sethalterr\nldc -0x80000000\n'
+                                 'ldc -0x80000000\nfmul\nldc 99\n')
+                for _ in range(4 + int(old_error)): m.step()
+                self.assertEqual(m.A, 0x80000000)
+                self.assertTrue(m.error)
+                self.assertEqual(m.halted, not old_error)
+                if old_error:
+                    m.step()
+                    self.assertEqual(m.A, 99)
