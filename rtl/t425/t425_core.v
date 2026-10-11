@@ -909,6 +909,7 @@ module t425_core #(
                       SEC_STHB    = 32'h50,  // store high priority back ptr
                       SEC_STLF    = 32'h1C,  // store low priority front ptr
                       SEC_STLB    = 32'h17,  // store low priority back ptr
+                      SEC_ROUNDSN = 32'h6D, // round/pack IEEE single
                       SEC_UNPACKSN = 32'h63, // unpack IEEE single/classify
                       SEC_CFLERR  = 32'h73, // check packed single infinity/NaN
                       SEC_LDINF   = 32'h71, // push IEEE single +infinity
@@ -1154,6 +1155,23 @@ module t425_core #(
                 // store a queue pointer: pop the stack, A := B, B := C. The
                 // register file write is done in the commit block below.
                 sec_a = breg; sec_b = creg; sec_c = creg;
+                sec_known = 1'b1;
+            end
+            SEC_ROUNDSN: begin
+                // t414b.occ 2010–2031: round nearest, ties to even using
+                // B[7] round bit, B[6:0]/A sticky bits and packed parity.
+                // B/C are formally undefined; match measured T425A values
+                // so the register-test interface remains silicon-compatible.
+                if ($signed(creg) < 32'sd255) begin
+                    sec_a = (creg << 23) + {9'b0, breg[30:8]};
+                    if (breg[7] && ((|areg) || (|breg[6:0]) || sec_a[0]))
+                        sec_a = sec_a + 32'd1;
+                    sec_b = sec_a;
+                    sec_c = creg >> 9;
+                end else begin
+                    sec_a = 32'h7F800000;
+                    sec_c = breg << 1;
+                end
                 sec_known = 1'b1;
             end
             SEC_UNPACKSN: begin

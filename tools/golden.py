@@ -1408,6 +1408,24 @@ class Machine:
         self.BptrReg[1] = self.A
         self.pop()
 
+    def _op_roundsn(self):
+        """Round/pack single, ties to even (t414b.occ 2010–2031).
+
+        B/C are formally undefined; preserve measured T425A results for
+        register-test compatibility, including its intermediate value in C.
+        """
+        guard, fraction, exponent = self.A, self.B, self.C
+        if s32(exponent) < 255:
+            packed = ((s32(exponent) << 23) +
+                      ((fraction & 0x7FFFFFFF) >> 8)) & M32
+            if (fraction & 0x80) and (guard or (fraction & 0x7F) or (packed & 1)):
+                packed = (packed + 1) & M32
+            self.A = self.B = packed
+            self.C = (exponent & M32) >> 9
+        else:
+            self.A = 0x7F800000
+            self.C = (fraction << 1) & M32
+
     def _op_unpacksn(self):
         """Unpack and classify a single (t414b.occ 1979–2008).
 
@@ -2229,6 +2247,7 @@ class Machine:
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
+        'roundsn': _op_roundsn,
         'unpacksn': _op_unpacksn,
         'cflerr': _op_cflerr,
         'ldinf': _op_ldinf,

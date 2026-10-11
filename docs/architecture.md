@@ -97,6 +97,13 @@ The `unpacksn` sketch shifts the fraction by nine bits. T425A vectors for
 1.0 and the smallest subnormal discriminate an eight-bit shift instead;
 the implementation follows those silicon results.
 
+`roundsn` (#6D) packs an exponent in `C` and fraction in `B`, using `A`
+as guard information. It rounds to nearest with ties to even and returns
+positive infinity for exponents at least 255; the Error flag is unchanged
+(ACWG section 7.11.2; `t414b.occ`, lines 2010–2031). Although the formal
+instruction contract leaves `B` and `C` undefined, their values follow
+measured T425A behavior for compatibility with the register-test interface.
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

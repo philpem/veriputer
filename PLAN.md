@@ -1071,3 +1071,6 @@ tests pass.
 
 UNPACKSN implemented with eight-bit fraction alignment and normal implied
 bit; all128 silicon vectors, smoke and303 regression tests pass.
+
+ROUNDSN implemented with ties-even packing and measured B/C compatibility;
+all204800 silicon vectors, smoke and306 regression tests pass.
