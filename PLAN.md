@@ -1079,30 +1079,59 @@ boot/forwarding/scheduling behavior. Reference HandleChannelRequest in
 Final 327-test regression still confirms incomplete cyclic discovery, not a
 network fix. TVS2 and physical Phase 8 work remain deferred.
 
-Investigation is **in progress** after TVS1. Fresh line/ring/ring3 captures
-are retained in ignored `sim/build/ispy-investigation/`. Line discovers the
-exact map. Ring stalls at node 1's remaining link; ring3 stalls at node 2's
-closing link. CPU traces show an output worker resuming after parking on a
-soft input without its feeder running, then rendezvousing with its own
-descriptor: ring node 0 Wptr #800001C8, channel #800001E0, PC #800004F6;
-ring3 node 1 Wptr #80000138, channel #80000150, same PC. Bounded scheduler
-snapshots confirm stale `ch_run_after=1` in `StChanW` when the channel is
-empty: `StPark` dispatches `StChRun` with the current worker's stale
-descriptor, enqueues it and immediately resumes it. Clear the flag on the
-empty-channel park, add a focused ALT-wake-then-empty-input regression,
-then reproduce complete maps before tightening topology assertions.
-Timer disable results alone are not the cause:
-the repeatedly selected channel wins before the timer guard.
+Investigation is **in progress** after TVS1. The opt-in timing infrastructure
+is committed as `bd7f6a2` (165 smoke / 329 regression tests and strict docs).
+Fresh baseline captures in ignored `sim/build/ispy-investigation/` isolated
+spurious soft-channel input resumption. Bounded scheduler snapshots confirm
+stale `ch_run_after=1` in `StChanW` when the channel is empty: `StPark`
+dispatches `StChRun` with the current worker's stale descriptor, enqueues it
+and immediately resumes it. The repair clears the flag on empty-channel
+parking. Independent timed/untimed ALT-wake-then-empty-input tests reject
+premature marker/payload reads; both fail before and pass after the repair.
+See `tests/test_soft_channel_alt.py` and reference Input/Output in t414b.occ.
 
-Opt-in timing controls are implemented in `ispy_net.v`,
-`tb_ispy_net.cpp` and `scripts/run_sim.py`: per-byte delay covers host and
-network lanes, while a separate SELF_TICK=0 build accepts elapsed-clock
-ticks. Independent adapter and socket transport tests live in
-`tests/test_ispy_pacing.py`. At the end of protocol investigation compare
-delay 0/14/28/56 clocks under virtual and external timer policies, using
-line as a control and exact full maps for cyclic acceptance. Run at most
-three jobs and retain consumed-byte traces and cycle counts. These delays
-are experiment settings, not claims of measured silicon throughput.
+The repaired fast baseline discovers **exact full single/line/ring3 maps**
+with State.s at Wptr-12. Ring/all now return success but omit additional
+edges between the same two nodes. Tests pin their exact partial maps and
+retain `EXPECTED_FULL` targets; do not call these full acceptance passes.
+Captured node 1 helpers receive **27 bytes**, consisting of an old
+24-byte bootstrap followed by a three-byte identity reply. Their comparisons
+against 3 and 24 both fail, producing `[00, localLink]` (empty classification).
+Evidence: `repaired-traces/helper-count-evidence.json` under the investigation
+directory. This establishes the response boundary, not an upstream defect.
+Do not change retained-byte ACK semantics without reference evidence:
+T425 datasheet 3.5 requires no ACK until a process inputs the retained byte.
+
+Timing controls in `ispy_net.v`, `tb_ispy_net.cpp` and `scripts/run_sim.py`
+cover host/network lanes without a queue. Separate SELF_TICK=0 caches
+receive external ticks. `tests/test_ispy_pacing.py` covers reset,
+backpressure and exact socket byte streams under both timer policies.
+The 32-case matrix is in `timing/results.md` / JSON under the investigation
+directory: virtual timers at delay 0/14/28/56 clocks preserve full line/ring3
+and partial ring/all maps. Measured default consumed-byte gaps have minimum
+6 and median 9 processor clocks; no fixed 10x ratio is established. These
+pacing settings are experiments, not silicon-throughput claims.
+
+All period-20 external timer cases reach host read timeouts, including line.
+A diagnostic-only fourfold host timeout still leaves line incomplete after
+50,036,717 cycles / 176.799 seconds (`long-host-control/results.md`).
+Therefore external timer results are **inconclusive** for link speed;
+investigate timer queue/process state before treating them as a valid
+positive control. Preserve the direct fast defaults. Next work: correlate
+retained bootstrap/identity boundaries with probe deadlines on ring/all,
+and inspect the missing external-timer wake(s) using per-process Time.s,
+TLink.s, queue heads, core clocks and runnable-queue state. Keep each repair
+separate and rerun full TVS1 if production RTL changes.
+
+The first scheduler repair is **done**: 165 smoke tests, 331 full regression
+tests, generic synthesis and strict docs pass. FPGA BRAM checks and the
+54-case TVS replay continue against an isolated matching model. The network
+investigation remains **in progress**. User confirms remaining failures are
+to be pursued as RTL defects, rather than changing ISPY assumptions.
+External timer capture identifies the next concrete defect: clock1=5 and
+head Time.s=4005, but cached tnext1 contains the head workspace address
+#80000174, causing premature firing. Trace StInsG/StInsH read identity before
+repairing it; keep that change separate from the completed ALT flag repair.
 
 ### CI feasibility follow-up (requested; not enabled)
 

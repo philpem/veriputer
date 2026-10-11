@@ -455,19 +455,25 @@ it resets the core, pokes a word through the boot receiver and peeks it back
 (both directions of the lane), then count-loads a program and checks the first
 commit trace record is at MemStart.
 
-`tests/test_ispy_topologies.py` requires exact full maps for `single` and
-`line`. `ring`, `ring3` and `all` have incomplete discovery: their tests
-require a stable root and nonzero exit, so passing these limitation
-assertions does not mean discovery succeeds. `EXPECTED_FULL` retains the
-exact maps as future acceptance targets.
+`tests/test_ispy_topologies.py` requires exact full maps for `single`,
+`line` and `ring3`. With correct hard ALT State.s notification at Wptr - 12,
+`ring3` now discovers its full map over the direct parallel links. `ring` and
+`all` exit successfully but omit additional edges: their tests pin the exact
+partial maps and retain `EXPECTED_FULL` as the full-map acceptance target.
+A zero exit status alone does not establish complete discovery.
 
-Earlier complete `ring3` maps were measured with the incorrect hard ALT
-ReadyRequest handler, which used State.s at Wptr + 12 and suppressed real
-notifications. The reference `HandleChannelRequest` uses Wptr - 12;
-correcting that offset exposes incomplete discovery in isolated reproductions
-(FINDINGS F60). The unequal-index ACK routing regression remains independent
-of ISPY boot and scheduling. Remaining discovery causes require investigation;
-the corrected offset and ACK routing do not establish an ISPY discovery fix.
+The scheduler repair clears stale `ch_run_after` state when a soft input
+parks in `StChanW`. Previously, a worker could resume without its feeder
+running and rendezvous with its own descriptor. Independent timed and
+untimed regressions in `tests/test_soft_channel_alt.py` fail before this
+change and pass after it.
+Earlier full `ring3` results used an incorrect State.s offset at Wptr + 12;
+the current result uses the reference `HandleChannelRequest` offset -12.
+
+In the remaining partial-map captures, node 1's helper receives 27 bytes:
+24 bytes from the earlier bootstrap and three identity bytes. Its comparisons
+against 3 and 24 both fail. This describes the observed stream; it does not assign
+an upstream defect or a timing cause to the missing edges.
 
 The network harness also supports controlled timing experiments. Build the
 usual model with `scripts/run_sim.py --top ispy_net --topology ring --build-only`.
@@ -485,6 +491,28 @@ one tick per 20 clocks, corresponding to a nominal 20 MHz processor and
 ticks. Vary timer policy independently of byte delay: delayed transfers
 alone do not establish serial-link equivalence or a particular speed ratio.
 The harness prints a `TIMING` JSON record with the configuration and cycles.
+
+The virtual-timer matrix varies byte delay independently across four
+network topologies. Each result below holds at delays 0, 14, 28 and 56 clocks.
+
+| Topology | Virtual-timer result at all four delays |
+|----------|----------------------------------------|
+| `line` | Exact full map |
+| `ring3` | Exact full map |
+| `ring` | Partial map; additional edge omitted |
+| `all` | Partial map; additional edges omitted |
+
+The external-tick matrix with period 20 reaches host read timeouts for every
+topology, including the `line` control. A fourfold host-timeout diagnostic
+also leaves line incomplete after 50 million cycles. These results are
+inconclusive for the missing edges; external timer wake behavior needs investigation. Delay
+alone does not explain the remaining virtual-timer partial maps.
+
+At zero delay, captured gaps between consumed network bytes have a minimum
+of six and a median of nine processor clocks. At a nominal 20 MHz, an
+11-bit serial data token takes 11 clocks at 20 Mbit/s or 22 clocks at
+10 Mbit/s; ACK traffic may overlap. These observations do not establish a
+fixed speed ratio between the parallel and serial interfaces.
 
 ## The golden model's limits
 
@@ -622,7 +650,7 @@ extend the formal instruction guarantees.
 The final combined replay passes all 54 cases byte-for-byte, consumes all
 3,179,360 input packets and rejects missing or extra output. Smoke, the full
 327-test regression, generic synthesis, FPGA BRAM checks and strict MkDocs
-pass. Cyclic ISPY discovery remains unresolved.
+pass. ISPY discovery of additional edges between the same two nodes remains unresolved.
 
 The three-worker local replay took 358.167 seconds using a prebuilt simulator
 while regression ran concurrently; summed case durations were 978.398 seconds.

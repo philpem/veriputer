@@ -17,21 +17,18 @@ Topologies (host is always node0.Link0)::
 
 Assertion policy
 ----------------
-``single`` and ``line`` require full discovery: the exact number of T425a
+``single``, ``line`` and ``ring3`` require full discovery: the exact number of T425a
 rows and the exact link-map tokens.
 
-``ring``, ``ring3`` and ``all`` have incomplete discovery. The arithmetic and
-ACK repairs produced a complete ring3 map while ReadyRequest still used the
-wrong workspace offset. Correcting State.s to Wptr - 12 restores real ALT
-notifications and exposes incomplete ring3 discovery again. Keep these
-cyclic/multiple-edge cases explicit limitations, not discovery passes.
-``EXPECTED_FULL`` records the exact maps required before tightening them.
+``ring`` and ``all`` finish but omit extra edges between the same two nodes.
+Their exact partial maps below are limitation checks, not full acceptance.
+Clearing the stale soft-channel ALT wake flag restores full ``ring3``
+discovery with the correct State.s at Wptr - 12. ``EXPECTED_FULL`` retains
+the complete multiple-edge maps as future acceptance targets.
 ``TestIspyLinkRouting`` independently checks data, valid and ACK routing on
 unequal-index edges without involving ISPY or the core's boot/scheduler paths.
 
-The three multi-link checks are run concurrently: each spends most of its
-wall time in ISPY's probe timeout (the virtual core free-runs meanwhile), so
-serialising them triples that cost. They are fully independent (own socket,
+The three multi-link checks are run concurrently. They are fully independent (own socket,
 own object directory, own process).
 """
 
@@ -67,8 +64,14 @@ EXPECTED_FULL = {
     },
 }
 
-# Partial maps depend on scheduling. Keep the stable root and nonzero result;
-# the exact complete maps above remain the acceptance target for future work.
+# Observed after the stale ALT wake repair. These deliberately retain missing
+# multiple edges; successful check exit alone does not prove full discovery.
+EXPECTED_PARTIAL = {
+    'ring': {0: ['HOST', '1:2', '...', '...'],
+             1: ['...', '...', '0:1', '...']},
+    'all': {0: ['HOST', '1:3', '...', '...'],
+            1: ['...', '...', '...', '0:1']},
+}
 
 # Placeholder compiled into check; the real socket path comes from the
 # TRANSPUTER environment variable (check.c getenv("TRANSPUTER")).
@@ -235,24 +238,17 @@ class TestIspyTopologies(unittest.TestCase):
             self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
 
     def _assert_undiscovered(self, top, out, rc):
+        self.assertEqual(rc, 0, f'{top}: probe did not finish:\n{out}')
         rows = parse_map(out)
-        # Stable facts: the root node is discovered and is a T425a with the
-        # host on Link0.
-        self.assertIn(0, rows, f'{top} map:\n{out}')
-        self.assertIn('T425a', rows[0]['part'], f'{top} map:\n{out}')
-        self.assertEqual(rows[0]['links'][0], 'HOST', f'{top} map:\n{out}')
-        # KNOWN LIMITATION (see module docstring): ISPY's probe aborts before
-        # completing the network map, so `check` reports partial results
-        # (non-zero rc). The exact partial map is timing-dependent, so it is
-        # deliberately not pinned. When the peers are fully discovered
-        # (rc 0), tighten this test to EXPECTED_FULL[top].
-        self.assertNotEqual(rc, 0,
-                            f'{top}: discovery now completes (rc 0) - tighten '
-                            f'to EXPECTED_FULL[{top!r}]\n{out}')
+        expected = EXPECTED_PARTIAL[top]
+        self.assertEqual(sorted(rows), sorted(expected), f'{top} map:\n{out}')
+        for node, links in expected.items():
+            self.assertIn('T425a', rows[node]['part'], f'{top} node {node}:\n{out}')
+            self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
+        self.assertNotEqual(expected, EXPECTED_FULL[top])
 
     def test_multi_link_topologies(self):
-        # Launch the three independent harnesses, then run their checks
-        # concurrently (each check idles on ISPY's probe timeout).
+        # Launch at most three independent harnesses and checks concurrently.
         started = {}
         for top in ('ring', 'ring3', 'all'):
             proc, sock, tmp = self._start_server(top)
@@ -260,7 +256,10 @@ class TestIspyTopologies(unittest.TestCase):
         for top, (proc, sock, tmp, checkproc) in started.items():
             out, rc = self._finish(top, proc, checkproc, tmp)
             with self.subTest(topology=top):
-                self._assert_undiscovered(top, out, rc)
+                if top == 'ring3':
+                    self._assert_full(top, out, rc)
+                else:
+                    self._assert_undiscovered(top, out, rc)
 
 
 @unittest.skipUnless(have('verilator'), 'verilator not installed')

@@ -4153,6 +4153,10 @@ module t425_core #(
                 // StFireH/StFireQ with the peer's descriptor.
                 StChanW: begin
                     if (body_rdata == NOT_PROCESS) begin
+                        // Empty-channel IO only parks. A previous output to
+                        // a waiting ALT may have requested Run(peer); that
+                        // wake must not leak into this unrelated instruction.
+                        ch_run_after <= 1'b0;
                         ch_cnt <= 2'd0;
                         state  <= StPark;       // SaveRegsPendingSoftIO
                     end else begin

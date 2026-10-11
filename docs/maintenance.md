@@ -106,7 +106,7 @@ undocumented test instructions follow their elaboration parameters.
 | Limitation | Remaining work |
 |------------|----------------|
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
-| ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
+| ISPY ring and all-connected discovery omit additional edges | Investigate the partial maps and require exact full maps |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
@@ -114,11 +114,13 @@ Bounded BRAM mapping checks do not establish logic area, clock frequency,
 device fit or physical operation. See [Verification](verification.md) for
 the gate scopes and ISPY assertion policy.
 
-Earlier ring3 success was measured with the incorrect hard ALT State.s
-offset; correct notification at Wptr - 12 exposes incomplete discovery
-(FINDINGS F60).
-Single and line retain exact full-map requirements. The remaining discovery
-cause is unassigned.
+Current ISPY tests require exact full maps for single, line and ring3.
+The soft-input scheduler repair restores ring3 discovery with the correct
+hard ALT State.s offset at Wptr - 12. Earlier success with the incorrect
++12 offset remains historical evidence (FINDINGS F60). Ring and all-connected
+networks return partial maps despite a successful exit; their tests retain
+full-map acceptance targets. The cause of the missing edges is unassigned.
+See [Verification](verification.md) for timing controls and their limits.
 
 ## Reference material
 
@@ -157,7 +159,12 @@ lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; 
 
 ### Repair: ispy-ack
 
-An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. ISPY ring, ring3 and all remain incomplete. Earlier full ring3 maps used the incorrect hard ALT notification offset; correcting State.s to Wptr - 12 exposes partial discovery (FINDINGS F60). Single and line require exact full maps; EXPECTED_FULL retains the other maps for future acceptance. The remaining discovery cause is unassigned.
+An unequal-index link must return ACK from its connected receive port. Check
+both directions independently of the CPU. Single, line and ring3 require
+exact full maps. Ring and all-connected maps still omit additional edges;
+EXPECTED_FULL retains their full acceptance targets. Preserve the reference
+hard ALT State.s offset at Wptr - 12 and the independent soft ALT wake
+regression when investigating the remaining discovery behavior.
 
 ### Repair: timer
 
