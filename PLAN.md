@@ -995,3 +995,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair event-fetch-adoption — done.** Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair diss-fetch-route — done.** t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

@@ -1427,7 +1427,8 @@ module t425_core #(
         (op_now == SEC_BREAK)   || (op_now == SEC_TIN)    ||
         (op_now == SEC_ALT)     || (op_now == SEC_TALT)   ||
         (op_now == SEC_ALTWT)   || (op_now == SEC_ALTEND) ||
-        (op_now == SEC_ENBS)    || (op_now == SEC_TALTWT) ||
+        (op_now == SEC_ENBS)    || (op_now == SEC_DISS)   ||
+        (op_now == SEC_TALTWT) ||
         (op_now == SEC_ENBT)    || (op_now == SEC_DIST)   ||
         (op_now == SEC_IN)      || (op_now == SEC_OUT)    ||
         (op_now == SEC_OUTWORD) || (op_now == SEC_OUTBYTE)||

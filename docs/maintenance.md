@@ -198,3 +198,8 @@ T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to 
 ### Repair: event-fetch-adoption
 
 Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
+
+
+### Repair: diss-fetch-route
+
+t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
