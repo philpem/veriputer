@@ -25,7 +25,8 @@
 //   * a CPU token is registered here (cmd_done_o pulses the cycle after
 //     cmd_valid_i with cmd_reply_o valid); PerformIO/Enable are
 //     fire-and-forget, the ACKs silent.
-//   * the transport only advances while step_i is pulsed.
+//   * step_i starts transport; an outstanding DMA retires on ready even
+//     when the pump stops. Overlapping CPU tokens wait for retirement.
 //   * an out byte is committed to the wire (out_valid_o/out_d_o) only once
 //     captured from RAM at the send step, and is retired by the peer's ack,
 //     so two independent engine clocks cannot re-present a stale byte.
@@ -67,6 +68,8 @@ module link_port #(
     // out-channel RAM read arbitration (engine picks the lowest link index)
     output wire        send_req_o,    // out channel wants a RAM read this cycle
     output wire [31:0] send_ptr_o,
+    input  wire        send_start_i,  // capture ownership at DMA launch
+    input  wire        cons_start_i,
     input  wire        send_grant_i,  // engine granted this link the read
     input  wire [31:0] ram_rdata_i,   // read data from the engine RAM port
 
@@ -113,6 +116,51 @@ module link_port #(
     input  wire        cs_we_i,
     output wire [31:0] cs_dbuff_o
 );
+
+    // A PRI ALT chooses a CPU token before starting a byte operation.
+    // Once selected, the memory sequence finishes before returning to ALT.
+    // Hold one overlapping token until that sequence has retired; the CPU
+    // waits for cmd_done_o before submitting another token.
+    reg dma_busy;
+    reg dma_out;
+    reg token_pending;
+    reg token_out;
+    reg [2:0] token_op;
+    reg [31:0] token_pri, token_ptr, token_cnt;
+    // LinkInData is the first PRI ALT guard, ahead of a CPU input token.
+    wire rx_arrival = step_i && !boot_active_i && !dma_busy && !i_rdy &&
+                      (boot_ret_valid_i || in_valid_i);
+    wire apply_cmd = !(rx_arrival && !(token_pending ? token_out : cmd_out_i)) &&
+                     (token_pending || cmd_valid_i) &&
+                     (!dma_busy || (dma_out != (token_pending ? token_out : cmd_out_i)));
+    wire apply_out = token_pending ? token_out : cmd_out_i;
+    wire [2:0] apply_op = token_pending ? token_op : cmd_op_i;
+    wire [31:0] apply_pri = token_pending ? token_pri : cmd_pri_i;
+    wire [31:0] apply_ptr = token_pending ? token_ptr : cmd_ptr_i;
+    wire [31:0] apply_cnt = token_pending ? token_cnt : cmd_cnt_i;
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            dma_busy <= 1'b0;
+            dma_out <= 1'b0;
+            token_pending <= 1'b0;
+            token_out <= 1'b0; token_op <= 3'd0;
+            token_pri <= 32'd0; token_ptr <= 32'd0; token_cnt <= 32'd0;
+        end else begin
+            if (send_start_i || cons_start_i) begin
+                dma_busy <= 1'b1;
+                dma_out <= send_start_i;
+            end
+            if (!(send_start_i || cons_start_i) &&
+                (send_grant_i || cons_grant_i)) dma_busy <= 1'b0;
+            if (cmd_valid_i && ((dma_busy && (cmd_out_i == dma_out)) ||
+                                (rx_arrival && !cmd_out_i))) begin
+                token_pending <= 1'b1;
+                token_out <= cmd_out_i; token_op <= cmd_op_i;
+                token_pri <= cmd_pri_i; token_ptr <= cmd_ptr_i;
+                token_cnt <= cmd_cnt_i;
+            end else if (apply_cmd) token_pending <= 1'b0;
+        end
+    end
 
     // token encoding (mirrors golden.py)
     localparam [2:0] OP_PERFORM      = 3'd1,
@@ -171,16 +219,17 @@ module link_port #(
     assign cs_dbuff_o = cs_sel_in ? i_dbuff : o_dbuff;
 
     // combinational RAM read/write views for the engine's second RAM port
-    assign send_req_o   = o_req && o_rdy && (o_cnt != 32'd0);
+    assign send_req_o   = !cmd_valid_i && !token_pending && o_req && o_rdy && (o_cnt != 32'd0);
     assign send_ptr_o   = o_ptr;
-    assign cons_req_o   = i_req && i_rdy;
+    assign cons_req_o   = !cmd_valid_i && !token_pending && i_req && i_rdy;
     assign cons_waddr_o = i_ptr;
     assign cons_wbe_o   = 4'h1 << i_ptr[1:0];
     assign cons_wdata_o = {24'h0, i_byte} << (8 * i_ptr[1:0]);
 
     // a retained boot byte is taken into the in buffer on the pump that
     // latches it; the combinational ack clears the boot block's latch then.
-    assign boot_ret_ack_o = step_i && !boot_active_i && !i_rdy && boot_ret_valid_i;
+    assign boot_ret_ack_o = step_i && !boot_active_i && !dma_busy &&
+                            !apply_cmd && !i_rdy && boot_ret_valid_i;
 
     // pending events
     assign out_evt_valid_o = (o_evt != EVT_NONE);
@@ -239,29 +288,29 @@ module link_port #(
             end
 
             // ---- CPU -> engine token ---------------------------------
-            if (cmd_valid_i) begin
+            if (apply_cmd) begin
                 cmd_done_o <= 1'b1;
-                case (cmd_op_i)
+                case (apply_op)
                     OP_PERFORM: begin
-                        if (cmd_out_i) begin
-                            o_pri <= cmd_pri_i;
-                            o_ptr <= cmd_ptr_i;
-                            o_cnt <= cmd_cnt_i;
+                        if (apply_out) begin
+                            o_pri <= apply_pri;
+                            o_ptr <= apply_ptr;
+                            o_cnt <= apply_cnt;
                             o_req <= 1'b1;
                         end else begin
-                            i_pri <= cmd_pri_i;
-                            i_ptr <= cmd_ptr_i;
-                            i_cnt <= cmd_cnt_i;
+                            i_pri <= apply_pri;
+                            i_ptr <= apply_ptr;
+                            i_cnt <= apply_cnt;
                             i_req <= 1'b1;
                         end
                     end
                     OP_ENABLE: begin
                         // only LinkIn carries an ALT guard (t414b.occ); an
                         // Enable on an out link has no handler and no effect
-                        if (cmd_out_i) begin
-                            o_pri <= cmd_pri_i;
+                        if (apply_out) begin
+                            o_pri <= apply_pri;
                         end else begin
-                            i_pri <= cmd_pri_i;
+                            i_pri <= apply_pri;
                             i_en  <= 1'b1;
                         end
                     end
@@ -269,26 +318,26 @@ module link_port #(
                         // enquiry supersedes any pending wake and disarms
                         // Enable; an out link has no enquiry handler and
                         // answers ReadyFALSE (FINDINGS.md)
-                        if (cmd_out_i) begin
-                            o_pri <= cmd_pri_i;
+                        if (apply_out) begin
+                            o_pri <= apply_pri;
                             o_evt <= EVT_NONE;
                             cmd_reply_o <= REPLY_FALSE;
                         end else begin
-                            i_pri <= cmd_pri_i;
+                            i_pri <= apply_pri;
                             i_evt <= EVT_NONE;
                             i_en  <= 1'b0;
                             cmd_reply_o <= i_rdy ? REPLY_READY : REPLY_FALSE;
                         end
                     end
                     OP_RESET: begin
-                        if (cmd_out_i) begin
-                            o_pri <= cmd_pri_i;
+                        if (apply_out) begin
+                            o_pri <= apply_pri;
                             o_evt <= EVT_NONE;
                             o_req <= 1'b0;
                             o_rdy <= 1'b1;
                             o_ov  <= 1'b0;
                         end else begin
-                            i_pri <= cmd_pri_i;
+                            i_pri <= apply_pri;
                             i_evt <= EVT_NONE;
                             i_req <= 1'b0;
                             i_en  <= 1'b0;
@@ -299,7 +348,7 @@ module link_port #(
                         cmd_reply_o <= REPLY_ACKRESET;
                     end
                     OP_ACK_RUN, OP_ACK_READY: begin
-                        if (cmd_out_i) o_evt <= EVT_NONE;
+                        if (apply_out) o_evt <= EVT_NONE;
                         else           i_evt <= EVT_NONE;
                     end
                     default: ;
@@ -319,7 +368,7 @@ module link_port #(
             if ((step_i || send_grant_i || cons_grant_i) && !boot_active_i) begin
                 // out: finish when the last byte has been acked (o_rdy
                 // re-armed with cnt==0) - golden's RunRequest point
-                if (step_i && o_req && o_rdy && (o_cnt == 32'd0)) begin
+                if (step_i && !apply_cmd && o_req && o_rdy && (o_cnt == 32'd0)) begin
                     o_req <= 1'b0;
                     o_evt <= EVT_RUN;
                 end
@@ -337,7 +386,7 @@ module link_port #(
 
                 // in: latch a wire byte (or a boot-retained byte) into the
                 // empty buffer
-                if (step_i && !i_rdy) begin
+                if (step_i && !dma_busy && !i_rdy && !apply_cmd) begin
                     if (boot_ret_valid_i) begin
                         i_byte <= boot_ret_d_i;
                         i_dbuff <= {24'h0, boot_ret_d_i};
@@ -365,7 +414,7 @@ module link_port #(
                                 i_evt <= EVT_RUN;
                             end
                         end
-                    end else if (step_i && i_en) begin
+                    end else if (step_i && !apply_cmd && i_en) begin
                         i_en  <= 1'b0;
                         i_evt <= EVT_READY;
                     end

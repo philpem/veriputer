@@ -965,3 +965,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair link-completion — done.** step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair link-command — done.** t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

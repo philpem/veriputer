@@ -259,6 +259,11 @@ module link_engine (
             .rx_busy_o       (lp_rx_busy[gi]),
             .send_req_o      (lp_send_req[gi]),
             .send_ptr_o      (lp_send_ptr[gi]),
+            .send_start_i    ((ts == TS_IDLE) && step_i && !boot_active &&
+                              send_valid && (send_sel == gi[1:0])),
+            .cons_start_i    (!boot_active && cons_valid && (cons_sel == gi[1:0]) &&
+                              (((ts == TS_IDLE) && step_i && !send_valid) ||
+                               ((ts == TS_SEND) && t_ready))),
             .send_grant_i    (lp_send_grant[gi]),
             .ram_rdata_i     (t_rdata),
             .cons_req_o      (lp_cons_req[gi]),

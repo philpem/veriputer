@@ -163,3 +163,8 @@ Byte stores and input DMA must preserve the other bytes of a channel word. Pass 
 ### Repair: link-completion
 
 step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.
+
+
+### Repair: link-command
+
+t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
