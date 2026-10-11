@@ -969,3 +969,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair link-command — done.** t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair link-event — done.** A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

@@ -31,3 +31,6 @@ class TestLink(unittest.TestCase):
 
     def test_completion_overlap(self):
         self.run_mode(["overlap"])
+
+    def test_event_progress(self):
+        self.run_mode(["event"])

@@ -219,9 +219,9 @@ module link_port #(
     assign cs_dbuff_o = cs_sel_in ? i_dbuff : o_dbuff;
 
     // combinational RAM read/write views for the engine's second RAM port
-    assign send_req_o   = !cmd_valid_i && !token_pending && o_req && o_rdy && (o_cnt != 32'd0);
+    assign send_req_o   = !cmd_valid_i && !token_pending && (o_evt == EVT_NONE) && o_req && o_rdy && (o_cnt != 32'd0);
     assign send_ptr_o   = o_ptr;
-    assign cons_req_o   = !cmd_valid_i && !token_pending && i_req && i_rdy;
+    assign cons_req_o   = !cmd_valid_i && !token_pending && (i_evt == EVT_NONE) && i_req && i_rdy;
     assign cons_waddr_o = i_ptr;
     assign cons_wbe_o   = 4'h1 << i_ptr[1:0];
     assign cons_wdata_o = {24'h0, i_byte} << (8 * i_ptr[1:0]);
@@ -243,9 +243,9 @@ module link_port #(
     // counts too, so the CPU pumps the engine to move it into the buffer.
     reg act, bsy;
     always @* begin
-        act = (o_req && o_rdy) ||
-              (i_req && i_rdy) ||
-              (i_en  && i_rdy) ||
+        act = ((o_evt == EVT_NONE) && o_req && o_rdy) ||
+              ((i_evt == EVT_NONE) && i_req && i_rdy) ||
+              ((i_evt == EVT_NONE) && i_en && i_rdy) ||
               (in_valid_i && !i_rdy) ||
               (boot_ret_valid_i && !i_rdy);
         bsy = o_req || i_req || (o_evt != EVT_NONE) || (i_evt != EVT_NONE);
@@ -368,7 +368,7 @@ module link_port #(
             if ((step_i || send_grant_i || cons_grant_i) && !boot_active_i) begin
                 // out: finish when the last byte has been acked (o_rdy
                 // re-armed with cnt==0) - golden's RunRequest point
-                if (step_i && !apply_cmd && o_req && o_rdy && (o_cnt == 32'd0)) begin
+                if (step_i && !apply_cmd && (o_evt == EVT_NONE) && o_req && o_rdy && (o_cnt == 32'd0)) begin
                     o_req <= 1'b0;
                     o_evt <= EVT_RUN;
                 end
@@ -402,7 +402,7 @@ module link_port #(
 
                 // in: a pending transfer consumes bytes before an armed
                 // guard can notify (t414b.occ 356-382)
-                if (i_rdy) begin
+                if (i_rdy && (i_evt == EVT_NONE)) begin
                     if (i_req) begin
                         if (cons_grant_i) begin
                             i_ptr <= i_ptr + 32'd1;

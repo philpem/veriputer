@@ -168,3 +168,8 @@ step_i starts work; the owning DMA must still retire once memory is ready. Deliv
 ### Repair: link-command
 
 t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
+
+
+### Repair: link-event
+
+A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
