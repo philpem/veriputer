@@ -17,7 +17,7 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (~5 min)
-.PHONY: test test-one smoke check ci lint synth-check sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -37,7 +37,7 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \
@@ -51,6 +51,8 @@ lint:
 	    echo "verilator lint OK (c012)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module t425_hw $(CORE_RTL) rtl/t425/t425_hw.v; \
+	    echo "verilator lint OK (t425_hw, -Wall)"; \
 	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
 	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL); \
@@ -87,6 +89,11 @@ synth-check:
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
 	@echo "yosys c012 (MODE 2) synth-check OK"
+
+# Bounded hardware gate: Xilinx BRAM mapping, before expensive ABC.
+# Kept separate from the generic synthesis/regression gate.
+synth-fpga:
+	$(PYTHON) scripts/check_fpga.py --yosys "$(YOSYS)" $(FPGA_ARGS)
 
 # Merge gate: static syntax + Verilog lint + synthesis.
 check: lint synth-check

@@ -200,3 +200,16 @@ cannot retire a new boot reply or program byte, and other ports can progress.
 The parallel API supplies no capture or cancellation indication, so the
 interface treats an offer as irrevocable. This policy does not establish
 silicon cancellation timing during software restart.
+
+
+## Hardware integration boundary
+
+`rtl/t425/t425_hw.v` exposes clock, control and parallel-link interfaces with
+the simulation loader tied off and trace outputs disconnected. Use this
+boundary for hardware synthesis so the image loader does not turn internal
+RAM into registers. Board wrappers provide serial adaptors, clock generation
+and the external memory backend; the current external backend remains a stub.
+
+Control and parallel-link inputs belong to the processor clock domain.
+`SYNC_TICK=1` synchronizes a tick source from another domain. The default
+hardware configuration uses external ticks (`SELF_TICK=0`).

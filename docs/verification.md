@@ -480,3 +480,17 @@ the restart, initializes them in the loaded program, and verifies a fresh tin.
 `tests/test_boot_wire_handover.py` connects the engine to real serializers
 and tests delayed ACKs, active DATA, offers not yet captured and new normal
 output on every port. Boot tests also check progress on unrelated ports.
+
+
+## FPGA memory mapping gate
+
+`make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-core
+checks cover the default, optional-instruction and synchronized-tick branches
+at 1024 words. Focused memory probes cover 0, 256, 512, 1024, 2048 and 4096
+words. Explicit `FPGA_ARGS` can request a larger configuration matrix.
+
+The gate fails on missing tools, timeouts, unresolved memories, insufficient
+BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
+their scope and stop before ABC; unmapped logic counts are not LUT estimates
+or timing results. Board placement, routing and external-bus validation remain
+separate work.

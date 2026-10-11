@@ -1,0 +1,133 @@
+// Hardware integration boundary: no simulation loader or trace fanout.
+// Parallel link lanes connect to board-specific serial adaptors. Reset is
+// synchronous active-high; tick_i defaults to an external timer clock pulse.
+// External memory/ROM remain the t425_top stub, pending a real bus backend.
+
+`default_nettype none
+
+module t425_hw #(
+    parameter ENTRY_WPTR = 32'h8000_1000,
+    parameter integer INT_RAM_WORDS = 1024,
+    parameter integer INCLUDE_TEST_OPS = 1,
+    parameter integer INCLUDE_T800_OPS = 0,
+    parameter integer SELF_TICK = 0,
+    parameter integer SYNC_TICK = 0
+)(
+    input  wire        clk_i,
+    input  wire        rst_i,   // synchronous, active-high (see header note)
+    input  wire        tick_i,
+    output wire        tmr_step_o,
+    output wire [31:0] timer_hi_o,
+    output wire [31:0] timer_lo_o,
+    input  wire        analyse_i,
+    input  wire        errorin_i,
+    input  wire        eventreq_i,
+    output wire        eventack_o,
+    output wire        eventwaiting_o,
+    input  wire [31:0] boot_iptr_i,
+    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+    input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
+    output wire        error_o,
+    output wire        errorpin_o,        // datasheet Error pin: ErrorFlag | ErrorIn
+    output wire        halted_o,          // scheduler idle (no runnable process)
+    output wire        boot_done_o,       // link count-load complete (Phase 4d)
+    output wire [7:0]  link0_out_d_o,
+    output wire        link0_out_valid_o,
+    input  wire        link0_out_ack_i,
+    input  wire [7:0]  link0_in_d_i,
+    input  wire        link0_in_valid_i,
+    output wire        link0_in_ack_o,
+    output wire [7:0]  link1_out_d_o,
+    output wire        link1_out_valid_o,
+    input  wire        link1_out_ack_i,
+    input  wire [7:0]  link1_in_d_i,
+    input  wire        link1_in_valid_i,
+    output wire        link1_in_ack_o,
+    output wire [7:0]  link2_out_d_o,
+    output wire        link2_out_valid_o,
+    input  wire        link2_out_ack_i,
+    input  wire [7:0]  link2_in_d_i,
+    input  wire        link2_in_valid_i,
+    output wire        link2_in_ack_o,
+    output wire [7:0]  link3_out_d_o,
+    output wire        link3_out_valid_o,
+    input  wire        link3_out_ack_i,
+    input  wire [7:0]  link3_in_d_i,
+    input  wire        link3_in_valid_i,
+    output wire        link3_in_ack_o
+);
+
+    t425_top #(
+        .ENTRY_WPTR(ENTRY_WPTR),
+        .INT_RAM_WORDS(INT_RAM_WORDS),
+        .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
+        .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .SELF_TICK(SELF_TICK),
+        .SYNC_TICK(SYNC_TICK)
+    ) u_top (
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .tick_i(tick_i),
+        .tmr_step_o(tmr_step_o),
+        .timer_hi_o(timer_hi_o),
+        .timer_lo_o(timer_lo_o),
+        .analyse_i(analyse_i),
+        .errorin_i(errorin_i),
+        .eventreq_i(eventreq_i),
+        .eventack_o(eventack_o),
+        .eventwaiting_o(eventwaiting_o),
+        .boot_iptr_i(boot_iptr_i),
+        .boot_en_i(boot_en_i),
+        .bootfromrom_i(bootfromrom_i),
+        .load_en_i(1'b0),
+        .load_widx_i(10'b0),
+        .load_data_i(32'b0),
+        .trace_valid_o(),
+        .trace_pc_o(),
+        .trace_fn_o(),
+        .trace_op_o(),
+        .trace_a_o(),
+        .trace_b_o(),
+        .trace_c_o(),
+        .trace_wptr_o(),
+        .wr_valid_o(),
+        .wr_addr_o(),
+        .wr_data_o(),
+        .wr_be_o(),
+        .e_we_o(),
+        .e_waddr_o(),
+        .e_wbe_o(),
+        .e_wdata_o(),
+        .error_o(error_o),
+        .errorpin_o(errorpin_o),
+        .halted_o(halted_o),
+        .boot_done_o(boot_done_o),
+        .link0_out_d_o(link0_out_d_o),
+        .link0_out_valid_o(link0_out_valid_o),
+        .link0_out_ack_i(link0_out_ack_i),
+        .link0_in_d_i(link0_in_d_i),
+        .link0_in_valid_i(link0_in_valid_i),
+        .link0_in_ack_o(link0_in_ack_o),
+        .link1_out_d_o(link1_out_d_o),
+        .link1_out_valid_o(link1_out_valid_o),
+        .link1_out_ack_i(link1_out_ack_i),
+        .link1_in_d_i(link1_in_d_i),
+        .link1_in_valid_i(link1_in_valid_i),
+        .link1_in_ack_o(link1_in_ack_o),
+        .link2_out_d_o(link2_out_d_o),
+        .link2_out_valid_o(link2_out_valid_o),
+        .link2_out_ack_i(link2_out_ack_i),
+        .link2_in_d_i(link2_in_d_i),
+        .link2_in_valid_i(link2_in_valid_i),
+        .link2_in_ack_o(link2_in_ack_o),
+        .link3_out_d_o(link3_out_d_o),
+        .link3_out_valid_o(link3_out_valid_o),
+        .link3_out_ack_i(link3_out_ack_i),
+        .link3_in_d_i(link3_in_d_i),
+        .link3_in_valid_i(link3_in_valid_i),
+        .link3_in_ack_o(link3_in_ack_o)
+    );
+
+endmodule
+
+`default_nettype wire
