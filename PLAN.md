@@ -888,3 +888,33 @@ never assert together). Port A now serves CPU *data* only.
   by restricting it to `stl` (dfn D).
 
 
+
+
+**Adversarial repair fetch — done.** Prefetch completion cannot override a same-cycle store invalidation. The successor-word self-modifying-code regression checks the executed result independently of trace agreement.
+Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
+
+**Adversarial repair execution — in progress.** Each defect is committed
+independently after `make smoke`, `make test`, and `make synth-check` pass on
+the cumulative source for that commit. Remaining work:
+
+- `t425_core.v` / `tools/golden.py`: signed arithmetic boundaries, logical
+  shifts, exact lsum carry, modulo timer expiry, tick-based SliceCount,
+  ReadyRequest workspace offsets, event ALT, move interruption and Analyse
+  bootstrap state. References: t414b.occ; ACWG 5.3.7; T425 tables 3.3/3.4.
+- `mem_core.v`, `mem_bram.v`, `mem_ext.v`: reset handshake state without
+  clearing RAM and exclude mixed-port read/write collisions.
+- `link_engine.v`, `link_port.v`: byte-enable propagation, completion while
+  the pump pauses, command ordering, pending-event progress and boot handover.
+- `link_serial.v` / `serial_link.py`: registered producer retirement,
+  parsing ACKs with a held RX byte, and ownership of ACK tokens. Then remove
+  the obsolete ACK-cycle lookahead from `link_boot.v` and test four-byte peek.
+- `ispy_net.v`: correct unequal-index ACK routing and retain full-map
+  diagnostics; ACK routing alone does not establish complete ring discovery.
+- `Makefile`, CI, `t425_hw.v`: make gate failures fatal, expose a loader-free
+  hardware top and validate BRAM inference across supported configurations.
+
+Tests must fail on installed-tool build failures. Cold timer-head values are
+unspecified; initialize them in software/test bootstraps, preserve them over
+Analyse/start, and do not add a blanket hardware reset of low-page memory.
+Finish by updating architecture/verification/maintenance documentation and
+the Hindsight initiative with actual validation and ISPY outcomes.

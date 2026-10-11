@@ -103,3 +103,8 @@ microcode, the datasheets, the TRAM module specification (technical note
 `scripts/fetch_docs.sh` mirrors those copyrighted documents into the
 git-ignored `docs/external/` folder for offline use; it is a convenience,
 not the source of truth.
+
+
+### Repair: fetch
+
+Prefetch completion cannot override a same-cycle store invalidation. The successor-word self-modifying-code regression checks the executed result independently of trace agreement.

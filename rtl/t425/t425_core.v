@@ -2147,9 +2147,8 @@ module t425_core #(
             // pending event: the engine DMA can write RAM (boot load and
             // hard-channel in), including code, and such a write is invisible to
             // the CPU - dropping the whole buffer is the conservative guard.
-            // This runs before the sequencer below, so a prefetch completing in
-            // the same cycle still fills the buffer; the following cycle's clear
-            // then removes it before any decode could adopt it.
+            // Completion must not resurrect a word invalidated by a fast
+            // store on this same edge.
             if (wr_hits_pf || (state == StFetch) || (state == StError) ||
                 (state == StHalt) || eng_pump_active_i || eng_busy_i ||
                 eng_pend0_valid_i || eng_pend1_valid_i)
@@ -2238,7 +2237,9 @@ module t425_core #(
                         // background prefetch: fill the buffer, never the
                         // architectural read-data or trace path
                         pf_word  <= rdata_xfer;
-                        pf_valid <= 1'b1;
+                        pf_valid <= !wr_hits_pf && !eng_pump_active_i &&
+                                    !eng_busy_i && !eng_pend0_valid_i &&
+                                    !eng_pend1_valid_i;
                         mem_busy <= 1'b0;
                     end else begin
                         mem_rdata_r <= rdata_xfer;
