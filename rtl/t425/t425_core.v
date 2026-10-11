@@ -1612,6 +1612,11 @@ module t425_core #(
         end
     endfunction
 
+    // Queue ordering and expiry share the modulo-2^32 timer order.
+    function deadline_reached(input [31:0] now, input [31:0] deadline);
+        deadline_reached = (now == deadline) || later_than(now, deadline);
+    endfunction
+
     function [5:0] msb64(input [63:0] v);  // position of the highest set bit
         integer i;
         begin
@@ -1800,7 +1805,7 @@ module t425_core #(
     // `_preempt_pending()` and returns before `_tick_clocks`), so that cycle's
     // pulse must be suppressed or fast mode would over-tick and shift the
     // preemption.
-    wire hi_timer_due_r = pri && ten0_r && tint_en0_r && (clk0_r >= tnext0_r);
+    wire hi_timer_due_r = pri && ten0_r && tint_en0_r && deadline_reached(clk0_r, tnext0_r);
     assign tmr_step_o = trace_valid_o |
                         (body_en && (state == StMove)    && (mv_len   != 32'h0) &&
                          !hi_timer_due_r) |
@@ -1820,10 +1825,10 @@ module t425_core #(
           (trace_valid_o && analyse_i && desched_trace)) &&
         !status_reg[1] &&
         !(insn_first && (eng_pump_active_i ||
-            (ten0_r && tint_en0_r && (clk0_eff >= tnext0_r)) ||
+            (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
             (event_waiting_r && event_arm_r && eventreq_i && !event_pri_r) ||
-            (wdesc[0] && ten1_r && tint_en1_r && (clk1_eff >= tnext1_r)) ||
+            (wdesc[0] && ten1_r && tint_en1_r && deadline_reached(clk1_eff, tnext1_r)) ||
             (wdesc[0] && eng_pend1_valid_i) ||
             (wdesc[0] && event_waiting_r && event_arm_r && eventreq_i && event_pri_r)));
     wire        dec_fast_store = dec_op_ok && ((dfn == 4'hD) || (dfn == 4'hE));
@@ -2353,7 +2358,7 @@ module t425_core #(
                         // (mirrors golden step()'s engine.pump())
                         state <= StEngPump;
                     end else if (insn_first && ten0_r && tint_en0_r &&
-                                 (clk0_eff >= tnext0_r)) begin
+                                 deadline_reached(clk0_eff, tnext0_r)) begin
                         // hi-priority timer due: preempt at the instruction
                         // boundary (the golden model checks after each
                         // committed instruction)
@@ -2377,7 +2382,7 @@ module t425_core #(
                         state        <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
                                  ten1_r && tint_en1_r &&
-                                 (clk1_eff >= tnext1_r)) begin
+                                 deadline_reached(clk1_eff, tnext1_r)) begin
                         // lo-priority timer due, machine running low
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b0;
@@ -3639,7 +3644,7 @@ module t425_core #(
                             end
                         end
                     end else if (pri && ten0_r && tint_en0_r &&
-                                 (clk0_r >= tnext0_r)) begin
+                                 deadline_reached(clk0_r, tnext0_r)) begin
                         // hi-priority timer expired mid-move: commit the
                         // partial copy, mark MoveBit and preempt.
                         status_reg[3] <= 1'b1;
@@ -3776,7 +3781,7 @@ module t425_core #(
                             state <= StM2dDone;
                         end
                     end else if (pri && ten0_r && tint_en0_r &&
-                                 (clk0_r >= tnext0_r)) begin
+                                 deadline_reached(clk0_r, tnext0_r)) begin
                         // hi-priority timer expired mid-move: commit the
                         // partial copy, keep MoveBits set and preempt.
                         status_reg[9] <= 1'b1;
@@ -4981,7 +4986,7 @@ module t425_core #(
                     // idle iterations stay invisible (see golden _tick_clocks).
                     // The fire checks use the effective clock (in-flight tick)
                     // so they are correct whatever the tick source.
-                    if (ten0_r && tint_en0_r && (clk0_eff >= tnext0_r)) begin
+                    if (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) begin
                         tm_q      <= 1'b0;
                         fire_idle <= 1'b1;
                         state     <= StFireA;
@@ -4997,7 +5002,7 @@ module t425_core #(
                         eng_tok      <= ENG_EVT_RUN;
                         state        <= StEngH0;
                     end else if (ten1_r && tint_en1_r &&
-                                 (clk1_eff >= tnext1_r)) begin
+                                 deadline_reached(clk1_eff, tnext1_r)) begin
                         tm_q      <= 1'b1;
                         fire_idle <= 1'b1;
                         state     <= StFireA;

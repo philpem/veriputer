@@ -36,6 +36,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timing modes | **Fast** (default): one quantum/instruction — the core drives `tmr_step_o` on each quantum event (commit, per-byte move/2D step, process-running idle) and the corpus ties `tick_i` to it, so the tick schedule is model-independent. **Cycle-accurate**: each instruction takes its datasheet cycle count from internal RAM, so `tick_i` can follow a true clk:tick ratio; needs the same counts in golden + RTL, not a copy of the Inmos microarchitecture. Both keep the trace-diff invariant |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) is NOT a hard channel** — chanNum 8 rides the soft path; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
+| Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 
 ## 3. Reference corpus
 
@@ -939,3 +940,7 @@ Next: finish the remaining independent defect repairs and run ISPY topology chec
 
 **Adversarial repair ispy-ack — done.** An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair timer — done.** Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin spanning clock rollover waits until its deadline; valid intervals are below half a timer period.
+Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.

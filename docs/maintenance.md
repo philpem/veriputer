@@ -133,3 +133,8 @@ lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; 
 ### Repair: ispy-ack
 
 An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.
+
+
+### Repair: timer
+
+Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin spanning clock rollover waits until its deadline; valid intervals are below half a timer period.

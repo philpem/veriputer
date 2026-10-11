@@ -830,14 +830,14 @@ class Machine:
                 # idle: one tick, at most one service, then the decision
                 self._tick_clocks()
                 if self.TEnabled[0] and self.TimerIntEnabled[0] \
-                        and self.ClockReg[0] >= self.TNextReg[0]:
+                        and ((self.ClockReg[0] - self.TNextReg[0]) & M32) < 0x80000000:
                     self._handle_timer_request(0)
                 elif self._engine_consume(0):
                     pass
                 elif self._event_consume(0):
                     pass
                 elif self.TEnabled[1] and self.TimerIntEnabled[1] \
-                        and self.ClockReg[1] >= self.TNextReg[1]:
+                        and ((self.ClockReg[1] - self.TNextReg[1]) & M32) < 0x80000000:
                     self._handle_timer_request(1)
                 elif self._engine_consume(1):
                     pass
@@ -863,7 +863,7 @@ class Machine:
                 continue
             # machine running: tick-free boundary services
             if self.TEnabled[0] and self.TimerIntEnabled[0] \
-                    and self.ClockReg[0] >= self.TNextReg[0]:
+                    and ((self.ClockReg[0] - self.TNextReg[0]) & M32) < 0x80000000:
                 self._handle_timer_request(0)
                 continue
             if self._engine_consume(0):
@@ -872,7 +872,7 @@ class Machine:
                 continue
             if self.Priority == 1:
                 if self.TEnabled[1] and self.TimerIntEnabled[1] \
-                        and self.ClockReg[1] >= self.TNextReg[1]:
+                        and ((self.ClockReg[1] - self.TNextReg[1]) & M32) < 0x80000000:
                     self._handle_timer_request(1)
                     continue
                 if self._engine_consume(1):
@@ -1253,7 +1253,7 @@ class Machine:
         if self.Priority == 0:
             return False
         return (self.TEnabled[0] and self.TimerIntEnabled[0]
-                and self.ClockReg[0] >= self.TNextReg[0])
+                and ((self.ClockReg[0] - self.TNextReg[0]) & M32) < 0x80000000)
 
     def _block_move_run(self):
         """Advance the in-flight block move one byte per step.
