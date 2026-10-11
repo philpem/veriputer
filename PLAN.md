@@ -1047,3 +1047,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair link-reset-wire — done.** t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve the transport ownership of an already offered byte until its ACK. The parallel API has no capture or cancellation signal, so offers are irrevocable. This is an explicit interface policy, not a measured silicon cancellation guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement; a new output must survive the old ACK.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair engine-wake-pc — done.** t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479-490), and the main loop handles channel tokens between instructions (2176-2182). Save the actual branch continuation instead of its fallthrough. Preserve the saved copy cursor for interrupted moves.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

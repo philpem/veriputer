@@ -4729,7 +4729,12 @@ module t425_core #(
                         end else state <= StDecode; // no trace; resume mid-word
                     end else if (ch_desc[0] == 1'b0) begin
                         save_desc    <= ch_desc;
-                        save_fire    <= 1'b0;
+                        // HandleChannelRequest runs between instructions:
+                        // pc_now is the actual continuation after a taken
+                        // branch, whereas exe_next is its fall-through.
+                        // Mid-move wakes retain the completed instruction's
+                        // successor (the saved cursor overrides resumed IO).
+                        save_fire    <= ~status_reg[3];
                         act_from_op  <= 1'b0;           // non-tracing activate
                         save_cnt     <= 4'd0;
                         state        <= StSaveW;

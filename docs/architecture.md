@@ -233,3 +233,11 @@ cannot retire a new boot reply or program byte, and other ports can progress.
 The parallel API supplies no capture or cancellation indication, so the
 interface treats an offer as irrevocable. This policy does not establish
 silicon cancellation timing during software restart.
+
+
+### Continuation after a link wake
+
+A high-priority link wake saves the running process at its actual next PC,
+including a taken branch target. Interrupted copies retain their existing
+cursor and successor convention. The scheduler switch emits no instruction
+record of its own.

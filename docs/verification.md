@@ -504,3 +504,8 @@ the modified opcode, one store retirement and unchanged nonalias timing.
 `tests/test_boot_wire_handover.py` connects the engine to real serializers
 and tests delayed ACKs, active DATA, offers not yet captured and new normal
 output on every port. Boot tests also check progress on unrelated ports.
+
+
+`tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken
+`j` and `cj` at all four byte alignments. The saved Iptr must contain the
+branch target, and the low-priority process must not run its fallthrough.
