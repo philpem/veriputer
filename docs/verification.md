@@ -589,7 +589,9 @@ The initial complete T425A baseline has 41 matching cases and 13 raw failure
 rows. Six programs reach unsupported instructions: `fmul`, `cflerr`, `ldinf`,
 `unpacksn`, `roundsn` and `postnormsn`. These are fixed-point/software-floating
 support instructions, not the T805 hardware FPU. Full `rem` coverage also
-exposes an incorrect result/Error for MinInt remainder negative one.
+exposed an incorrect result/Error for MinInt remainder negative one. The
+RTL and golden now apply the ACWG remainder erratum: this pair returns zero
+without raising Error; division still reports overflow.
 
 Other raw differences need careful interpretation. ACWG marks C undefined
 for `div`, `rem`, `lmul`, `ldiv`, `lshl` and `lshr`. Long shifts outside counts

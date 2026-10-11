@@ -25,7 +25,8 @@
 // and applies the sign to the results, matching the T414 microcode:
 //   div: error if divisor=0 or (dividend=MinInt and divisor=-1); A := B/A
 //        (truncating), B := C
-//   rem: same error rule; A := B rem A (sign of dividend), B := C
+//   rem: error only if divisor=0 (ACWG p135 erratum); A := B rem A
+//        (sign of dividend), B := C
 //   ldiv: unsigned (C:B) / A; error if C >= A; A := quotient, B := remainder
 //
 // One start pulse begins a 32-step shift-add-subtract; `done` pulses for one

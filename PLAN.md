@@ -1033,9 +1033,10 @@ remains deferred until TVS1 coverage and acceptance are resolved.
 
 TVS1 follow-up priorities before returning to network discovery:
 
-1. Repair MinInt REM -1 in `rtl/t425/t425_core.v` (StDiv overflow check)
-   and `tools/golden.py` (_op_rem); both currently reject this valid case.
-   The correct result is zero without Error. Use input A=ffffffff,
+1. MinInt REM -1 repaired in RTL and golden with independent regressions.
+   Full 25,600-input replay matches all Error outputs; raw differences
+   remain for zero-divisor results (159 A values) and undefined C tails.
+   The correct valid result is zero without Error. Use input A=ffffffff,
    B=80000000, C=cccccccc; TVS1 rem input2563 distinguishes this case.
    ACWG erratum for F.3p135 removes the remainder overflow condition.
 2. Implement the six missing instructions as separate gated commits.
@@ -1059,3 +1060,6 @@ and scheduled/full-run frequency. Current local case durations sum to
 830.704 seconds (three-worker ideal floor 276.9 seconds), excluding setup
 and build. Six unsupported cases exit early, so this understates the eventual
 complete suite. The restored origin is a local bundle; no GitHub job has run.
+
+For this repair batch the user authorizes synthesis once at the end; smoke
+and full regression still precede every individual repair commit.

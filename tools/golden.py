@@ -1150,7 +1150,8 @@ class Machine:
         self.B = self.C
 
     def _op_rem(self):
-        if (self.B == MIN_INT and self.A == 0xFFFFFFFF) or self.A == 0:
+        # ACWG p135 erratum removes the MinInt/-1 remainder error term.
+        if self.A == 0:
             self.error = True
         else:
             r = abs(s32(self.B)) % abs(s32(self.A))

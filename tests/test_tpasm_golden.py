@@ -94,3 +94,15 @@ class TestAsmGolden(unittest.TestCase):
         rec = m.step()         # stl 0 -> mem[0] = 5
         self.assertEqual(s32(m.rword(0)), 5)
         self.assertEqual(rec['pc'], 2)
+
+
+class TestRemainderErratum(unittest.TestCase):
+    def test_minint_remainder_negative_one(self):
+        # ACWG p135 erratum: this valid remainder must not raise Error.
+        for old_error in (False, True):
+            m = Machine()
+            m.A, m.B, m.C = 0xffffffff, 0x80000000, 0x12345678
+            m.error = old_error
+            m._op_rem()
+            self.assertEqual((m.A, m.B), (0, 0x12345678))
+            self.assertEqual(m.error, old_error)

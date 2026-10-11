@@ -844,9 +844,11 @@ module t425_core #(
                           (breg[31] ? (-breg) : breg);
     wire [31:0] div_dv_mag = (areg == 32'h80000000) ? 32'h80000000 :
                              (areg[31] ? (-areg) : areg);
-    // div/rem error rule: divisor = 0, or MinInt / -1 (undefined result)
+    // Division alone overflows on MinInt / -1. REM is zero without Error
+    // for that pair (ACWG p135 erratum, 9-Jul-1990).
     wire        div_err_wire = areg == 32'h0 ||
-                               (breg == 32'h80000000 && areg == 32'hFFFFFFFF);
+                               (op_now == SEC_DIVX && breg == 32'h80000000 &&
+                                areg == 32'hFFFFFFFF);
     wire        lshift_ok = (areg <= 32'd64);                // >64: no change
     wire [63:0] lshl_r  = lshift_t << areg[6:0];
     wire [63:0] lshr_r  = lshift_t >> areg[6:0];

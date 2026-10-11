@@ -108,7 +108,7 @@ undocumented test instructions follow their elaboration parameters.
 | ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
 | Six T425 fixed-point/software-floating instructions are absent | Implement fmul, cflerr, ldinf, unpacksn, roundsn and postnormsn; use external TVS1 references |
-| MinInt REM -1 has an incorrect RTL and golden result/Error | Add an independent regression and repair the remainder overflow path |
+| TVS1 raw undefined-register and exceptional-domain differences remain | Classify each against the reference and retain raw results |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
 Bounded BRAM mapping checks do not establish logic area, clock frequency,
