@@ -1,8 +1,8 @@
 // t425_mul - iterative shift-add multiplier: 32x32 + 32 -> 64.
 //
 // One small unit serves all three multiply instructions (mul, prod, lmul).
-// Two's-complement products have the same low 64 bits as unsigned products
-// (mod 2^64), so no magnitude/sign fixup is needed anywhere:
+// Signed and unsigned operands have the same low 32 product bits. The
+// core corrects the high word for signed mul's overflow check:
 //   mul/prod: A := product[31:0], B := C; mul flags overflow when the high
 //             word is not the sign extension of the low word
 //   lmul:     (B:A) := (Breg*Areg + Creg), unsigned, no error rule

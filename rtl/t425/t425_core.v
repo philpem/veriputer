@@ -707,6 +707,10 @@ module t425_core #(
     reg [31:0] mul_a_r, mul_b_r, mul_add_r;
     wire [63:0] mul_product;
     wire        mul_done;
+    // lmul is unsigned; signed mul needs a corrected high product word.
+    wire [31:0] mul_signed_hi = mul_product[63:32] -
+        (mul_a_r[31] ? mul_b_r : 32'h0) -
+        (mul_b_r[31] ? mul_a_r : 32'h0);
 
     reg [6:0]  state;
 
@@ -2825,7 +2829,7 @@ module t425_core #(
                                              (op_now == SEC_PROD) ||
                                              (op_now == SEC_LMUL)) begin
                                     // multiply: (B*A [+ C]) via the iterative
-                                    // unit; the low 64 bits are sign-agnostic
+                                    // unit; the low 32 bits are sign-agnostic
                                     mul_a_r     <= breg;
                                     mul_b_r     <= areg;
                                     mul_add_r   <= (op_now == SEC_LMUL) ? creg : 32'h0;
@@ -3579,8 +3583,8 @@ module t425_core #(
                             breg <= creg;
                             trace_a_o <= mul_product[31:0];
                             trace_b_o <= creg; trace_c_o <= creg;
-                            if ((exe_op == SEC_MUL) && (|mul_product[63:32]) &&
-                                (mul_product[63:32] !=
+                            if ((exe_op == SEC_MUL) &&
+                                (mul_signed_hi !=
                                  (mul_product[31] ? 32'hFFFFFFFF : 32'h0))) begin
                                 status_reg[31] <= 1'b1;
                                 // HaltOnError: only a 0->1 Error rise halts

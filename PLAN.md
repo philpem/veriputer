@@ -918,3 +918,7 @@ unspecified; initialize them in software/test bootstraps, preserve them over
 Analyse/start, and do not add a blanket hardware reset of low-page memory.
 Finish by updating architecture/verification/maintenance documentation and
 the Hindsight initiative with actual validation and ISPY outcomes.
+
+
+**Adversarial repair mul — done.** Signed mul checks the sign-corrected high product word, including a zero high word with a negative low word. Unsigned lmul and wrapping prod remain unchanged.
+Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.

@@ -108,3 +108,8 @@ not the source of truth.
 ### Repair: fetch
 
 Prefetch completion cannot override a same-cycle store invalidation. The successor-word self-modifying-code regression checks the executed result independently of trace agreement.
+
+
+### Repair: mul
+
+Signed mul checks the sign-corrected high product word, including a zero high word with a negative low word. Unsigned lmul and wrapping prod remain unchanged.
