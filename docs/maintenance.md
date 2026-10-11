@@ -243,3 +243,8 @@ A required synthesis check must not silently succeed without its tool. Honor the
 ### Repair: required-builds
 
 Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.
+
+
+### Repair: handover-activity
+
+A losing bootstrap byte is captured only on the handover edge. Present its candidate independently of memory ready to break the combinational path from boot completion through engine activity and CPU requests back to ready. Normal RX remains disabled during boot; retained ownership and ACKs are unchanged.

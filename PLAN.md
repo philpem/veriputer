@@ -1031,3 +1031,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair required-builds — done.** Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair handover-activity — done.** A losing bootstrap byte is captured only on the handover edge. Present its candidate independently of memory ready to break the combinational path from boot completion through engine activity and CPU requests back to ready. Normal RX remains disabled during boot; retained ownership and ACKs are unchanged.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

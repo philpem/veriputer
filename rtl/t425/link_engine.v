@@ -292,9 +292,12 @@ module link_engine (
         assign tx_data[gi] = wire_hold_valid[gi] ? wire_hold_data[gi] :
                             wire_capture[gi] ? wire_candidate[gi] :
                             boot_active ? b_out_d[gi] : lp_out_d[gi];
-        // Include a loser arriving on the re-arm edge itself: link_boot's
-        // reset takes precedence over its retained-bank latch on that edge.
-        wire handover_loser = handover_commit && boot_active && boot_chosen &&
+        // Offer a loser arriving on the re-arm edge to the port. The port
+        // captures it only under handover_i; keeping this candidate independent
+        // of memory completion avoids a ready -> activity -> request loop.
+        // Normal RX is disabled while boot_active, and raw in_valid already
+        // contributes to activity, so an early candidate cannot consume data.
+        wire handover_loser = boot_active && boot_chosen &&
                               (boot_link_o != gi[1:0]) && in_valid[gi] &&
                               !lp_rx_busy[gi];
         link_port #(.LINK_IDX(gi[1:0])) u_port (
