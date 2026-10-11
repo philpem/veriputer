@@ -25,6 +25,10 @@ CYCLES = 4000
 ENTRY = 0x80000070
 TIMER_RE = re.compile(
     r'TIMER cycles=(\d+) ticks=(\d+) hi=(\d+) lo=(\d+)')
+SWITCH_RE = re.compile(
+    r'SWITCH cycle=(\d+) ticks=(\d+) hi=(\d+) commits=(\d+) '
+    r'wptr=([0-9a-f]+) pc=([0-9a-f]+) fn=([0-9a-f]+) '
+    r'op=([0-9a-f]+) a=([0-9a-f]+)')
 
 
 def verilator_available():
@@ -82,6 +86,83 @@ class TestTimerRate(unittest.TestCase):
 
     def test_hi_lo_advance_with_sync_tick(self):
         self._run(sync=True)
+
+    def test_low_process_slice_uses_external_ticks(self):
+        # Bootstrap queues two LOW workers in distinct internal-RAM
+        # workspaces, then stops. Worker one never blocks or yields: only
+        # expiry of two 1024-tick slice periods can run worker two.
+        # Equal instruction counts with very different divider latency
+        # discriminate wall-clock accounting from commit accounting.
+        build = subprocess.run([
+            sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
+            '--top', 'timer', '--build-only',
+        ], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+        # The timer top has a distinct object directory from tb_t425.
+        # Reuse this one external-tick model for all four workload runs.
+        exe = os.path.join(ROOT, 'obj_dir_t425_top_timer', 'timer_sim')
+        observations = {}
+        for workload, operation in [('register', 'rev'), ('divide', 'div')]:
+            source = '''
+                ldc first+0x80000070
+                ldc 0x80000efc
+                stnl 0
+                ldc 0x80000f01
+                runp
+                ldc second+0x80000070
+                ldc 0x80000dfc
+                stnl 0
+                ldc 0x80000e01
+                runp
+                stopp
+first:          ldc 101
+loop:           ldc 7
+                ldc 3
+                %s
+                j loop
+second:         ldc 202
+second_loop:    j second_loop
+''' % operation
+            blob, labels = assemble(source)
+            for period in (20, 25):
+                with self.subTest(workload=workload, tick_period=period):
+                    workdir = os.path.join(ROOT, 'sim', 'build',
+                                           f'timer_slice_{workload}_{period}')
+                    os.makedirs(workdir, exist_ok=True)
+                    bin_path = os.path.join(workdir, 'workers.bin')
+                    with open(bin_path, 'wb') as f:
+                        f.write(blob)
+                    result = subprocess.run([
+                        exe, '--prog', bin_path, '--mem-base', hex(ENTRY),
+                        '--entry', hex(ENTRY), '--cycles', str(2200 * period),
+                        '--tick-period', str(period),
+                    ], capture_output=True, text=True, cwd=ROOT)
+                    # A broken harness/build is a failure, never a skip.
+                    self.assertEqual(result.returncode, 0,
+                                     result.stdout + result.stderr)
+                    switches = [tuple(int(v, 10 if i < 4 else 16)
+                                      for i, v in enumerate(match.groups()))
+                                for match in SWITCH_RE.finditer(result.stdout)]
+                    self.assertGreaterEqual(len(switches), 3, result.stdout)
+                    first, second = switches[1:3]
+                    self.assertEqual(first[4:],
+                                     (0x80000f00, ENTRY + labels['first'],
+                                      4, 101, 101))
+                    self.assertEqual(second[4:],
+                                     (0x80000e00, ENTRY + labels['second'],
+                                      4, 202, 202))
+                    # Allow setup and the next j/dispatch latency, but no
+                    # early scheduling after merely 2048 fast instructions.
+                    self.assertGreaterEqual(second[2], 2048)
+                    self.assertLessEqual(second[2], 2064)
+                    self.assertLessEqual(abs(second[1] - second[2]), 1)
+                    observations[workload, period] = second
+        for period in (20, 25):
+            fast = observations['register', period]
+            slow = observations['divide', period]
+            self.assertLessEqual(abs(fast[2] - slow[2]), 8)
+            self.assertGreater(fast[3], slow[3] * 2,
+                               'workloads must have different commit rates')
 
 
 if __name__ == '__main__':

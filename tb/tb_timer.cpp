@@ -94,12 +94,29 @@ int main(int argc, char **argv) {
 
     // ---- run: one external tick pulse every tick_period reference cycles --
     long ticks = 0;
+    uint32_t last_wptr = 0;
+    bool have_wptr = false;
+    unsigned long long commits = 0;
     for (long c = 0; c < cycles; c++) {
         int tick = ((c % tick_period) == 0) ? 1 : 0;
         m->tick_i = tick;
         if (tick) ticks++;
         m->clk_i = 1; m->eval();
         m->clk_i = 0; m->eval();
+        if (m->trace_valid_o) {
+            ++commits;
+            // Scheduling itself has no trace record. Observe the first
+            // committed instruction in each workspace through public ports.
+            if (!have_wptr || last_wptr != m->trace_wptr_o) {
+                printf("SWITCH cycle=%ld ticks=%ld hi=%llu commits=%llu "
+                       "wptr=%08x pc=%08x fn=%x op=%08x a=%08x\n",
+                       c, ticks, (unsigned long long)m->timer_hi_o, commits,
+                       m->trace_wptr_o, m->trace_pc_o, m->trace_fn_o,
+                       m->trace_op_o, m->trace_a_o);
+                last_wptr = m->trace_wptr_o;
+                have_wptr = true;
+            }
+        }
         if (m->error_o) {
             fprintf(stderr, "CORE ERROR at cycle %ld\n", c);
             delete m;

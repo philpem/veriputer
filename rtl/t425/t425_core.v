@@ -2181,12 +2181,12 @@ module t425_core #(
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)
             end
-            // SliceCount divider: one increment per 1024 hi-clocks, kept
-            // across a fire (github:pahihu/t4 update_time count3). The
-            // timer-clock advance itself is centralised at the top of this
-            // block (Phase 7); this divider is independent of the tick
-            // source and still advances on every commit.
-            if (trace_valid_o) begin
+            // SliceCount follows the timer source, not instruction latency.
+            // SELF_TICK supplies the existing virtual commit/copy quanta;
+            // an external tick counts real elapsed time during execution.
+            // Idle and boot time do not consume a process's time slice.
+            if (tick_s && (wptr != NOT_PROCESS) && !boot_hold_i &&
+                (state != StHalt) && (state != StStart)) begin
                 if (slice_ticks_r == 10'd1023) begin
                     slice_ticks_r <= 10'd0;
                     if (slice_count_r < 2'd2)
@@ -3670,17 +3670,6 @@ module t425_core #(
                         mv_src    <= mv_src + 32'd1;
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
-                        // the clocks are advanced by the central
-                        // free-running tick block (Phase 7), so a
-                        // hi-priority timer can expire during a move. The
-                        // slice divider is independent of the tick source.
-                        if (slice_ticks_r == 10'd1023) begin
-                            slice_ticks_r <= 10'd0;
-                            if (slice_count_r < 2'd2)
-                                slice_count_r <= slice_count_r + 2'd1;
-                        end else begin
-                            slice_ticks_r <= slice_ticks_r + 10'd1;
-                        end
                     end
                 end
 
@@ -3810,16 +3799,6 @@ module t425_core #(
                         m2d_src <= m2d_src + 32'd1;
                         m2d_dst <= m2d_dst + 32'd1;
                         m2d_col <= m2d_col + 32'd1;
-                        // the clocks are advanced by the central
-                        // free-running tick block (Phase 7); the slice
-                        // divider is not tick-gated.
-                        if (slice_ticks_r == 10'd1023) begin
-                            slice_ticks_r <= 10'd0;
-                            if (slice_count_r < 2'd2)
-                                slice_count_r <= slice_count_r + 2'd1;
-                        end else begin
-                            slice_ticks_r <= slice_ticks_r + 10'd1;
-                        end
                         if ((m2d_col + 32'd1) == m2d_width) begin
                             // last column of the row: add stride - width
                             m2d_src  <= m2d_src + 32'd1 + m2d_sstr - m2d_width;

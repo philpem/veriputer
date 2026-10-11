@@ -138,3 +138,8 @@ An unequal-index link must return ACK from its connected receive port. Check bot
 ### Repair: timer
 
 Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin spanning clock rollover waits until its deadline; valid intervals are below half a timer period.
+
+
+### Repair: slice
+
+SliceCount advances from the selected timer tick while a process runs. External-tick slices no longer depend on instruction or copy latency; SELF_TICK retains virtual quanta. Public scheduler traces compare register and divide workloads at two tick rates.
