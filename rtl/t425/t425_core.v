@@ -1505,9 +1505,9 @@ module t425_core #(
         ((dec_sw_pf_addr & 32'hFFFFFFFC) != pf_next_addr) &&
         !portA_busy && eng_idle;
 
-    wire pf_issue = (((dec_reg_only || dec_load_any) && !seq_pf_suppress) ||
-                     dec_store_fast_pf ||
-                     dec_br) && !pf_valid &&
+    wire pf_issue = !iword_dirty_r &&
+                    (((dec_reg_only || dec_load_any) && !seq_pf_suppress) ||
+                     dec_store_fast_pf || dec_br) && !pf_valid &&
                     pf_addr_ok && !rd_act && !wr_act && eng_idle;
 
     // S4/F52, retained as a fallback after F54/S5: normally the successor-word
@@ -1839,7 +1839,7 @@ module t425_core #(
     wire dec_op_ok = (state == StDecode) &&
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
-        !status_reg[1] && !status_reg[3] &&
+        !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
         !(insn_first && (eng_pump_active_i ||
             (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
@@ -1878,6 +1878,14 @@ module t425_core #(
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
+    // The reference model fetches each byte from memory (t414b.occ
+    // BuildNextInstruction). A committed CPU store can also change bytes
+    // still held in ireg, independently of the successor prefetch buffer.
+    // Reload at the current byte offset after the store has drained; never
+    // re-execute the store or any prefix bytes that have already been read.
+    reg         iword_dirty_r;
+    wire        wr_hits_iword = (wr_act || dec_fast_we) &&
+                                 (st_word_addr == ibase);
     wire        wr_hits_pf   = (wr_act || dec_fast_we) && (st_word_addr == pf_addr);
     // F54/S5: a fast store that reaches its word's last byte adopts the
     // prefetched successor word (skipping StFetch) exactly like a register op,
@@ -2042,6 +2050,7 @@ module t425_core #(
             // invariant holds (docs/maintenance.md). None of this is
             // architecturally live until the first fetch/op.
             ireg         <= 32'h0;
+            iword_dirty_r <= 1'b0;
             ibase        <= 32'h0;
             ibyte        <= 2'd0;
             pf_valid     <= 1'b0;
@@ -2180,6 +2189,7 @@ module t425_core #(
             // the CPU - dropping the whole buffer is the conservative guard.
             // Completion must not resurrect a word invalidated by a fast
             // store on this same edge.
+            if (wr_hits_iword) iword_dirty_r <= 1'b1;
             if (wr_hits_pf || (state == StFetch) || (state == StError) ||
                 (state == StHalt) || eng_pump_active_i || eng_busy_i ||
                 eng_pend0_valid_i || eng_pend1_valid_i)
@@ -2325,6 +2335,7 @@ module t425_core #(
                         // is cleared here (after the sequencer's fill) so the
                         // buffered word is not adopted twice.
                         ireg     <= rdata_xfer;
+                        iword_dirty_r <= 1'b0;
                         ibase    <= mem_xaddr;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
@@ -2334,6 +2345,7 @@ module t425_core #(
                         // defensive: the prefetch completed but the ready-cycle
                         // body did not run; adopt the registered buffer.
                         ireg     <= pf_word;
+                        iword_dirty_r <= 1'b0;
                         ibase    <= pf_addr;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
@@ -2344,6 +2356,7 @@ module t425_core #(
                         // prefetch on its ready cycle (issued on the load's
                         // StRead cycle, so this is the single wait cycle).
                         ireg     <= rdata_xfer;
+                        iword_dirty_r <= 1'b0;
                         ibase    <= mem_xaddr;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
@@ -2353,12 +2366,14 @@ module t425_core #(
                         // defensive: the sequential prefetch completed but the
                         // ready-cycle body did not run; adopt the buffer.
                         ireg     <= pf_word;
+                        iword_dirty_r <= 1'b0;
                         ibase    <= pf_addr;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
                     end else begin
                         ireg  <= body_rdata;
+                        iword_dirty_r <= 1'b0;
                         ibase <= fetch_addr;
                         ibyte <= fetch_ibyte;
                         state <= StDecode;
@@ -2381,6 +2396,13 @@ module t425_core #(
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
+                    end else if (iword_dirty_r) begin
+                        // Sequential decode must see the completed store.
+                        // Preserve oreg/insn_first if the next byte is part
+                        // of a prefixed instruction crossing a word boundary.
+                        fetch_addr <= ibase;
+                        fetch_ibyte <= ibyte;
+                        state <= StFetch;
                     end else if (status_reg[1]) begin
                         // deschedule requested by the previous commit:
                         // drop this decode (the process saved its Iptr)
@@ -6027,6 +6049,7 @@ module t425_core #(
                 !eng_pump_active_i && !eng_busy_i &&
                 !eng_pend0_valid_i && !eng_pend1_valid_i) begin
                 ireg     <= pf_word;
+                iword_dirty_r <= 1'b0;
                 ibase    <= pf_addr;
                 ibyte    <= 2'd0;
                 pf_valid <= 1'b0;

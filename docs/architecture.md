@@ -213,3 +213,13 @@ and the external memory backend; the current external backend remains a stub.
 Control and parallel-link inputs belong to the processor clock domain.
 `SYNC_TICK=1` synchronizes a tick source from another domain. The default
 hardware configuration uses external ticks (`SELF_TICK=0`).
+
+
+### Stores into the current instruction word
+
+A CPU store that changes the current buffered instruction word marks it dirty.
+Decode and prefetch pause until the completed store is visible, then fetch
+resumes at the next undecoded byte. Already consumed prefixes and the store
+itself are not executed again. Stores into other words keep their fast path.
+This follows the project byte-fetch model; silicon self-modification timing
+has not been established from ACWG section 11.1.

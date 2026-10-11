@@ -1039,3 +1039,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair hardware-validation — done.** Tie off the image loader at a hardware integration boundary so RAM can infer block memory. Add bounded Xilinx BRAM checks and CI coverage. The resource reports precede ABC and are not LUT or timing estimates.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair current-word — done.** t414b.occ BuildNextInstruction, lines 1097-1117, reads each instruction byte. Reload the current buffered word at the next undecoded byte after an aliasing store drains. Retain consumed prefix state and prevent stale decode strobes. This enforces the project trace model; ACWG 11.1 does not specify a silicon self-modification interlock. Nonalias stores retain their cycle counts.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

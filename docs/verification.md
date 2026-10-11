@@ -494,3 +494,8 @@ BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
 their scope and stop before ABC; unmapped logic counts are not LUT estimates
 or timing results. Board placement, routing and external-bus validation remain
 separate work.
+
+
+`tests/test_current_word_coherence.py` checks fast and routed word stores,
+byte stores, prefix changes and stores into unrelated words. It requires
+the modified opcode, one store retirement and unchanged nonalias timing.
