@@ -28,3 +28,6 @@ class TestLink(unittest.TestCase):
 
     def test_lanes(self):
         self.run_mode(["lanes"])
+
+    def test_completion(self):
+        self.run_mode(["completion"])

@@ -158,3 +158,8 @@ Mixed-port accesses to one word are undefined when either port writes. Include f
 ### Repair: link-lanes
 
 Byte stores and input DMA must preserve the other bytes of a channel word. Pass CPU byte enables through to the link register bank and merge each lane.
+
+
+### Repair: link-completion
+
+step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.

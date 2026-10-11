@@ -162,7 +162,7 @@ module link_port #(
     // wire side
     assign out_valid_o = o_ov;
     assign out_d_o     = o_byte;
-    assign in_ack_o    = step_i && !boot_active_i && cons_grant_i;
+    assign in_ack_o    = !boot_active_i && cons_grant_i;
 
     // testhardchan channel-stack access: which of this link's two channels is
     // selected (cs_sel_i[1:0] = LINK_IDX, cs_sel_i[2] = direction).
@@ -316,10 +316,10 @@ module link_port #(
             end
 
             // ---- transport pass --------------------------------------
-            if (step_i && !boot_active_i) begin
+            if ((step_i || send_grant_i || cons_grant_i) && !boot_active_i) begin
                 // out: finish when the last byte has been acked (o_rdy
                 // re-armed with cnt==0) - golden's RunRequest point
-                if (o_req && o_rdy && (o_cnt == 32'd0)) begin
+                if (step_i && o_req && o_rdy && (o_cnt == 32'd0)) begin
                     o_req <= 1'b0;
                     o_evt <= EVT_RUN;
                 end
@@ -337,7 +337,7 @@ module link_port #(
 
                 // in: latch a wire byte (or a boot-retained byte) into the
                 // empty buffer
-                if (!i_rdy) begin
+                if (step_i && !i_rdy) begin
                     if (boot_ret_valid_i) begin
                         i_byte <= boot_ret_d_i;
                         i_dbuff <= {24'h0, boot_ret_d_i};
@@ -365,7 +365,7 @@ module link_port #(
                                 i_evt <= EVT_RUN;
                             end
                         end
-                    end else if (i_en) begin
+                    end else if (step_i && i_en) begin
                         i_en  <= 1'b0;
                         i_evt <= EVT_READY;
                     end
