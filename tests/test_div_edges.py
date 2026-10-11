@@ -11,7 +11,8 @@ class TestRtl(BaseCoreRtl):
                     valid = divisor != 0 and (op == 'rem' or divisor == 1)
                     expected = (0x80000000 if op == 'div' else 0)
                     self.assertEqual(records[2]['A'], expected if valid
-                                     else divisor & 0xffffffff)
+                                     else (0x80000000 if op == 'rem'
+                                           else divisor & 0xffffffff))
                     self.assertEqual(records[3]['A'], int(valid))
 
     def test_remainder_sign_and_preserved_stack(self):

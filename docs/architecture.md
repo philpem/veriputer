@@ -299,3 +299,15 @@ shifted low word. Positive exponents retain A/B and clamp C at 255. W[0]
 and Error remain unchanged. The microcode's sticky representation is kept
 literally rather than replaced by a single sticky bit (`t414b.occ`,
 lines 2033–2061, with Range interpreted as 2^32).
+
+## Division compatibility results
+
+DIV and REM retain their defined signed results and Error rules, including
+valid MinInt remainder −1. Undefined register tails follow the silicon
+reference: successful DIV leaves C as the unsigned remainder minus the
+absolute divisor when the unsigned quotient is even; successful REM leaves
+C as the unsigned remainder. Successful LDIV repeats its remainder in B/C.
+On DIV error, A keeps the divisor and B/C keep old C. Zero-divisor REM
+returns the old dividend in A and old C in B/C. Invalid LDIV returns old B
+in A and old C in B/C. These choices preserve Error and HaltOnError behavior;
+they are compatibility observations, not additional architectural guarantees.

@@ -1168,23 +1168,29 @@ class Machine:
         self._update_wdesc(((self.Wptr + 16) & M32) | self.Priority)
 
     def _op_div(self):
+        divisor = abs(s32(self.A))
+        old_c = self.C
         if (self.B == MIN_INT and self.A == 0xFFFFFFFF) or self.A == 0:
-            self.error = True                      # A unchanged on error
+            self.error = True  # silicon keeps A (zero divisor gives zero)
         else:
-            q = abs(s32(self.B)) // abs(s32(self.A))
+            q, remainder = divmod(abs(s32(self.B)), divisor)
+            self.C = (remainder - (divisor if q % 2 == 0 else 0)) & M32
             if (s32(self.B) < 0) != (s32(self.A) < 0):
                 q = -q
-            self.A = q & M32                       # occam / truncates toward zero
-        self.B = self.C
+            self.A = q & M32
+        self.B = old_c
 
     def _op_rem(self):
         # ACWG p135 erratum removes the MinInt/-1 remainder error term.
+        old_c = self.C
         if self.A == 0:
             self.error = True
+            self.A = self.B  # silicon's undefined error-result compatibility
         else:
-            r = abs(s32(self.B)) % abs(s32(self.A))
-            self.A = (r if s32(self.B) >= 0 else -r) & M32   # sign of dividend
-        self.B = self.C
+            remainder = abs(s32(self.B)) % abs(s32(self.A))
+            self.A = (remainder if s32(self.B) >= 0 else -remainder) & M32
+            self.C = remainder  # unsigned silicon C, even for negative A
+        self.B = old_c
 
     def _op_wcnt(self):
         self.C = self.B
@@ -1270,10 +1276,12 @@ class Machine:
         au, bu, cu = self.A & M32, self.B & M32, self.C & M32
         if cu >= au:
             self.error = True                      # quotient would overflow
+            self.A, self.B = bu, cu  # silicon's unspecified error-result tail
         else:
             temp = (cu << 32) + bu
             self.B = (temp % au) & M32
             self.A = (temp // au) & M32
+            self.C = self.B  # observed silicon repeats the remainder in C
 
     def _op_lshl(self):
         # C and counts >64 are undefined formally. Match measured T425A:

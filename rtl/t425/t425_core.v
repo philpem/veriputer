@@ -742,6 +742,11 @@ module t425_core #(
     wire fmul_overflow = (mul_a_r == 32'h80000000) &&
                          (mul_b_r == 32'h80000000);
 
+    // Compatibility value for DIV's architecturally undefined C: the
+    // non-restoring divider tail before final remainder correction. Silicon
+    // subtracts |divisor| from the unsigned remainder for an even quotient.
+    wire [31:0] div_tail = div_r - (div_q[0] ? 32'h0 : div_dv_r);
+
     reg [6:0]  state;
 
     // start (0x1FF) soft reset: a one-cycle pulse that ORs into the main
@@ -3699,9 +3704,9 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 // div/rem/ldiv: divider done; commit per the latched op
-                //   div: A := signed(B/A), B := C; error -> A unchanged
+                //   div: A := signed(B/A), B := C; C := silicon divider tail
                 //   rem: A := signed(B rem A) (dividend sign), B := C
-                //   ldiv: A := quotient, B := remainder; error -> unchanged
+                //   ldiv: A := quotient, B/C := remainder; error -> (oldB,oldC,oldC)
                 StDiv: begin
                     if (div_done) begin
                         if (div_err_r) begin
@@ -3719,26 +3724,31 @@ module t425_core #(
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LDIVX) begin
-                            if (!div_err_r) begin
-                                areg <= div_q[31:0];
-                                breg <= div_r;
-                            end
-                            trace_a_o <= div_err_r ? areg : div_q[31:0];
-                            trace_b_o <= div_err_r ? breg : div_r;
-                            trace_c_o <= creg;
+                            areg <= div_err_r ? breg : div_q[31:0];
+                            breg <= div_err_r ? creg : div_r;
+                            creg <= div_err_r ? creg : div_r;
+                            trace_a_o <= div_err_r ? breg : div_q[31:0];
+                            trace_b_o <= div_err_r ? creg : div_r;
+                            trace_c_o <= div_err_r ? creg : div_r;
                         end else begin
-                            if (!div_err_r) begin
-                                areg <= (exe_op == SEC_DIVX) ?
-                                        (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
-                                        (div_sign_b ? -div_r : div_r);
-                            end
-                            breg <= creg;   // B := C regardless of the error rule
-                            trace_a_o <= div_err_r ? areg :
-                                       ((exe_op == SEC_DIVX) ?
-                                        (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
-                                        (div_sign_b ? -div_r : div_r));
+                            // Preserve silicon's unspecified error results:
+                            // DIV keeps its divisor; REM returns its dividend.
+                            areg <= div_err_r ?
+                                    ((exe_op == SEC_DIVX) ? areg : breg) :
+                                    ((exe_op == SEC_DIVX) ?
+                                     (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
+                                     (div_sign_b ? -div_r : div_r));
+                            breg <= creg;
+                            creg <= div_err_r ? creg :
+                                    ((exe_op == SEC_DIVX) ? div_tail : div_r);
+                            trace_a_o <= div_err_r ?
+                                         ((exe_op == SEC_DIVX) ? areg : breg) :
+                                         ((exe_op == SEC_DIVX) ?
+                                          (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
+                                          (div_sign_b ? -div_r : div_r));
                             trace_b_o <= creg;
-                            trace_c_o <= creg;
+                            trace_c_o <= div_err_r ? creg :
+                                         ((exe_op == SEC_DIVX) ? div_tail : div_r);
                         end
                         if (ibyte == 2'd3) begin
                             fetch_addr  <= ibase + 32'd4;

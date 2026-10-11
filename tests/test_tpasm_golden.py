@@ -169,3 +169,35 @@ class TestPostnormsnGolden(unittest.TestCase):
                     self.assertEqual(m.A, w0 & 0xffffffff)
                     m.step()
                     self.assertEqual(m.A, int(not sticky))
+
+
+class TestDivisionTailsGolden(unittest.TestCase):
+    def test_literal_vectors(self):
+        from tests.division_tail_vectors import VECTORS, source
+        for op, a, b, c, ra, rb, rc, error in VECTORS:
+            for sticky in (False, True):
+                with self.subTest(op=op, a=a, b=b, sticky=sticky):
+                    blob, _ = assemble(source(op, a, b, c, sticky))
+                    m = Machine(iptr=0x80000070)
+                    m.mem.load(0x80000070, blob)
+                    for _ in range(4 + int(sticky)): m.step()
+                    self.assertEqual((m.A, m.B, m.C), (ra, rb, rc))
+                    self.assertEqual(m.error, error or sticky)
+                    m.step()
+                    self.assertEqual(m.A, int(not (error or sticky)))
+
+    def test_halt_on_error_transition(self):
+        for op in ('div', 'rem', 'ldiv'):
+            for sticky in (False, True):
+                with self.subTest(op=op, sticky=sticky):
+                    text = (('seterr\n' if sticky else '') +
+                            f'sethalterr\nldc 0\nldc 7\nldc 0\n{op}\nldc 99\n')
+                    blob, _ = assemble(text)
+                    m = Machine(iptr=0x80000070)
+                    m.mem.load(0x80000070, blob)
+                    for _ in range(5 + int(sticky)): m.step()
+                    self.assertTrue(m.error)
+                    self.assertEqual(m.halted, not sticky)
+                    if sticky:
+                        m.step()
+                        self.assertEqual(m.A, 99)

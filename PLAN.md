@@ -1092,3 +1092,7 @@ both84480-input replays, smoke and318 regression tests pass.
 
 LMUL now duplicates the high product intoC, after using oldC as the input
 addend. All204800 TVS vectors, smoke and320 regression tests pass.
+
+DIV/REM/LDIV now reproduce measured undefined C and exceptional-result
+values, retaining the REM erratum and Error/HaltOnError behavior. Literal
+independent tests, all256000 TVS inputs, smoke and324 regression tests pass.
