@@ -38,6 +38,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
 | ISPY timing investigation | Preserve direct parallel links as the baseline; vary byte latency and timer policy independently. Do not assume the user's approximate 10x speed ratio or change production defaults without evidence |
+| ISPY repair validation | Each repair has its own commit after smoke and full regression; synthesis is deferred to the batch end under the user's existing authorization |
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
@@ -1124,14 +1125,28 @@ TLink.s, queue heads, core clocks and runnable-queue state. Keep each repair
 separate and rerun full TVS1 if production RTL changes.
 
 The first scheduler repair is **done**: 165 smoke tests, 331 full regression
-tests, generic synthesis and strict docs pass. FPGA BRAM checks and the
-54-case TVS replay continue against an isolated matching model. The network
+tests, generic synthesis, strict docs, FPGA BRAM checks and the
+54-case TVS replay pass against an isolated matching model. The network
 investigation remains **in progress**. User confirms remaining failures are
 to be pursued as RTL defects, rather than changing ISPY assumptions.
+Its matrix records the parent revision from the dirty build;
+the isolated model manifest's source hashes identify the actual repaired RTL.
 External timer capture identifies the next concrete defect: clock1=5 and
 head Time.s=4005, but cached tnext1 contains the head workspace address
-#80000174, causing premature firing. Trace StInsG/StInsH read identity before
-repairing it; keep that change separate from the completed ALT flag repair.
+#80000174, causing premature firing. The captured DIST deletion identifies
+the StDistD4/StDistD5 read handoff; keep this repair separate from the
+completed ALT flag repair.
+`StDistD5` was missing from `use_rd_addr`, so it consumed the prior head
+pointer instead of reading Time.s. The independent regression in
+`tests/test_timer_delete_deadline.py` fails at clock 6 and passes at 201
+when only this read is restored. This repair is **done**: 165 smoke and
+333 full regression tests pass, as does strict documentation. Synthesis is
+deferred to the final batch gate under the recorded user authorization.
+The same audit finds a separate missing `StTaltwt2` read: TALTWT must read
+State.s after writing its selection word (t414b.occ 1675–1683). An isolated
+ready-skip-guard regression fails before and passes after adding that read.
+Apply it only after committing the timer-deletion repair, with its own test
+and gates. Final synthesis/FPGA/TVS1 must cover both changes together.
 
 ### CI feasibility follow-up (requested; not enabled)
 

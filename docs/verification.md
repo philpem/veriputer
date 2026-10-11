@@ -470,6 +470,12 @@ change and pass after it.
 Earlier full `ring3` results used an incorrect State.s offset at Wptr + 12;
 the current result uses the reference `HandleChannelRequest` offset -12.
 
+Timer-queue deletion also reloads the surviving head's Time.s before
+installing the next deadline. `tests/test_timer_delete_deadline.py` wakes
+one of two queued ALT receivers through a channel: the other timer must
+remain asleep until its own deadline. Before the missing `StDistD5` read
+was restored, it ran at clock 6 instead of 201.
+
 In the remaining partial-map captures, node 1's helper receives 27 bytes:
 24 bytes from the earlier bootstrap and three identity bytes. Its comparisons
 against 3 and 24 both fail. This describes the observed stream; it does not assign

@@ -1815,6 +1815,9 @@ module t425_core #(
                        (state == StBreak0) || (state == StBreak1) ||
                        (state == StDistD1) || (state == StDistD2) ||
                        (state == StDistD3) || (state == StDistD4) ||
+                       // DeleteFinalStep must read the surviving head's
+                       // Time.s before installing the next timer deadline.
+                       (state == StDistD5) ||
                        (state == StM2dL0)  || (state == StM2dL1) ||
                        (state == StM2dL2)  || (state == StM2dRes0) ||
                        (state == StM2dRes1);
