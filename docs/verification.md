@@ -471,8 +471,9 @@ the corrected offset and ACK routing do not establish an ISPY discovery fix.
 
 ## The golden model's limits
 
-The golden model implements the documented T425 integer instructions,
-scheduler, timers and channels. Unsupported secondary opcodes raise
+The golden model implements the scheduler, timers, channels and most T425
+integer instructions. The external TVS1 baseline below identifies six
+missing fixed-point/software-floating support instructions. Unsupported secondary opcodes raise
 `NotImplementedError`; optional instruction groups follow their configuration
 gates. The default memory model is bounded and raises `MemoryError` outside
 its supported window. This differs from the RTL external-memory placeholder,
@@ -546,3 +547,54 @@ BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
 their scope and stop before ABC; unmapped logic counts are not LUT estimates
 or timing results. Board placement, routing and external-bus validation remain
 separate work.
+
+## External TVS1 silicon references
+
+Michael Brustle's TVS1 exercises arithmetic and related instructions with
+recorded transputer results. Keep the unpacked suite outside this repository;
+the runner reads its programs, inputs and reference files in place.
+
+```sh
+make tvs1 TVS_DIR=/path/to/unpacked/tvs
+# Equivalent command, with optional case selection or a sampled survey:
+python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs --workers 3
+python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs --cases add mul --sample 32
+```
+
+The default selects all 54 cases in `one/ref/t425a.cmd` and every input
+packet. The simulator uses `INCLUDE_T800_OPS=1` for the seven additional
+instructions present in the T425 references, and `SELF_TICK=0` with one
+external tick per 20 processor clocks. TVS1 remains separate from `make test`;
+ordinary regression tests exercise the runner with original fixtures.
+
+Results go to `sim/build/tvs1/results.md` and `results.json`. The matrix
+reports requested coverage, inputs consumed, output records compared,
+raw mismatch counts and the first differing input. Each case retains the
+observed output and run statistics. Failures receive a bounded single-input
+replay trace; a diagnostic failure cannot replace the primary outcome.
+References, boot programs and inputs are identified by hashes. Reusing an
+executable requires a matching build manifest. The three workers run separate
+simulator processes and output directories; model compilation is shared and
+uses two jobs.
+
+Comparisons are byte-exact and unmasked. After the expected response, the
+harness observes 10,000 additional cycles and rejects extra output. Sample
+passes are labeled separately from full passes. A failed program may consume
+only its first packet; its row must not imply that all requested vectors ran.
+Most outputs contain A/B/C and `testerr`, whose value is one when Error is
+clear. `postnormsn` instead consumes four words and returns workspace W0 as
+its fourth output. `alt` and `talt` each have a special 40-byte response.
+
+The initial complete T425A baseline has 41 matching cases and 13 raw failure
+rows. Six programs reach unsupported instructions: `fmul`, `cflerr`, `ldinf`,
+`unpacksn`, `roundsn` and `postnormsn`. These are fixed-point/software-floating
+support instructions, not the T805 hardware FPU. Full `rem` coverage also
+exposes an incorrect result/Error for MinInt remainder negative one.
+
+Other raw differences need careful interpretation. ACWG marks C undefined
+for `div`, `rem`, `lmul`, `ldiv`, `lshl` and `lshr`. Long shifts outside counts
+0–64 and `xword` outside its formal partword domain are unspecified; `ldiv`
+exceptional-result conventions need a separate compatibility decision. Keep
+these differences visible rather than assigning a blanket mask or claiming
+architectural failure from every byte difference. Solid TVS1 acceptance is
+still open; cyclic ISPY investigation remains deferred.

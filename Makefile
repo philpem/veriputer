@@ -17,7 +17,7 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (~5 min)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga tvs1 sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -37,7 +37,7 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py scripts/run_tvs1.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \
@@ -94,6 +94,11 @@ synth-check:
 # Kept separate from the generic synthesis/regression gate.
 synth-fpga:
 	$(PYTHON) scripts/check_fpga.py --yosys "$(YOSYS)" $(FPGA_ARGS)
+
+# External silicon vectors are optional and never part of the default regression.
+tvs1:
+	@test -n "$(TVS_DIR)" || { echo "Set TVS_DIR to the unpacked external TVS directory" >&2; exit 1; }
+	$(PYTHON) scripts/run_tvs1.py --tvs-dir "$(TVS_DIR)" $(TVS_ARGS)
 
 # Merge gate: static syntax + Verilog lint + synthesis.
 check: lint synth-check

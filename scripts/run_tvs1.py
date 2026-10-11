@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Run external TVS1 T425A boot programs and report unmasked silicon comparisons."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+EXTENDED = {'bitcnt', 'bitrevnbits', 'bitrevword', 'crcbyte', 'crcword', 'dup', 'wsubdb'}
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def inventory(directory):
+    """The external T425 command file defines paths and expected byte counts."""
+    manifest = directory / 'one/ref/t425a.cmd'
+    pattern = re.compile(r'tboldr\.exe\s+(\S+)\s+("[^"]*"|\S+)\s+(\S+)\s+(0x[0-9a-f]+)', re.I)
+    cases = []
+    for match in pattern.finditer(manifest.read_text()):
+        program, inp, reference, count = match.groups()
+        def resolve(name):
+            return (manifest.parent / name.replace('\\', '/')).resolve()
+        ref = resolve(reference)
+        name = ref.stem
+        source = None if inp == '""' else resolve(inp)
+        boot = resolve(program)
+        for path in (boot, ref, source):
+            if path is not None and not path.is_file():
+                raise ValueError(f'{name}: missing external file {path}')
+        expected = int(count, 16)
+        if ref.stat().st_size != expected:
+            raise ValueError(f'{name}: reference size does not match manifest')
+        packet = 16 if name == 'postnormsn' else 12
+        records = source.stat().st_size // packet if source else 0
+        if source and (not records or source.stat().st_size % packet or expected % records):
+            raise ValueError(f'{name}: invalid input/output geometry')
+        cases.append({'name': name, 'program': boot, 'input': source, 'reference': ref,
+                      'input_packet_bytes': packet, 'input_packets': records,
+                      'output_bytes': expected, 'output_bytes_per_input': expected // records if records else expected,
+                      'extended': name in EXTENDED})
+    if not cases or len({c['name'] for c in cases}) != len(cases):
+        raise ValueError('T425 manifest is empty or contains duplicate cases')
+    return cases
+
+
+def sample_indices(total, requested):
+    if not requested or requested >= total:
+        return list(range(total))
+    if requested == 1:
+        return [0]
+    # Include endpoints and distribute samples over the complete input file.
+    return sorted({i * (total - 1) // (requested - 1) for i in range(requested)})
+
+
+def model_sources():
+    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), ROOT/'tb/tb_tvs1.cpp']}
+
+
+def verify_executable(executable):
+    stamp=json.loads((executable.parent/'build-manifest.json').read_text())
+    if stamp.get('executable_sha256') != digest(executable) or stamp.get('sources') != model_sources():
+        raise ValueError('simulator build manifest is stale; rebuild without --executable')
+    if stamp.get('parameters') != {'INCLUDE_T800_OPS':1,'SELF_TICK':0}:
+        raise ValueError('simulator parameters do not match TVS1 configuration')
+    return stamp
+
+
+def build(executable_dir):
+    executable_dir.mkdir(parents=True, exist_ok=True)
+    cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
+           '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
+           '--Mdir', str(executable_dir), '-o', 'tvs1_sim', '-CFLAGS', '-O2 -std=c++17']
+    cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+    cmd += [str(ROOT / 'tb/tb_tvs1.cpp')]
+    with (executable_dir / 'build.log').open('w') as log:
+        subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+    exe=executable_dir/'tvs1_sim'
+    stamp={'sources':model_sources(),'parameters':{'INCLUDE_T800_OPS':1,'SELF_TICK':0},
+           'command':cmd,'verilator':subprocess.check_output(['verilator','--version'],text=True).strip(),
+           'executable_sha256':digest(exe)}
+    (executable_dir/'build-manifest.json').write_text(json.dumps(stamp,indent=2)+'\n')
+    return exe
+
+
+def first_difference(actual, expected):
+    for offset, (got, wanted) in enumerate(zip(actual, expected)):
+        if got != wanted:
+            return offset
+    return min(len(actual), len(expected)) if len(actual) != len(expected) else None
+
+
+def words(packet):
+    return [f'{int.from_bytes(packet[i:i+4], "little"):08x}' for i in range(0, len(packet), 4)]
+
+
+def run_case(case, executable, output_dir, samples, timeout, clk_mhz):
+    started = time.monotonic()
+    name = case['name']
+    directory = output_dir / name
+    directory.mkdir(parents=True, exist_ok=True)
+    inp = case['input'].read_bytes() if case['input'] else b''
+    reference = case['reference'].read_bytes()
+    indices = sample_indices(case['input_packets'], samples)
+    packet = case['input_packet_bytes']
+    output_packet = case['output_bytes_per_input']
+    sampled = bool(samples and len(indices) < case['input_packets'])
+    if sampled:
+        input_path = directory / 'sample-input.bin'
+        input_path.write_bytes(b''.join(inp[i*packet:(i+1)*packet] for i in indices))
+        expected = b''.join(reference[i*output_packet:(i+1)*output_packet] for i in indices)
+    else:
+        input_path = case['input']
+        expected = reference
+    actual_path = directory / 'actual.bin'
+    actual_path.unlink(missing_ok=True)
+    count = len(indices)
+    cmd = [str(executable), '--program', str(case['program']), '--output', str(actual_path),
+           '--expected-bytes', str(len(expected)), '--max-cycles', str(max(2000000, count*100000)),
+           '--idle-cycles', '1000000', '--clk-mhz', str(clk_mhz)]
+    if input_path:
+        cmd += ['--input', str(input_path)]
+    result = {'case': name, 'coverage': 'sample' if sampled else 'full',
+              'input_packets_requested': count, 'input_packets_tested': 0, 'input_packets_total': case['input_packets'],
+              'output_records_expected': len(expected)//16 if case['input'] else None,
+              'output_records_tested': 0 if case['input'] else None,
+              'comparison': 'byte_exact_unmasked',
+              'output_bytes_expected': len(expected), 'extended_instructions': case['extended'],
+              'program_sha256': digest(case['program']), 'input_sha256': digest(case['input']) if case['input'] else None,
+              'reference_sha256': digest(case['reference']), 'actual_path': str(actual_path)}
+    try:
+        process = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        (directory / 'run.log').write_text(process.stdout + process.stderr)
+        result['returncode'] = process.returncode
+        try:
+            result['simulation'] = json.loads(process.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            pass
+        actual = actual_path.read_bytes() if actual_path.exists() else b''
+        result['output_bytes_actual'] = len(actual)
+        result['output_records_tested'] = min(len(actual),len(expected))//16 if case['input'] else None
+        result['input_packets_tested'] = result.get('simulation',{}).get('input_bytes',0)//packet
+        result['mismatched_output_records'] = sum(actual[i:i+16] != expected[i:i+16] for i in range(0,min(len(actual),len(expected))//16*16,16))
+        result['missing_output_bytes'] = max(0,len(expected)-len(actual))
+        result['extra_output_bytes'] = max(0,len(actual)-len(expected))
+        result['mismatched_word_counts'] = {label:sum(actual[i:i+4] != expected[i:i+4] for i in range(lane*4,min(len(actual),len(expected))//16*16,16)) for lane,label in enumerate(('A','B','C','fourth'))} if case['input'] else {}
+        simulation = result.get('simulation',{})
+        result['input_consumption_matches'] = simulation.get('input_bytes') == count*packet and simulation.get('program_bytes') == case['program'].stat().st_size
+        difference = first_difference(actual, expected)
+        result['status'] = ('pass' if not sampled else 'sample_pass') if process.returncode == 0 and difference is None and result['input_consumption_matches'] else 'fail'
+        if difference is not None:
+            result['first_difference_byte'] = difference
+            group = difference // output_packet if case['input'] else 0
+            original = indices[group] if group < len(indices) else None
+            row_start = (difference // 16) * 16 if case['input'] else 0
+            row_end = row_start+16 if case['input'] else len(expected)
+            result['first_mismatch'] = {'input_index': original,
+                'input_words': words(inp[original*packet:(original+1)*packet]) if original is not None else [],
+                'variant': (difference % output_packet)//16 if case['input'] else None,
+                'expected_words': words(expected[row_start:row_end]),
+                'actual_words': words(actual[row_start:row_end]),
+                'fourth_word': 'workspace_W0' if name == 'postnormsn' else ('testerr_no_error' if case['input'] else 'special_ALT_output')}
+        if result['status'] == 'fail':
+            # A single packet replay provides a bounded diagnostic trace, never acceptance.
+            mismatch = result.get('first_mismatch', {})
+            original = mismatch.get('input_index')
+            diag = [str(executable), '--program', str(case['program']), '--output', str(directory/'diagnostic.bin'),
+                    '--expected-bytes', str(output_packet), '--max-cycles', '2000000',
+                    '--idle-cycles', '1000000', '--clk-mhz', str(clk_mhz),
+                    '--trace-out', str(directory/'diagnostic.jsonl'), '--max-trace', '4096']
+            if case['input']:
+                original = original if original is not None else (indices[0] if indices else 0)
+                single = directory/'diagnostic-input.bin'
+                single.write_bytes(inp[original*packet:(original+1)*packet])
+                diag += ['--input', str(single)]
+            try:
+                diagnostic = subprocess.run(diag, capture_output=True, text=True, timeout=min(timeout,60))
+                (directory/'diagnostic.log').write_text(diagnostic.stdout+diagnostic.stderr)
+                result['diagnostic_returncode'] = diagnostic.returncode
+                result['diagnostic_trace'] = str(directory/'diagnostic.jsonl')
+            except (subprocess.TimeoutExpired,OSError) as error:
+                result['diagnostic_error'] = str(error)
+    except subprocess.TimeoutExpired:
+        result['status'] = 'timeout'
+    except OSError as error:
+        result.update(status='error', error=str(error))
+    result['seconds'] = round(time.monotonic()-started,3)
+    (directory/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+    return result
+
+
+def write_matrix(report, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
+    lines = ['# TVS1 T425A results', '',
+             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, tick every {report['clk_mhz']} clocks.",
+             '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
+             '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
+             '|---|---|---:|---:|---|---:|---:|']
+    for row in report['results']:
+        mismatch = row.get('first_mismatch',{}).get('input_index','')
+        records = row.get('output_records_tested')
+        records = str(records)+'/'+str(row.get('output_records_expected',records)) if records is not None else '40-byte ALT result'
+        lines.append(f"| {row['case']} | {row['coverage']} | {row['input_packets_tested']}/{row['input_packets_total']} | {records} | {row['status']} | {row.get('mismatched_output_records','')} | {mismatch} |")
+    (directory/'results.md').write_text('\n'.join(lines)+'\n')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--tvs-dir',required=True,type=Path,help='external unpacked TVS root (contains one/ref/t425a.cmd)')
+    parser.add_argument('--output-dir',type=Path,default=ROOT/'sim/build/tvs1')
+    parser.add_argument('--cases',nargs='+',help='case names; default all T425A manifest cases')
+    parser.add_argument('--sample',type=int,default=0,help='input packets per case; 0 runs every packet')
+    parser.add_argument('--workers',type=int,choices=(1,2,3),default=3)
+    parser.add_argument('--timeout',type=float,default=1200,help='wall seconds per case')
+    parser.add_argument('--clk-mhz',type=int,default=20,help='processor clocks per external microsecond tick')
+    parser.add_argument('--executable',type=Path,help='reuse an already built TVS1 simulator')
+    parser.add_argument('--list',action='store_true')
+    args=parser.parse_args(argv)
+    if args.sample<0 or args.timeout<=0 or args.clk_mhz<=0:
+        parser.error('sample must be nonnegative; timeout and clk-mhz must be positive')
+    try:
+        cases=inventory(args.tvs_dir.resolve())
+        if args.cases:
+            missing=set(args.cases)-{c['name'] for c in cases}
+            if missing:raise ValueError('unknown cases: '+', '.join(sorted(missing)))
+            cases=[c for c in cases if c['name'] in args.cases]
+        if args.list:
+            for c in cases:print(c['name'],c['input_packets'],c['output_bytes'])
+            return 0
+        directory=args.output_dir.resolve()
+        if directory.is_relative_to(args.tvs_dir.resolve()):
+            raise ValueError('output directory must be outside the external suite')
+        directory.mkdir(parents=True,exist_ok=True)
+        exe=args.executable.resolve() if args.executable else build(ROOT/'obj_dir_tvs1')
+        if not exe.is_file():raise ValueError('missing simulator executable '+str(exe))
+        stamp=verify_executable(exe)
+        report={'suite':'TVS1','reference':'T425A','suite_directory':str(args.tvs_dir.resolve()),
+                'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
+                'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+                'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
+                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*(ROOT/'rtl/t425').glob('*.v'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/run_tvs1.py']},
+                'build_manifest':stamp,'executable_sha256':digest(exe),'clk_mhz':args.clk_mhz,'results':[]}
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures=[pool.submit(run_case,c,exe,directory,args.sample,args.timeout,args.clk_mhz) for c in cases]
+            for future in as_completed(futures):
+                row=future.result();report['results'].append(row)
+                report['results'].sort(key=lambda r:r['case'])
+                write_matrix(report,directory)
+                print(f"{row['case']}: {row['status']} ({row['input_packets_tested']}/{row['input_packets_total']} inputs, {row['seconds']} s)",flush=True)
+        print('Matrix: '+str(directory/'results.md'))
+        return int(any(r['status'] not in ('pass','sample_pass') for r in report['results']))
+    except (OSError,ValueError,subprocess.CalledProcessError) as error:
+        print('TVS1 failed: '+str(error),file=sys.stderr)
+        return 2
+
+
+if __name__=='__main__':
+    sys.exit(main())

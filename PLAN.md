@@ -986,12 +986,12 @@ Next work:
 
 Final gates target implementation revision `5565b60` plus this documentation update.
 
-External verification follow-on (proposed, not part of this repair gate):
+External verification follow-on (approved, in progress):
 
 Michael Brustle's suite is available at `/workspace/brustle-tvs`. Keep it
-external: do not vendor its programs, inputs or reference outputs. Schedule
-a separate TVS1 T425A integer pilot after this batch, then consider an
-optional external-path runner with at most three isolated simulator workers.
+external: do not vendor its programs, inputs or reference outputs. The user prioritized
+TVS1 before further cyclic-network investigation. Implement the optional
+external-path runner and results matrix with at most three isolated workers.
 TVS2 memory snapshots need a separate completion/Analyse and reserved-bank
 review. No Brustle suite results are claimed by this validation handoff.
 
@@ -1011,3 +1011,51 @@ uncommitted. Final FPGA reports retain the same bounded scope: each
 1024-word wrapper inferred one RAMB36E1; focused probes inferred 0/1/1/2/4
 BRAM cells for 0/256/512/2048/4096 words. These are pre-ABC memory results,
 not LUT counts, timing, device fit or board validation.
+
+## 7. External TVS1 validation — in progress
+
+Use `python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs` or
+`make tvs1 TVS_DIR=/path/to/unpacked/tvs`. Suite programs, input vectors and
+silicon references remain external. Generated JSON/Markdown matrices, raw
+observed output and diagnostic traces live under `sim/build/tvs1`.
+
+`tb/tb_tvs1.cpp` boots the external programs through Link0 and streams input
+packets. The runner reads `one/ref/t425a.cmd`; all 54 T425A references are
+compared byte-for-byte without masks. INCLUDE_T800_OPS=1 enables the seven
+T425-supported additional instructions; SELF_TICK=0 uses an external tick.
+Runner and full baseline are complete: 41 matching rows, 13 raw failure
+rows, reproduced with executable provenance and 10,000-cycle extra-output
+checking. TVS1 acceptance remains open. Six missing instructions are fmul,
+cflerr, ldinf, unpacksn, roundsn and postnormsn. Remaining differences need reference-based classification
+before interpreting undefined register tails or out-of-domain operands as
+architectural bugs. Keep raw mismatches visible. Network investigation
+remains deferred until TVS1 coverage and acceptance are resolved.
+
+TVS1 follow-up priorities before returning to network discovery:
+
+1. Repair MinInt REM -1 in `rtl/t425/t425_core.v` (StDiv overflow check)
+   and `tools/golden.py` (_op_rem); both currently reject this valid case.
+   The correct result is zero without Error. Use input A=ffffffff,
+   B=80000000, C=cccccccc; TVS1 rem input2563 distinguishes this case.
+   ACWG erratum for F.3p135 removes the remainder overflow condition.
+2. Implement the six missing instructions as separate gated commits.
+   Opcodes: unpacksn63, postnormsn6c, roundsn6d, ldinf71, fmul72, cflerr73.
+   Sources: ACWG5.3.6p16 and7.11pp65-66; t414b.occ1979-2116. postnormsn
+   reads Wptr+0; preserve sticky bits and add a workspace-read regression.
+3. Resolve raw silicon compatibility for undefined C tails and exceptional
+   division/shift results. Preserve byte-exact results and documented domains
+   in the matrix. Do not call masked/subset coverage a complete TVS1 pass.
+4. Revisit xword UnSign interpretation (t414b.occ403-410,1765-1773;
+   ACWG F.3p142 and errata). Existing abs(A)/unsigned-B reading differs
+   from the microcode, but TVS mismatches so far are outside the formal domain.
+
+CI follow-up (requested; not enabled yet): add a manual full-suite pilot to
+`.github/workflows/` after selecting a durable external TVS download and
+checksum. Publish `results.md` through `GITHUB_STEP_SUMMARY` and upload JSON,
+logs and failure traces even when the runner fails. Measure setup, model
+build, suite execution and whole-job elapsed time on the actual GitHub runner;
+compare one and three workers within one job before selecting PR sampling
+and scheduled/full-run frequency. Current local case durations sum to
+830.704 seconds (three-worker ideal floor 276.9 seconds), excluding setup
+and build. Six unsupported cases exit early, so this understates the eventual
+complete suite. The restored origin is a local bundle; no GitHub job has run.

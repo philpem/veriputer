@@ -97,8 +97,9 @@ and non-blocking in sequential ones. Three documented deviations:
 
 ## Known limitations
 
-The documented T425 integer instructions, scheduler, timers, soft channels,
-hard-link DMA and link boot are implemented. Optional T800 instructions and
+The scheduler, timers, soft channels, hard-link DMA and link boot are
+implemented. TVS1 identifies remaining arithmetic/software-floating support
+gaps despite earlier documented-ISA parity claims. Optional T800 instructions and
 undocumented test instructions follow their elaboration parameters.
 
 | Limitation | Remaining work |
@@ -106,6 +107,8 @@ undocumented test instructions follow their elaboration parameters.
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
 | ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
+| Six T425 fixed-point/software-floating instructions are absent | Implement fmul, cflerr, ldinf, unpacksn, roundsn and postnormsn; use external TVS1 references |
+| MinInt REM -1 has an incorrect RTL and golden result/Error | Add an independent regression and repair the remainder overflow path |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
 Bounded BRAM mapping checks do not establish logic area, clock frequency,
