@@ -74,6 +74,13 @@ a measured silicon self-modifying-code guarantee.
 The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
 (and in `FINDINGS.md` - see the errata for the published microcode sketch).
 
+### Software floating point support
+
+`ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit
+pattern (#7F800000), moving the previous `A` to `B` and `B` to `C`. It leaves
+the Error flag unchanged and works without an FPU (ACWG section 7.11.3;
+`t414b.occ`, lines 2063–2067).
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

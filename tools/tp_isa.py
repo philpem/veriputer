@@ -80,6 +80,7 @@ SECONDARY = {
     'move2dnonzero': 0x5D, 'move2dzero': 0x5E,
     'crcword': 0x74, 'crcbyte': 0x75, 'bitcnt': 0x76,
     'bitrevword': 0x77, 'bitrevnbits': 0x78, 'wsubdb': 0x81,
+    'ldinf': 0x71,  # T425 software-floating support (ACWG 7.11.3)
     'fptesterr': 0x9C,
 }
 SECNAMES = {v: k for k, v in SECONDARY.items()}

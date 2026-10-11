@@ -909,6 +909,7 @@ module t425_core #(
                       SEC_STHB    = 32'h50,  // store high priority back ptr
                       SEC_STLF    = 32'h1C,  // store low priority front ptr
                       SEC_STLB    = 32'h17,  // store low priority back ptr
+                      SEC_LDINF   = 32'h71, // push IEEE single +infinity
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
@@ -1151,6 +1152,12 @@ module t425_core #(
                 // store a queue pointer: pop the stack, A := B, B := C. The
                 // register file write is done in the commit block below.
                 sec_a = breg; sec_b = creg; sec_c = creg;
+                sec_known = 1'b1;
+            end
+            SEC_LDINF: begin
+                // T425 software-floating support, not an FPU operation:
+                // ACWG 7.11.3; t414b.occ 2063–2067. Push +infinity.
+                sec_c = breg; sec_b = areg; sec_a = 32'h7F800000;
                 sec_known = 1'b1;
             end
             SEC_FPTESTERR: begin

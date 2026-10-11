@@ -1025,8 +1025,9 @@ compared byte-for-byte without masks. INCLUDE_T800_OPS=1 enables the seven
 T425-supported additional instructions; SELF_TICK=0 uses an external tick.
 Runner and full baseline are complete: 41 matching rows, 13 raw failure
 rows, reproduced with executable provenance and 10,000-cycle extra-output
-checking. TVS1 acceptance remains open. Six missing instructions are fmul,
-cflerr, ldinf, unpacksn, roundsn and postnormsn. Remaining differences need reference-based classification
+checking. TVS1 acceptance remains open. Baseline missing instructions were fmul, cflerr, ldinf, unpacksn, roundsn
+and postnormsn. LDINF is implemented and matches all128 silicon vectors;
+smoke and full regression (294 tests) passed. Remaining differences need reference-based classification
 before interpreting undefined register tails or out-of-domain operands as
 architectural bugs. Keep raw mismatches visible. Network investigation
 remains deferred until TVS1 coverage and acceptance are resolved.

@@ -1408,6 +1408,10 @@ class Machine:
         self.BptrReg[1] = self.A
         self.pop()
 
+    def _op_ldinf(self):
+        """Push positive IEEE single infinity (t414b.occ 2063–2067)."""
+        self.push(0x7F800000)
+
     def _op_fptesterr(self):
         """fptesterr (0x9C): on the T425 (no FPU) this loads TRUE
         (t425.pdf table 11.30 "load value true (FPU not present)"). Push,
@@ -2196,6 +2200,7 @@ class Machine:
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
+        'ldinf': _op_ldinf,
         'fptesterr': _op_fptesterr,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
         'start': _op_start,
