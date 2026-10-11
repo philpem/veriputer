@@ -617,6 +617,12 @@ module t425_core #(
     reg        event_ack_r;             // EventAck output
     reg        event_waiting_r;         // EventWaiting output
     reg        event_arm_r;             // EventReq "seen low then high" latch
+    // ALT enable is distinct from the externally visible input-wait pin.
+    reg        event_enabled_r;
+    reg        event_notified_r;
+    wire       event_ready = event_arm_r && eventreq_i;
+    wire       event_pending = event_ready &&
+                    (event_waiting_r || (event_enabled_r && !event_notified_r));
     reg        event_pri_r;             // priority of the parked event process
 
     // combinational CPU->engine token strobe/payload: exactly one state
@@ -642,20 +648,20 @@ module t425_core #(
                 end
             end
             StEnbcH0: begin
-                ecmd_valid = 1'b1;
+                ecmd_valid = !hard_is_event;
                 ecmd_hc    = hard_hc;
                 ecmd_op    = ENG_OP_STATUS;
             end
             StEnbcH1: begin
                 // ReadyRequest: no Enable; otherwise arm the guard
-                if (eng_cmd_reply_i != ENG_EVT_READY) begin
+                if (!hard_is_event && eng_cmd_reply_i != ENG_EVT_READY) begin
                     ecmd_valid = 1'b1;
                     ecmd_hc    = hard_hc;
                     ecmd_op    = ENG_OP_ENABLE;
                 end
             end
             StDiscH0: begin
-                ecmd_valid = 1'b1;
+                ecmd_valid = !hard_is_event;
                 ecmd_hc    = hard_hc;
                 ecmd_op    = ENG_OP_STATUS;
             end
@@ -1828,10 +1834,10 @@ module t425_core #(
         !(insn_first && (eng_pump_active_i ||
             (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
-            (event_waiting_r && event_arm_r && eventreq_i && !event_pri_r) ||
+            (event_pending && !event_pri_r) ||
             (wdesc[0] && ten1_r && tint_en1_r && deadline_reached(clk1_eff, tnext1_r)) ||
             (wdesc[0] && eng_pend1_valid_i) ||
-            (wdesc[0] && event_waiting_r && event_arm_r && eventreq_i && event_pri_r)));
+            (wdesc[0] && event_pending && event_pri_r)));
     wire        dec_fast_store = dec_op_ok && ((dfn == 4'hD) || (dfn == 4'hE));
     wire [31:0] dec_fwaddr    = (dfn == 4'hE) ? a_nonloc : a_local;
     wire [31:0] dec_fwdata    = (dfn == 4'hE) ? breg     : areg;
@@ -2107,6 +2113,8 @@ module t425_core #(
             event_waiting_r <= 1'b0;
             event_arm_r     <= ~eventreq_i;
             event_pri_r     <= 1'b0;
+            event_enabled_r <= 1'b0;
+            event_notified_r <= 1'b0;
             testchan_sel_r  <= 3'd0;
             testchan_push_r <= 32'h0;
         end else begin
@@ -2172,6 +2180,7 @@ module t425_core #(
             // clears the latch, both overriding these defaults.
             if (!eventreq_i) begin
                 event_arm_r <= 1'b1;
+                event_notified_r <= 1'b0;
                 event_ack_r <= 1'b0;
             end
             // boot-from-link: when the engine releases the hold, adopt its
@@ -2374,13 +2383,12 @@ module t425_core #(
                         eng_tok <= eng_pend0_tok_i;
                         eng_is_event <= 1'b0;
                         state   <= StEngH0;
-                    end else if (insn_first && event_waiting_r && event_arm_r &&
-                                 eventreq_i && (event_pri_r == 1'b0)) begin
+                    end else if (insn_first && event_pending && (event_pri_r == 1'b0)) begin
                         // hi-priority event wake (t425.pdf section 6): the
                         // parked event process runs as a RunRequest on hc 8
                         // served by the engine-event path (StEngH0/StEngH1).
                         eng_is_event <= 1'b1;
-                        eng_tok      <= ENG_EVT_RUN;
+                        eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
                                  ten1_r && tint_en1_r &&
@@ -2397,11 +2405,11 @@ module t425_core #(
                         eng_is_event <= 1'b0;
                         state   <= StEngH0;
                     end else if (insn_first && (wdesc[0] == 1'b1) &&
-                                 event_waiting_r && event_arm_r && eventreq_i &&
+                                 event_pending &&
                                  (event_pri_r == 1'b1)) begin
                         // lo-priority event wake (only while running low)
                         eng_is_event <= 1'b1;
-                        eng_tok      <= ENG_EVT_RUN;
+                        eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
                     end else begin
                         if (insn_first) begin
@@ -3252,7 +3260,8 @@ module t425_core #(
                                         // (A == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if (chan_num(breg) < 32'd8) begin
+                                        if (chan_num(breg) <= 32'd8) begin
+                                            hard_is_event <= (chan_num(breg) == 32'd8);
                                             hard_hc        <= chan_idx(breg);
                                             hard_chan_addr <= breg;
                                             state          <= StEnbcH0;
@@ -3266,7 +3275,8 @@ module t425_core #(
                                         // (B == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        if (chan_num(creg) < 32'd8) begin
+                                        if (chan_num(creg) <= 32'd8) begin
+                                            hard_is_event <= (chan_num(creg) == 32'd8);
                                             hard_hc        <= chan_idx(creg);
                                             hard_chan_addr <= creg;
                                             state          <= StDiscH0;
@@ -4301,7 +4311,12 @@ module t425_core #(
                 end
 
                 StEnbcH1: begin
-                    if (eng_cmd_reply_i == ENG_EVT_READY) begin
+                    if (hard_is_event) begin
+                        event_pri_r <= pri;
+                        event_enabled_r <= !event_ready;
+                        event_notified_r <= 1'b0;
+                    end
+                    if (hard_is_event ? event_ready : (eng_cmd_reply_i == ENG_EVT_READY)) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                         ram_waddr_o <= wptr - 32'd12;    // State.s
                         wr_addr_o   <= wptr - 32'd12;
@@ -4337,6 +4352,10 @@ module t425_core #(
                 // StatusEnquiry. ReadyRequest -> IsThisSelectedProcess, else
                 // A := FALSE. Breg is NOT written on the hard path.
                 StDiscH0: begin
+                    if (hard_is_event) begin
+                        event_enabled_r <= 1'b0;
+                        event_notified_r <= 1'b0;
+                    end
                     ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                     ram_waddr_o <= hard_chan_addr;
                     wr_addr_o   <= hard_chan_addr;
@@ -4346,7 +4365,7 @@ module t425_core #(
                 end
 
                 StDiscH1: begin
-                    if (eng_cmd_reply_i == ENG_EVT_READY) begin
+                    if (hard_is_event ? event_ready : (eng_cmd_reply_i == ENG_EVT_READY)) begin
                         rd_addr <= wptr;                 // IsThisSelectedProcess
                         state   <= StDisc3;
                     end else begin
@@ -4517,10 +4536,12 @@ module t425_core #(
                         if (eng_is_event) begin
                             event_ack_r     <= 1'b1;
                             event_waiting_r <= 1'b0;
+                            event_enabled_r <= 1'b0;
                             event_arm_r     <= 1'b0;
                         end
                         state       <= StEngRun;
                     end else begin
+                        if (eng_is_event) event_notified_r <= 1'b1;
                         eng_proc <= body_rdata;
                         rd_addr  <= (body_rdata & 32'hFFFFFFFE) - 32'd12;
                         state    <= StEngH2;
@@ -4697,7 +4718,7 @@ module t425_core #(
                             wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
                             // idle: wait for timers/transport if pending
                             state <= (ten0_r | ten1_r | eng_busy_i |
-                                      event_waiting_r) ?
+                                      (event_waiting_r | event_enabled_r)) ?
                                      StIdlePump : StHalt;
                         end
                     end
@@ -4753,7 +4774,7 @@ module t425_core #(
                             // nothing was saved: idle (wait for timers/transport
                             // if any are pending)
                             state <= (ten0_r | ten1_r | eng_busy_i |
-                                      event_waiting_r) ?
+                                      (event_waiting_r | event_enabled_r)) ?
                                      StIdlePump : StHalt;
                         end
                     end else begin
@@ -4976,11 +4997,11 @@ module t425_core #(
                         eng_tok <= eng_pend0_tok_i;
                         eng_is_event <= 1'b0;
                         state   <= StEngH0;
-                    end else if (event_waiting_r && event_arm_r && eventreq_i &&
+                    end else if (event_pending &&
                                  (event_pri_r == 1'b0)) begin
                         // hi-priority event wake while idle
                         eng_is_event <= 1'b1;
-                        eng_tok      <= ENG_EVT_RUN;
+                        eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
                     end else if (ten1_r && tint_en1_r &&
                                  deadline_reached(clk1_eff, tnext1_r)) begin
@@ -4992,14 +5013,14 @@ module t425_core #(
                         eng_tok <= eng_pend1_tok_i;
                         eng_is_event <= 1'b0;
                         state   <= StEngH0;
-                    end else if (event_waiting_r && event_arm_r && eventreq_i &&
+                    end else if (event_pending &&
                                  (event_pri_r == 1'b1)) begin
                         // lo-priority event wake while idle
                         eng_is_event <= 1'b1;
-                        eng_tok      <= ENG_EVT_RUN;
+                        eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
                     end else if (!ten0_r && !ten1_r && !eng_busy_i &&
-                                 !event_waiting_r) begin
+                                 !event_waiting_r && !event_enabled_r) begin
                         state <= StHalt;
                     end else begin
                         state <= StIdlePump;

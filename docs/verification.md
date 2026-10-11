@@ -385,7 +385,7 @@ The stub and the core have separate Verilator object directories
 ## Hardware event channel (Phase 7c)
 
 The T425 hardware event channel (`EventReq`/`EventAck`/`EventWaiting`,
-t425.pdf section 6) is verified at three levels:
+t425.pdf section 6) has instruction, pin and guard tests:
 
 - **Golden unit tests** (`tests/test_event_channel_golden.py`): an `in` on hc 8
   parks the process, stores its descriptor and raises EventWaiting; EventReq
@@ -399,9 +399,11 @@ t425.pdf section 6) is verified at three levels:
   again; the tb records every EventWaiting/EventAck change (`--pins-out`) and
   the test asserts the figure 6.1 handshake.
 
-The implementation conventions (the park shape, `out`-undefined routing, the
-reset ignore-until-low rule, and the out-of-scope ALT/`enbc` wake) are in
-`FINDINGS.md` F39.
+`tests/test_event_alt.py` checks both priorities, readiness before and
+during enable, parked guards, a competing skip guard, and held-request rearm.
+ALT readiness does not acknowledge the event: the pin checks require Ack only
+after a consuming input. The instruction tests also check the shared State.s
+wake path rather than treating the event word as an ordinary soft channel.
 
 ## ISPY host-link transport (Phase 7f)
 

@@ -454,6 +454,8 @@ class Machine:
         self.event_req = bool(event_req)
         self.event_ack = False
         self.event_waiting = False
+        self.event_enabled = False
+        self.event_notified = False
         self.event_req_seen_low = True
         self.event_pri = 0        # priority of the parked event process
         # TPtr heads live in RAM; reset-hardware convention starts them
@@ -846,7 +848,7 @@ class Machine:
                 if self.Wptr == NOT_PROCESS_P:
                     if not (self.TEnabled[0] or self.TEnabled[1]) \
                             and not self.engine.busy() \
-                            and not self.event_waiting:
+                            and not self.event_waiting and not self.event_enabled:
                         # nothing runnable and nothing pending: real
                         # hardware idles; the model halts. A process parked
                         # on the event channel keeps the machine alive.
@@ -1598,7 +1600,8 @@ class Machine:
                 self.wword(word_addr, NOT_PROCESS_P)
                 self._run(content)
         elif token == READY_REQUEST:
-            self.engine.cpu_token(hc, ACK_READY)
+            if hc < LINK_CHANS:
+                self.engine.cpu_token(hc, ACK_READY)
             content = self.rword(word_addr)
             if content != NOT_PROCESS_P:
                 # (the microcode omits this guard and would read outside
@@ -1624,6 +1627,7 @@ class Machine:
         if not self.event_req:
             self.event_req_seen_low = True
             self.event_ack = False
+            self.event_notified = False
 
     def _event_consume(self, pri):
         """The hardware event channel wake (t425.pdf section 6; convention in
@@ -1633,11 +1637,17 @@ class Machine:
         `pri` gates which scheduler slot services it (the parked descriptor's
         priority bit), mirroring the engine's per-priority events."""
         if not (self.event_req and self.event_req_seen_low
-                and self.event_waiting):
+                and (self.event_waiting or
+                     (self.event_enabled and not self.event_notified))):
             return False
         word = self.rword(EVENT_WORD)
         if word == NOT_PROCESS_P or (word & 1) != pri:
             return False
+        if not self.event_waiting:
+            self.event_notified = True
+            self._handle_channel_request(READY_REQUEST, EVENT_CHAN)
+            return True
+        self.event_enabled = False
         self.event_req_seen_low = False
         self.event_ack = True
         self.event_waiting = False
@@ -1761,6 +1771,14 @@ class Machine:
                     self.engine.cpu_token(chan_num, ENABLE,
                                           pri=self.Priority)
                     self.wword(chan, self.WdescReg)
+            elif chan_num == EVENT_CHAN:
+                self.event_pri = self.Priority
+                self.event_notified = False
+                self.event_enabled = not (self.event_req and self.event_req_seen_low)
+                if self.event_enabled:
+                    self.wword(chan, self.WdescReg)
+                else:
+                    self.wword(self.Wptr + 4 * STATE_S, READY_P)
             else:
                 word = self.rword(chan)
                 if word == NOT_PROCESS_P:
@@ -1784,6 +1802,15 @@ class Machine:
                 reply = self.engine.cpu_token(chan_num, STATUS_ENQUIRY,
                                               pri=self.Priority)
                 if reply == READY_REQUEST:
+                    self._is_this_selected_process()
+                else:
+                    self.A = MACHINE_FALSE
+                return
+            if chan_num == EVENT_CHAN:
+                self.wword(chan, NOT_PROCESS_P)
+                self.event_enabled = False
+                self.event_notified = False
+                if self.event_req and self.event_req_seen_low:
                     self._is_this_selected_process()
                 else:
                     self.A = MACHINE_FALSE

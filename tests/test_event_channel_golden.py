@@ -93,8 +93,9 @@ class TestEventEnbc(unittest.TestCase):
         m._secondary(SEC_ENBC)
         self.assertFalse(m.event_waiting)
         self.assertFalse(m.event_ack)
-        # ordinary soft-channel path: the ALT claimed the word
-        self.assertEqual(m.rword(EVENT_WORD), m.WdescReg)
+        # An asserted event reports a ready guard without claiming the word.
+        self.assertEqual(m.rword(EVENT_WORD), NOT_PROCESS_P)
+        self.assertEqual(m.rword(m.Wptr + 4 * STATE_S), READY_P)
 
 
 if __name__ == '__main__':

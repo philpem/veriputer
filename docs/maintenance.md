@@ -178,3 +178,8 @@ A pending ReadyRequest waits for AckReady rather than keeping the pump active. P
 ### Repair: hard-alt
 
 Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.
+
+
+### Repair: event-alt
+
+T425 section 6 requires ALT readiness without acknowledging the event. Keep guard enable separate from EventWaiting and consume only with the selected input.

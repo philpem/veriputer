@@ -157,3 +157,13 @@ write, the CPU data port wins and the second port retries. This includes
 fast CPU reads against DMA writes and CPU writes against instruction fetch.
 The engine holds its address, data and byte enables until ready; conflicting
 requests are delayed rather than dropped.
+
+
+## Hardware event guards
+
+The event channel at `0x80000020` has a dedicated handshake. `enbc` arms an
+ALT guard without raising EventWaiting or EventAck. An asserted, unconsumed
+EventReq reports readiness; a parked ALT is woken through its State.s slot
+at Wptr - 12. `disc` disables the guard and participates in selection.
+Only the selected `in` consumes the event and raises EventAck. A held request
+cannot be consumed twice; EventReq must go low before the next event.
