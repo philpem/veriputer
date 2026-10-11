@@ -471,9 +471,10 @@ the corrected offset and ACK routing do not establish an ISPY discovery fix.
 
 ## The golden model's limits
 
-The golden model implements the scheduler, timers, channels and most T425
-integer instructions. The external TVS1 baseline below identifies six
-missing fixed-point/software-floating support instructions. Unsupported secondary opcodes raise
+The golden model implements T425 integer behavior, the scheduler, timers,
+channels and the fixed-point/software-floating support exercised by TVS1.
+The six support instructions missing in the initial baseline are now
+implemented. Unsupported secondary opcodes raise
 `NotImplementedError`; optional instruction groups follow their configuration
 gates. The default memory model is bounded and raises `MemoryError` outside
 its supported window. This differs from the RTL external-memory placeholder,
@@ -570,7 +571,9 @@ ordinary regression tests exercise the runner with original fixtures.
 Results go to `sim/build/tvs1/results.md` and `results.json`. The matrix
 reports requested coverage, inputs consumed, output records compared,
 raw mismatch counts and the first differing input. Each case retains the
-observed output and run statistics. Failures receive a bounded single-input
+observed output and run statistics. Reusing a case directory clears only
+the runner-generated files, so old failure replays cannot accompany a new
+passing result. Failures receive a bounded single-input
 replay trace; a diagnostic failure cannot replace the primary outcome.
 References, boot programs and inputs are identified by hashes. Reusing an
 executable requires a matching build manifest. The three workers run separate
@@ -585,18 +588,29 @@ Most outputs contain A/B/C and `testerr`, whose value is one when Error is
 clear. `postnormsn` instead consumes four words and returns workspace W0 as
 its fourth output. `alt` and `talt` each have a special 40-byte response.
 
-The initial complete T425A baseline has 41 matching cases and 13 raw failure
-rows. Six programs reach unsupported instructions: `fmul`, `cflerr`, `ldinf`,
-`unpacksn`, `roundsn` and `postnormsn`. These are fixed-point/software-floating
-support instructions, not the T805 hardware FPU. Full `rem` coverage also
-exposed an incorrect result/Error for MinInt remainder negative one. The
-RTL and golden now apply the ACWG remainder erratum: this pair returns zero
-without raising Error; division still reports overflow.
+The initial T425A baseline had 41 matching cases and 13 raw failure rows.
+The six missing instructions (`fmul`, `cflerr`, `ldinf`, `unpacksn`,
+`roundsn` and `postnormsn`) are now implemented without an FPU and each
+passes its full silicon-reference corpus. MinInt remainder negative one now
+returns zero without raising Error, following the ACWG remainder erratum;
+division still reports overflow for that pair.
 
-Other raw differences need careful interpretation. ACWG marks C undefined
-for `div`, `rem`, `lmul`, `ldiv`, `lshl` and `lshr`. Long shifts outside counts
-0–64 and `xword` outside its formal partword domain are unspecified; `ldiv`
-exceptional-result conventions need a separate compatibility decision. Keep
-these differences visible rather than assigning a blanket mask or claiming
-architectural failure from every byte difference. Solid TVS1 acceptance is
-still open; cyclic ISPY investigation remains deferred.
+Raw compatibility choices are documented in [Architecture](architecture.md).
+ACWG leaves several C outputs and exceptional results undefined. The
+implementation reproduces observed T425A divider, multiplier and shift tails,
+exceptional division results, long-shift count 65 and noncanonical part-word
+sign extension. These choices keep every comparison byte-exact; they do not
+extend the formal instruction guarantees.
+
+The final combined replay passes all 54 cases byte-for-byte, consumes all
+3,179,360 input packets and rejects missing or extra output. Smoke, the full
+327-test regression, generic synthesis, FPGA BRAM checks and strict MkDocs
+pass. Cyclic ISPY discovery remains unresolved.
+
+The three-worker local replay took 358.167 seconds using a prebuilt simulator
+while regression ran concurrently; summed case durations were 978.398 seconds.
+These are local execution timings, not GitHub Actions usage. A CI pilot must
+measure setup, compilation, suite execution and whole-job time on its runner.
+Publish the Markdown matrix in the job summary and retain JSON and failure
+diagnostics as artifacts, including when the suite fails. Select a durable
+external TVS download and checksum before enabling that workflow.

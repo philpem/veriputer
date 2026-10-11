@@ -123,6 +123,54 @@ class Tvs1Runner(unittest.TestCase):
             self.assertEqual(result['missing_output_bytes'],16)
             self.assertEqual(result['mismatched_output_records'],0)
 
+    def test_case_reuse_clears_failed_sample_artifacts_before_full_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.fixture(root, 'add', 24, 32)
+            case = tvs1.inventory(root)[0]
+            outputs = root / 'outputs'
+            directory = outputs / 'add'
+            directory.mkdir(parents=True)
+            note = directory / 'review-notes.txt'
+            note.write_text('keep this unrelated file')
+            primary_calls = 0
+
+            def execute(cmd, **kwargs):
+                nonlocal primary_calls
+                actual = Path(cmd[cmd.index('--output') + 1])
+                expected_bytes = int(cmd[cmd.index('--expected-bytes') + 1])
+                if '--trace-out' in cmd:
+                    Path(cmd[cmd.index('--trace-out') + 1]).write_text('{}\n')
+                    actual.write_bytes(bytes([1]) + bytes(expected_bytes - 1))
+                    return subprocess.CompletedProcess(cmd, 0, 'replay log', '')
+                primary_calls += 1
+                actual.write_bytes((bytes([1]) + bytes(expected_bytes - 1))
+                                   if primary_calls == 1 else bytes(expected_bytes))
+                input_bytes = 12 if primary_calls == 1 else 24
+                return subprocess.CompletedProcess(cmd, 0,
+                    '{"input_bytes":%d,"program_bytes":3}' % input_bytes, '')
+
+            with mock.patch.object(tvs1.subprocess, 'run', side_effect=execute):
+                failed = tvs1.run_case(case, root/'fake-sim', outputs, 1, 1, 20)
+                self.assertEqual(failed['status'], 'fail')
+                self.assertTrue((directory/'sample-input.bin').exists())
+                for filename in ('diagnostic.bin', 'diagnostic.jsonl',
+                                 'diagnostic.log', 'diagnostic-input.bin'):
+                    self.assertTrue((directory/filename).exists(), filename)
+                passed = tvs1.run_case(case, root/'fake-sim', outputs, 0, 1, 20)
+            self.assertEqual(passed['status'], 'pass')
+            self.assertEqual(passed['coverage'], 'full')
+            for filename in ('sample-input.bin', 'diagnostic.bin',
+                             'diagnostic.jsonl', 'diagnostic.log',
+                             'diagnostic-input.bin'):
+                self.assertFalse((directory/filename).exists(), filename)
+            self.assertEqual((directory/'actual.bin').read_bytes(), bytes(32))
+            self.assertNotIn('diagnostic_trace', (directory/'result.json').read_text())
+            self.assertNotIn('replay log', (directory/'run.log').read_text())
+            self.assertEqual(note.read_text(), 'keep this unrelated file')
+            self.assertEqual(case['input'].read_bytes(), bytes(24))
+            self.assertEqual(case['reference'].read_bytes(), bytes(32))
+
     def test_reused_executable_requires_matching_build_parameters(self):
         with tempfile.TemporaryDirectory() as tmp:
             import json

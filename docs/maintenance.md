@@ -99,8 +99,8 @@ and non-blocking in sequential ones. Three documented deviations:
 
 The scheduler, timers, soft channels, hard-link DMA and link boot are
 implemented, including the fixed-point/software-floating support instructions
-covered by TVS1. Each baseline failure row now has a matching targeted replay;
-final combined validation is pending. Optional T800 instructions and
+covered by TVS1. The final TVS1 run passes all 54 cases
+byte-for-byte, including documented silicon compatibility values. Optional T800 instructions and
 undocumented test instructions follow their elaboration parameters.
 
 | Limitation | Remaining work |
@@ -108,7 +108,6 @@ undocumented test instructions follow their elaboration parameters.
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
 | ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
-| Combined TVS1 validation is pending | Replay all54 cases together and complete final synthesis checks |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
 Bounded BRAM mapping checks do not establish logic area, clock frequency,

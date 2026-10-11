@@ -988,14 +988,13 @@ Next work:
 
 Final gates target implementation revision `5565b60` plus this documentation update.
 
-External verification follow-on (approved, in progress):
+External verification follow-on (approved; completed in section 7):
 
-Michael Brustle's suite is available at `/workspace/brustle-tvs`. Keep it
-external: do not vendor its programs, inputs or reference outputs. The user prioritized
-TVS1 before further cyclic-network investigation. Implement the optional
-external-path runner and results matrix with at most three isolated workers.
-TVS2 memory snapshots need a separate completion/Analyse and reserved-bank
-review. No Brustle suite results are claimed by this validation handoff.
+Michael Brustle's suite remains external at `/workspace/brustle-tvs`.
+The TVS1 runner, matrix and compatibility repairs are complete; see section 7
+for the newer evidence. TVS2 memory snapshots remain deferred pending a
+completion/Analyse and reserved-bank review. The following archived gates
+belong to the earlier repair batch and exclude TVS1.
 
 Final validation evidence (2026-10-11 UTC):
 
@@ -1014,91 +1013,82 @@ uncommitted. Final FPGA reports retain the same bounded scope: each
 BRAM cells for 0/256/512/2048/4096 words. These are pre-ABC memory results,
 not LUT counts, timing, device fit or board validation.
 
-## 7. External TVS1 validation — in progress
+## 7. External TVS1 validation — done
 
-Use `python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs` or
-`make tvs1 TVS_DIR=/path/to/unpacked/tvs`. Suite programs, input vectors and
-silicon references remain external. Generated JSON/Markdown matrices, raw
-observed output and diagnostic traces live under `sim/build/tvs1`.
+Run `make tvs1 TVS_DIR=/path/to/unpacked/tvs`, or use
+`python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs --workers 3`.
+Suite programs, inputs and silicon references stay external. The runner reads
+`one/ref/t425a.cmd`; generated evidence stays ignored under `sim/build/tvs1`.
+`tb/tb_tvs1.cpp` boots through Link0, uses INCLUDE_T800_OPS=1 and SELF_TICK=0,
+and checks 10,000 quiet cycles after the expected output. No comparison masks
+are used. Case-directory reuse clears only runner-generated artifacts.
 
-`tb/tb_tvs1.cpp` boots the external programs through Link0 and streams input
-packets. The runner reads `one/ref/t425a.cmd`; all 54 T425A references are
-compared byte-for-byte without masks. INCLUDE_T800_OPS=1 enables the seven
-T425-supported additional instructions; SELF_TICK=0 uses an external tick.
-Runner and full baseline are complete: 41 matching rows, 13 raw failure
-rows, reproduced with executable provenance and 10,000-cycle extra-output
-checking. TVS1 acceptance remains open. Baseline missing instructions were fmul, cflerr, ldinf, unpacksn, roundsn
-and postnormsn. LDINF is implemented and matches all128 silicon vectors;
-smoke and full regression (294 tests) passed. Remaining differences need reference-based classification
-before interpreting undefined register tails or out-of-domain operands as
-architectural bugs. Keep raw mismatches visible. Network investigation
-remains deferred until TVS1 coverage and acceptance are resolved.
+The full baseline had 41 matches and 13 raw failures. Final replay on RTL
+revision `9d78230` passes all 54 rows, consumes all 3,179,360 input packets and
+matches every output byte. JSON/Markdown matrices, per-case observations,
+hashes and model provenance are in `sim/build/tvs1/results.{json,md}`.
+Unsupported instructions, output shortages and diagnostic failures remain
+explicit failures; sampled passes never claim full coverage.
 
-TVS1 follow-up priorities before returning to network discovery:
+### Separate repair commits
 
-1. MinInt REM -1 repaired in RTL and golden with independent regressions.
-   Full 25,600-input replay matches all Error outputs; raw differences
-   remain for zero-divisor results (159 A values) and undefined C tails.
-   The correct valid result is zero without Error. Use input A=ffffffff,
-   B=80000000, C=cccccccc; TVS1 rem input2563 distinguishes this case.
-   ACWG erratum for F.3p135 removes the remainder overflow condition.
-2. Implement the six missing instructions as separate gated commits.
-   Opcodes: unpacksn63, postnormsn6c, roundsn6d, ldinf71, fmul72, cflerr73.
-   Sources: ACWG5.3.6p16 and7.11pp65-66; t414b.occ1979-2116. postnormsn
-   reads Wptr+0; preserve sticky bits and add a workspace-read regression.
-3. Resolve raw silicon compatibility for undefined C tails and exceptional
-   division/shift results. Preserve byte-exact results and documented domains
-   in the matrix. Do not call masked/subset coverage a complete TVS1 pass.
-4. Revisit xword UnSign interpretation (t414b.occ403-410,1765-1773;
-   ACWG F.3p142 and errata). Existing abs(A)/unsigned-B reading differs
-   from the microcode, but TVS mismatches so far are outside the formal domain.
+| Repair | Commit |
+|---|---|
+| MinInt REM -1 valid result/Error (ACWG remainder erratum) | `1a6ec4a` |
+| LDINF stack push | `fb9db67` |
+| CFLERR packed-single classification | `bc269d9` |
+| UNPACKSN fraction/classification, corrected sketch shift | `9c7c0d5` |
+| ROUNDSN ties-even packing and measured tails | `bb5b76b` |
+| FMUL signed Q1.31 rounding, iterative multiplier | `d8ce971` |
+| POSTNORMSN workspace read, exponent/sticky correction | `9e9507e` |
+| Long-shift tails and out-of-domain count policy | `79f5ddd` |
+| LMUL high result in C | `eb2fdc2` |
+| DIV/REM/LDIV measured tails and exceptional results | `0d35e1e` |
+| XWORD sign filling and corrected UnSign interpretation | `9d78230` |
 
-CI follow-up (requested; not enabled yet): add a manual full-suite pilot to
-`.github/workflows/` after selecting a durable external TVS download and
-checksum. Publish `results.md` through `GITHUB_STEP_SUMMARY` and upload JSON,
-logs and failure traces even when the runner fails. Measure setup, model
-build, suite execution and whole-job elapsed time on the actual GitHub runner;
-compare one and three workers within one job before selecting PR sampling
-and scheduled/full-run frequency. Current local case durations sum to
-830.704 seconds (three-worker ideal floor 276.9 seconds), excluding setup
-and build. Six unsupported cases exit early, so this understates the eventual
-complete suite. The restored origin is a local bundle; no GitHub job has run.
+Each repair passed smoke and full regression before its commit. The user
+explicitly authorized synthesis deferred to the end of this TVS1 batch.
+Final gates passed: smoke, 327 regression tests with no failures/skips,
+generic synthesis, FPGA BRAM checks and strict MkDocs. Logs are under
+`sim/build/tvs1-final-gates`. FPGA evidence retains its pre-ABC BRAM scope;
+physical implementation remains Phase 8 work.
 
-For this repair batch the user authorizes synthesis once at the end; smoke
-and full regression still precede every individual repair commit.
+Reference discrepancies and compatibility evidence are in ignored FINDINGS
+F61–F64 and Hindsight. UNPACKSN aligns fraction<<8 and adds the normal implied
+bit, discriminated by all 128 silicon vectors. FMUL follows ACWG 5.3.6, correcting
+sketch shift/negative-rounding issues. POSTNORMSN reads Wptr+0 without writing
+it; signed-wide W0-C avoids wrapping before clamp/underflow comparisons.
+ACWG leaves several register tails and exceptional results undefined; the
+measured T425A values are compatibility policy, not expanded formal guarantees.
+Long-shift out-of-domain evidence covers count 65; other counts >64 clear by
+project policy. XWORD negative-A evidence covers #80000000 only. No silicon
+suite contents were vendored or committed.
 
-CFLERR implemented with packed exponent classification and sticky Error;
-all128 TVS vectors, independent boundary tests, smoke and298 regression
-tests pass.
+### Next: ISPY cyclic-network investigation
 
-UNPACKSN implemented with eight-bit fraction alignment and normal implied
-bit; all128 silicon vectors, smoke and303 regression tests pass.
+TVS1 acceptance is complete; return to the user-prioritized network work.
+Start with `tests/test_ispy_topologies.py` (EXPECTED_FULL and multi-link
+limitation assertions), `rtl/t425/ispy_net.v`, `tb/tb_ispy_net.cpp` and
+`scripts/run_sim.py`. Preserve single/line exact maps and unequal-index
+ACK coverage. Reproduce ring before ring3/all, retain socket output plus
+instruction/link-event traces, and locate the first divergence from intended
+boot/forwarding/scheduling behavior. Reference HandleChannelRequest in
+`t414b.occ` and FINDINGS F60: State.s is Wptr-12; do not restore the obsolete
++12 workaround. Tighten tests only after exact full maps are demonstrated.
+Final 327-test regression still confirms incomplete cyclic discovery, not a
+network fix. TVS2 and physical Phase 8 work remain deferred.
 
-ROUNDSN implemented with ties-even packing and measured B/C compatibility;
-all204800 silicon vectors, smoke and306 regression tests pass.
+### CI feasibility follow-up (requested; not enabled)
 
-FMUL implemented through the existing iterative multiplier, with signed
-Q1.31 ties-even rounding and observed unrounded C. All25600 TVS vectors,
-smoke and313 regression tests pass.
+The final prebuilt-simulator replay took 358.167 seconds with 3 workers while
+`make test` ran concurrently; summed case times were 978.398 seconds. Timing
+is retained in `sim/build/tvs1/timing.json`. This excludes compilation and
+GitHub setup; no GitHub Actions run has measured usage yet. The restored
+origin is a local bundle.
 
-POSTNORMSN implemented through StRead, with signed-wide workspace exponent
-and original sticky-bit rules. No workspace write; delayed-memory and
-full112896-input replay, smoke and316 regression tests pass. All six baseline missing
-instructions are now implemented; raw compatibility repairs remain.
-
-Long shifts now duplicate resultB intoC and clearABC for counts>64 as
-T425A compatibility policy; the corpus measures count65. Full replay and
-both84480-input replays, smoke and318 regression tests pass.
-
-LMUL now duplicates the high product intoC, after using oldC as the input
-addend. All204800 TVS vectors, smoke and320 regression tests pass.
-
-DIV/REM/LDIV now reproduce measured undefined C and exceptional-result
-values, retaining the REM erratum and Error/HaltOnError behavior. Literal
-independent tests, all256000 TVS inputs, smoke and324 regression tests pass.
-
-XWORD uses observed bit sign filling, with corrected UnSign interpretation.
-Formal partword behavior is preserved; full40960-input replay and original
-boundary/high-garbage tests, smoke and326 regression tests pass.
-Generic synthesis passed on the final RTL; FPGA checks and combinedTVS1
-replay are pending.
+Add a manual full-suite pilot after selecting a durable external TVS download
+and checksum. Publish `results.md` via GITHUB_STEP_SUMMARY and upload JSON,
+logs and failure traces even on failure. Measure setup, build, execution and
+whole-job elapsed time on the actual runner; compare 1 and 3 workers within
+one job before selecting PR samples and full-run frequency. Keep the suite
+external and cache builds only with complete source/tool/parameter keys.
