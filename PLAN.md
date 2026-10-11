@@ -1003,3 +1003,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair serial-retirement — done.** A synchronous producer retires valid on the ACK edge. Do not capture its old byte again on that edge; verify exact wire-frame and retirement counts.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair serial-parser — done.** The wire parser must keep receiving ACK tokens while parallel RX waits for its consumer. Keep parsing separate from the held receive byte.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

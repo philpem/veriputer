@@ -158,6 +158,42 @@ class TestLinkSerial(unittest.TestCase):
         cls.wd = os.path.join(ROOT, 'sim', 'build', 'link_serial')
         os.makedirs(cls.wd, exist_ok=True)
 
+    def test_pending_rx_allows_tx_ack(self):
+        for c, o in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            # Opposite DATA remains unconsumed while our ACK arrives.
+            incoming = (idle(4) + frame_rows(data_frame_bits(0x96), c) +
+                        idle(8 * c) + frame_rows(ack_frame_bits(), c) +
+                        idle(30 * c))
+            rows = [(si, int(i == 0), 0x53, 0)
+                    for i, (si, _, _, _) in enumerate(incoming)]
+            rtl = run_replay(exe, rows, self.wd, f'retire_pending_{c}_{o}',
+                             auto_ack=False)
+            self.assertEqual(len(tx_ack_cycles(rtl)), 1)
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x53)])
+            offered = [r for r in rtl if r[6]]
+            self.assertTrue(offered)
+            self.assertTrue(all(r[7] == 0x96 for r in offered))
+            self.assertEqual(rtl[-1][6], 1)
+            diff_golden(rtl, c, o, 'pending RX ACK')
+
+    def test_pending_rx_overrun_and_consumption(self):
+        for c, o in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            incoming = (idle(4) + frame_rows(data_frame_bits(0x96), c) +
+                        idle(4 * c) + frame_rows(data_frame_bits(0x33), c) +
+                        idle(4 * c) + frame_rows(ack_frame_bits(), c) + idle(4 * c))
+            rows = [(si, int(i == 0), 0x53, 0)
+                    for i, (si, _, _, _) in enumerate(incoming)]
+            rows += [(0, 0, 0, 1)] + idle(20 * c)
+            rtl = run_replay(exe, rows, self.wd, f'overrun_consume_{c}_{o}',
+                             auto_ack=False)
+            self.assertEqual([r[7] for r in rtl if r[6] and r[8]], [0x96])
+            self.assertEqual(len(tx_ack_cycles(rtl)), 1)
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x53), ('ack', None)])
+            self.assertEqual(rtl[-1][6], 0)
+            diff_golden(rtl, c, o, 'RX overrun and consumption')
+
     def test_registered_retirement_exact_frame_count(self):
         for c, o in SWEEP:
             exe = build('link_serial_dut', c, o)

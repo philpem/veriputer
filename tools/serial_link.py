@@ -59,7 +59,7 @@ class LinkSerial:
         self.tx_state = 0
         self.tx_data = 0
         self.tx_ack = 0
-        # rx fsm: 0 idle, 1 recv, 2 wait-engine
+        # rx fsm: 0 idle, 1 recv, 3 resync (byte held independently)
         self.rx_state = 0
         self.rx_type = 0          # 0 none, 1 data, 2 ack
         self.rx_bitidx = 0
@@ -123,7 +123,7 @@ class LinkSerial:
         ack_pending = self.ack_pending
 
         if oc_state == 0:                       # OC_IDLE
-            if ack_pending:
+            if self.ack_pending:
                 oc_ashift = 0b001
                 oc_bit = 0
                 oc_cnt = 0
@@ -154,6 +154,10 @@ class LinkSerial:
                     oc_bit += 1
             else:
                 oc_cnt += 1
+
+        if self.rx_valid and ra:
+            n['rv'] = 0
+            ack_pending = 1
 
         # ---- TX handshake fsm ---------------------------------------
         if self.tx_state == 0:                  # TX_IDLE
@@ -221,12 +225,12 @@ class LinkSerial:
                             if samp_bit != 0:
                                 rx_state = 3        # bad stop bit
                             elif self.rx_type == 1:
-                                if ack_pending or self.rx_valid:
+                                if self.ack_pending or self.rx_valid:
                                     rx_state = 3    # overrun: discard
                                 else:
                                     n['rd'] = (rx_frame >> 2) & 0xFF
                                     n['rv'] = 1
-                                    rx_state = 2
+                                    rx_state = 0
                             else:
                                 n['ack_flag'] = 1
                                 rx_state = 0
@@ -235,12 +239,6 @@ class LinkSerial:
                 else:
                     rx_scnt += 1
                     rx_next = rx_next + self.STEP
-        elif rx_state == 2:                     # RX_WAIT
-            rx_t = 0
-            if ra:
-                n['rv'] = 0
-                ack_pending = 1
-                rx_state = 0
         else:                                   # RX_RESYNC
             if ser_s:
                 rs_cnt = 0

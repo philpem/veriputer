@@ -42,8 +42,8 @@
 //
 // Backpressure: a new TX DATA byte is not started until the previous byte's
 // ACK frame has arrived on ser_in; a received DATA byte is held on
-// par_rx_valid_o and no further frame is received until the engine asserts
-// par_rx_ack_i, after which the ACK frame is emitted on ser_out.
+// par_rx_valid_o until the engine asserts par_rx_ack_i, after which the ACK
+// frame is emitted. The parser remains active to receive inbound TX ACKs.
 
 `default_nettype none
 
@@ -93,7 +93,7 @@ module link_serial #(
     // tx fsm
     localparam [1:0] TX_IDLE = 2'd0, TX_SEND = 2'd1, TX_WAIT = 2'd2;
     // rx fsm
-    localparam [1:0] RX_IDLE = 2'd0, RX_RECV = 2'd1, RX_WAIT = 2'd2,
+    localparam [1:0] RX_IDLE = 2'd0, RX_RECV = 2'd1,
                      RX_RESYNC = 2'd3;
     // received frame type
     localparam [1:0] RT_NONE = 2'd0, RT_DATA = 2'd1, RT_ACK = 2'd2;
@@ -169,6 +169,13 @@ module link_serial #(
             ser_s_d   <= ser_s;
 
             par_tx_ack_o <= 1'b0;      // one-cycle default
+
+            // Byte ownership is independent of the wire parser: withholding
+            // consumption must never prevent the opposite TX from completing.
+            if (par_rx_valid_o && par_rx_ack_i) begin
+                par_rx_valid_o <= 1'b0;
+                ack_pending <= 1'b1;
+            end
 
             // ---- output engine (TX data frames / RX ack frames) ------
             case (oc_state)
@@ -287,7 +294,7 @@ module link_serial #(
                                         end else begin
                                             par_rx_d_o     <= rx_frame[9:2];
                                             par_rx_valid_o <= 1'b1;
-                                            rx_state       <= RX_WAIT;
+                                            rx_state       <= RX_IDLE;
                                         end
                                     end else begin
                                         ack_flag <= 1'b1;
@@ -301,15 +308,6 @@ module link_serial #(
                             rx_scnt <= rx_scnt + 2'd1;
                             rx_next <= rx_next + STEP;
                         end
-                    end
-                end
-
-                RX_WAIT: begin
-                    rx_t <= 16'd0;
-                    if (par_rx_ack_i) begin
-                        par_rx_valid_o <= 1'b0;
-                        ack_pending    <= 1'b1;
-                        rx_state       <= RX_IDLE;
                     end
                 end
 
