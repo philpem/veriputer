@@ -106,7 +106,7 @@ undocumented test instructions follow their elaboration parameters.
 | Limitation | Remaining work |
 |------------|----------------|
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
-| ISPY ring and all-connected discovery omit additional edges | Investigate the partial maps and require exact full maps |
+| ISPY cyclic discovery | Require exact full maps; preserve ALT wake and START polling regressions |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
@@ -114,12 +114,10 @@ Bounded BRAM mapping checks do not establish logic area, clock frequency,
 device fit or physical operation. See [Verification](verification.md) for
 the gate scopes and ISPY assertion policy.
 
-Current ISPY tests require exact full maps for single, line and ring3.
-The soft-input scheduler repair restores ring3 discovery with the correct
-hard ALT State.s offset at Wptr - 12. Earlier success with the incorrect
-+12 offset remains historical evidence (FINDINGS F60). Ring and all-connected
-networks return partial maps despite a successful exit; their tests retain
-full-map acceptance targets. The cause of the missing edges is unassigned.
+Current ISPY tests require exact full maps for all five topologies. The
+soft-input scheduler repair and START polling restore cyclic discovery with
+the correct hard ALT State.s offset at Wptr - 12. Earlier success with the
+incorrect +12 offset remains historical evidence (FINDINGS F60).
 See [Verification](verification.md) for timing controls and their limits.
 
 ## Reference material
@@ -160,9 +158,8 @@ lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; 
 ### Repair: ispy-ack
 
 An unequal-index link must return ACK from its connected receive port. Check
-both directions independently of the CPU. Single, line and ring3 require
-exact full maps. Ring and all-connected maps still omit additional edges;
-EXPECTED_FULL retains their full acceptance targets. Preserve the reference
+both directions independently of the CPU. All five topologies require
+exact full maps after the soft-input and START polling repairs. Preserve the reference
 hard ALT State.s offset at Wptr - 12 and the independent soft ALT wake
 regression when investigating the remaining discovery behavior.
 
@@ -240,7 +237,7 @@ Remove the old serializer workaround that changed data during ACK. Use the regis
 
 ### Repair: boot-handover
 
-A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
+A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Keep pending wire data unacknowledged while draining. On explicit START, release the retained port shadow so the next bootstrap can poll the still-held byte, as specified by Instruction Set Appendix section 2.
 
 ### Repair: lint-failures
 

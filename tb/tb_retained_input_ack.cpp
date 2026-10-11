@@ -10,7 +10,17 @@ int main() {
         CHECK(s.acks[link]==0); // Bootstrap never ACKs the losing byte.
         if(rearm) {
             s.pulse_rearm();
-            s.boot((link+1)%4);
+            CHECK(s.d.retained_o==0 && s.d.boot_retained_o==0);
+            CHECK(s.valid(link) && s.data(link)==0x90+link);
+            CHECK(s.acks[link]==0);
+            finish_pending_boot(s,link,0x90+link);
+            CHECK(!(s.d.retained_o & (1u<<link)));
+            // No old request or duplicate ACK survives the new boot.
+            s.d.step_i=1;
+            const unsigned after=s.acks[link], writes=s.writes;
+            for(unsigned k=0;k<8;k++) s.tick();
+            CHECK(s.acks[link]==after && s.writes==writes);
+            continue;
         }
         s.d.step_i=1;
         for(unsigned k=0;k<3;k++) s.tick();

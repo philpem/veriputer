@@ -455,12 +455,11 @@ it resets the core, pokes a word through the boot receiver and peeks it back
 (both directions of the lane), then count-loads a program and checks the first
 commit trace record is at MemStart.
 
-`tests/test_ispy_topologies.py` requires exact full maps for `single`,
-`line` and `ring3`. With correct hard ALT State.s notification at Wptr - 12,
-`ring3` now discovers its full map over the direct parallel links. `ring` and
-`all` exit successfully but omit additional edges: their tests pin the exact
-partial maps and retain `EXPECTED_FULL` as the full-map acceptance target.
-A zero exit status alone does not establish complete discovery.
+`tests/test_ispy_topologies.py` requires exact full maps for all five
+topologies: `single`, `line`, `ring`, `ring3` and `all`. The cyclic maps pass
+with correct hard ALT State.s notification at Wptr - 12, the soft-input wake
+repair and START polling of already-received bytes. A zero exit status alone
+does not establish complete discovery.
 
 The scheduler repair clears stale `ch_run_after` state when a soft input
 parks in `StChanW`. Previously, a worker could resume without its feeder
@@ -481,10 +480,18 @@ ready-guard regression in `tests/test_taltwt_ready.py` verifies that an
 already-ready guard skips parking and leaves the documented Ready value in
 Creg. A missing `StTaltwt2` memory read previously used stale bus data.
 
-In the remaining partial-map captures, node 1's helper receives 27 bytes:
+Software `START` must also poll bytes already received on the link inputs
+in ascending link order (Instruction Set Appendix section 2). A retained
+nonwinning byte stays unacknowledged during the first bootstrap. On START,
+its port shadow releases ownership to the next bootstrap while the sender
+continues holding the wire byte. `tests/test_start_buffer.py` checks two
+successive boots, the selected link, execution and exact-once wire ACKs.
+
+Before the START repair, node 1's helper receives 27 bytes:
 24 bytes from the earlier bootstrap and three identity bytes. Its comparisons
 against 3 and 24 both fail. This describes the observed stream; it does not assign
-an upstream defect or a timing cause to the missing edges.
+a timing cause. The START repair prevents that old bootstrap block from
+being delivered to a later normal-input helper.
 
 The network harness also supports controlled timing experiments. Build the
 usual model with `scripts/run_sim.py --top ispy_net --topology ring --build-only`.
@@ -503,8 +510,9 @@ ticks. Vary timer policy independently of byte delay: delayed transfers
 alone do not establish serial-link equivalence or a particular speed ratio.
 The harness prints a `TIMING` JSON record with the configuration and cycles.
 
-The virtual-timer matrix varies byte delay independently across four
-network topologies. Each result below holds at delays 0, 14, 28 and 56 clocks.
+The initial virtual-timer matrix, before the START repair, varies byte delay
+independently across four network topologies. Each historical result below
+holds at delays 0, 14, 28 and 56 clocks.
 
 | Topology | Virtual-timer result at all four delays |
 |----------|----------------------------------------|
@@ -513,11 +521,15 @@ network topologies. Each result below holds at delays 0, 14, 28 and 56 clocks.
 | `ring` | Partial map; additional edge omitted |
 | `all` | Partial map; additional edges omitted |
 
-The external-tick matrix with period 20 reaches host read timeouts for every
-topology, including the `line` control. A fourfold host-timeout diagnostic
-also leaves line incomplete after 50 million cycles. These results are
-inconclusive for the missing edges; external timer wake behavior needs investigation. Delay
-alone does not explain the remaining virtual-timer partial maps.
+The initial external-tick matrix hit host read timeouts, including line.
+After both timer-read repairs, a control with 40 seconds per individual host
+read passes the exact line map: 10,617,690 cycles in 32.592 seconds, with
+period 20 and zero byte delay. The earlier fourfold timeout still expired
+before the first simulated response; the host's handling of negative read
+returns corrupted packet collection. Rerun cyclic timing experiments with
+sufficient per-read wall-clock allowance. Delay alone does not explain the
+previous virtual-timer partial maps. Final timing checks must use the START
+repair as well.
 
 At zero delay, captured gaps between consumed network bytes have a minimum
 of six and a median of nine processor clocks. At a nominal 20 MHz, an

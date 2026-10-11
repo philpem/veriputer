@@ -1,8 +1,9 @@
 """Start handover: drain the accepted DMA and preserve retained-byte ownership.
 
 The RAM ready/accept scoreboard is independent of the engine FSM. T425
-datasheet 3.5 requires losing-link bytes to stay unacknowledged until normal
-input; fresh wire shadows may instead be reread by the new bootstrap.
+datasheet 3.5 requires losing-link bytes to stay unacknowledged during the
+current bootstrap. START polls already-received inputs in order (Instruction
+Set Appendix): a still-held wire byte is eligible as the next boot control.
 """
 import pathlib
 import shutil
@@ -41,7 +42,7 @@ class TestBootHandover(unittest.TestCase):
     def test_transport_write_handover(self):
         self.run_case("write")
 
-    def test_retained_losers_before_and_after_port_capture(self):
+    def test_start_polls_retained_wire_losers_in_order(self):
         self.run_case("retained")
 
     def test_boot_memory_handover(self):

@@ -42,7 +42,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
-| ISPY cyclic discovery | Single and line require full maps. Ring, ring3 and all remain incomplete with correct ALT State.s handling; earlier ring3 completion used the incorrect ReadyRequest offset |
+| ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -963,8 +963,8 @@ Current contracts:
   cannot retire on the old ACK. Losing bootstrap input remains unacknowledged
   until normal consumption, which sends its required ACK.
 
-ISPY single and line require exact full maps. Ring, ring3 and all remain
-incomplete; passing limitation assertions is not successful discovery.
+Historical migration checkpoint: ISPY single and line required exact full
+maps. Ring, ring3 and all remained incomplete; passing limitation assertions is not successful discovery.
 Earlier full ring3 maps through 3c8ef4d used the incorrect hard ALT
 ReadyRequest State.s +12 offset. Correct HandleChannelRequest uses -12 and
 reproducibly exposes partial discovery. Neither branch-PC nor command-wait
@@ -1068,17 +1068,12 @@ suite contents were vendored or committed.
 
 ### Next: ISPY cyclic-network investigation
 
-TVS1 acceptance is complete; return to the user-prioritized network work.
-Start with `tests/test_ispy_topologies.py` (EXPECTED_FULL and multi-link
-limitation assertions), `rtl/t425/ispy_net.v`, `tb/tb_ispy_net.cpp` and
-`scripts/run_sim.py`. Preserve single/line exact maps and unequal-index
-ACK coverage. Reproduce ring before ring3/all, retain socket output plus
-instruction/link-event traces, and locate the first divergence from intended
-boot/forwarding/scheduling behavior. Reference HandleChannelRequest in
-`t414b.occ` and FINDINGS F60: State.s is Wptr-12; do not restore the obsolete
-+12 workaround. Tighten tests only after exact full maps are demonstrated.
-Final 327-test regression still confirms incomplete cyclic discovery, not a
-network fix. TVS2 and physical Phase 8 work remain deferred.
+TVS1 acceptance is complete. The ISPY repairs below now establish exact
+full maps for all five topologies with State.s at Wptr-12; never restore
+the obsolete +12 workaround. Finish the repaired timing matrix and rerun
+full TVS1, generic synthesis, FPGA BRAM checks and strict docs. Preserve
+unequal-index ACK coverage and require complete maps in the topology tests.
+TVS2 and physical Phase 8 work remain deferred.
 
 Investigation is **in progress** after TVS1. The opt-in timing infrastructure
 is committed as `bd7f6a2` (165 smoke / 329 regression tests and strict docs).
@@ -1091,7 +1086,7 @@ parking. Independent timed/untimed ALT-wake-then-empty-input tests reject
 premature marker/payload reads; both fail before and pass after the repair.
 See `tests/test_soft_channel_alt.py` and reference Input/Output in t414b.occ.
 
-The repaired fast baseline discovers **exact full single/line/ring3 maps**
+Before the START repair, the fast baseline discovers **exact full single/line/ring3 maps**
 with State.s at Wptr-12. Ring/all now return success but omit additional
 edges between the same two nodes. Tests pin their exact partial maps and
 retain `EXPECTED_FULL` targets; do not call these full acceptance passes.
@@ -1107,22 +1102,17 @@ Timing controls in `ispy_net.v`, `tb_ispy_net.cpp` and `scripts/run_sim.py`
 cover host/network lanes without a queue. Separate SELF_TICK=0 caches
 receive external ticks. `tests/test_ispy_pacing.py` covers reset,
 backpressure and exact socket byte streams under both timer policies.
-The 32-case matrix is in `timing/results.md` / JSON under the investigation
+The initial 32-case matrix, before timer-read and START repairs, is in `timing/results.md` / JSON under the investigation
 directory: virtual timers at delay 0/14/28/56 clocks preserve full line/ring3
 and partial ring/all maps. Measured default consumed-byte gaps have minimum
 6 and median 9 processor clocks; no fixed 10x ratio is established. These
 pacing settings are experiments, not silicon-throughput claims.
 
-All period-20 external timer cases reach host read timeouts, including line.
-A diagnostic-only fourfold host timeout still leaves line incomplete after
-50,036,717 cycles / 176.799 seconds (`long-host-control/results.md`).
-Therefore external timer results are **inconclusive** for link speed;
-investigate timer queue/process state before treating them as a valid
-positive control. Preserve the direct fast defaults. Next work: correlate
-retained bootstrap/identity boundaries with probe deadlines on ring/all,
-and inspect the missing external-timer wake(s) using per-process Time.s,
-TLink.s, queue heads, core clocks and runnable-queue state. Keep each repair
-separate and rerun full TVS1 if production RTL changes.
+The initial period-20 external timer cases reached host read timeouts,
+including line. The fourfold timeout diagnostic is historical and was
+insufficient per read; the successful 40-second control below supersedes
+its missing-wake interpretation. Preserve direct fast defaults and keep
+each repair separate. Final timing and full TVS1 must cover repaired RTL.
 
 The first scheduler repair is **done**: 165 smoke tests, 331 full regression
 tests, generic synthesis, strict docs, FPGA BRAM checks and the
@@ -1149,9 +1139,9 @@ This repair is **done** in `tests/test_taltwt_ready.py`: 165 smoke and
 335 full regression tests pass, along with generic synthesis and FPGA BRAM
 checks. Final TVS1 must cover both timer-read repairs together.
 
-Next, repair START ownership transfer in `rtl/t425/link_port.v`. Appendix
+START ownership transfer repair is **done** in `rtl/t425/link_port.v`. Appendix
 section 2 requires START to poll already-received bytes in link order. The
-current handover keeps a retained byte excluded from bootstrap selection;
+previous handover kept a retained byte excluded from bootstrap selection;
 an independent START-only first boot followed by a held lower-link control
 byte demonstrates the defect. Preserve retention and no ACK during the
 first boot, then release the port's retained shadow on explicit handover so
@@ -1160,12 +1150,19 @@ winner assumptions in the retained-input and boot-handover harnesses; retain
 their normal input, DMA retirement and exact-once ACK coverage. Keep this
 repair in its own commit with its independent full-core regression.
 
-The external-timer line capture now delivers all three complete host replies.
-The earlier extended host timeout still permits an individual read to expire
-before the simulated timer response; the host then mishandles negative read
-returns. Run an unchanged-host control with at least 40 seconds per read
-before assigning this capture another RTL defect. Cyclic partial maps remain
-under investigation. Rerun the timing matrix and full TVS1 on final RTL.
+The external-timer line capture delivers all three complete host replies.
+The unchanged-host control with 40 seconds per individual read **passes**
+the exact full line map: 10,617,690 cycles in 32.592 seconds, period 20,
+zero byte delay. Only the ignored transport timeout changed; the prior
+16-second individual timeout was shorter than the response and the host's
+negative-return handling corrupted collection. Results are retained in
+`sim/build/ispy-investigation/host-40s-control/results.md`. The START repair now passes exact full ring/ring3/all maps on the virtual
+zero-delay baseline (`start-virtual-baseline/results.md`). Topology tests
+now require all full maps. 165 smoke, 336 full regression tests, generic
+synthesis and strict docs pass; the first gate only failed obsolete partial
+map assertions. Independent START and six handover tests pass. Finish
+FPGA checks and the final timing matrix
+with adequate per-read allowance and full TVS1 on final RTL.
 
 ### CI feasibility follow-up (requested; not enabled)
 

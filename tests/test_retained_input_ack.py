@@ -1,4 +1,4 @@
-"""Retained boot losers own an unacknowledged wire byte, not a fresh slot."""
+"""Retained bytes ACK once via normal input or a later START boot control."""
 import pathlib
 import shutil
 import subprocess

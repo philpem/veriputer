@@ -138,28 +138,48 @@ static void transport(bool write) {
     }
 }
 
+// START polls input links in index order (Instruction Set Appendix START).
+// A losing wire byte has never been ACKed, so it is the next boot control;
+// use its original count rather than changing a byte still owned by sender.
+static void finish_pending_boot(Sim &s, unsigned link, unsigned count) {
+    const unsigned ack_before=s.acks[link], writes_before=s.writes;
+    CHECK(s.valid(link) && s.data(link)==count);
+    for(unsigned k=0;k<64 && !s.ack(link);k++) s.tick();
+    CHECK(s.ack(link));
+    for(unsigned other=0;other<4;other++) if(other!=link) CHECK(!s.ack(other));
+    s.tick(); s.valid(link)=0; s.d.eval();
+    CHECK(s.acks[link]==ack_before+1);
+    // No byte write may be manufactured from the former retained bank.
+    for(unsigned k=0;k<3;k++) s.tick();
+    CHECK(s.writes==writes_before && s.acks[link]==ack_before+1);
+    for(unsigned k=0;k<count;k++) s.byte(link,0x25);
+    CHECK(s.d.boot_done_o && s.d.boot_link_o==link);
+    CHECK(s.acks[link]==ack_before+1+count);
+    CHECK(s.writes==writes_before+count);
+    CHECK(!s.valid(link));
+    s.clean();
+}
+
 static void retained() {
     Sim s; s.boot(3,7);
     CHECK(s.d.boot_retained_o==7 && s.d.buffered_o==0);
-    s.pulse_rearm(); s.clean();
-    CHECK(s.d.retained_o==7 && s.d.buffered_o==7 && s.d.boot_retained_o==0);
     for(unsigned n=0;n<3;n++) CHECK(s.acks[n]==0);
-    // Lower-index loser lanes must not win the next bootstrap.
-    s.boot(3); s.pulse_rearm();
-    CHECK(s.d.retained_o==7 && s.d.buffered_o==7);
-    s.boot(3);
-    for(unsigned n=0;n<3;n++) {
-        const unsigned before=s.writes, ack_before=s.acks[n];
-        const uint32_t addr=0x80001400+n;
-        s.command(4+n,1,addr,1); s.d.step_i=1;
-        for(unsigned k=0;k<16;k++) {
-            if(s.ack(n)) { s.tick(); s.valid(n)=0; break; }
-            s.tick();
+    // All three lower links already offer boot counts on their wires. Each
+    // START selects the first pending index, rather than preserving Link3
+    // as an artificial winner by hiding the losing bytes from boot polling.
+    for(unsigned winner=0;winner<3;winner++) {
+        std::array<unsigned,4> before=s.acks;
+        s.pulse_rearm();
+        CHECK(s.d.retained_o==0 && s.d.buffered_o==0 && s.d.boot_retained_o==0);
+        for(unsigned n=winner;n<3;n++) {
+            CHECK(s.valid(n) && s.data(n)==0x90+n);
+            CHECK(s.acks[n]==before[n]);
         }
-        CHECK(s.writes==before+1 && s.acks[n]==ack_before+1);
-        CHECK(((s.memory[addr & ~3u] >> (8*n)) & 255)==0x90+n);
-        CHECK(!(s.d.retained_o & (1u<<n)));
-        s.d.step_i=0; s.command(4+n,5);
+        finish_pending_boot(s,winner,0x90+winner);
+        for(unsigned n=winner+1;n<3;n++) {
+            CHECK(s.valid(n) && s.data(n)==0x90+n);
+            CHECK(s.acks[n]==before[n]);
+        }
     }
     CHECK(!s.d.buffered_o); s.clean();
 }
@@ -185,21 +205,16 @@ static void boot_memory() {
         const unsigned loser=(link+1)%4;
         s.valid(loser)=1; s.data(loser)=0x90+loser;
         s.d.mem_ready_i=1; s.d.mem_rdata_i=0xdeadbeef; s.tick();
-        CHECK((s.d.retained_o & (1u<<loser)) && s.acks[loser]==0);
+        CHECK(!(s.d.retained_o & (1u<<loser)) && s.acks[loser]==0);
         CHECK(s.reads==reads+(control==1) && s.writes==writes+(control!=1));
         if(control==2) { CHECK(s.acks[link]==ack_before+1); s.valid(link)=0; }
         CHECK(!s.d.mem_req_o && !s.out_valid() && !s.d.boot_done_o);
-        for(unsigned n=0;n<3;n++) s.tick();
-        CHECK(s.reads==reads+(control==1) && s.writes==writes+(control!=1));
-        s.boot(link); s.clean();
-        s.command(4+loser,1,0x80001600+loser,1); s.d.step_i=1;
-        const unsigned before=s.writes;
-        for(unsigned n=0;n<16;n++) {
-            if(s.ack(loser)) { s.tick(); s.valid(loser)=0; break; }
-            s.tick();
-        }
-        CHECK(s.writes==before+1 && s.acks[loser]==1);
-        CHECK(((s.memory[0x80001600]>>(8*loser)) & 255)==0x90+loser);
+        // The drain edge retires the accepted old transaction exactly once.
+        // The unACKed loser is now an eligible START control, not old input
+        // work to be delivered by DMA after forcing a different boot winner.
+        finish_pending_boot(s,loser,0x90+loser);
+        CHECK(s.reads==reads+(control==1));
+        CHECK(s.writes==writes+(control!=1)+(0x90+loser));
     }
 }
 

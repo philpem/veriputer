@@ -17,14 +17,9 @@ Topologies (host is always node0.Link0)::
 
 Assertion policy
 ----------------
-``single``, ``line`` and ``ring3`` require full discovery: the exact number of T425a
-rows and the exact link-map tokens.
-
-``ring`` and ``all`` finish but omit extra edges between the same two nodes.
-Their exact partial maps below are limitation checks, not full acceptance.
-Clearing the stale soft-channel ALT wake flag restores full ``ring3``
-discovery with the correct State.s at Wptr - 12. ``EXPECTED_FULL`` retains
-the complete multiple-edge maps as future acceptance targets.
+All five topologies require full discovery: the exact number of T425a
+rows and exact link-map tokens. Correct ALT State.s notification, soft-input
+wake handling and START polling are required for cyclic discovery.
 ``TestIspyLinkRouting`` independently checks data, valid and ACK routing on
 unequal-index edges without involving ISPY or the core's boot/scheduler paths.
 
@@ -62,15 +57,6 @@ EXPECTED_FULL = {
         0: ['HOST', '1:3', '1:2', '1:1'],
         1: ['...', '0:3', '0:2', '0:1'],
     },
-}
-
-# Observed after the stale ALT wake repair. These deliberately retain missing
-# multiple edges; successful check exit alone does not prove full discovery.
-EXPECTED_PARTIAL = {
-    'ring': {0: ['HOST', '1:2', '...', '...'],
-             1: ['...', '...', '0:1', '...']},
-    'all': {0: ['HOST', '1:3', '...', '...'],
-            1: ['...', '...', '...', '0:1']},
 }
 
 # Placeholder compiled into check; the real socket path comes from the
@@ -237,16 +223,6 @@ class TestIspyTopologies(unittest.TestCase):
             self.assertIn('T425a', rows[node]['part'], f'{top} node {node}:\n{out}')
             self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
 
-    def _assert_undiscovered(self, top, out, rc):
-        self.assertEqual(rc, 0, f'{top}: probe did not finish:\n{out}')
-        rows = parse_map(out)
-        expected = EXPECTED_PARTIAL[top]
-        self.assertEqual(sorted(rows), sorted(expected), f'{top} map:\n{out}')
-        for node, links in expected.items():
-            self.assertIn('T425a', rows[node]['part'], f'{top} node {node}:\n{out}')
-            self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
-        self.assertNotEqual(expected, EXPECTED_FULL[top])
-
     def test_multi_link_topologies(self):
         # Launch at most three independent harnesses and checks concurrently.
         started = {}
@@ -256,10 +232,7 @@ class TestIspyTopologies(unittest.TestCase):
         for top, (proc, sock, tmp, checkproc) in started.items():
             out, rc = self._finish(top, proc, checkproc, tmp)
             with self.subTest(topology=top):
-                if top == 'ring3':
-                    self._assert_full(top, out, rc)
-                else:
-                    self._assert_undiscovered(top, out, rc)
+                self._assert_full(top, out, rc)
 
 
 @unittest.skipUnless(have('verilator'), 'verilator not installed')

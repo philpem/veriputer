@@ -425,23 +425,17 @@ module link_port #(
             // start handover runs only after the engine RAM transaction has
             // retired. Channel requests, events and queued CPU tokens belong
             // to the old program; low-page rendezvous words are memory and
-            // are deliberately preserved by link_engine. A fresh wire shadow
-            // can be re-read by the bootstrap receiver (the sender still holds
-            // it); a retained loser is already owned here and must stay out of
-            // bootstrap arbitration (T425 datasheet 3.5, FINDINGS F43/F44).
+            // are deliberately preserved by link_engine. START polls bytes
+            // already received (Instruction Set Appendix section 2). Release
+            // both fresh and retained shadows to the new bootstrap: no ACK
+            // has been sent, so the sender still holds the original wire byte.
             if (handover_i) begin
                 o_req <= 1'b0; o_evt <= EVT_NONE; o_rdy <= 1'b1;
                 o_ov <= 1'b0;
                 i_req <= 1'b0; i_evt <= EVT_NONE; i_en <= 1'b0;
                 cmd_done_o <= 1'b0; cmd_reply_o <= 3'd0;
-                if (boot_ret_valid_i) begin
-                    // Transfer ownership before link_boot resets its bank.
-                    i_byte <= boot_ret_d_i;
-                    i_dbuff <= {24'h0, boot_ret_d_i};
-                    i_rdy <= 1'b1; i_bootret <= 1'b1;
-                end else if (!i_bootret) begin
-                    i_rdy <= 1'b0;
-                end
+                i_rdy <= 1'b0;
+                i_bootret <= 1'b0;
             end
 
             // testhardchan channel-stack push (undocumented test group). A
