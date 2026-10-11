@@ -17,18 +17,15 @@ Topologies (host is always node0.Link0)::
 
 Assertion policy
 ----------------
-``single`` and ``line`` HARD-assert full discovery: the exact number of T425a
-rows and the exact link-map tokens.
+``single``, ``line`` and ``ring3`` require full discovery: the exact number
+of T425a rows and the exact link-map tokens.
 
-``ring``, ``ring3`` and ``all`` currently do NOT fully discover: ISPY's probe
-aborts at the first node that has more than one active network link (the
-probe's link service loop and the node's boot loop interact), so only the
-root node appears and its first network link is left unprobed (``???``).
-Those tests assert the stable, currently-observed map (root present as a
-T425a, ``HOST`` on Link0) and the exact captured map, documenting the
-limitation without failing the suite. The full map each SHOULD produce is
-recorded in ``EXPECTED_FULL`` below; once the pacing work lands, tighten the
-assertions in ``_assert_undiscovered`` to the ``EXPECTED_FULL`` rows.
+``ring`` and ``all`` still have incomplete discovery after the
+crossbar ACK correction and arithmetic repairs. Their tests retain the stable-root and
+nonzero-exit assertions; these are known limitations, not discovery passes.
+``EXPECTED_FULL`` records the exact maps required before tightening them.
+``TestIspyLinkRouting`` independently checks data, valid and ACK routing on
+unequal-index edges without involving ISPY or the core's boot/scheduler paths.
 
 The three multi-link checks are run concurrently: each spends most of its
 wall time in ISPY's probe timeout (the virtual core free-runs meanwhile), so
@@ -68,9 +65,10 @@ EXPECTED_FULL = {
     },
 }
 
-# The map currently observed for ring/ring3/all is timing-dependent (only the
-# root node appears, with its first network link unprobed), so the tests pin
-# only the stable facts, not the exact partial map.
+# The partial maps for ring/ring3/all are timing-dependent. Reduced-load
+# ACK-only runs discover node 1 and the first edge in ring/ring3, but leave
+# other edges unresolved (and node 2 absent in ring3); all remains root-only.
+# The tests pin stable facts, not the exact partial rows or link tokens.
 
 # Placeholder compiled into check; the real socket path comes from the
 # TRANSPUTER environment variable (check.c getenv("TRANSPUTER")).
@@ -227,6 +225,15 @@ class TestIspyTopologies(unittest.TestCase):
                         'node1 produced no commit trace (never booted)')
 
     # ---- multi-link topologies (known ISPY-probe limitation) -------------
+    def _assert_full(self, top, out, rc):
+        self.assertEqual(rc, 0, f'{top}: check did not complete:\n{out}')
+        rows = parse_map(out)
+        expected = EXPECTED_FULL[top]
+        self.assertEqual(sorted(rows), sorted(expected), f'{top} map:\n{out}')
+        for node, links in expected.items():
+            self.assertIn('T425a', rows[node]['part'], f'{top} node {node}:\n{out}')
+            self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
+
     def _assert_undiscovered(self, top, out, rc):
         rows = parse_map(out)
         # Stable facts: the root node is discovered and is a T425a with the
@@ -235,9 +242,9 @@ class TestIspyTopologies(unittest.TestCase):
         self.assertIn('T425a', rows[0]['part'], f'{top} map:\n{out}')
         self.assertEqual(rows[0]['links'][0], 'HOST', f'{top} map:\n{out}')
         # KNOWN LIMITATION (see module docstring): ISPY's probe aborts before
-        # discovering the peer nodes, so `check` reports partial results
+        # completing the network map, so `check` reports partial results
         # (non-zero rc). The exact partial map is timing-dependent, so it is
-        # deliberately not pinned. When pacing lands and the peers are found
+        # deliberately not pinned. When the peers are fully discovered
         # (rc 0), tighten this test to EXPECTED_FULL[top].
         self.assertNotEqual(rc, 0,
                             f'{top}: discovery now completes (rc 0) - tighten '
@@ -253,7 +260,124 @@ class TestIspyTopologies(unittest.TestCase):
         for top, (proc, sock, tmp, checkproc) in started.items():
             out, rc = self._finish(top, proc, checkproc, tmp)
             with self.subTest(topology=top):
-                self._assert_undiscovered(top, out, rc)
+                if top == 'ring3':
+                    self._assert_full(top, out, rc)
+                else:
+                    self._assert_undiscovered(top, out, rc)
+
+
+@unittest.skipUnless(have('verilator'), 'verilator not installed')
+class TestIspyLinkRouting(unittest.TestCase):
+    """Exercise wrapper lanes without boot code, timers, or the CPU scheduler.
+
+    A boundary stub offers bytes and independent RX acknowledgements through
+    each node's load input. Its trace outputs expose the wrapper's incoming
+    lanes. The real ispy_net crossbar is elaborated unchanged.
+    """
+
+    def test_asymmetric_link_ack(self):
+        # Preserve the production node interface while replacing its internals.
+        with open(os.path.join(ROOT, 'rtl', 't425', 't425_top.v')) as f:
+            header = f.read().split('\n);', 1)[0] + '\n);\n'
+        outputs = re.findall(r'output\s+wire\s*(?:\[[^]]+\]\s*)?(\w+)',
+                             header)
+        drives = {
+            'trace_a_o': "{8'h0, link3_in_d_i, link2_in_d_i, link1_in_d_i}",
+            'trace_b_o': "{26'h0, link3_out_ack_i, link2_out_ack_i, "
+                         "link1_out_ack_i, link3_in_valid_i, "
+                         "link2_in_valid_i, link1_in_valid_i}",
+        }
+        for link in range(1, 4):
+            drives[f'link{link}_out_d_o'] = (
+                f'load_data_i[{8 * link + 7}:{8 * link}]')
+            drives[f'link{link}_out_valid_o'] = f'load_data_i[{link - 1}]'
+            drives[f'link{link}_in_ack_o'] = f'load_data_i[{link + 2}]'
+        stub = header + '\n'.join(
+            f"assign {port} = {drives.get(port, '0')};" for port in outputs)
+        stub += '\nendmodule\n'
+        harness = r'''
+#include "Vispy_net.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <initializer_list>
+
+struct Edge { int a, la, b, lb; };
+static void drive(Vispy_net &m, int node, uint32_t value) {
+    if (node == 0) m.load0_data_i = value;
+    else if (node == 1) m.load1_data_i = value;
+    else m.load2_data_i = value;
+}
+static uint32_t data(Vispy_net &m, int node) {
+    return node == 0 ? m.trace0_a_o : node == 1 ? m.trace1_a_o : m.trace2_a_o;
+}
+static uint32_t lanes(Vispy_net &m, int node) {
+    return node == 0 ? m.trace0_b_o : node == 1 ? m.trace1_b_o : m.trace2_b_o;
+}
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    Vispy_net m;
+#if NET_TOPOLOGY == 2
+    Edge edges[] = {{0,1,1,2}, {0,2,1,1}};
+#elif NET_TOPOLOGY == 3
+    Edge edges[] = {{0,1,1,2}, {1,1,2,2}, {2,1,0,2}};
+#else
+    Edge edges[] = {{0,1,1,3}, {0,2,1,2}, {0,3,1,1}};
+#endif
+    for (auto edge : edges) for (int reverse = 0; reverse < 2; ++reverse) {
+        int tx = reverse ? edge.b : edge.a, tl = reverse ? edge.lb : edge.la;
+        int rx = reverse ? edge.a : edge.b, rl = reverse ? edge.la : edge.lb;
+        for (uint32_t byte : {0xaau, 0x00u, 0x53u, 0x96u}) {
+            for (int node = 0; node < 3; ++node) drive(m, node, 0);
+            drive(m, tx, (byte << (8 * tl)) | (1u << (tl - 1)));
+            // Withhold ACK, pulse an unrelated RX lane, then ACK the byte.
+            for (int phase = 0; phase < 4; ++phase) {
+                int ack_link = phase == 1 ? rl % 3 + 1 : rl;
+                drive(m, rx, phase == 1 || phase == 2 ? 1u << (ack_link + 2) : 0);
+                m.eval();
+                bool valid = (lanes(m, rx) >> (rl - 1)) & 1;
+                uint32_t received = (data(m, rx) >> (8 * (rl - 1))) & 255;
+                bool ack = (lanes(m, tx) >> (tl + 2)) & 1;
+                if (!valid || received != byte || ack != (phase == 2)) {
+                    fprintf(stderr, "topology=%d n%d.L%d -> n%d.L%d byte=%02x "
+                            "phase=%d received=%02x valid=%d ack=%d expected_ack=%d\n",
+                            NET_TOPOLOGY, tx, tl, rx, rl, byte, phase,
+                            received, valid, ack, phase == 2);
+                    return 1;
+                }
+            }
+        }
+    }
+    puts("bidirectional data/valid/ACK routing passed");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='ispy_link_routing_') as tmp:
+            stub_path = os.path.join(tmp, 't425_top.v')
+            harness_path = os.path.join(tmp, 'routing.cpp')
+            with open(stub_path, 'w') as f:
+                f.write(stub)
+            with open(harness_path, 'w') as f:
+                f.write(harness)
+            for top in ('ring', 'ring3', 'all'):
+                with self.subTest(topology=top):
+                    code, nodes = {'ring': (2, 2), 'ring3': (3, 3),
+                                   'all': (4, 2)}[top]
+                    obj = os.path.join(tmp, top)
+                    build = subprocess.run(
+                        ['verilator', '--cc', '--exe', '--build', '-j', '2',
+                         '-Wno-fatal', '--top-module', 'ispy_net', '--Mdir', obj,
+                         f'-GTOPOLOGY={code}', f'-GNODES={nodes}',
+                         os.path.join(ROOT, 'rtl', 't425', 'ispy_net.v'),
+                         stub_path, harness_path, '-CFLAGS',
+                         f'-std=c++17 -DNET_TOPOLOGY={code}'],
+                        capture_output=True, text=True)
+                    self.assertEqual(build.returncode, 0,
+                                     build.stdout + build.stderr)
+                    run = subprocess.run([os.path.join(obj, 'Vispy_net')],
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':

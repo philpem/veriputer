@@ -935,3 +935,7 @@ Next: finish the remaining independent defect repairs and run ISPY topology chec
 
 **Adversarial repair lsum — done.** lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.
 Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
+
+
+**Adversarial repair ispy-ack — done.** An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

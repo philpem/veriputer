@@ -128,3 +128,8 @@ ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. C
 ### Repair: lsum
 
 lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.
+
+
+### Repair: ispy-ack
+
+An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.

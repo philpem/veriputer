@@ -172,7 +172,7 @@ module ispy_net #(
         l_out_ack[a][la] = l_in_ack[b][lb]; \
         l_in_d[b][lb]    = l_out_d[a][la];  \
         l_in_v[b][lb]    = l_out_v[a][la];  \
-        l_out_ack[b][lb] = l_in_ack[a][lb]
+        l_out_ack[b][lb] = l_in_ack[a][la]
     always @* begin
         for (n = 0; n < 3; n = n + 1) begin
             for (k = 0; k < 3; k = k + 1) begin
