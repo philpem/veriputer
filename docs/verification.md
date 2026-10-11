@@ -37,7 +37,7 @@ against the cumulative source. `make test` is the everyday gate. `make synth-che
 modules that go to hardware - the core (`t425_top`, in its default and
 `INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
 adaptors - so that unsynthesisable RTL is caught early. The harness/wrapper
-tops (`soc2`, `ispy2`, `ispy_net`) are wire-only and are checked by `make lint`
+tops (`soc2`, `ispy2`, `ispy_net`) are checked by `make lint`
 (Verilator elaboration) instead; they are simulation integration wrappers.
 `t425_hw` is the separate hardware integration boundary.
 
@@ -468,6 +468,23 @@ correcting that offset exposes incomplete discovery in isolated reproductions
 (FINDINGS F60). The unequal-index ACK routing regression remains independent
 of ISPY boot and scheduling. Remaining discovery causes require investigation;
 the corrected offset and ACK routing do not establish an ISPY discovery fix.
+
+The network harness also supports controlled timing experiments. Build the
+usual model with `scripts/run_sim.py --top ispy_net --topology ring --build-only`.
+Pass `--link-delay 28` to the printed executable to delay each offered byte
+by 28 processor clocks, including both host directions. Bytes remain owned
+by their source until ACK; this adds latency without a queue. Zero delay
+preserves the direct connection. `--link-trace-out links.jsonl` records
+consumed bytes with their cycle, source node and link, bounded by
+`--max-link-events` (default 100000).
+
+Build with `--ispy-external-tick` to select a separate model cache whose
+timers use elapsed processor clocks. Its harness `--tick-period 20` supplies
+one tick per 20 clocks, corresponding to a nominal 20 MHz processor and
+1 microsecond timer tick. The default model retains instruction-driven
+ticks. Vary timer policy independently of byte delay: delayed transfers
+alone do not establish serial-link equivalence or a particular speed ratio.
+The harness prints a `TIMING` JSON record with the configuration and cycles.
 
 ## The golden model's limits
 

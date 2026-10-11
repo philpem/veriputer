@@ -37,6 +37,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
+| ISPY timing investigation | Preserve direct parallel links as the baseline; vary byte latency and timer policy independently. Do not assume the user's approximate 10x speed ratio or change production defaults without evidence |
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
@@ -1077,6 +1078,31 @@ boot/forwarding/scheduling behavior. Reference HandleChannelRequest in
 +12 workaround. Tighten tests only after exact full maps are demonstrated.
 Final 327-test regression still confirms incomplete cyclic discovery, not a
 network fix. TVS2 and physical Phase 8 work remain deferred.
+
+Investigation is **in progress** after TVS1. Fresh line/ring/ring3 captures
+are retained in ignored `sim/build/ispy-investigation/`. Line discovers the
+exact map. Ring stalls at node 1's remaining link; ring3 stalls at node 2's
+closing link. CPU traces show an output worker resuming after parking on a
+soft input without its feeder running, then rendezvousing with its own
+descriptor: ring node 0 Wptr #800001C8, channel #800001E0, PC #800004F6;
+ring3 node 1 Wptr #80000138, channel #80000150, same PC. Bounded scheduler
+snapshots confirm stale `ch_run_after=1` in `StChanW` when the channel is
+empty: `StPark` dispatches `StChRun` with the current worker's stale
+descriptor, enqueues it and immediately resumes it. Clear the flag on the
+empty-channel park, add a focused ALT-wake-then-empty-input regression,
+then reproduce complete maps before tightening topology assertions.
+Timer disable results alone are not the cause:
+the repeatedly selected channel wins before the timer guard.
+
+Opt-in timing controls are implemented in `ispy_net.v`,
+`tb_ispy_net.cpp` and `scripts/run_sim.py`: per-byte delay covers host and
+network lanes, while a separate SELF_TICK=0 build accepts elapsed-clock
+ticks. Independent adapter and socket transport tests live in
+`tests/test_ispy_pacing.py`. At the end of protocol investigation compare
+delay 0/14/28/56 clocks under virtual and external timer policies, using
+line as a control and exact full maps for cyclic acceptance. Run at most
+three jobs and retain consumed-byte traces and cycle counts. These delays
+are experiment settings, not claims of measured silicon throughput.
 
 ### CI feasibility follow-up (requested; not enabled)
 

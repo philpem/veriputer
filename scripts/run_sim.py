@@ -264,6 +264,8 @@ def main():
     ap.add_argument('--topology', default='line',
                     choices=sorted(TOPO_NET),
                     help='ispy_net network topology (ispy_net build)')
+    ap.add_argument('--ispy-external-tick', action='store_true',
+                    help='ispy_net: use external timer ticks in a separate build cache')
     args = ap.parse_args()
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
@@ -274,7 +276,10 @@ def main():
         # obj_dir. The test harness spawns the printed executable itself.
         code, nodes = TOPO_NET[args.topology]
         genvars = [f'-GTOPOLOGY={code}', f'-GNODES={nodes}']
-        exe = build('ispy_net', genvars=genvars, tag='_' + args.topology)
+        if args.ispy_external_tick:
+            genvars.append('-GSELF_TICK=0')
+        exe = build('ispy_net', genvars=genvars,
+                    tag='_' + args.topology + ('_external_tick' if args.ispy_external_tick else ''))
         print(exe)
         return
 

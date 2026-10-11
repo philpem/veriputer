@@ -4,7 +4,8 @@
 // clock/reset and cross-wires their link lanes per a selectable TOPOLOGY. Node
 // 0's Link0 parallel byte lane is always brought out to the harness (which
 // exposes it over the AF_UNIX socket ispy speaks); every network link is a
-// zero-glue port-to-port cross-connect, as in soc2.v / ispy2.v.
+// direct port-to-port cross-connect by default, as in soc2.v / ispy2.v.
+// link_delay_i enables source-owned byte pacing for timing experiments only.
 //
 //   TOPOLOGY  NODES  cross-connects (host is node0.Link0)
 //   --------  -----  ------------------------------------------------
@@ -34,10 +35,18 @@
 module ispy_net #(
     // 0=single 1=line 2=ring 3=ring3 4=all (see header)
     parameter integer TOPOLOGY = 1,
-    parameter integer NODES    = 2
+    parameter integer NODES    = 2,
+    parameter integer SELF_TICK = 1
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
+
+    // Opt-in simulation timing experiments; zero delay preserves direct lanes.
+    input  wire [31:0] link_delay_i,
+    input  wire        tick_i,
+    output wire        self_tick_o,
+    output wire [8:0]  link_transfer_o,
+    output wire [71:0] link_data_o,
 
     // -------- node0 host link (its Link0) --------
     input  wire [7:0]  host_in_d_i,
@@ -144,6 +153,8 @@ module ispy_net #(
     output wire        halted2_o
 );
 
+    assign self_tick_o = (SELF_TICK != 0);
+
     localparam integer TOPO_SINGLE = 0;
     localparam integer TOPO_LINE   = 1;
     localparam integer TOPO_RING   = 2;
@@ -161,6 +172,36 @@ module ispy_net #(
     reg        l_out_ack [0:2][0:2];
     /* verilator lint_on UNOPTFLAT */
 
+    wire l_ready [0:2][0:2];
+    wire [7:0] host_raw_d;
+    wire host_raw_v, host_raw_ack, host_in_ready, host_out_ready;
+    assign host_out_d_o = host_raw_d;
+    assign host_out_valid_o = host_raw_v && host_out_ready;
+    assign host_in_ack_o = host_raw_ack && host_in_ready;
+    ispy_lane_delay host_rx_delay (
+        .clk_i(clk_i), .rst_i(rst_i), .delay_i(link_delay_i),
+        .valid_i(host_in_valid_i), .ack_i(host_in_ack_o), .ready_o(host_in_ready)
+    );
+    ispy_lane_delay host_tx_delay (
+        .clk_i(clk_i), .rst_i(rst_i), .delay_i(link_delay_i),
+        .valid_i(host_raw_v), .ack_i(host_out_ack_i && host_out_ready),
+        .ready_o(host_out_ready)
+    );
+    genvar pn, pk;
+    generate
+        for (pn = 0; pn < 3; pn = pn + 1) begin : g_pace_node
+            for (pk = 0; pk < 3; pk = pk + 1) begin : g_pace_link
+                ispy_lane_delay lane_delay (
+                    .clk_i(clk_i), .rst_i(rst_i), .delay_i(link_delay_i),
+                    .valid_i(l_out_v[pn][pk]), .ack_i(l_out_ack[pn][pk]),
+                    .ready_o(l_ready[pn][pk])
+                );
+                assign link_transfer_o[pn*3+pk] = l_out_v[pn][pk] && l_out_ack[pn][pk];
+                assign link_data_o[(pn*3+pk)*8 +: 8] = l_out_d[pn][pk];
+            end
+        end
+    endgenerate
+
     integer n, k;
 
     // ---- crossbar: idle everything, then wire the selected topology ------
@@ -168,11 +209,11 @@ module ispy_net #(
     // are 0..2 meaning Link1..Link3.
 `define ISPYSWAP(a, la, b, lb) \
         l_in_d[a][la]    = l_out_d[b][lb];  \
-        l_in_v[a][la]    = l_out_v[b][lb];  \
-        l_out_ack[a][la] = l_in_ack[b][lb]; \
+        l_in_v[a][la]    = l_out_v[b][lb] && l_ready[b][lb];  \
+        l_out_ack[a][la] = l_in_ack[b][lb] && l_ready[a][la]; \
         l_in_d[b][lb]    = l_out_d[a][la];  \
-        l_in_v[b][lb]    = l_out_v[a][la];  \
-        l_out_ack[b][lb] = l_in_ack[a][la]
+        l_in_v[b][lb]    = l_out_v[a][la] && l_ready[a][la];  \
+        l_out_ack[b][lb] = l_in_ack[a][la] && l_ready[b][lb]
     always @* begin
         for (n = 0; n < 3; n = n + 1) begin
             for (k = 0; k < 3; k = k + 1) begin
@@ -226,10 +267,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     // node 0: Link0 -> host socket; Links 1..3 -> crossbar. Always present.
     // ---------------------------------------------------------------
-    t425_top u_node0 (
+    t425_top #(.SELF_TICK(SELF_TICK)) u_node0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
-        .tick_i           (1'b0),
+        .tick_i           (tick_i),
         .tmr_step_o       (),
         .timer_hi_o       (),
         .timer_lo_o       (),
@@ -265,12 +306,12 @@ module ispy_net #(
         .halted_o         (halted0_o),
         .boot_done_o      (),
 
-        .link0_out_d_o    (host_out_d_o),
-        .link0_out_valid_o(host_out_valid_o),
-        .link0_out_ack_i  (host_out_ack_i),
+        .link0_out_d_o    (host_raw_d),
+        .link0_out_valid_o(host_raw_v),
+        .link0_out_ack_i  (host_out_ack_i && host_out_ready),
         .link0_in_d_i     (host_in_d_i),
-        .link0_in_valid_i (host_in_valid_i),
-        .link0_in_ack_o   (host_in_ack_o),
+        .link0_in_valid_i (host_in_valid_i && host_in_ready),
+        .link0_in_ack_o   (host_raw_ack),
 
         .link1_out_d_o    (l_out_d[0][0]),
         .link1_out_valid_o(l_out_v[0][0]),
@@ -299,10 +340,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     generate
         if (NODES > 1) begin : g_node1
-            t425_top u_node1 (
+            t425_top #(.SELF_TICK(SELF_TICK)) u_node1 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
-                .tick_i           (1'b0),
+                .tick_i           (tick_i),
                 .tmr_step_o       (),
                 .timer_hi_o       (),
                 .timer_lo_o       (),
@@ -395,10 +436,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     generate
         if (NODES > 2) begin : g_node2
-            t425_top u_node2 (
+            t425_top #(.SELF_TICK(SELF_TICK)) u_node2 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
-                .tick_i           (1'b0),
+                .tick_i           (tick_i),
                 .tmr_step_o       (),
                 .timer_hi_o       (),
                 .timer_lo_o       (),
@@ -487,6 +528,27 @@ module ispy_net #(
 
     /* verilator lint_on PINCONNECTEMPTY */
 
+endmodule
+
+// Simulation wrapper adapter: no queue and no copied data. The source owns
+// its byte until the receiver's ACK. Delay gates both ends of that handshake
+// for N complete clocks of source-valid; reset or consumption starts a new age.
+// Keep this simulation-only adapter beside its sole wrapper consumer.
+/* verilator lint_off DECLFILENAME */
+module ispy_lane_delay (
+    input wire clk_i,
+    input wire rst_i,
+    input wire [31:0] delay_i,
+    input wire valid_i,
+    input wire ack_i,
+    output wire ready_o
+);
+    reg [31:0] age;
+    assign ready_o = (delay_i == 32'd0) || (age >= delay_i);
+    always @(posedge clk_i) begin
+        if (rst_i || !valid_i || ack_i) age <= 32'd0;
+        else if (age < delay_i) age <= age + 32'd1;
+    end
 endmodule
 
 `default_nettype wire

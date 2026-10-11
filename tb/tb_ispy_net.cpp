@@ -112,6 +112,19 @@ struct Ispy {
     long entry;
     long max_cycles;
     long cycles = 0;
+    long tick_period = 20;
+    FILE *link_trace = nullptr;
+    long link_events = 0;
+    long max_link_events = 100000;
+
+    void link_event(int node, int link, const char *direction, uint8_t byte) {
+        if (link_trace && link_events < max_link_events) {
+            fprintf(link_trace, "{\"cycle\":%ld,\"node\":%d,\"link\":%d,"
+                    "\"direction\":\"%s\",\"byte\":%u}\n",
+                    cycles, node, link, direction, (unsigned)byte);
+            ++link_events;
+        }
+    }
 
     // node0 host (Link0) input lane: present a byte until the core acks it.
     std::deque<uint8_t> in_fifo;
@@ -248,6 +261,7 @@ struct Ispy {
 
     // one reference-clock cycle
     void tick() {
+        m->tick_i = (cycles % tick_period) == 0;
         m->clk_i = 0; m->eval();
 
         // sample node0's Link0 out lane (combinational)
@@ -270,6 +284,15 @@ struct Ispy {
         m->eval();
 
         bool ack = m->host_in_ack_o != 0;
+        // Sample handshakes before the edge: each record is one consumed byte.
+        if (ack && in_present) link_event(0, 0, "host_to_node", in_byte);
+        if (ov) link_event(0, 0, "node_to_host", od);
+        for (int lane = 0; lane < 9; ++lane) {
+            if (m->link_transfer_o & (1u << lane)) {
+                uint8_t byte = (m->link_data_o[lane / 4] >> (8 * (lane % 4))) & 255;
+                link_event(lane / 3, lane % 3 + 1, "node_to_node", byte);
+            }
+        }
 
         m->clk_i = 1; m->eval();
 
@@ -348,6 +371,8 @@ int main(int argc, char **argv) {
     long steps = 400;
     long max_cycles = 20000000L;
     int timeout_secs = 10;
+    long link_delay = 0, tick_period = 20, max_link_events = 100000;
+    const char *link_trace_path = nullptr;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--socket") && i + 1 < argc) sock_path = argv[++i];
@@ -360,20 +385,32 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out2") && i + 1 < argc) mem_out2 = argv[++i];
         else if (!strcmp(argv[i], "--mem-out3") && i + 1 < argc) mem_out3 = argv[++i];
+        else if (!strcmp(argv[i], "--link-delay") && i + 1 < argc) link_delay = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--tick-period") && i + 1 < argc) tick_period = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--link-trace-out") && i + 1 < argc) link_trace_path = argv[++i];
+        else if (!strcmp(argv[i], "--max-link-events") && i + 1 < argc) max_link_events = atol(argv[++i]);
         else if (!strcmp(argv[i], "--timeout-secs") && i + 1 < argc) timeout_secs = atoi(argv[++i]);
     }
-    if (!sock_path) {
+    if (!sock_path || link_delay < 0 || (unsigned long)link_delay > UINT32_MAX ||
+        tick_period <= 0 || max_link_events < 0) {
         fprintf(stderr, "usage: ispy_net_sim --socket PATH [--entry 0x...] "
                         "[--steps N] [--max-cycles M] "
                         "[--trace-out F] [--trace-out2 F] [--trace-out3 F] "
                         "[--mem-out F] [--mem-out2 F] [--mem-out3 F] "
-                        "[--timeout-secs S]\n");
+                        "[--timeout-secs S] [--link-delay CLOCKS] [--tick-period CLOCKS] "
+                        "[--link-trace-out PATH] [--max-link-events N]\n");
         return 2;
     }
 
     Ispy h;
     h.entry = entry;
     h.max_cycles = max_cycles;
+    h.tick_period = tick_period;
+    h.max_link_events = max_link_events;
+    if (link_trace_path) {
+        h.link_trace = fopen(link_trace_path, "w");
+        if (!h.link_trace) { perror(link_trace_path); return 2; }
+    }
     auto *m = new Vispy_net;
     h.m = m;
     Trace tr0, tr1, tr2;
@@ -388,6 +425,8 @@ int main(int argc, char **argv) {
     h.tr2 = &tr2;
 
     // ---- bring all cores up held in reset, timer heads initialised ------
+    m->link_delay_i = (uint32_t)link_delay;
+    m->tick_i = 0;
     m->clk_i = 0;
     m->rst_i = 1;
     m->load0_en_i = 0; m->load1_en_i = 0; m->load2_en_i = 0;
@@ -430,6 +469,10 @@ int main(int argc, char **argv) {
     if (sel <= 0) {
         fprintf(stderr, "accept timeout\n");
         close(lfd); unlink(sock_path);
+        printf("TIMING {\"cycles\":%ld,\"link_delay\":%ld,\"tick_period\":%ld,"
+               "\"link_events\":%ld,\"timer_policy\":\"%s\"}\n", h.cycles, link_delay,
+               tick_period, h.link_events, m->self_tick_o ? "self" : "external");
+        if (h.link_trace) fclose(h.link_trace);
         delete m;
         return 4;
     }
@@ -496,6 +539,10 @@ int main(int argc, char **argv) {
     dump_mem(mem_out2, tr1);
     dump_mem(mem_out3, tr2);
 
+    printf("TIMING {\"cycles\":%ld,\"link_delay\":%ld,\"tick_period\":%ld,"
+           "\"link_events\":%ld,\"timer_policy\":\"%s\"}\n", h.cycles, link_delay,
+           tick_period, h.link_events, m->self_tick_o ? "self" : "external");
+    if (h.link_trace) fclose(h.link_trace);
     delete m;
     return exit_code;
 }
