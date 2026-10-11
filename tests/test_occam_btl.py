@@ -89,7 +89,7 @@ class TestOccamBtlEndToEnd(unittest.TestCase):
     def setUpClass(cls):
         cls.btl = build_btl('compute')
         if cls.btl is None:
-            raise unittest.SkipTest('build_occam.sh compute failed')
+            raise RuntimeError('build_occam.sh compute failed')
         cls.wd = os.path.join(ROOT, 'sim', 'build', 'occam_btl_e2e')
         os.makedirs(cls.wd, exist_ok=True)
         # one RTL run, reused by both tests
@@ -158,7 +158,7 @@ class TestOccamBtlVsEmulator(unittest.TestCase):
     def setUpClass(cls):
         cls.btl = build_btl('compute')
         if cls.btl is None:
-            raise unittest.SkipTest('build_occam.sh compute failed')
+            raise RuntimeError('build_occam.sh compute failed')
         try:
             r = subprocess.run([T4BIN, '-si', '-se', '-sb', cls.btl],
                                capture_output=True, text=True,

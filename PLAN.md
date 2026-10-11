@@ -1027,3 +1027,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair required-yosys — done.** A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair required-builds — done.** Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

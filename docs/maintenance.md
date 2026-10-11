@@ -238,3 +238,8 @@ Stop the lint recipe on the first failing command so a later successful check ca
 ### Repair: required-yosys
 
 A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
+
+
+### Repair: required-builds
+
+Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.

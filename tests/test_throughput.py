@@ -76,7 +76,7 @@ class TestThroughput(unittest.TestCase):
              '--top', 't425_top', '--build-only'],
             capture_output=True, text=True, cwd=ROOT)
         if r.returncode != 0:
-            raise unittest.SkipTest(f't425_top build failed:\n{r.stdout}\n{r.stderr}')
+            raise RuntimeError(f't425_top build failed:\n{r.stdout}\n{r.stderr}')
         cls.exe = r.stdout.strip().splitlines()[-1]
         cls.bindir = os.path.join(ROOT, 'sim', 'build', 'throughput')
         os.makedirs(cls.bindir, exist_ok=True)
