@@ -867,6 +867,23 @@ module t425_core #(
     wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, areg} + {32'b0, creg[0]};
     wire [32:0] ldiff_t = {1'b0, breg} - {1'b0, areg} - {32'b0, creg[0]};
 
+    // postnormsn (t414b.occ 2033-2061): exponent correction is signed and
+    // wide, so subtraction cannot wrap before testing the denormal limits.
+    // Read W[0] without changing it. Keep the original low word in A as the
+    // reference sticky representation, ORed with the shifted low word.
+    wire signed [32:0] pn_exp = $signed({body_rdata[31], body_rdata}) -
+                                $signed({creg[31], creg});
+    wire pn_under = pn_exp < -33'sd23;
+    wire pn_denorm = pn_exp < 33'sd1;
+    wire signed [32:0] pn_shift_full = 33'sd1 - pn_exp;
+    wire [63:0] pn_pair = {breg, areg} >> pn_shift_full[4:0];
+    wire [31:0] pn_a = pn_under ? 32'h0 :
+                       pn_denorm ? (pn_pair[31:0] | areg) : areg;
+    wire [31:0] pn_b = pn_under ? 32'h0 :
+                       pn_denorm ? pn_pair[63:32] : breg;
+    wire [31:0] pn_c = pn_denorm ? 32'h0 :
+                       (pn_exp >= 33'sd255) ? 32'd255 : pn_exp[31:0];
+
     // ------------------------------------------------------------------
     // secondary instruction effects (dfn == opr): next register values.
     // Semantics per t414b.occ Secondary(); defaults keep the stack. The
@@ -894,7 +911,7 @@ module t425_core #(
                       SEC_GAJW  = 32'h3C, SEC_GCALL  = 32'h06,
                       SEC_MINT  = 32'h42,
                       SEC_MOVE  = 32'h4A, SEC_NORM   = 32'h19,
-                      SEC_LB    = 32'h01, SEC_SB     = 32'h3B,
+                      SEC_POSTNORMSN = 32'h6C, SEC_LB    = 32'h01, SEC_SB     = 32'h3B,
                       SEC_DIVX  = 32'h2C, SEC_REMX   = 32'h1F,
                       SEC_LDIVX = 32'h1A, SEC_CLRHALTERR = 32'h57,
                       SEC_SETHALTERR = 32'h58, SEC_TESTHALTERR = 32'h59,
@@ -1138,6 +1155,7 @@ module t425_core #(
                 end
                 sec_known = 1'b1;
             end
+            SEC_POSTNORMSN: sec_known = 1'b1; // StRead workspace exponent
             SEC_LB: sec_known = 1'b1;      // StRead byte extract
             SEC_SB: sec_known = 1'b1;      // single-cycle byte write below
             SEC_DIVX: sec_known = 1'b1;    // StDiv (iterative divider)
@@ -1492,6 +1510,7 @@ module t425_core #(
     wire sec_routes =
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
+        (op_now == SEC_POSTNORMSN) ||
         (op_now == SEC_LB)      || (op_now == SEC_SB)     ||
         (op_now == SEC_DIVX)    || (op_now == SEC_REMX)   ||
         (op_now == SEC_LDIVX)   || (op_now == SEC_MOVE)   ||
@@ -2887,6 +2906,11 @@ module t425_core #(
                                         exe_op  <= op_now;
                                         rd_addr <= wptr;    // return address slot
                                         state   <= StRead;
+                                    end else if (op_now == SEC_POSTNORMSN) begin
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        rd_addr <= wptr;
+                                        state <= StRead;
                                     end else if (op_now == SEC_LB) begin
                                         // A := zero-extended byte at [A]
                                         begin
@@ -3615,7 +3639,17 @@ module t425_core #(
                         trace_op_o  <= exe_op;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
-                    if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
+                    if ((exe_fn == 4'hF) && (exe_op == SEC_POSTNORMSN)) begin
+                        areg <= pn_a; breg <= pn_b; creg <= pn_c;
+                        trace_a_o <= pn_a; trace_b_o <= pn_b; trace_c_o <= pn_c;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end else if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
                         // lb: A := zero-extended byte at [A]; B/C unchanged
                         areg <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
                         trace_a_o <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;

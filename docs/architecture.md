@@ -272,3 +272,14 @@ Error remains sticky, with the normal HaltOnError transition rule.
 ACWG section 5.3.6 specifies fractional multiplication. The corresponding
 `t414b.occ` sketch uses off-by-one shift constants: the scaling and halfway
 thresholds are `1 << 31` and `1 << 30`, respectively.
+
+## Single-length post-normalization
+
+`postnormsn` (`0x6c`) reads workspace word zero through the normal memory
+handshake and subtracts signed C using a wide intermediate. Exponents below
+−23 clear A/B/C; exponents from −23 through zero shift unsigned B:A right
+by one minus the exponent, preserving the original A through an OR with the
+shifted low word. Positive exponents retain A/B and clamp C at 255. W[0]
+and Error remain unchanged. The microcode's sticky representation is kept
+literally rather than replaced by a single sticky bit (`t414b.occ`,
+lines 2033–2061, with Range interpreted as 2^32).

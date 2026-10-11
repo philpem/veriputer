@@ -1118,6 +1118,20 @@ class Machine:
         self.A = (self.B * self.A) & M32
         self.B = self.C
 
+    def _op_postnormsn(self):
+        # t414b.occ 2033-2061, with Range = 2^32 for 32-bit registers.
+        exponent = s32(self.rword(self.Wptr)) - s32(self.C)
+        pair = (self.B << 32) | self.A
+        if exponent < -23:
+            self.A = self.B = self.C = 0
+        elif exponent < 1:
+            pair >>= 1 - exponent
+            self.A = ((pair & M32) | self.A) & M32
+            self.B = (pair >> 32) & M32
+            self.C = 0
+        else:
+            self.C = min(exponent, 255)
+
     def _op_fmul(self):
         # ACWG 5.3.6: nearest signed Q1.31, ties to even. Correct the
         # TwoToThe31/30 shift typo in t414b.occ's fractional multiply.
@@ -2247,7 +2261,7 @@ class Machine:
         'lb': _op_lb, 'sb': _op_sb, 'and': _op_and, 'or': _op_or, 'xor': _op_xor,
         'not': _op_not, 'shl': _op_shl, 'shr': _op_shr, 'add': _op_add,
         'sub': _op_sub, 'mul': _op_mul, 'diff': _op_diff, 'sum': _op_sum,
-        'prod': _op_prod, 'fmul': _op_fmul, 'gt': _op_gt, 'csub0': _op_csub0,
+        'prod': _op_prod, 'fmul': _op_fmul, 'postnormsn': _op_postnormsn, 'gt': _op_gt, 'csub0': _op_csub0,
         'testerr': _op_testerr, 'seterr': _op_seterr,
         'ret': _op_ret, 'div': _op_div, 'rem': _op_rem, 'wcnt': _op_wcnt,
         'ccnt1': _op_ccnt1, 'clrhalterr': _op_clrhalterr,

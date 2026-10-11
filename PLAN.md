@@ -1080,3 +1080,8 @@ all204800 silicon vectors, smoke and306 regression tests pass.
 FMUL implemented through the existing iterative multiplier, with signed
 Q1.31 ties-even rounding and observed unrounded C. All25600 TVS vectors,
 smoke and313 regression tests pass.
+
+POSTNORMSN implemented through StRead, with signed-wide workspace exponent
+and original sticky-bit rules. No workspace write; delayed-memory and
+full112896-input replay, smoke and316 regression tests pass. All six baseline missing
+instructions are now implemented; raw compatibility repairs remain.

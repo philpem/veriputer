@@ -149,3 +149,23 @@ class TestFmulGolden(unittest.TestCase):
                 if old_error:
                     m.step()
                     self.assertEqual(m.A, 99)
+
+
+class TestPostnormsnGolden(unittest.TestCase):
+    def test_vectors_and_preserved_workspace(self):
+        from tests.postnormsn_vectors import VECTORS, source
+        for w0, exponent, high, low, a, b, c in VECTORS:
+            for sticky in (False, True):
+                with self.subTest(w0=w0, exponent=exponent, sticky=sticky):
+                    blob, _ = assemble(source(w0, exponent, high, low, sticky))
+                    m = Machine(iptr=0x80000070, wptr=0x80001000,
+                                include_test_ops=False, include_t800_ops=False)
+                    m.mem.load(0x80000070, blob)
+                    for _ in range(7 + int(sticky)): m.step()
+                    self.assertEqual((m.A, m.B, m.C), (a, b, c))
+                    self.assertEqual(m.rword(m.Wptr), w0 & 0xffffffff)
+                    self.assertEqual(m.error, sticky)
+                    m.step()
+                    self.assertEqual(m.A, w0 & 0xffffffff)
+                    m.step()
+                    self.assertEqual(m.A, int(not sticky))
