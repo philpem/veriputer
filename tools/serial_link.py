@@ -70,6 +70,7 @@ class LinkSerial:
         self.rx_scnt = 0
         self.rs_cnt = 0
         self.ack_pending = 0
+        self.rx_ack_eligible = 0
         self.ack_flag = 0
         self.rx_d = 0
         self.rx_valid = 0
@@ -189,11 +190,14 @@ class LinkSerial:
         rx_scnt = self.rx_scnt
         rs_cnt = self.rs_cnt
 
+        rx_ack_eligible = self.rx_ack_eligible
         if rx_state == 0:                       # RX_IDLE
             rx_t = 0
             rx_next = self.BASE0
             rx_scnt = 0
             if rise_edge:
+                rx_ack_eligible = (not self.ack_flag and
+                                   (self.oc_state == 1 or self.tx_state == 2))
                 rx_state = 1
                 rx_bitidx = 0
                 rx_type = 0
@@ -232,7 +236,9 @@ class LinkSerial:
                                     n['rv'] = 1
                                     rx_state = 0
                             else:
-                                n['ack_flag'] = 1
+                                if (rx_ack_eligible and not self.ack_flag and
+                                        (self.oc_state == 1 or self.tx_state == 2)):
+                                    n['ack_flag'] = 1
                                 rx_state = 0
                         else:
                             rx_bitidx += 1
@@ -274,6 +280,7 @@ class LinkSerial:
         self.rx_d = n['rd']
         if 'tx_data' in n:
             self.tx_data = n['tx_data']
+        self.rx_ack_eligible = rx_ack_eligible
         self.ack_flag = n['ack_flag']
 
         return out

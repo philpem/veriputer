@@ -213,3 +213,8 @@ A synchronous producer retires valid on the ACK edge. Do not capture its old byt
 ### Repair: serial-parser
 
 The wire parser must keep receiving ACK tokens while parallel RX waits for its consumer. Keep parsing separate from the held receive byte.
+
+
+### Repair: serial-ack
+
+Determine ACK ownership when its token starts. Idle or queued-byte ACKs must not complete a later transmission; preserve ACKs overlapping active DATA.

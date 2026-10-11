@@ -177,6 +177,38 @@ class TestLinkSerial(unittest.TestCase):
             self.assertEqual(rtl[-1][6], 1)
             diff_golden(rtl, c, o, 'pending RX ACK')
 
+    def test_idle_ack_cannot_credit_future_tx(self):
+        for c, o in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            prefix = idle(4) + frame_rows(ack_frame_bits(), c) + idle(4 * c)
+            rows = prefix + [(0, 1, 0x62, 0)] * (24 * c)
+            rtl = run_replay(exe, rows, self.wd, f'idle_ack_{c}_{o}')
+            self.assertEqual(tx_ack_cycles(rtl), [])
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x62)])
+            diff_golden(rtl, c, o, 'idle ACK')
+
+    def test_ack_token_ownership_and_overlap(self):
+        for c, o in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            # ACK begins idle; TX is captured only after its start reaches
+            # the synchronizer. Token completion must not credit this TX.
+            prefix = idle(4) + frame_rows(ack_frame_bits(), c)
+            rows = [(si, int(i >= 4 + c + 4), 0x71, 0)
+                    for i, (si, _, _, _) in enumerate(prefix + idle(24 * c))]
+            rtl = run_replay(exe, rows, self.wd, f'straddle_ack_{c}_{o}')
+            self.assertEqual(tx_ack_cycles(rtl), [])
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x71)])
+            diff_golden(rtl, c, o, 'straddling idle ACK')
+            # Real T425 peers may ACK before the DATA stop bit is sent.
+            incoming = idle(5 * c) + frame_rows(ack_frame_bits(), c) + idle(30 * c)
+            rtl = run_replay(exe, [(si, int(i == 0), 0x71, 0)
+                                    for i, (si, _, _, _) in enumerate(incoming)],
+                             self.wd, f'overlap_ack_{c}_{o}')
+            self.assertEqual(len(tx_ack_cycles(rtl)), 1)
+            self.assertGreater(tx_ack_cycles(rtl)[0], 11 * c)
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x71)])
+            diff_golden(rtl, c, o, 'overlapped ACK')
+
     def test_pending_rx_overrun_and_consumption(self):
         for c, o in SWEEP:
             exe = build('link_serial_dut', c, o)

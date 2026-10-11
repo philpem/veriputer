@@ -118,6 +118,7 @@ module link_serial #(
     reg [15:0] rs_cnt;             // resync: consecutive idle-low cycles
 
     reg        ack_pending;        // owe the peer an ACK frame
+    reg        rx_ack_eligible;   // token began during an active TX frame/wait
     reg        ack_flag;           // ACK frame received (completes our TX)
 
     reg [2:0]  sync_r;             // ser_in synchroniser
@@ -155,6 +156,7 @@ module link_serial #(
             rx_scnt     <= 2'd0;
             rs_cnt      <= 16'd0;
             ack_pending <= 1'b0;
+            rx_ack_eligible <= 1'b0;
             ack_flag    <= 1'b0;
             par_tx_ack_o   <= 1'b0;
             par_rx_d_o     <= 8'h0;
@@ -253,6 +255,11 @@ module link_serial #(
                     // Always listen: we must still capture the peer's ACK
                     // frames even while we owe an ACK of our own.
                     if (rise_edge) begin
+                        // Preserve overlapping ACKs, but never bank idle tokens
+                        // as credit for a byte queued or captured later.
+                        rx_ack_eligible <= !ack_flag &&
+                                           ((oc_state == OC_DATA) ||
+                                            (tx_state == TX_WAIT));
                         rx_state  <= RX_RECV;
                         rx_bitidx <= 4'd0;
                         rx_type   <= RT_NONE;
@@ -297,7 +304,10 @@ module link_serial #(
                                             rx_state       <= RX_IDLE;
                                         end
                                     end else begin
-                                        ack_flag <= 1'b1;
+                                        if (rx_ack_eligible && !ack_flag &&
+                                            ((oc_state == OC_DATA) ||
+                                             (tx_state == TX_WAIT)))
+                                            ack_flag <= 1'b1;
                                         rx_state <= RX_IDLE;
                                     end
                                 end else begin
