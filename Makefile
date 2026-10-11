@@ -1,5 +1,5 @@
 PYTHON ?= python3
-YOSYS  ?= $(shell command -v yosys 2>/dev/null)
+YOSYS  ?= yosys
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
 CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v \
@@ -78,18 +78,15 @@ lint:
 # are covered by `make lint` (Verilator elaborates them) and need no extra
 # (double-core) synthesis pass.
 synth-check:
-ifndef YOSYS
-	@echo "yosys not installed - skipping (see PLAN.md checklist)"
-else
-	@yosys -q -p "read_verilog $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
+	@"$(YOSYS)" -q -p "read_verilog $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
-	@yosys -q -p "read_verilog $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@"$(YOSYS)" -q -p "read_verilog $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top (T800=1, TEST_OPS=0) synth-check OK"
-	@yosys -q -p "read_verilog $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
+	@"$(YOSYS)" -q -p "read_verilog $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
-	@yosys -q -p "read_verilog $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
+	@"$(YOSYS)" -q -p "read_verilog $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
 	@echo "yosys c012 (MODE 2) synth-check OK"
-endif
 
 # Merge gate: static syntax + Verilog lint + synthesis.
 check: lint synth-check

@@ -1023,3 +1023,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair lint-failures — done.** Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair required-yosys — done.** A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

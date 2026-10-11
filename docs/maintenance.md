@@ -233,3 +233,8 @@ A boot re-arm must not replace an outstanding memory request. Stop new launches,
 ### Repair: lint-failures
 
 Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
+
+
+### Repair: required-yosys
+
+A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.

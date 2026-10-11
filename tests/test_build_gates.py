@@ -23,3 +23,12 @@ class LintGate(unittest.TestCase):
                                env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"]})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("lint OK (link_serial)", result.stdout)
+
+
+class RequiredSynthGate(unittest.TestCase):
+    make = LintGate.make
+
+    def test_required_generic_synth_tool_missing(self):
+        result = self.make("synth-check", "YOSYS=/nonexistent/t425-yosys")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("required synthesis tool missing", result.stderr)
