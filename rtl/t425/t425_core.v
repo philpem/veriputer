@@ -827,8 +827,8 @@ module t425_core #(
     wire [31:0] div_dv_mag = (areg == 32'h80000000) ? 32'h80000000 :
                              (areg[31] ? (-areg) : areg);
     // div/rem error rule: divisor = 0, or MinInt / -1 (undefined result)
-    wire        div_err_wire = div_dv_mag == 32'h0 ||
-                               (div_mag == 32'h80000000 && div_dv_mag == 32'h1);
+    wire        div_err_wire = areg == 32'h0 ||
+                               (breg == 32'h80000000 && areg == 32'hFFFFFFFF);
     wire        lshift_ok = (areg <= 32'd64);                // >64: no change
     wire [63:0] lshl_r  = lshift_t << areg[6:0];
     wire [63:0] lshr_r  = lshift_t >> areg[6:0];

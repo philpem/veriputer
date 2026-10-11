@@ -113,3 +113,8 @@ Prefetch completion cannot override a same-cycle store invalidation. The success
 ### Repair: mul
 
 Signed mul checks the sign-corrected high product word, including a zero high word with a negative low word. Unsigned lmul and wrapping prod remain unchanged.
+
+
+### Repair: div
+
+Division error detection uses the original signed operands: MinInt / +1 is valid; MinInt / -1 and divisor zero set Error.
