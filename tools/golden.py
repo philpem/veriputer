@@ -1075,7 +1075,7 @@ class Machine:
 
     def _op_shr(self):
         n = self.A
-        self.A = (s32(self.B) >> n) & M32 if n < 32 else 0
+        self.A = self.B >> n if n < 32 else 0
         self.B = self.C
 
     def _op_add(self):

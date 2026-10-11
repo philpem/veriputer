@@ -52,12 +52,12 @@
         stl 8
         ldl 5           ; A = 0xFFF0
         ldc 4
-        shr             ; A = 0xFFF0 >> 4 (arithmetic) = 0xFFF
+        shr             ; A = 0xFFF0 >> 4 (logical) = 0xFFF
         stl 1
         ldl 7           ; A = 0xFFFFFFAA
         stl 9           ; keep a copy: slot9
         ldl 9           ; A = 0xFFFFFFAA
         ldc 4
-        shr             ; arithmetic shift of negative: 0xFFFFFFFA
+        shr             ; logical shift of negative: 0x0FFFFFFA
         stl 10
 end:    j end

@@ -118,3 +118,8 @@ Signed mul checks the sign-corrected high product word, including a zero high wo
 ### Repair: div
 
 Division error detection uses the original signed operands: MinInt / +1 is valid; MinInt / -1 and divisor zero set Error.
+
+
+### Repair: shr
+
+ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.

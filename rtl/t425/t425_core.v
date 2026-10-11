@@ -812,7 +812,7 @@ module t425_core #(
     wire        ladd_ovf = ladd_t[32] != ladd_t[31];
     wire [32:0] lsub_t = {breg[31], breg} - {areg[31], areg} - {32'b0, creg[0]};
     wire        lsub_ovf = lsub_t[32] != lsub_t[31];
-    wire signed [31:0] shr_v = $signed(breg) >>> areg[5:0];
+    wire [31:0] shr_v = breg >> areg[4:0];
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
     // move: source byte (from the src lane of the word being read) placed
@@ -978,11 +978,11 @@ module t425_core #(
                 sec_a = ~areg; sec_known = 1'b1;
             end
             SEC_SHL: begin
-                sec_a = (areg <= 32'd32) ? (breg << areg[5:0]) : 32'h0;
+                sec_a = (areg < 32'd32) ? (breg << areg[4:0]) : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_SHR: begin
-                sec_a = (areg <= 32'd32) ? shr_v : 32'h0;
+                sec_a = (areg < 32'd32) ? shr_v : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_BSUB: begin
