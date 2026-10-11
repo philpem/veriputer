@@ -1085,3 +1085,7 @@ POSTNORMSN implemented through StRead, with signed-wide workspace exponent
 and original sticky-bit rules. No workspace write; delayed-memory and
 full112896-input replay, smoke and316 regression tests pass. All six baseline missing
 instructions are now implemented; raw compatibility repairs remain.
+
+Long shifts now duplicate resultB intoC and clearABC for counts>64 as
+T425A compatibility policy; the corpus measures count65. Full replay and
+both84480-input replays, smoke and318 regression tests pass.

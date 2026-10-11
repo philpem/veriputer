@@ -104,6 +104,17 @@ positive infinity for exponents at least 255; the Error flag is unchanged
 instruction contract leaves `B` and `C` undefined, their values follow
 measured T425A behavior for compatibility with the register-test interface.
 
+### Long shift compatibility
+
+`lshl` and `lshr` shift the unsigned double word `C:B` by the count in `A`
+and return its low word in `A` and high word in `B`. Counts from 0 through
+64 follow the documented arithmetic. The formal contract leaves `C` and
+out-of-domain counts undefined; the implementation follows measured T425A
+behavior: `C` duplicates the result `B`, and counts above 64 clear all three
+registers. Neither instruction changes Error. External TVS1 comparisons
+cover 84,480 records for each instruction, with 65 as the measured
+out-of-domain count. Clearing other counts above 64 is the project policy.
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

@@ -1273,17 +1273,26 @@ class Machine:
             self.A = (temp // au) & M32
 
     def _op_lshl(self):
+        # C and counts >64 are undefined formally. Match measured T425A:
+        # C duplicates result B; out-of-domain counts clear A/B/C, not Error.
         if self.A <= 64:
             temp = (((self.C & M32) << 32) | (self.B & M32)) << self.A
             self.A = temp & M32
             self.B = (temp >> 32) & M32
+            self.C = self.B
+        else:
+            self.A = self.B = self.C = 0
 
     def _op_lshr(self):
+        # Same T425A compatibility policy as lshl.
         if self.A <= 64:
             temp = ((self.C & M32) << 32) | (self.B & M32)
             temp >>= self.A
             self.A = temp & M32
             self.B = (temp >> 32) & M32
+            self.C = self.B
+        else:
+            self.A = self.B = self.C = 0
 
     def _preempt_pending(self):
         """Copy checkpoint: service transport and observe high-priority wakes.

@@ -861,7 +861,7 @@ module t425_core #(
     wire        div_err_wire = areg == 32'h0 ||
                                (op_now == SEC_DIVX && breg == 32'h80000000 &&
                                 areg == 32'hFFFFFFFF);
-    wire        lshift_ok = (areg <= 32'd64);                // >64: no change
+    wire        lshift_ok = (areg <= 32'd64);                // >64: silicon clears A/B/C
     wire [63:0] lshl_r  = lshift_t << areg[6:0];
     wire [63:0] lshr_r  = lshift_t >> areg[6:0];
     wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, areg} + {32'b0, creg[0]};
@@ -1118,12 +1118,21 @@ module t425_core #(
             SEC_LSHL: begin
                 if (lshift_ok) begin
                     sec_a = lshl_r[31:0]; sec_b = lshl_r[63:32];
+                    // Formally undefined C: measured T425A duplicates B.
+                    sec_c = lshl_r[63:32];
+                end else begin
+                    // Out-of-domain counts: measured T425A clears the stack.
+                    // Error remains unchanged through the shared commit.
+                    sec_a = 32'h0; sec_b = 32'h0; sec_c = 32'h0;
                 end
                 sec_known = 1'b1;
             end
             SEC_LSHR: begin
                 if (lshift_ok) begin
                     sec_a = lshr_r[31:0]; sec_b = lshr_r[63:32];
+                    sec_c = lshr_r[63:32];
+                end else begin
+                    sec_a = 32'h0; sec_b = 32'h0; sec_c = 32'h0;
                 end
                 sec_known = 1'b1;
             end
