@@ -264,6 +264,7 @@ module t425_core #(
     output wire        cpu_eng_valid_o,
     output wire        cpu_eng_wr_o,
     output wire [2:0]  cpu_eng_hc_o,
+    output wire [3:0]  cpu_eng_wbe_o,
     output wire [31:0] cpu_eng_wdata_o,
     input  wire [31:0] cpu_eng_rdata_i,
     // engine -> core: the engine's boot peek/poke of #20..#6F reaches the
@@ -1900,6 +1901,7 @@ module t425_core #(
     assign cpu_eng_valid_o = x_req && is_link_adr(x_addr);
     assign cpu_eng_wr_o    = x_wr;
     assign cpu_eng_hc_o    = x_addr[4:2];
+    assign cpu_eng_wbe_o   = x_wbe;
     assign cpu_eng_wdata_o = x_wdata;
 
     // core register bank (#20..#6F): CPU port + engine boot peek/poke port

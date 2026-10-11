@@ -91,6 +91,7 @@ module link_engine (
     input  wire        reg_wr_i,
     input  wire [2:0]  reg_hc_i,
     input  wire [31:0] reg_wdata_i,
+    input  wire [3:0]  reg_wbe_i,
     output wire [31:0] reg_rdata_o,
     // engine -> core: the boot receiver's peek/poke of the core bank
     // (#20..#6F) is routed out through this port.
@@ -510,13 +511,16 @@ module link_engine (
 
     // link-word register writes: CPU -> engine port first, then a boot poke,
     // then a transport DMA write (FINDINGS F41).
+    integer lane;
     always @(posedge clk_i) begin
-        if (reg_valid_i && reg_wr_i)
-            link_word[reg_hc_i] <= reg_wdata_i;
-        else if (boot_active && b_link && b_wr)
-            link_word[b_a[4:2]] <= b_wdata;
-        else if (t_req && t_link && t_wr)
-            link_word[t_addr[4:2]] <= t_wdata;
+        for (lane = 0; lane < 4; lane = lane + 1) begin
+            if (reg_valid_i && reg_wr_i && reg_wbe_i[lane])
+                link_word[reg_hc_i][8*lane +: 8] <= reg_wdata_i[8*lane +: 8];
+            else if (boot_active && b_link && b_wr && b_wbe[lane])
+                link_word[b_a[4:2]][8*lane +: 8] <= b_wdata[8*lane +: 8];
+            else if (!boot_active && t_req && t_link && t_wr && t_ready && t_wbe[lane])
+                link_word[t_addr[4:2]][8*lane +: 8] <= t_wdata[8*lane +: 8];
+        end
     end
 
     link_boot #(

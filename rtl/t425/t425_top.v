@@ -184,6 +184,7 @@ module t425_top #(
 
     // reserved low-page register ports (stage B1; PLAN.md 4.1)
     wire        cpu_eng_valid, cpu_eng_wr;
+    wire [3:0]  cpu_eng_wbe;
     wire [2:0]  cpu_eng_hc;
     wire [31:0] cpu_eng_wdata, cpu_eng_rdata;
     wire        eng_reg_we;
@@ -361,6 +362,7 @@ module t425_top #(
         .cpu_eng_valid_o(cpu_eng_valid),
         .cpu_eng_wr_o   (cpu_eng_wr),
         .cpu_eng_hc_o   (cpu_eng_hc),
+        .cpu_eng_wbe_o  (cpu_eng_wbe),
         .cpu_eng_wdata_o(cpu_eng_wdata),
         .cpu_eng_rdata_i(cpu_eng_rdata),
         .eng_reg_we_i   (eng_reg_we),
@@ -405,6 +407,7 @@ module t425_top #(
         .pend1_tok_o(eng_pend1_tok),
         .reg_valid_i (cpu_eng_valid),
         .reg_wr_i    (cpu_eng_wr),
+        .reg_wbe_i   (cpu_eng_wbe),
         .reg_hc_i    (cpu_eng_hc),
         .reg_wdata_i (cpu_eng_wdata),
         .reg_rdata_o (cpu_eng_rdata),

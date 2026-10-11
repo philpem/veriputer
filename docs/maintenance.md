@@ -153,3 +153,8 @@ Clear response and ownership state on synchronous reset. Preserve memory content
 ### Repair: memory-collision
 
 Mixed-port accesses to one word are undefined when either port writes. Include fast reads in arbitration and stall conflicting fetches or DMA.
+
+
+### Repair: link-lanes
+
+Byte stores and input DMA must preserve the other bytes of a channel word. Pass CPU byte enables through to the link register bank and merge each lane.
