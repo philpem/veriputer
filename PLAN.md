@@ -38,6 +38,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
+| ISPY cyclic discovery | Single and line require full maps. Ring, ring3 and all remain incomplete with correct ALT State.s handling; earlier ring3 completion used the incorrect ReadyRequest offset |
 
 ## 3. Reference corpus
 
@@ -973,3 +974,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair link-event — done.** A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair hard-alt — done.** Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.
+Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.

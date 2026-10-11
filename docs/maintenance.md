@@ -173,3 +173,8 @@ t414b.occ LinkIn and LinkOut finish a selected memory operation before returning
 ### Repair: link-event
 
 A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
+
+
+### Repair: hard-alt
+
+Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.

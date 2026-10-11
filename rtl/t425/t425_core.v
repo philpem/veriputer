@@ -4522,17 +4522,17 @@ module t425_core #(
                         state       <= StEngRun;
                     end else begin
                         eng_proc <= body_rdata;
-                        rd_addr  <= (body_rdata & 32'hFFFFFFFE) + 32'd12;
+                        rd_addr  <= (body_rdata & 32'hFFFFFFFE) - 32'd12;
                         state    <= StEngH2;
                     end
                 end
 
                 StEngH2: begin
-                    // body_rdata = status at proc_ptr + 4*Pointer.s
+                    // body_rdata = State.s at proc_ptr - 12
                     if (body_rdata == ENABLING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
-                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
+                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
                         ram_wdata_o <= READY_P;
                         wr_data_o   <= READY_P;
                         state       <= StEngDone;
@@ -4540,8 +4540,8 @@ module t425_core #(
                         state <= StEngDone;
                     end else if (body_rdata == WAITING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
-                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) + 32'd12;
+                        ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
+                        wr_addr_o   <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
                         ram_wdata_o <= READY_P;
                         wr_data_o   <= READY_P;
                         ch_desc     <= eng_proc;
