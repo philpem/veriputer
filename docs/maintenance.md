@@ -148,3 +148,8 @@ SliceCount advances from the selected timer tick while a process runs. External-
 ### Repair: memory-reset
 
 Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.
+
+
+### Repair: memory-collision
+
+Mixed-port accesses to one word are undefined when either port writes. Include fast reads in arbitration and stall conflicting fetches or DMA.

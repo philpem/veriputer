@@ -28,3 +28,6 @@ class TestMemoryReset(unittest.TestCase):
 
     def test_control_reset(self):
         subprocess.run([self.binary, "reset"], check=True)
+
+    def test_mixed_port_collisions(self):
+        subprocess.run([self.binary, "collisions"], check=True)

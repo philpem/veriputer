@@ -446,3 +446,9 @@ transport and a routed two-core network are the next steps.
 load first. It starts control state nonzero, resets pending transfers, and
 checks that accepted writes survive reset. This prevents Verilator's usual
 zero startup from hiding missing control resets.
+
+
+The memory collision tests cover fast and routed CPU accesses against engine
+reads/writes, plus a CPU store against fetch. They require a withheld response
+on collision and the correct data after retry, independent of FPGA-specific
+read-during-write behaviour.

@@ -148,3 +148,12 @@ construction: each core owns its RAM; the link engine is a standalone module
 (Phase 4) reusable for on-chip "synthetic" links; and the resource budget
 aims at roughly 2-3K LUTs plus eight M4K blocks per core (two cores on an
 EP2C5, three to four on an EP2C8).
+
+
+## Shared RAM port safety
+
+Two reads of the same word are safe. When a mixed-port access includes a
+write, the CPU data port wins and the second port retries. This includes
+fast CPU reads against DMA writes and CPU writes against instruction fetch.
+The engine holds its address, data and byte enables until ready; conflicting
+requests are delayed rather than dropped.

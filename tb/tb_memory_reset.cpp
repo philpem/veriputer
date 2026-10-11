@@ -41,5 +41,24 @@ int main(int argc, char **argv) {
  d.rst_i=1; d.load_en_i=1; d.load_data_i=0xaabbccdd; tick();
  d.load_en_i=0; reset(); d.fetch_re_i=1; tick();
  check(d.fetch_ready_o && d.fetch_rdata_o==0xaabbccdd); reset();
- std::cout << "memory reset checks passed\n";
+ if (argc > 1 && std::string(argv[1]) == "reset") {
+  std::cout << "memory reset checks passed\n"; return 0;
+ }
+ // Fast CPU read vs engine write: engine retries, CPU sees old data.
+ d.cpu_ram_fre_i=1; d.eng_mem_req_i=1; d.eng_mem_wr_i=1;
+ d.eng_mem_wdata_i=0x87654321; tick();
+ check(!d.eng_mem_ready_o && d.cpu_ram_rdata_o==0xaabbccdd);
+ d.cpu_ram_fre_i=0; tick(); check(d.eng_mem_ready_o); idle(); tick();
+ // CPU write vs fetch: withhold response until fetch retries safely.
+ d.cpu_ram_fwe_i=1; d.cpu_ram_wdata_i=0x11223344; d.fetch_re_i=1; tick();
+ check(!d.fetch_ready_o); d.cpu_ram_fwe_i=0; tick();
+ check(d.fetch_ready_o && d.fetch_rdata_o==0x11223344); reset();
+ // CPU routed read vs engine write; CPU write vs engine read/write.
+ for (int mode=0; mode<3; ++mode) {
+ d.cpu_ram_re_i=(mode==0); d.cpu_ram_we_i=(mode!=0);
+ d.eng_mem_req_i=1; d.eng_mem_wr_i=(mode!=1); tick();
+ check(!d.eng_mem_ready_o); d.cpu_ram_re_i=d.cpu_ram_we_i=0;
+ tick(); check(d.eng_mem_ready_o); reset();
+ }
+ std::cout << "memory reset and collision checks passed\n";
 }

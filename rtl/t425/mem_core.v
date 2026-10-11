@@ -24,9 +24,9 @@
 //
 // Arbitration (docs/design/internal-memory-path.md section 2): the ports are
 // independent, so a foreground access never waits for the engine. The only
-// hazard a true dual-port block RAM cannot resolve is a same-word write/write
+// hazard a true dual-port block RAM cannot resolve is a same-word access involving a write
 // in one cycle on both ports; that is resolved in the CPU's favour with the
-// engine's write held (never dropped): port B ready is withheld that cycle and
+// engine's access held (never dropped): port B ready is withheld that cycle and
 // the engine, which holds its payload until ready, retries. In practice the
 // engine-pump protocol serialises the two masters, so this is a guard.
 //
@@ -137,7 +137,7 @@ module mem_core #(
 
     wire        a_req = cpu_ram_re_i | cpu_ram_we_i;
     wire        a_wr  = cpu_ram_we_i | cpu_ram_fwe_i;  // port-A write (routed or fast)
-    wire        a_act = a_req | cpu_ram_fwe_i;
+    wire        a_act = a_req | cpu_ram_fwe_i | cpu_ram_fre_i;
     wire [IHI:2] a_word = cpu_ram_addr_i[IHI:2];
     wire [IHI:2] b_word = eng_mem_addr_i[IHI:2];
     wire [IHI:2] f_word = fetch_addr_i[IHI:2];
@@ -147,15 +147,18 @@ module mem_core #(
     wire        b_eng_holds = b_eng_req | (b_pend & b_is_eng);
     // fetch request: only accepted when the engine does not own port B.
     wire        b_fetch_req = fetch_re_i & ~b_pend & ~b_eng_holds;
-    // same-word write/write collision: CPU (port A) wins, engine (port B) held
+    // Mixed-port same-word accesses involving a write are undefined in BRAM.
+    // Port A wins; engine holds its payload and fetch must retry when not ready.
     wire        col = a_act & b_eng_req & (a_word == b_word) &
                       (cpu_ram_we_i | cpu_ram_fwe_i | eng_mem_wr_i);
-    // port-B access decode: the engine owns the access (and wins a collision);
+    // port-B access decode: engine has priority over fetch, but port A wins
+    // a same-word collision;
     // otherwise the fetch may access. Exactly one read OR one write statement
     // below, so the second physical port keeps the canonical synchronous
     // block-RAM idiom (one write + one registered read per port).
     wire        b_acc_eng  = b_eng_req & ~col;
-    wire        b_acc_fet  = b_fetch_req & ~b_acc_eng;
+    wire        f_col = a_wr & b_fetch_req & (a_word == f_word);
+    wire        b_acc_fet  = b_fetch_req & ~b_acc_eng & ~f_col;
     wire        b_acc      = b_acc_eng | b_acc_fet;
     wire        b_acc_wr   = b_acc_eng & eng_mem_wr_i;
     wire [IHI:2] b_acc_word = b_acc_eng ? b_word : f_word;
@@ -177,7 +180,7 @@ module mem_core #(
             // ---- port B (engine memif OR instruction fetch; engine wins): the
             // write is applied / the word latched on the request cycle, ready
             // the following cycle. The engine's write is held (not dropped) on a
-            // collision with a port-A write.
+            // mixed-port same-word collision.
             if (b_acc_wr) begin
                 if (eng_mem_wbe_i[0]) mem[b_acc_word][7:0]   <= eng_mem_wdata_i[7:0];
                 if (eng_mem_wbe_i[1]) mem[b_acc_word][15:8]  <= eng_mem_wdata_i[15:8];

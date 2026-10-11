@@ -953,3 +953,7 @@ Next: finish the remaining independent defect repairs and run ISPY topology chec
 
 **Adversarial repair memory-reset — done.** Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair memory-collision — done.** Mixed-port accesses to one word are undefined when either port writes. Include fast reads in arbitration and stall conflicting fetches or DMA.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
