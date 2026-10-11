@@ -38,31 +38,33 @@ smoke:
 
 lint:
 	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py
-	@if command -v verilator >/dev/null 2>&1; then \
-	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v \
-	        && echo "verilator lint OK (link_serial)"; \
-	    verilator --lint-only -Wno-fatal --top-module c011_mode1 rtl/t425/c011_mode1.v \
-	        && echo "verilator lint OK (c011_mode1)"; \
-	    verilator --lint-only -Wno-fatal --top-module c011_mode2 rtl/t425/c011_mode2.v \
-	        && echo "verilator lint OK (c011_mode2)"; \
-	    verilator --lint-only -Wno-fatal --top-module c011_serial $(C011_RTL) \
-	        && echo "verilator lint OK (c011_serial)"; \
-	    verilator --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/t425/c012.v \
-	        && echo "verilator lint OK (c012)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL) \
-	        && echo "verilator lint OK (t425_top, -Wall)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL) \
-	        && echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL) \
-	        && echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL) \
-	        && echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v \
-	        && echo "verilator lint OK (soc2, -Wall)"; \
-	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v \
-	        && echo "verilator lint OK (ispy2, -Wall)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/t425/ispy_net.v \
-	        && echo "verilator lint OK (ispy_net ring3, -Wall)"; \
+	@set -e; if command -v verilator >/dev/null 2>&1; then \
+	    verilator --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v; \
+	    echo "verilator lint OK (link_serial)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_mode1 rtl/t425/c011_mode1.v; \
+	    echo "verilator lint OK (c011_mode1)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_mode2 rtl/t425/c011_mode2.v; \
+	    echo "verilator lint OK (c011_mode2)"; \
+	    verilator --lint-only -Wno-fatal --top-module c011_serial $(C011_RTL); \
+	    echo "verilator lint OK (c011_serial)"; \
+	    verilator --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/t425/c012.v; \
+	    echo "verilator lint OK (c012)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v; \
+	    echo "verilator lint OK (soc2, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v; \
+	    echo "verilator lint OK (ispy2, -Wall)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/t425/ispy_net.v; \
+	    echo "verilator lint OK (ispy_net ring3, -Wall)"; \
+	else \
+	    echo "SKIP: Verilator lint (verilator not installed)"; \
 	fi
 
 # Minimal covering synthesis set. Every RTL module and every parameter branch

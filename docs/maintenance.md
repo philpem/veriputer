@@ -228,3 +228,8 @@ Remove the old serializer workaround that changed data during ACK. Use the regis
 ### Repair: boot-handover
 
 A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
+
+
+### Repair: lint-failures
+
+Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.

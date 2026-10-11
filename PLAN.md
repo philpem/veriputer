@@ -1019,3 +1019,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair boot-handover — done.** A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair lint-failures — done.** Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
