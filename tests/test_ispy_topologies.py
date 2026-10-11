@@ -95,7 +95,7 @@ def parse_map(out):
     for line in out.splitlines():
         if line.lstrip().startswith('#'):
             continue
-        m = re.match(r'\s*(\d+)\s+(\S+)\s+\S+\s+\d+\s+\[([^]]*)\]', line)
+        m = re.match(r'\s*(\d+)\s+(\S+-\s+\d+|\S+)\s+\S+\s+\d+\s+\[([^]]*)\]', line)
         if not m:
             continue
         rows[int(m.group(1))] = {

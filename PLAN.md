@@ -1164,6 +1164,14 @@ map assertions. Independent START and six handover tests pass. Finish
 FPGA checks and the final timing matrix
 with adequate per-read allowance and full TVS1 on final RTL.
 
+The external-timer control also exposed a map-reader defect: ISPY's padded
+part identity `T425a- 0` was skipped by `parse_map`. Accept its documented
+field width while preserving exact node/link checks. Independent captured
+map fixtures in `tests/test_ispy_map.py` check all nodes and reject partial
+maps. This reporting repair is **done** separately from START: 165 smoke and
+338 full regression tests pass. RTL is unchanged from the passing synthesis
+and FPGA checks.
+
 ### CI feasibility follow-up (requested; not enabled)
 
 The final prebuilt-simulator replay took 358.167 seconds with 3 workers while
