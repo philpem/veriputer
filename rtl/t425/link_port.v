@@ -59,6 +59,7 @@ module link_port #(
 
     // transport pump
     input  wire        step_i,        // pulse: advance one transport pass
+    input  wire        handover_i,   // RAM drained: discard obsolete protocol state
     input  wire        boot_active_i, // boot receiver owns the lanes/RAM port
     output wire        active_o,      // this link can make progress this cycle
     output wire        busy_o,        // requested or pending event outstanding
@@ -139,7 +140,7 @@ module link_port #(
     wire [31:0] apply_ptr = token_pending ? token_ptr : cmd_ptr_i;
     wire [31:0] apply_cnt = token_pending ? token_cnt : cmd_cnt_i;
     always @(posedge clk_i) begin
-        if (rst_i) begin
+        if (rst_i || handover_i) begin
             dma_busy <= 1'b0;
             dma_out <= 1'b0;
             token_pending <= 1'b0;
@@ -418,6 +419,28 @@ module link_port #(
                         i_en  <= 1'b0;
                         i_evt <= EVT_READY;
                     end
+                end
+            end
+
+            // start handover runs only after the engine RAM transaction has
+            // retired. Channel requests, events and queued CPU tokens belong
+            // to the old program; low-page rendezvous words are memory and
+            // are deliberately preserved by link_engine. A fresh wire shadow
+            // can be re-read by the bootstrap receiver (the sender still holds
+            // it); a retained loser is already owned here and must stay out of
+            // bootstrap arbitration (T425 datasheet 3.5, FINDINGS F43/F44).
+            if (handover_i) begin
+                o_req <= 1'b0; o_evt <= EVT_NONE; o_rdy <= 1'b1;
+                o_ov <= 1'b0;
+                i_req <= 1'b0; i_evt <= EVT_NONE; i_en <= 1'b0;
+                cmd_done_o <= 1'b0; cmd_reply_o <= 3'd0;
+                if (boot_ret_valid_i) begin
+                    // Transfer ownership before link_boot resets its bank.
+                    i_byte <= boot_ret_d_i;
+                    i_dbuff <= {24'h0, boot_ret_d_i};
+                    i_rdy <= 1'b1; i_bootret <= 1'b1;
+                end else if (!i_bootret) begin
+                    i_rdy <= 1'b0;
                 end
             end
 

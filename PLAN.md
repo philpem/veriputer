@@ -1015,3 +1015,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair boot-serial-retirement — done.** Remove the old serializer workaround that changed data during ACK. Use the registered reply index and check four distinct bytes, the final retirement and transfer of a queued command to the next owner. Four reply bytes need only a two-bit index.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair boot-handover — done.** A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

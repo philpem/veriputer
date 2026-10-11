@@ -62,13 +62,12 @@ module link_engine (
     output wire        active_o,     // combinational: some channel can progress
     output wire        busy_o,       // requested or pending event outstanding
 
-    // boot-from-link receiver (Phase 4d; t425.pdf 3.5/3.6). While boot_en_i
-    // is high and boot_done_o is low the receiver owns the link RX lanes,
-    // the peek-reply TX lane and the engine RAM port; the CPU is held in
-    // t425_top so no hard channel is active.
+    // boot-from-link receiver (Phase 4d; t425.pdf 3.5/3.6). Boot holds the
+    // CPU via boot_done_o. A re-arm first drains any accepted RAM transaction,
+    // then the receiver owns the RX lanes, peek-reply TX lane and RAM port.
     input  wire        boot_en_i,
-    // start (0x1FF) soft reset: re-arm the boot receiver (clear boot_done_o,
-    // return to BsIdle) so a fresh bootstrap can follow the core's reset.
+    // start (0x1FF): lower boot_done_o immediately, drain the current RAM
+    // transaction, then re-arm the receiver and discard old channel requests.
     input  wire        boot_rearm_i,
     output wire        boot_done_o,
     output wire [31:0] boot_wptr_o,
@@ -183,10 +182,10 @@ module link_engine (
     // CPU token -> addressed link port
     wire       lp_cmd_out = ~cmd_hc_i[2];
     wire [3:0] lp_cmd_valid;
-    assign lp_cmd_valid[0] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd0);
-    assign lp_cmd_valid[1] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd1);
-    assign lp_cmd_valid[2] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd2);
-    assign lp_cmd_valid[3] = cmd_valid_i && (cmd_hc_i[1:0] == 2'd3);
+    assign lp_cmd_valid[0] = cmd_valid_i && transport_run && (cmd_hc_i[1:0] == 2'd0);
+    assign lp_cmd_valid[1] = cmd_valid_i && transport_run && (cmd_hc_i[1:0] == 2'd1);
+    assign lp_cmd_valid[2] = cmd_valid_i && transport_run && (cmd_hc_i[1:0] == 2'd2);
+    assign lp_cmd_valid[3] = cmd_valid_i && transport_run && (cmd_hc_i[1:0] == 2'd3);
 
     reg [1:0] cmd_link_r;   // owner of the in-flight token (reply routing)
     always @(posedge clk_i)
@@ -233,12 +232,71 @@ module link_engine (
     wire [3:0]  lp_in_ack;
     wire [3:0]  lp_ret_ack;
 
+    // The parallel TX interface has completion (ACK), but no capture strobe.
+    // LinkOutData commits a byte separately from LinkOutAck (t414b.occ
+    // LinkOut 264-320); the serializer holds TX data through the wire ACK.
+    // Once offered, a byte cannot be withdrawn merely because start changes
+    // its producer. Preserve one such byte per port through its ACK, whether
+    // the serializer has captured it already or is still about to do so.
+    reg [3:0]  wire_hold_valid;
+    reg [7:0]  wire_hold_data [0:3];
+    reg [3:0]  wire_retiring;
+    reg        stop_seen;
+    wire       first_stop = transport_stop && !stop_seen;
+    wire [3:0] wire_capture;
+    wire [7:0] wire_candidate [0:3];
+    wire [3:0] producer_ack;
+    wire [3:0] tx_valid;
+    wire [7:0] tx_data [0:3];
+    integer wi;
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            wire_hold_valid <= 4'd0;
+            wire_retiring <= 4'd0;
+            stop_seen <= 1'b0;
+            for (wi = 0; wi < 4; wi = wi + 1)
+                wire_hold_data[wi] <= 8'd0;
+        end else begin
+            stop_seen <= transport_stop;
+            for (wi = 0; wi < 4; wi = wi + 1) begin
+                // Registered producers sample the old ACK on this edge. Keep
+                // a one-cycle gap before exposing the next producer's byte.
+                wire_retiring[wi] <= wire_hold_valid[wi] && out_ack[wi];
+                if (wire_hold_valid[wi] && out_ack[wi])
+                    wire_hold_valid[wi] <= 1'b0;
+                else if (wire_capture[wi]) begin
+                    wire_hold_valid[wi] <= 1'b1;
+                    wire_hold_data[wi] <= wire_candidate[wi];
+                end
+            end
+        end
+    end
+
     // transport read data (low-page answered locally; see the decode below)
     wire [31:0] t_rdata;
 
     genvar gi;
     generate
     for (gi = 0; gi < 4; gi = gi + 1) begin : g_link
+        assign wire_candidate[gi] = boot_active ? b_out_d[gi] : lp_out_d[gi];
+        assign wire_capture[gi] = first_stop && !wire_hold_valid[gi] &&
+                                  !wire_retiring[gi] && !out_ack[gi] &&
+                                  (boot_active ? b_out_v[gi] : lp_out_valid[gi]);
+        // The saved byte's ACK belongs to neither of the new producers.
+        assign producer_ack[gi] = out_ack[gi] && !wire_hold_valid[gi] &&
+                                   !wire_retiring[gi];
+        assign tx_valid[gi] = wire_hold_valid[gi] || wire_capture[gi] ||
+                             (!wire_retiring[gi] &&
+                              (boot_active ? (b_out_v[gi] && !rearm_request) :
+                                             (lp_out_valid[gi] && !transport_stop)));
+        assign tx_data[gi] = wire_hold_valid[gi] ? wire_hold_data[gi] :
+                            wire_capture[gi] ? wire_candidate[gi] :
+                            boot_active ? b_out_d[gi] : lp_out_d[gi];
+        // Include a loser arriving on the re-arm edge itself: link_boot's
+        // reset takes precedence over its retained-bank latch on that edge.
+        wire handover_loser = handover_commit && boot_active && boot_chosen &&
+                              (boot_link_o != gi[1:0]) && in_valid[gi] &&
+                              !lp_rx_busy[gi];
         link_port #(.LINK_IDX(gi[1:0])) u_port (
             .clk_i           (clk_i),
             .rst_i           (rst_i),
@@ -252,16 +310,17 @@ module link_engine (
             .cmd_reply_o     (lp_cmd_reply[gi]),
             .hc_out_o        (lp_hc_out[gi]),
             .hc_in_o         (lp_hc_in[gi]),
-            .step_i          (step_i),
+            .step_i          (step_i && transport_run),
+            .handover_i      (handover_commit),
             .boot_active_i   (boot_active),
             .active_o        (lp_active[gi]),
             .busy_o          (lp_busy[gi]),
             .rx_busy_o       (lp_rx_busy[gi]),
             .send_req_o      (lp_send_req[gi]),
             .send_ptr_o      (lp_send_ptr[gi]),
-            .send_start_i    ((ts == TS_IDLE) && step_i && !boot_active &&
+            .send_start_i    ((ts == TS_IDLE) && step_i && transport_run &&
                               send_valid && (send_sel == gi[1:0])),
-            .cons_start_i    (!boot_active && cons_valid && (cons_sel == gi[1:0]) &&
+            .cons_start_i    (transport_run && cons_valid && (cons_sel == gi[1:0]) &&
                               (((ts == TS_IDLE) && step_i && !send_valid) ||
                                ((ts == TS_SEND) && t_ready))),
             .send_grant_i    (lp_send_grant[gi]),
@@ -282,9 +341,9 @@ module link_engine (
             .in_ack_o        (lp_in_ack[gi]),
             .out_d_o         (lp_out_d[gi]),
             .out_valid_o     (lp_out_valid[gi]),
-            .out_ack_i       (out_ack[gi]),
-            .boot_ret_valid_i(boot_ret_valid[gi]),
-            .boot_ret_d_i    (boot_ret_d[8*gi +: 8]),
+            .out_ack_i       (producer_ack[gi]),
+            .boot_ret_valid_i(boot_ret_valid[gi] || handover_loser),
+            .boot_ret_d_i    (boot_ret_valid[gi] ? boot_ret_d[8*gi +: 8] : in_d[gi]),
             .boot_ret_ack_o  (lp_ret_ack[gi]),
             .cs_sel_i        (cs_sel_i),
             .cs_push_i       (cs_push_i),
@@ -331,9 +390,9 @@ module link_engine (
     // ------------------------------------------------------------------
     // transport memif master (stage B2): one single-outstanding transfer at
     // a time. A send read is issued first, then a pending in-channel write.
-    // The FSM only starts a transfer on a step_i pulse, so every grant lands
-    // on a step cycle (the CPU pumps the engine with step_i held high while
-    // active); the memif request/address are latched and held until ready.
+    // step_i starts a transfer; the request and identity stay latched until
+    // ready, even with the pump stopped. A handover suppresses new starts and
+    // the chained input write without cancelling the current transaction.
     localparam [1:0] TS_IDLE = 2'd0,
                      TS_SEND = 2'd1,
                      TS_CONS = 2'd2;
@@ -355,14 +414,14 @@ module link_engine (
         end else begin
             case (ts)
                 TS_IDLE: begin
-                    if (step_i && !boot_active && send_valid) begin
+                    if (step_i && transport_run && send_valid) begin
                         ts       <= TS_SEND;
                         t_wr_r   <= 1'b0;
                         t_addr_r <= lp_send_ptr[send_sel];
                         t_wbe_r  <= 4'h0;
                         t_wdata_r<= 32'h0;
                         t_sel_r  <= send_sel;
-                    end else if (step_i && !boot_active && cons_valid) begin
+                    end else if (step_i && transport_run && cons_valid) begin
                         ts       <= TS_CONS;
                         t_wr_r   <= 1'b1;
                         t_addr_r <= lp_cons_waddr[cons_sel];
@@ -374,7 +433,7 @@ module link_engine (
                 TS_SEND: begin
                     if (t_ready) begin
                         // a pending in-channel write is serviced next
-                        if (cons_valid) begin
+                        if (transport_run && cons_valid) begin
                             ts       <= TS_CONS;
                             t_wr_r   <= 1'b1;
                             t_addr_r <= lp_cons_waddr[cons_sel];
@@ -479,7 +538,45 @@ module link_engine (
     // to, and the engine RAM port while boot_active. Bytes that arrive on
     // the other links are latched (retained) by the boot block and later
     // consumed through the normal in-channel path (boot_ret_*).
-    wire        boot_active = boot_en_i && !boot_done_o;
+    // A start/re-arm is an ownership request, not an abort of the current
+    // single-outstanding RAM transaction. Stop launching transport work at
+    // once, retain its bus identity through ready, then reset the old channel
+    // protocol state. Do not derive ownership from the CPU-facing done flag:
+    // that flag must fall immediately so the restarted core stays held.
+    reg         boot_owned;
+    reg         rearm_pending;
+    reg         boot_chosen; // the old bootstrap has accepted its control byte
+    wire        receiver_done;
+    wire        boot_acquire = boot_en_i && !receiver_done && !boot_owned;
+    wire        rearm_request = boot_rearm_i || rearm_pending;
+    wire        transport_stop = rearm_request || boot_acquire;
+    wire        boot_active = boot_owned && boot_en_i && !receiver_done;
+    wire        transport_run = !boot_active && !transport_stop;
+    // A boot peek/poke/load already on the bus must also finish before its
+    // receiver resets. On that ready edge, its write/byte ack still belongs
+    // to the old transaction; all subsequent boot work starts from BsIdle.
+    wire        handover_commit = (rearm_request || boot_acquire) &&
+                                  (ts == TS_IDLE) &&
+                                  (!boot_active || !b_req || b_done);
+    assign boot_done_o = receiver_done && !rearm_request;
+    always @(posedge clk_i) begin
+        if (rst_i) begin
+            boot_owned <= 1'b0;
+            rearm_pending <= 1'b0;
+            boot_chosen <= 1'b0;
+        end else begin
+            if (boot_rearm_i) rearm_pending <= 1'b1;
+            if (handover_commit) begin
+                boot_owned <= boot_en_i;
+                rearm_pending <= 1'b0;
+                boot_chosen <= 1'b0;
+            end else if (!boot_en_i || receiver_done) begin
+                boot_owned <= 1'b0;
+            end
+            if (!handover_commit && boot_active && (|b_in_ack))
+                boot_chosen <= 1'b1;
+        end
+    end
     wire [7:0]  b_out_d   [0:3];
     wire        b_out_v   [0:3];
     wire [3:0]  b_in_ack;
@@ -534,27 +631,27 @@ module link_engine (
         .clk_i       (clk_i),
         .rst_i       (rst_i),
         .boot_en_i   (boot_en_i),
-        .boot_rearm_i(boot_rearm_i),
-        .boot_done_o (boot_done_o),
+        .boot_rearm_i(handover_commit),
+        .boot_done_o (receiver_done),
         .boot_wptr_o (boot_wptr_o),
         .boot_iptr_o (boot_iptr_o),
         .boot_link_o (boot_link_o),
-        .in_d0_i     (link0_in_d_i),   .in_valid0_i (link0_in_valid_i),
+        .in_d0_i     (link0_in_d_i),   .in_valid0_i (link0_in_valid_i && boot_active),
         .in_ack0_o   (b_in_ack[0]),
-        .in_d1_i     (link1_in_d_i),   .in_valid1_i (link1_in_valid_i),
+        .in_d1_i     (link1_in_d_i),   .in_valid1_i (link1_in_valid_i && boot_active),
         .in_ack1_o   (b_in_ack[1]),
-        .in_d2_i     (link2_in_d_i),   .in_valid2_i (link2_in_valid_i),
+        .in_d2_i     (link2_in_d_i),   .in_valid2_i (link2_in_valid_i && boot_active),
         .in_ack2_o   (b_in_ack[2]),
-        .in_d3_i     (link3_in_d_i),   .in_valid3_i (link3_in_valid_i),
+        .in_d3_i     (link3_in_d_i),   .in_valid3_i (link3_in_valid_i && boot_active),
         .in_ack3_o   (b_in_ack[3]),
         .out_d0_o    (b_out_d[0]),     .out_valid0_o(b_out_v[0]),
-        .out_ack0_i  (link0_out_ack_i),
+        .out_ack0_i  (producer_ack[0] && !transport_stop),
         .out_d1_o    (b_out_d[1]),     .out_valid1_o(b_out_v[1]),
-        .out_ack1_i  (link1_out_ack_i),
+        .out_ack1_i  (producer_ack[1] && !transport_stop),
         .out_d2_o    (b_out_d[2]),     .out_valid2_o(b_out_v[2]),
-        .out_ack2_i  (link2_out_ack_i),
+        .out_ack2_i  (producer_ack[2] && !transport_stop),
         .out_d3_o    (b_out_d[3]),     .out_valid3_o(b_out_v[3]),
-        .out_ack3_i  (link3_out_ack_i),
+        .out_ack3_i  (producer_ack[3] && !transport_stop),
         .mem_req_o   (b_req),
         .mem_addr_o  (b_addr),
         .mem_wr_o    (b_wr),
@@ -580,20 +677,28 @@ module link_engine (
 
     // ------------------------------------------------------------------
     // lane mux: boot receiver over the ports while it owns the link fabric
-    assign link0_out_valid_o = boot_active ? b_out_v[0] : lp_out_valid[0];
-    assign link1_out_valid_o = boot_active ? b_out_v[1] : lp_out_valid[1];
-    assign link2_out_valid_o = boot_active ? b_out_v[2] : lp_out_valid[2];
-    assign link3_out_valid_o = boot_active ? b_out_v[3] : lp_out_valid[3];
+    assign link0_out_valid_o = tx_valid[0];
+    assign link1_out_valid_o = tx_valid[1];
+    assign link2_out_valid_o = tx_valid[2];
+    assign link3_out_valid_o = tx_valid[3];
 
-    assign link0_out_d_o = boot_active ? b_out_d[0] : lp_out_d[0];
-    assign link1_out_d_o = boot_active ? b_out_d[1] : lp_out_d[1];
-    assign link2_out_d_o = boot_active ? b_out_d[2] : lp_out_d[2];
-    assign link3_out_d_o = boot_active ? b_out_d[3] : lp_out_d[3];
+    assign link0_out_d_o = tx_data[0];
+    assign link1_out_d_o = tx_data[1];
+    assign link2_out_d_o = tx_data[2];
+    assign link3_out_d_o = tx_data[3];
 
-    assign link0_in_ack_o = boot_active ? b_in_ack[0] : lp_in_ack[0];
-    assign link1_in_ack_o = boot_active ? b_in_ack[1] : lp_in_ack[1];
-    assign link2_in_ack_o = boot_active ? b_in_ack[2] : lp_in_ack[2];
-    assign link3_in_ack_o = boot_active ? b_in_ack[3] : lp_in_ack[3];
+    assign link0_in_ack_o = boot_active ? (b_in_ack[0] &&
+                                      (!rearm_request || (b_req && b_done)))
+                                     : lp_in_ack[0];
+    assign link1_in_ack_o = boot_active ? (b_in_ack[1] &&
+                                      (!rearm_request || (b_req && b_done)))
+                                     : lp_in_ack[1];
+    assign link2_in_ack_o = boot_active ? (b_in_ack[2] &&
+                                      (!rearm_request || (b_req && b_done)))
+                                     : lp_in_ack[2];
+    assign link3_in_ack_o = boot_active ? (b_in_ack[3] &&
+                                      (!rearm_request || (b_req && b_done)))
+                                     : lp_in_ack[3];
 
 endmodule
 

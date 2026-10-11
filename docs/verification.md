@@ -475,3 +475,8 @@ check the saved cursor and final data separately from the record count.
 running core, checks the retained A/B values and flags, and exercises ROM
 hold/release and link bootstrap. It also preserves stale timer heads across
 the restart, initializes them in the loaded program, and verifies a fresh tin.
+
+
+`tests/test_boot_wire_handover.py` connects the engine to real serializers
+and tests delayed ACKs, active DATA, offers not yet captured and new normal
+output on every port. Boot tests also check progress on unrelated ports.

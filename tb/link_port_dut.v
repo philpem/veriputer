@@ -92,6 +92,7 @@ link_port u (
     .hc_out_o(hc_out_o),
     .hc_in_o(hc_in_o),
     .step_i(step_i),
+    .handover_i(1'b0),
     .boot_active_i(boot_active_i),
     .active_o(active_o),
     .busy_o(busy_o),

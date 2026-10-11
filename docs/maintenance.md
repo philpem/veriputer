@@ -223,3 +223,8 @@ Determine ACK ownership when its token starts. Idle or queued-byte ACKs must not
 ### Repair: boot-serial-retirement
 
 Remove the old serializer workaround that changed data during ACK. Use the registered reply index and check four distinct bytes, the final retirement and transfer of a queued command to the next owner. Four reply bytes need only a two-bit index.
+
+
+### Repair: boot-handover
+
+A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
