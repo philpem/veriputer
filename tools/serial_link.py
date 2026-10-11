@@ -157,7 +157,7 @@ class LinkSerial:
 
         # ---- TX handshake fsm ---------------------------------------
         if self.tx_state == 0:                  # TX_IDLE
-            if tv:
+            if tv and not self.tx_ack:
                 n['tx_data'] = td & 0xFF
                 tx_state = 1
             else:

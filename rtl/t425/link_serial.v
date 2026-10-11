@@ -219,7 +219,9 @@ module link_serial #(
             // ---- TX handshake fsm ------------------------------------
             case (tx_state)
                 TX_IDLE: begin
-                    if (par_tx_valid_i) begin
+                    // ACK retirement is sampled by a registered producer on this
+                    // edge; its old valid/data must not be captured again.
+                    if (par_tx_valid_i && !par_tx_ack_o) begin
                         tx_data  <= par_tx_d_i;
                         tx_state <= TX_SEND;
                     end

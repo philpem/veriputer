@@ -69,14 +69,15 @@ def frame_rows(bits, c):
     return rows
 
 
-def run_replay(exe, rows, workdir, name):
+def run_replay(exe, rows, workdir, name, auto_ack=True, registered_tx=False):
     stim = os.path.join(workdir, name + '.stim')
     out = os.path.join(workdir, name + '.out')
     with open(stim, 'w') as f:
         for si, tv, td, ra in rows:
             f.write(f'{si} {tv} {td} {ra}\n')
     r = subprocess.run([exe, '--mode', 'replay', '--stim', stim,
-                        '--out', out, '--auto-ack'],
+                        '--out', out] + (['--auto-ack'] if auto_ack else []) +
+                       (['--registered-tx'] if registered_tx else []),
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise AssertionError(f'{name}: harness rc={r.returncode}: {r.stderr}')
@@ -129,15 +130,24 @@ def decode_ser_frames(rtl, c):
         def sample(k):
             return bits[centre + k * c] if 0 <= centre + k * c < n else 0
         marker = sample(1)
+        length = 11 if marker else 3
+        if start + length * c > n:
+            raise AssertionError('truncated outgoing serial frame')
+        for k in range(length):
+            period = bits[start + k * c:start + (k + 1) * c]
+            if period != [sample(k)] * c:
+                raise AssertionError('outgoing bit period is not constant')
+        if sample(length - 1) != 0:
+            raise AssertionError('outgoing stop bit is not low')
         if marker == 1:
             val = 0
             for k in range(8):
                 val |= sample(2 + k) << k
             frames.append(('data', val))
-            i = centre + 11 * c
+            i = start + 11 * c
         else:
             frames.append(('ack', None))
-            i = centre + 3 * c
+            i = start + 3 * c
     return frames
 
 
@@ -147,6 +157,17 @@ class TestLinkSerial(unittest.TestCase):
     def setUpClass(cls):
         cls.wd = os.path.join(ROOT, 'sim', 'build', 'link_serial')
         os.makedirs(cls.wd, exist_ok=True)
+
+    def test_registered_retirement_exact_frame_count(self):
+        for c, o in SWEEP:
+            exe = build('link_serial_dut', c, o)
+            incoming = idle(16 * c) + frame_rows(ack_frame_bits(), c) + idle(30 * c)
+            rows = [(si, 1, 0x53, 0) for si, _, _, _ in incoming]
+            rtl = run_replay(exe, rows, self.wd, f'retire_exact_{c}_{o}',
+                             registered_tx=True)
+            self.assertEqual(len(tx_ack_cycles(rtl)), 1)
+            self.assertEqual(decode_ser_frames(rtl, c), [('data', 0x53)])
+            diff_golden(rtl, c, o, 'registered retirement')
 
     def test_rx_roundtrip_and_ack(self):
         for (c, o) in SWEEP:
@@ -170,10 +191,6 @@ class TestLinkSerial(unittest.TestCase):
                 for i in range(2, n):
                     tv[i] = 1
                     td[i] = byte
-                # drop valid once the frame is out (honour the valid/ack
-                # credit: no second byte is requested)
-                for i in range(2 + 11 * c + 8, n):
-                    tv[i] = 0
                 # inject an ACK frame after the data frame would have finished
                 p = 2 + 11 * c + 4
                 for b in ack_frame_bits():
@@ -182,14 +199,15 @@ class TestLinkSerial(unittest.TestCase):
                             si[p] = b
                         p += 1
                 rows = list(zip(si, tv, td, ra))
-                rtl = run_replay(exe, rows, self.wd, f'tx_c{c}o{o}_{byte}')
+                rtl = run_replay(exe, rows, self.wd, f'tx_c{c}o{o}_{byte}',
+                                 registered_tx=True)
                 diff_golden(rtl, c, o, f'tx c={c} o={o} byte={byte}')
                 frames = decode_ser_frames(rtl, c)
                 datas = [v for (t, v) in frames if t == 'data']
-                self.assertIn(byte, datas,
+                self.assertEqual(datas, [byte],
                               f'TX c={c} o={o}: no data frame for {byte:#x} '
                               f'(frames={frames})')
-                self.assertGreaterEqual(len(tx_ack_cycles(rtl)), 1,
+                self.assertEqual(len(tx_ack_cycles(rtl)), 1,
                                         f'TX c={c} o={o}: no par_tx_ack')
 
     def _hostile_case(self, name, bad_rows, c, o, valid_byte=0x69):
@@ -232,18 +250,27 @@ class TestLinkSerial(unittest.TestCase):
         for (c, o) in LOOPBACK_SWEEP:
             exe = build('link_serial_pair', c, o)
             out = os.path.join(self.wd, f'lb_c{c}o{o}.json')
+            trace = out + ".trace"
             abytes = [1, 2, 3, 165, 255, 0]
             bbytes = [16, 32, 48, 7]
             r = subprocess.run(
                 [exe, '--mode', 'loopback',
                  '--abytes', ','.join(map(str, abytes)),
                  '--bbytes', ','.join(map(str, bbytes)),
-                 '--out', out, '--max-cycles', '40000'],
+                 '--out', out, '--trace', trace, '--max-cycles', '40000'],
                 capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             import json
             with open(out) as f:
                 res = json.load(f)
+            with open(trace) as f:
+                wire_rows = [list(map(int, line.split())) for line in f
+                             if not line.startswith('#')]
+            for col, payload, ack_count in ((13, abytes, len(bbytes)),
+                                             (14, bbytes, len(abytes))):
+                frames = decode_ser_frames([[0, 0, row[col]] for row in wire_rows], c)
+                self.assertEqual([v for t, v in frames if t == 'data'], payload)
+                self.assertEqual(sum(t == 'ack' for t, _ in frames), ack_count)
             self.assertEqual(res['b_rx'], abytes,
                              f'loopback c={c} o={o}: A->B payload')
             self.assertEqual(res['a_rx'], bbytes,

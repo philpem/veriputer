@@ -70,9 +70,9 @@ module c011_mode1 (
             lnk_tx_d_o     <= 8'h00;
             lnk_tx_valid_o <= 1'b0;
         end else begin
-            // lnk_tx_valid_o is a one-cycle pulse: link_serial latches the
-            // byte on the edge it is high, and re-latching a held valid would
-            // duplicate the frame (F10).
+            // Submit one byte per host transaction. The serializer latches
+            // this pulse and owns it until ACK; the adapter then waits for
+            // the host to release IValid before accepting another byte.
             lnk_tx_valid_o <= 1'b0;
             case (ii_state)
                 II_IDLE: begin

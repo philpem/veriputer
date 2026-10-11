@@ -999,3 +999,7 @@ Next: continue the remaining file-specific tasks in the adversarial repair execu
 
 **Adversarial repair diss-fetch-route — done.** t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
 Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+
+
+**Adversarial repair serial-retirement — done.** A synchronous producer retires valid on the ACK edge. Do not capture its old byte again on that edge; verify exact wire-frame and retirement counts.
+Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.

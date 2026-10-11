@@ -203,3 +203,8 @@ Adopt a prefetched word only when the current opcode is allowed to execute. An e
 ### Repair: diss-fetch-route
 
 t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
+
+
+### Repair: serial-retirement
+
+A synchronous producer retires valid on the ACK edge. Do not capture its old byte again on that edge; verify exact wire-frame and retirement counts.

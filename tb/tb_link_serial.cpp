@@ -52,7 +52,7 @@ static std::vector<int> parse_ints(const char *s) {
 
 #ifndef LS_TOP_PAIR
 static int run_replay(VTop *m, const char *stim_path, const char *out_path,
-                      int auto_ack) {
+                      int auto_ack, int registered_tx) {
     FILE *fs = fopen(stim_path, "r");
     if (!fs) { fprintf(stderr, "cannot open %s\n", stim_path); return 2; }
     FILE *fo = fopen(out_path, "w");
@@ -67,11 +67,12 @@ static int run_replay(VTop *m, const char *stim_path, const char *out_path,
     }
     m->rst = 0;
 
+    bool retired = false;
     long c = 0;
     int si, tv, td, ra;
     while (fscanf(fs, "%d %d %d %d", &si, &tv, &td, &ra) == 4) {
         m->si = si ? 1 : 0;
-        m->tv = tv ? 1 : 0;
+        m->tv = tv && !retired ? 1 : 0;
         m->td = (uint32_t)td & 0xFF;
         m->clk = 0; m->eval();
         // choose par_rx_ack: auto-ack pulses while a byte is offered
@@ -84,9 +85,11 @@ static int run_replay(VTop *m, const char *stim_path, const char *out_path,
         int rv  = m->rv;
         int rd  = m->rd;
         fprintf(fo, "%ld %d %d %d %d %d %d %d %d\n",
-                c, si ? 1 : 0, so, tv ? 1 : 0, td & 0xFF, ta, rv, rd, ra_app);
+                c, si ? 1 : 0, so, m->tv, td & 0xFF, ta, rv, rd, ra_app);
         m->clk = 1; m->eval();
         m->clk = 0; m->eval();
+        // A synchronous producer retires valid only after sampling ACK.
+        if (registered_tx && ta) retired = true;
         c++;
     }
     fclose(fs);
@@ -112,6 +115,9 @@ static int run_loopback(VTop *m, std::vector<int> &ab, std::vector<int> &bb,
     int a_gap = 0, b_gap = 0;
     std::vector<int> a_rx, b_rx;
     long a_acks = 0, b_acks = 0;
+    int a_retire = 0, b_retire = 0;
+    long drain = 0;
+    bool complete = false;
 
     for (long c = 0; c < max_cycles; c++) {
         m->clk = 0; m->eval();
@@ -129,17 +135,19 @@ static int run_loopback(VTop *m, std::vector<int> &ab, std::vector<int> &bb,
 
         // TX drivers, with a one-cycle valid gap after each ack
         if (a_gap) { m->a_tv = 0; a_gap = 0; }
-        else if (a_ta) { m->a_tv = 0; a_gap = 1; a_acks++; ai++; }
+        else if (a_retire) { m->a_tv = 0; a_gap = 1; a_acks++; ai++; }
         else if (ai < ab.size() && !m->a_tv) { m->a_tv = 1; m->a_td = ab[ai] & 0xFF; }
 
         if (b_gap) { m->b_tv = 0; b_gap = 0; }
-        else if (b_ta) { m->b_tv = 0; b_gap = 1; b_acks++; bi++; }
+        else if (b_retire) { m->b_tv = 0; b_gap = 1; b_acks++; bi++; }
         else if (bi < bb.size() && !m->b_tv) { m->b_tv = 1; m->b_td = bb[bi] & 0xFF; }
 
-        // stop when everything is done and lines have gone idle
+        // Keep observing for 2000 cycles (over 40 bit periods at the
+        // slowest sweep rate) after completion to expose late duplicates.
         if (ai >= ab.size() && bi >= bb.size() && a_rx.size() >= bb.size() &&
-            b_rx.size() >= ab.size() && a_acks >= ab.size() && b_acks >= bb.size())
-            break;
+            b_rx.size() >= ab.size() && a_acks >= ab.size() && b_acks >= bb.size()) {
+            if (++drain == 2000) { complete = true; break; }
+        }
 
         if (ft)
             fprintf(ft, "%ld %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
@@ -149,6 +157,8 @@ static int run_loopback(VTop *m, std::vector<int> &ab, std::vector<int> &bb,
 
         m->clk = 1; m->eval();
         m->clk = 0; m->eval();
+        // Inputs change on the next cycle, after this sampling edge.
+        a_retire = a_ta; b_retire = b_ta;
     }
     if (ft) fclose(ft);
 
@@ -159,6 +169,7 @@ static int run_loopback(VTop *m, std::vector<int> &ab, std::vector<int> &bb,
     for (size_t i = 0; i < b_rx.size(); i++) fprintf(fo, "%s%d", i ? ", " : "", b_rx[i]);
     fprintf(fo, "],\n  \"a_acks\": %ld,\n  \"b_acks\": %ld\n}\n", a_acks, b_acks);
     fclose(fo);
+    if (!complete) { fprintf(stderr, "loopback bounded drain timed out\n"); return 3; }
     return 0;
 }
 #endif
@@ -171,7 +182,7 @@ int main(int argc, char **argv) {
     const char *stim = nullptr, *out = nullptr, *trace = nullptr;
     const char *abytes = nullptr, *bbytes = nullptr;
     long max_cycles = 200000;
-    int auto_ack = 0;
+    int auto_ack = 0, registered_tx = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
@@ -181,6 +192,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--abytes") && i + 1 < argc) abytes = argv[++i];
         else if (!strcmp(argv[i], "--bbytes") && i + 1 < argc) bbytes = argv[++i];
         else if (!strcmp(argv[i], "--max-cycles") && i + 1 < argc) max_cycles = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--registered-tx")) registered_tx = 1;
         else if (!strcmp(argv[i], "--auto-ack")) auto_ack = 1;
     }
 
@@ -197,7 +209,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "single build supports --mode replay only\n");
         return 2;
     }
-    int rc = run_replay(m, stim, out ? out : "/dev/stdout", auto_ack);
+    int rc = run_replay(m, stim, out ? out : "/dev/stdout", auto_ack, registered_tx);
 #endif
     delete m;
     return rc;
