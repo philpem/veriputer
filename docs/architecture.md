@@ -115,6 +115,11 @@ registers. Neither instruction changes Error. External TVS1 comparisons
 cover 84,480 records for each instruction, with 65 as the measured
 out-of-domain count. Clearing other counts above 64 is the project policy.
 
+`lmul` returns the unsigned double-word product `B*A + C` in `B:A`,
+without changing Error. Its formally undefined `C` follows measured T425A
+behavior and duplicates the high result in `B`; the original `C` remains
+the input addend. External TVS1 comparisons cover 204,800 records.
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

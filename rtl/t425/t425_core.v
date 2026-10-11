@@ -3768,9 +3768,12 @@ module t425_core #(
                         if (exe_op == SEC_LMUL) begin
                             areg <= mul_product[31:0];
                             breg <= mul_product[63:32];
+                            // Formally undefined C: measured T425A leaves
+                            // the high result, after consuming its addend.
+                            creg <= mul_product[63:32];
                             trace_a_o <= mul_product[31:0];
                             trace_b_o <= mul_product[63:32];
-                            trace_c_o <= creg;
+                            trace_c_o <= mul_product[63:32];
                         end else if (exe_op == SEC_FMUL) begin
                             areg <= fmul_result;
                             breg <= creg;

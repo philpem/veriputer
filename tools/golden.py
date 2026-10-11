@@ -1259,9 +1259,12 @@ class Machine:
         self.A = total & M32
 
     def _op_lmul(self):
+        # C is formally undefined. Measured T425A leaves the high result
+        # there, matching B, after consuming the original C as the addend.
         prod = (self.B & M32) * (self.A & M32) + (self.C & M32)
         self.B = (prod >> 32) & M32
         self.A = prod & M32
+        self.C = self.B
 
     def _op_ldiv(self):
         au, bu, cu = self.A & M32, self.B & M32, self.C & M32

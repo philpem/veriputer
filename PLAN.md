@@ -1089,3 +1089,6 @@ instructions are now implemented; raw compatibility repairs remain.
 Long shifts now duplicate resultB intoC and clearABC for counts>64 as
 T425A compatibility policy; the corpus measures count65. Full replay and
 both84480-input replays, smoke and318 regression tests pass.
+
+LMUL now duplicates the high product intoC, after using oldC as the input
+addend. All204800 TVS vectors, smoke and320 regression tests pass.
