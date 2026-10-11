@@ -132,8 +132,7 @@ module link_boot #(
     reg  [7:0] byte_idx;   // 0..3 within a four-byte word
     reg  [31:0] word_r;    // collected poke data word
     reg  [31:0] peek_r;    // latched peek result
-    reg  [7:0] send_idx;   // 0..3 peek reply byte
-    reg  [7:0] snd_i;      // reply byte index including the in-cycle ack advance
+    reg  [1:0] send_idx;   // four bytes in a 32-bit peek reply
     reg        peek_pending_r;  // current transaction is a peek (control == 1)
 
     // retained inbound bytes on links that did not win the bootstrap
@@ -246,14 +245,12 @@ module link_boot #(
                 maddr  = mem_addr;
             end
             BsSend: begin
-                // A serializer samples the next byte on the same edge it
-                // consumes the previous byte's ack, so the reply data must
-                // advance combinationally within the ack cycle (a registered
-                // send_idx would re-present the stale byte and duplicate it
-                // on the wire). This mirrors the hard-channel lane's next-byte
-                // presentation without a valid gap.
+                // Hold the current byte through the ACK sampling edge.
+                // send_idx advances in the sequential block; link_serial
+                // skips recapture during registered ACK retirement and
+                // captures the next byte on the following edge.
                 out_valid[cur_link] = 1'b1;
-                out_d[cur_link]     = peek_r[8 * snd_i +: 8];
+                out_d[cur_link]     = peek_r[8 * send_idx +: 8];
             end
             default: ;
         endcase
@@ -264,16 +261,6 @@ module link_boot #(
     assign mem_wr_o    = mwr;
     assign mem_wbe_o   = mwbe;
     assign mem_wdata_o = mwdata;
-
-    // Peek reply byte index, advanced within the acknowledge cycle (see the
-    // BsSend comment). Kept out of the main handshake block so the serializer's
-    // in-cycle sample of out_d sees the next byte.
-    always @* begin
-        if (out_ack[cur_link] && (send_idx != 8'd3))
-            snd_i = send_idx + 8'd1;
-        else
-            snd_i = send_idx;
-    end
 
     assign in_ack0_o = in_ack[0]; assign in_ack1_o = in_ack[1];
     assign in_ack2_o = in_ack[2]; assign in_ack3_o = in_ack[3];
@@ -296,7 +283,7 @@ module link_boot #(
             byte_idx    <= 8'h0;
             word_r      <= 32'h0;
             peek_r      <= 32'h0;
-            send_idx    <= 8'h0;
+            send_idx    <= 2'h0;
         end else if (!boot_en_i) begin
             // link-boot disabled: stay parked, release the lanes/port
             state       <= BsIdle;
@@ -384,16 +371,16 @@ module link_boot #(
                 BsPeek: begin
                     if (mem_ready_i) begin
                         peek_r   <= mem_rdata_i;   // memif read (addr = mem_addr)
-                        send_idx <= 8'h0;
+                        send_idx <= 2'h0;
                         state    <= BsSend;
                     end
                 end
                 BsSend: begin
                     if (out_ack[cur_link]) begin
-                        if (send_idx == 8'd3)
+                        if (send_idx == 2'd3)
                             state <= BsIdle;
                         else
-                            send_idx <= send_idx + 8'd1;
+                            send_idx <= send_idx + 2'd1;
                     end
                 end
                 default: state <= BsIdle;
