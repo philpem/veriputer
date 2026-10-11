@@ -123,3 +123,8 @@ Division error detection uses the original signed operands: MinInt / +1 is valid
 ### Repair: shr
 
 ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.
+
+
+### Repair: lsum
+
+lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.

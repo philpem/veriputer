@@ -1048,11 +1048,8 @@ module t425_core #(
                 sec_a = lsub_t[31:0]; sec_err = lsub_ovf; sec_known = 1'b1;
             end
             SEC_LSUM: begin
-                if (lsum_t > 33'h100000000) begin
-                    sec_b = 32'h1; sec_a = lsum_t[31:0];
-                end else begin
-                    sec_b = 32'h0; sec_a = lsum_t[31:0];
-                end
+                sec_b = {31'b0, lsum_t[32]};
+                sec_a = lsum_t[31:0];
                 sec_known = 1'b1;
             end
             SEC_LDIFF: begin

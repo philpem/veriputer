@@ -1201,11 +1201,7 @@ class Machine:
 
     def _op_lsum(self):
         total = (self.B & M32) + (self.A & M32) + (self.C & 1)
-        if total > 0x100000000:
-            self.B = 1
-            total -= 0x100000000
-        else:
-            self.B = 0
+        self.B = total >> 32
         self.A = total & M32
 
     def _op_ldiff(self):
