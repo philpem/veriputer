@@ -241,3 +241,11 @@ A high-priority link wake saves the running process at its actual next PC,
 including a taken branch target. Interrupted copies retain their existing
 cursor and successor convention. The scheduler switch emits no instruction
 record of its own.
+
+
+### CPU commands to the link engine
+
+The core keeps one command outstanding. A command is submitted on the edge
+that advances its issuing state, then the core waits for `cmd_done` before
+using the reply or executing another instruction. Memory wait states cannot
+resubmit the token. A completed StatusEnquiry may immediately issue Enable.

@@ -631,6 +631,11 @@ module t425_core #(
 
     // combinational CPU->engine token strobe/payload: exactly one state
     // presents a token, consumed at that state's clock edge
+    // A selected port may defer a CPU token behind accepted DMA or an
+    // input byte. Keep one command outstanding and use its reply only after
+    // completion; the next state may then issue StatusEnquiry's Enable.
+    reg        ecmd_wait_r;
+    wire       ecmd_can_step = !ecmd_wait_r || eng_cmd_done_i;
     reg        ecmd_valid;
     reg [2:0]  ecmd_hc, ecmd_op;
     reg [31:0] ecmd_ptr, ecmd_cnt;
@@ -686,7 +691,9 @@ module t425_core #(
             default: ;
         endcase
     end
-    assign eng_cmd_valid_o = ecmd_valid;
+    // The memory sequencer can hold a command state for several clocks.
+    // Submit its token only on the edge that advances that state.
+    assign eng_cmd_valid_o = ecmd_valid && body_en;
     assign eng_cmd_hc_o    = ecmd_hc;
     assign eng_cmd_op_o    = ecmd_op;
     assign eng_cmd_pri_o   = {31'b0, wdesc[0]};
@@ -1439,7 +1446,7 @@ module t425_core #(
     // The decoded instruction stays in StDecode, touches no memory and does
     // not redirect: the direct register ops, or a secondary that is not one of
     // the routed opcodes above.
-    wire dec_reg_only = (state == StDecode) &&
+    wire dec_reg_only = ecmd_can_step && (state == StDecode) &&
         (  (dfn == 4'h1) || (dfn == 4'h2) || (dfn == 4'h4) || (dfn == 4'h5) ||
            (dfn == 4'h6) || (dfn == 4'h8) || (dfn == 4'hB) || (dfn == 4'hC) ||
            ((dfn == 4'hF) && sec_known && !sec_routes) );
@@ -1789,10 +1796,10 @@ module t425_core #(
     // sequencer cannot start a second transfer); only the architectural
     // transfer participates in body_en.
     wire arch_start = !rst_i && !mem_busy && (rd_act || wr_act);
-    wire body_en = ((!mem_busy || (mem_busy && mem_pf && !(rd_act || wr_act))) &&
+    wire body_en = ecmd_can_step && (((!mem_busy || (mem_busy && mem_pf && !(rd_act || wr_act))) &&
                     !arch_start) ||
                    (read_phase  && ready_xfer && !mem_wr_pend && !mem_pf) ||
-                   (write_phase && ready_xfer && !mem_pf);
+                   (write_phase && ready_xfer && !mem_pf));
 
     // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
     // cycles that advance the timer clocks: a committed instruction (the
@@ -1836,7 +1843,7 @@ module t425_core #(
     // body (stnl, for the datasheet's 2-cycle count). dec_op_ok mirrors the
     // StDecode priority chain so a diverted decode (halt, scheduler, timer,
     // engine event) never commits the store.
-    wire dec_op_ok = (state == StDecode) &&
+    wire dec_op_ok = ecmd_can_step && (state == StDecode) &&
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
         !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
@@ -2120,6 +2127,7 @@ module t425_core #(
             fast_ld_r    <= 1'b0;
             seq_pf_wait  <= 1'b0;
             // link engine interface
+            ecmd_wait_r     <= 1'b0;
             eng_step_o      <= 1'b0;
             hard_hc         <= 3'd0;
             hard_chan_addr  <= 32'h0;
@@ -2163,6 +2171,8 @@ module t425_core #(
                 if (phase_r == 6'h3F)
                     clk1_r <= clk1_r + 32'd1;
             end
+            if (eng_cmd_valid_o) ecmd_wait_r <= 1'b1;
+            else if (eng_cmd_done_i) ecmd_wait_r <= 1'b0;
             trace_valid_o <= 1'b0;
             br_pf         <= 1'b0;   // re-armed by the sequencer on a branch issue
             seq_pf_wait   <= 1'b0;   // S4: re-armed on a fast-load prefetch issue

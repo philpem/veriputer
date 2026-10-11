@@ -509,3 +509,8 @@ output on every port. Boot tests also check progress on unrelated ports.
 `tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken
 `j` and `cj` at all four byte alignments. The saved Iptr must contain the
 branch target, and the low-priority process must not run its fallthrough.
+
+
+`tests/test_core_link_commands.py` checks delayed command completion and
+state holds caused by memory transfers. It requires one token per operation
+and prevents stale replies or early instructions from passing the wait.

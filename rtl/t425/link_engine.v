@@ -24,8 +24,9 @@
 //
 // CPU interface (t414b.occ 986-990 HardChannelInputOutputAction and 632-665
 // HandleChannelRequest):
-//   - cmd_* is a one-cycle CPU->engine token. cmd_done_o pulses the cycle
-//     after cmd_valid_i with cmd_reply_o valid (StatusEnquiry / ResetRequest
+//   - cmd_* submits one CPU token. A selected memory operation can delay
+//     cmd_done_o; the CPU waits for it before using cmd_reply_o or issuing
+//     another token (StatusEnquiry / ResetRequest
 //     are synchronous; PerformIO/Enable and the ACKs are fire-and-forget).
 //   - The transport itself only advances while step_i is pulsed (the CPU
 //     pumps it to quiescence at each scheduler boundary), so the RTL matches

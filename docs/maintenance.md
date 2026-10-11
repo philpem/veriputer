@@ -268,3 +268,8 @@ t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve
 ### Repair: engine-wake-pc
 
 t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479-490), and the main loop handles channel tokens between instructions (2176-2182). Save the actual branch continuation instead of its fallthrough. Preserve the saved copy cursor for interrupted moves.
+
+
+### Repair: core-command
+
+A link port can defer a CPU token until accepted DMA or input data retires. Keep one command outstanding and wait for cmd_done before using its reply. Submit each token only when its state advances, preventing repeated commands while a memory transfer holds that state. Pause decode during the wait and allow StatusEnquiry followed by Enable without a spare cycle. t414b.occ resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require the handshake or status reply before continuation.

@@ -22,9 +22,9 @@
 // here.
 //
 // Conventions preserved verbatim from the monolithic link_engine:
-//   * a CPU token is registered here (cmd_done_o pulses the cycle after
-//     cmd_valid_i with cmd_reply_o valid); PerformIO/Enable are
-//     fire-and-forget, the ACKs silent.
+//   * one CPU token can wait behind a selected memory operation. cmd_done_o
+//     reports its completion; cmd_reply_o carries StatusEnquiry/Reset replies.
+//     PerformIO/Enable have no reply token, but still signal completion.
 //   * step_i starts transport; an outstanding DMA retires on ready even
 //     when the pump stops. Overlapping CPU tokens wait for retirement.
 //   * an out byte is committed to the wire (out_valid_o/out_d_o) only once
