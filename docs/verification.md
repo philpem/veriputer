@@ -476,6 +476,11 @@ one of two queued ALT receivers through a channel: the other timer must
 remain asleep until its own deadline. Before the missing `StDistD5` read
 was restored, it ran at clock 6 instead of 201.
 
+`TALTWT` also reads State.s after clearing the selection word. The independent
+ready-guard regression in `tests/test_taltwt_ready.py` verifies that an
+already-ready guard skips parking and leaves the documented Ready value in
+Creg. A missing `StTaltwt2` memory read previously used stale bus data.
+
 In the remaining partial-map captures, node 1's helper receives 27 bytes:
 24 bytes from the earlier bootstrap and three identity bytes. Its comparisons
 against 3 and 24 both fail. This describes the observed stream; it does not assign

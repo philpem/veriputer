@@ -1145,8 +1145,27 @@ deferred to the final batch gate under the recorded user authorization.
 The same audit finds a separate missing `StTaltwt2` read: TALTWT must read
 State.s after writing its selection word (t414b.occ 1675–1683). An isolated
 ready-skip-guard regression fails before and passes after adding that read.
-Apply it only after committing the timer-deletion repair, with its own test
-and gates. Final synthesis/FPGA/TVS1 must cover both changes together.
+This repair is **done** in `tests/test_taltwt_ready.py`: 165 smoke and
+335 full regression tests pass, along with generic synthesis and FPGA BRAM
+checks. Final TVS1 must cover both timer-read repairs together.
+
+Next, repair START ownership transfer in `rtl/t425/link_port.v`. Appendix
+section 2 requires START to poll already-received bytes in link order. The
+current handover keeps a retained byte excluded from bootstrap selection;
+an independent START-only first boot followed by a held lower-link control
+byte demonstrates the defect. Preserve retention and no ACK during the
+first boot, then release the port's retained shadow on explicit handover so
+the still-held wire byte can enter the next bootstrap. Revise post-START
+winner assumptions in the retained-input and boot-handover harnesses; retain
+their normal input, DMA retirement and exact-once ACK coverage. Keep this
+repair in its own commit with its independent full-core regression.
+
+The external-timer line capture now delivers all three complete host replies.
+The earlier extended host timeout still permits an individual read to expire
+before the simulated timer response; the host then mishandles negative read
+returns. Run an unchanged-host control with at least 40 seconds per read
+before assigning this capture another RTL defect. Cyclic partial maps remain
+under investigation. Rerun the timing matrix and full TVS1 on final RTL.
 
 ### CI feasibility follow-up (requested; not enabled)
 

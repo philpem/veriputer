@@ -1803,6 +1803,9 @@ module t425_core #(
                        (state == StFireG)  || (state == StInsT) ||
                        (state == StInsC)   || (state == StInsG) ||
                        (state == StInsH)   || (state == StAltwt2) ||
+                       // TALTWT reads State.s after clearing the selection
+                       // word, including when a guard is already Ready.
+                       (state == StTaltwt2) ||
                        (state == StTaltwt3) || (state == StTaltwt4) ||
                        (state == StAltend2) || (state == StDiss2) ||
                        (state == StDist2)  || (state == StDist3) ||
