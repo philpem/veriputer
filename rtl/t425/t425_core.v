@@ -909,6 +909,7 @@ module t425_core #(
                       SEC_STHB    = 32'h50,  // store high priority back ptr
                       SEC_STLF    = 32'h1C,  // store low priority front ptr
                       SEC_STLB    = 32'h17,  // store low priority back ptr
+                      SEC_UNPACKSN = 32'h63, // unpack IEEE single/classify
                       SEC_CFLERR  = 32'h73, // check packed single infinity/NaN
                       SEC_LDINF   = 32'h71, // push IEEE single +infinity
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
@@ -1153,6 +1154,27 @@ module t425_core #(
                 // store a queue pointer: pop the stack, A := B, B := C. The
                 // register file write is done in the commit block below.
                 sec_a = breg; sec_b = creg; sec_c = creg;
+                sec_known = 1'b1;
+            end
+            SEC_UNPACKSN: begin
+                // t414b.occ 1979–2008: strip sign and align fraction at bit
+                // 31, inserting the hidden bit only for finite normals.
+                // ACWG 7.11.1 says no hidden bit; silicon confirms that bit.
+                // The sketch shift by 9 is corrected to 8 by TVS vectors.
+                sec_a = {1'b0, areg[22:0], 8'b0};
+                sec_b = {24'b0, areg[30:23]};
+                sec_c = breg << 2;
+                if (areg[30:23] == 8'h00) begin
+                    if (|areg[22:0]) begin
+                        sec_b = 32'd1;
+                        sec_c = sec_c + 32'd1;
+                    end
+                end else if (areg[30:23] == 8'hFF) begin
+                    sec_c = sec_c + ((|areg[22:0]) ? 32'd3 : 32'd2);
+                end else begin
+                    sec_a[31] = 1'b1;
+                    sec_c = sec_c + 32'd1;
+                end
                 sec_known = 1'b1;
             end
             SEC_CFLERR: begin

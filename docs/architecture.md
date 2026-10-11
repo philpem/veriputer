@@ -86,6 +86,17 @@ of infinity and every NaN set the sticky Error flag; finite values leave it
 unchanged. The instruction preserves `A`, `B`, and `C` and uses the normal
 HaltOnError behavior (ACWG section 7.11.3; `t414b.occ`, lines 2069–2074).
 
+`unpacksn` (#63) discards the sign, returns the fraction in `A` and biased
+exponent in `B`, and puts four times the previous `B` plus an operand class
+in `C` (zero 0, finite nonzero 1, infinity 2, NaN 3). A subnormal gets
+exponent 1; a finite normal gets the implied leading fraction bit at bit 31.
+The Error flag is unchanged. This follows `t414b.occ`, lines 1979–2008,
+and silicon vectors; ACWG section 7.11.1 incorrectly omits the implied bit.
+
+The `unpacksn` sketch shifts the fraction by nine bits. T425A vectors for
+1.0 and the smallest subnormal discriminate an eight-bit shift instead;
+the implementation follows those silicon results.
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

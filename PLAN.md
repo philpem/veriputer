@@ -1068,3 +1068,6 @@ and full regression still precede every individual repair commit.
 CFLERR implemented with packed exponent classification and sticky Error;
 all128 TVS vectors, independent boundary tests, smoke and298 regression
 tests pass.
+
+UNPACKSN implemented with eight-bit fraction alignment and normal implied
+bit; all128 silicon vectors, smoke and303 regression tests pass.

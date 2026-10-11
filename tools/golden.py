@@ -1408,6 +1408,27 @@ class Machine:
         self.BptrReg[1] = self.A
         self.pop()
 
+    def _op_unpacksn(self):
+        """Unpack and classify a single (t414b.occ 1979–2008).
+
+        Normal fractions include bit 31, contrary to ACWG 7.11.1 prose.
+        Silicon vectors correct the sketch fraction shift from nine to eight.
+        """
+        exponent = (self.A >> 23) & 0xFF
+        fraction = (self.A & 0x007FFFFF) << 8
+        kind = 1
+        if exponent == 0:
+            if fraction == 0:
+                kind = 0
+            else:
+                exponent = 1
+        elif exponent == 0xFF:
+            kind = 2 if fraction == 0 else 3
+        else:
+            fraction |= 0x80000000
+        self.C = ((self.B << 2) + kind) & M32
+        self.A, self.B = fraction, exponent
+
     def _op_cflerr(self):
         """Set sticky Error for either infinity or any NaN; preserve stack.
 
@@ -2208,6 +2229,7 @@ class Machine:
         'stopp': _op_stopp, 'ldpri': _op_ldpri, 'stoperr': _op_stoperr,
         'lend': _op_lend,
         'sthf': _op_sthf, 'sthb': _op_sthb, 'stlf': _op_stlf, 'stlb': _op_stlb,
+        'unpacksn': _op_unpacksn,
         'cflerr': _op_cflerr,
         'ldinf': _op_ldinf,
         'fptesterr': _op_fptesterr,

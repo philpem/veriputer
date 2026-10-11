@@ -107,7 +107,7 @@ undocumented test instructions follow their elaboration parameters.
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
 | ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
 | FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
-| Four T425 fixed-point/software-floating instructions remain absent | Implement fmul, unpacksn, roundsn and postnormsn; use external TVS1 references |
+| Three T425 fixed-point/software-floating instructions remain absent | Implement fmul, roundsn and postnormsn; use external TVS1 references |
 | TVS1 raw undefined-register and exceptional-domain differences remain | Classify each against the reference and retain raw results |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
