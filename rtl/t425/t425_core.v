@@ -1073,13 +1073,12 @@ module t425_core #(
                 sec_b = areg; sec_c = breg; sec_known = 1'b1;
             end
             SEC_XWORD: begin
-                // o.xword (t414b.occ 1765): UnSign(Areg) = |A|; A := B if
-                // B < |A| else B - 2|A|; B := C. (Was previously missing the
-                // UnSign and used the opcode as the bound - a latent bug
-                // exposed by tests/asm/sec_misc2.asm.)
-                sec_a = (breg < (areg[31] ? (-areg) : areg))
-                        ? breg
-                        : (breg - 2 * (areg[31] ? (-areg) : areg));
+                // Part-word sign extension: A is a power-of-two sign bit
+                // in the defined domain. t414b.occ UnSign reinterprets as
+                // unsigned, not absolute value. Match measured T425A bit
+                // filling for noncanonical B; negative A evidence is MININT.
+                sec_a = (|(breg & areg)) ?
+                        (breg | ~(areg - 32'd1)) : breg;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_CWORD: begin

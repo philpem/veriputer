@@ -385,7 +385,7 @@ class TestT800Ops(unittest.TestCase):
 
 class TestXwordCword(unittest.TestCase):
     """xword (0x3A) / cword (0x56) corrected semantics (t414b.occ 1765-1790;
-    FINDINGS F2/F34). Bound = |A|; xword maps B into range, cword checks it."""
+    FINDINGS F2/F61). Xword extends a part-word sign bit; cword checks range."""
 
     def machine(self):
         return Machine(iptr=0x80000070, wptr=0x80001000,
@@ -393,15 +393,15 @@ class TestXwordCword(unittest.TestCase):
 
     def test_xword_below(self):
         m = self.machine()
-        m.A, m.B, m.C = 10, 3, 0x1234
+        m.A, m.B, m.C = 8, 3, 0x1234
         m._op_xword()
         self.assertEqual((m.A, m.B), (3, 0x1234))
 
-    def test_xword_above_subtracts_2a(self):
+    def test_xword_sign_bit_extends(self):
         m = self.machine()
-        m.A, m.B, m.C = 10, 25, 0x1234
+        m.A, m.B, m.C = 8, 9, 0x1234
         m._op_xword()
-        self.assertEqual(m.A, 25 - 20)
+        self.assertEqual(m.A, 0xfffffff9)
 
     def test_cword_in_range_ok(self):
         m = self.machine()

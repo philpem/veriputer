@@ -1096,3 +1096,9 @@ addend. All204800 TVS vectors, smoke and320 regression tests pass.
 DIV/REM/LDIV now reproduce measured undefined C and exceptional-result
 values, retaining the REM erratum and Error/HaltOnError behavior. Literal
 independent tests, all256000 TVS inputs, smoke and324 regression tests pass.
+
+XWORD uses observed bit sign filling, with corrected UnSign interpretation.
+Formal partword behavior is preserved; full40960-input replay and original
+boundary/high-garbage tests, smoke and326 regression tests pass.
+Generic synthesis passed on the final RTL; FPGA checks and combinedTVS1
+replay are pending.

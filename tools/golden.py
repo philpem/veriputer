@@ -1213,12 +1213,12 @@ class Machine:
         self.push(MACHINE_TRUE if self.halterr else MACHINE_FALSE)
 
     def _op_xword(self):
-        # o.xword (t414b.occ 1765): UnSign(Areg); A := B if B < |A| else
-        # B - 2|A|; B := C. (Was previously missing the UnSign and used the
-        # opcode as the bound - a latent bug exposed by sec_misc2.asm.)
-        a = self.A if not (self.A & 0x80000000) else ((-self.A) & M32)
-        b = self.B & M32
-        self.A = b if b < a else ((b - 2 * a) & M32)
+        # Part-word sign extension: A is a positive power-of-two sign bit
+        # in the defined domain. UnSign in t414b.occ means reinterpret as
+        # unsigned, not absolute value. Measured T425A uses this bit-fill
+        # behavior also for noncanonical B; negative A evidence is MININT.
+        a, b = self.A & M32, self.B & M32
+        self.A = (b | (~(a - 1) & M32)) if (b & a) else b
         self.B = self.C
 
     def _op_cword(self):

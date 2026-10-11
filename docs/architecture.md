@@ -120,6 +120,15 @@ without changing Error. Its formally undefined `C` follows measured T425A
 behavior and duplicates the high result in `B`; the original `C` remains
 the input addend. External TVS1 comparisons cover 204,800 records.
 
+`xword` extends a part-word sign bit: when `B & A` is nonzero it returns
+`B | ~(A-1)` in `A`; otherwise it returns `B` unchanged. It pops the previous
+`C` into `B`, preserves `C`, and leaves Error unchanged. In the defined
+domain, `A` is a positive power-of-two sign-bit bound and `B` is the unsigned
+part-word value. The bit-fill policy also matches all 40,960 external TVS1
+records, including high bits outside the part word. Negative-`A` evidence
+covers #80000000 only. The microcode's `UnSign` operation reinterprets an
+unsigned value; it does not compute an absolute value.
+
 ### Undocumented test instructions
 
 The register-test group (`testlds`/`testlde`/`testldd` #23..#25,

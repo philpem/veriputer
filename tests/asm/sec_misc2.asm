@@ -26,16 +26,16 @@
         ldc 0xFFFFFFFE
         wcnt
         stl 3
-        ; xword: A(bound)=10, B=25 -> B>=A branch -> A=25-20=5, B:=C
+        ; xword: A(sign bit)=8, B=9 -> sign extend 4-bit value -> A=-7, B:=C
         ldc 0x1234
-        ldc 25
-        ldc 10
+        ldc 9
+        ldc 8
         xword
         stl 4
-        ; xword: A(bound)=10, B=3 -> B<A branch -> A=3, B:=C
+        ; xword: A(sign bit)=8, B=3 -> sign clear -> A=3, B:=C
         ldc 0x1234
         ldc 3
-        ldc 10
+        ldc 8
         xword
         stl 5
         ; cword: A(bound)=10, B=5 ; A:=B, B:=C (error flag per F2 reading)
