@@ -223,3 +223,13 @@ resumes at the next undecoded byte. Already consumed prefixes and the store
 itself are not executed again. Stores into other words keep their fast path.
 This follows the project byte-fetch model; silicon self-modification timing
 has not been established from ACWG section 11.1.
+
+
+### Link output ownership across restart
+
+An offered output byte remains owned by its transport until ACK. Boot
+handover retains it per port while accepted memory work drains. Its ACK
+cannot retire a new boot reply or program byte, and other ports can progress.
+The parallel API supplies no capture or cancellation indication, so the
+interface treats an offer as irrevocable. This policy does not establish
+silicon cancellation timing during software restart.

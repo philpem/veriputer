@@ -244,6 +244,25 @@ module link_engine (
     reg        stop_seen;
     wire       first_stop = transport_stop && !stop_seen;
     wire [3:0] wire_capture;
+    // ResetRequest changes logical ready/requested in LinkOut (t414b.occ
+    // 282-291); it does not retract a byte already offered to LinkOutData.
+    // Remember a reset token deferred by DMA so the subsequently offered byte
+    // is protected on the edge the port finally applies that token.
+    reg [3:0] reset_wire_pending;
+    wire [3:0] reset_wire_token;
+    integer rw;
+    always @(posedge clk_i) begin
+        if (rst_i || handover_commit) begin
+            reset_wire_pending <= 4'd0;
+        end else begin
+            for (rw = 0; rw < 4; rw = rw + 1) begin
+                if (reset_wire_token[rw])
+                    reset_wire_pending[rw] <= 1'b1;
+                else if (lp_cmd_done[rw] && (lp_cmd_reply[rw] == 3'd4))
+                    reset_wire_pending[rw] <= 1'b0;
+            end
+        end
+    end
     wire [7:0] wire_candidate [0:3];
     wire [3:0] producer_ack;
     wire [3:0] tx_valid;
@@ -279,7 +298,12 @@ module link_engine (
     generate
     for (gi = 0; gi < 4; gi = gi + 1) begin : g_link
         assign wire_candidate[gi] = boot_active ? b_out_d[gi] : lp_out_d[gi];
-        assign wire_capture[gi] = first_stop && !wire_hold_valid[gi] &&
+        assign reset_wire_token[gi] = lp_cmd_valid[gi] && lp_cmd_out &&
+                                      (cmd_op_i == 3'd4);
+        assign wire_capture[gi] = (first_stop ||
+                                  (transport_run && (reset_wire_token[gi] ||
+                                                     reset_wire_pending[gi]))) &&
+                                  !wire_hold_valid[gi] &&
                                   !wire_retiring[gi] && !out_ack[gi] &&
                                   (boot_active ? b_out_v[gi] : lp_out_valid[gi]);
         // The saved byte's ACK belongs to neither of the new producers.

@@ -499,3 +499,8 @@ separate work.
 `tests/test_current_word_coherence.py` checks fast and routed word stores,
 byte stores, prefix changes and stores into unrelated words. It requires
 the modified opcode, one store retirement and unchanged nonalias timing.
+
+
+`tests/test_boot_wire_handover.py` connects the engine to real serializers
+and tests delayed ACKs, active DATA, offers not yet captured and new normal
+output on every port. Boot tests also check progress on unrelated ports.

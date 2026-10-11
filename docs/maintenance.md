@@ -258,3 +258,8 @@ Tie off the image loader at a hardware integration boundary so RAM can infer blo
 ### Repair: current-word
 
 t414b.occ BuildNextInstruction, lines 1097-1117, reads each instruction byte. Reload the current buffered word at the next undecoded byte after an aliasing store drains. Retain consumed prefix state and prevent stale decode strobes. This enforces the project trace model; ACWG 11.1 does not specify a silicon self-modification interlock. Nonalias stores retain their cycle counts.
+
+
+### Repair: link-reset-wire
+
+t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve the transport ownership of an already offered byte until its ACK. The parallel API has no capture or cancellation signal, so offers are irrevocable. This is an explicit interface policy, not a measured silicon cancellation guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement; a new output must survive the old ACK.

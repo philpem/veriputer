@@ -49,3 +49,6 @@ class TestBootWireHandover(unittest.TestCase):
 
     def test_new_normal_output_survives_old_ack(self):
         self.run_case("new-normal")
+
+    def test_reset_output_survives_old_ack(self):
+        self.run_case("reset")

@@ -112,10 +112,19 @@ static void peek_case(unsigned old_link,unsigned reply_link,const std::string &s
         CHECK(s.received[reply_link]==std::vector<unsigned>({0x78,0x56,0x34,0x12}));
     }
 }
-static void new_normal(unsigned link,bool reset) {
-    Sim s; s.old_byte(link,"wait");
+static void new_normal(unsigned link,bool reset,const std::string &stage="wait") {
+    Sim s;
+    if(stage=="dma") {
+        s.d.mem_ready_i=0; s.command(link,1); s.cycles(2);
+        CHECK(s.d.mem_req_o && s.d.mem_addr_o==0x80000200);
+        s.d.cmd_hc_i=link; s.d.cmd_op_i=4; s.d.cmd_valid_i=1;
+        s.tick(); s.d.cmd_valid_i=0; CHECK(!s.d.cmd_done_o);
+        s.d.mem_ready_i=1; s.tick(); s.tick();
+        CHECK(s.d.cmd_done_o && s.d.cmd_reply_o==4);
+    } else s.old_byte(link,stage);
     if(reset) {
-        s.command(link,4); CHECK(s.d.cmd_reply_o==4);
+        if(stage!="dma") s.command(link,4);
+        CHECK(s.d.cmd_reply_o==4);
     } else {
         s.rearm();
         s.send(link,2); s.send(link,0x25); s.send(link,0x26);
@@ -125,6 +134,7 @@ static void new_normal(unsigned link,bool reset) {
     CHECK(s.normal_reads==2); // new byte queued while physical AA is outstanding
     CHECK(s.d.engine_tx_valid_o & (1u<<link));
     CHECK(((s.d.engine_tx_data_o>>(8*link)) & 255)==0xaa);
+    s.d.serial_hold_i=0;
     s.acknowledge(link,0xaa); s.acknowledge(link,0xbb);
     s.quiet(1u<<link);
     CHECK(s.received[link]==std::vector<unsigned>({0xaa,0xbb}));
@@ -137,7 +147,10 @@ int main(int argc,char **argv) {
         else if(mode=="queued") peek_case(link,link,"queued");
         else if(mode=="other") peek_case(link,(link+1)%4,"wait");
         else if(mode=="new-normal") new_normal(link,false);
-        else if(mode=="reset") new_normal(link,true);
+        else if(mode=="reset") {
+            for(const std::string &stage: {"wait","send","queued","dma"})
+                new_normal(link,true,stage);
+        }
         else CHECK(false);
     }
     return 0;
