@@ -7,20 +7,22 @@ extending the core, and the traps we have already fallen into.
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be
   able to build this eventually, so no SystemVerilog constructs.
-- Two gates guard every change, and both must pass before you commit:
+- Before committing, run all three gates against the cumulative source:
 
   ```
-  make test          # golden-model trace equivalence
+  make smoke         # pure-Python golden/unit tests
+  make test          # syntax, lint and full unit/corpus regression
   make synth-check   # Yosys generic synthesis
   ```
 
 - Semantics come from the T414 high-level microcode
   (`docs/external/t414b.occ`). When a published source disagrees with the
   independent assembler test vectors, trust the vectors and record the
-  discrepancy in `FINDINGS.md` (uncommitted, like `PLAN.md`). See the nfix
-  errata there for the pattern.
+  discrepancy in `FINDINGS.md`, an uncommitted errata scratchpad. See the
+  nfix errata there for the pattern. Keep `PLAN.md` current and follow the
+  repository handoff requirements in `AGENTS.md`.
 
-## How to add an instruction (the Phase 2b recipe)
+## How to add or correct an instruction
 
 Work in this order; each step has a fast feedback loop:
 
@@ -31,15 +33,19 @@ Work in this order; each step has a fast feedback loop:
 2. **Implement it in the golden model** (`tools/golden.py`): add a handler
    method and register it in `_SEC_HANDLERS`. Unimplemented operations
    raise by name, so nothing can silently pass.
-3. **Write a test program** in `tests/asm/`: exercise the instruction with
-   a few data points, store results to workspace slots, and spin at the
-   end. Run `make test` - it fails, because the RTL does not know the
-   operation yet.
-4. **Implement it in the RTL** (`rtl/t425/t425_core.v`): add a case under
-   the `opr` dispatch (Phase 2b replaces the current fatal-error case).
-5. **Re-run `make test`.** If the diff shows mismatches, compare
+3. **Write a discriminating regression** with independently specified
+   expected results, including relevant boundaries. Use `tests/asm/` for
+   instruction trace coverage and a focused Python or harness test when
+   pin behavior, timing or ownership needs a separate check. Confirm that
+   it exposes the missing or incorrect behavior before changing the RTL.
+4. **Implement it in the RTL** (`rtl/t425/t425_core.v`): update the relevant
+   decode and execution paths, preserving the trace contract and optional
+   instruction gates.
+5. **Run the focused regression, then the commit gates:** `make smoke`,
+   `make test` and `make synth-check`. If a trace differs, compare
    `sim/build/<test>/rtl.jsonl` against `golden.jsonl` record by record.
-6. **Run `make synth-check`** - the new logic must synthesise.
+6. **Update documentation and the phase handoff** with the final behavior,
+   references, remaining work and actual validation results.
 
 ## The commit-path checklist (again, because it bites)
 
@@ -47,7 +53,11 @@ Every RTL path that finishes an instruction must: clear `oreg`; pulse
 `trace_valid` with *post*-execution register values; set `insn_first <= 1`;
 and advance `ibyte` or restart the fetch. Phase 2a debugging found one bug
 of each species, and the trace-diff caught every one of them in seconds.
-If you add a new execution path, copy an existing case and check all four.
+If you add a new execution path, check all four against the relevant
+existing path. Interrupted moves follow the F29 exception: emit one record
+at suspension, resume without a second move record, and attach resumed
+writes to the next emitted instruction record. Scheduler switches emit no
+records.
 
 Also remember the trace shows *post*-execution values: for a push
 (`ldc`/`ldlp`/`ldl`), `B` and `C` in the record are the shifted stack, not
@@ -69,8 +79,9 @@ and non-blocking in sequential ones. Three documented deviations:
 2. **Reset is synchronous, active-high (`rst_i`)** - not the guide's
    asynchronous active-low default. Chosen so register init stays
    BRAM-friendly on the target FPGAs.
-3. **No SVA assertions** - behavioural checks live in the golden-model
-   trace-diff instead, which catches strictly more.
+3. **No SVA assertions** - behavioural checks live in Python and C++
+   regressions. Trace comparisons check architectural results; direct
+   harness tests check pin behavior, handshakes and ownership.
 
 ## Code conventions
 
@@ -84,15 +95,28 @@ and non-blocking in sequential ones. Three documented deviations:
   core, `tb_main.cpp` for the Phase 1 stub). Verilator object directories
   are per-top (`obj_dir_t425_top`, `obj_dir_tb_stub`) and git-ignored.
 
-## Known limitations (deliberate, phase-gated)
+## Known limitations
 
-| Limitation | Resolved in |
-|------------|-------------|
-| `opr` instructions halt with a fatal error | Phase 2b |
-| `ret`, scheduler, channels, timers unimplemented | Phase 3 |
-| No external memory interface; off-RAM access halts | Phase 2c |
-| No links, DMA, or boot-from-link | Phase 4 |
-| FPU absent (T805 behaviour) | Phase 6 option |
+The documented T425 integer instructions, scheduler, timers, soft channels,
+hard-link DMA and link boot are implemented. Optional T800 instructions and
+undocumented test instructions follow their elaboration parameters.
+
+| Limitation | Remaining work |
+|------------|----------------|
+| Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
+| ISPY ring, ring3 and all-connected discovery remain incomplete | Investigate remaining behavior and require exact full maps |
+| FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
+| T805 floating-point instructions are absent | Optional future FPU work |
+
+Bounded BRAM mapping checks do not establish logic area, clock frequency,
+device fit or physical operation. See [Verification](verification.md) for
+the gate scopes and ISPY assertion policy.
+
+Earlier ring3 success was measured with the incorrect hard ALT State.s
+offset; correct notification at Wptr - 12 exposes incomplete discovery
+(FINDINGS F60).
+Single and line retain exact full-map requirements. The remaining discovery
+cause is unassigned.
 
 ## Reference material
 
@@ -104,171 +128,142 @@ microcode, the datasheets, the TRAM module specification (technical note
 git-ignored `docs/external/` folder for offline use; it is a convenience,
 not the source of truth.
 
+## Repair contracts
+
+These entries record the behavior protected by each repair regression. The
+commit ledger and current handoff are in `PLAN.md`.
 
 ### Repair: fetch
 
 Prefetch completion cannot override a same-cycle store invalidation. The successor-word self-modifying-code regression checks the executed result independently of trace agreement.
 
-
 ### Repair: mul
 
 Signed mul checks the sign-corrected high product word, including a zero high word with a negative low word. Unsigned lmul and wrapping prod remain unchanged.
-
 
 ### Repair: div
 
 Division error detection uses the original signed operands: MinInt / +1 is valid; MinInt / -1 and divisor zero set Error.
 
-
 ### Repair: shr
 
 ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.
-
 
 ### Repair: lsum
 
 lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.
 
-
 ### Repair: ispy-ack
 
-An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.
-
+An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. ISPY ring, ring3 and all remain incomplete. Earlier full ring3 maps used the incorrect hard ALT notification offset; correcting State.s to Wptr - 12 exposes partial discovery (FINDINGS F60). Single and line require exact full maps; EXPECTED_FULL retains the other maps for future acceptance. The remaining discovery cause is unassigned.
 
 ### Repair: timer
 
 Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin spanning clock rollover waits until its deadline; valid intervals are below half a timer period.
 
-
 ### Repair: slice
 
 SliceCount advances from the selected timer tick while a process runs. External-tick slices no longer depend on instruction or copy latency; SELF_TICK retains virtual quanta. Public scheduler traces compare register and divide workloads at two tick rates.
-
 
 ### Repair: memory-reset
 
 Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.
 
-
 ### Repair: memory-collision
 
 Mixed-port accesses to one word are undefined when either port writes. Include fast reads in arbitration and stall conflicting fetches or DMA.
-
 
 ### Repair: link-lanes
 
 Byte stores and input DMA must preserve the other bytes of a channel word. Pass CPU byte enables through to the link register bank and merge each lane.
 
-
 ### Repair: link-completion
 
 step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.
-
 
 ### Repair: link-command
 
 t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
 
-
 ### Repair: link-event
 
 A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
-
 
 ### Repair: hard-alt
 
 Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.
 
-
 ### Repair: event-alt
 
 T425 section 6 requires ALT readiness without acknowledging the event. Keep guard enable separate from EventWaiting and consume only with the selected input.
-
 
 ### Repair: move-wakes
 
 t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
 
-
 ### Repair: analyse-bootstrap
 
 T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
-
 
 ### Repair: event-fetch-adoption
 
 Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
 
-
 ### Repair: diss-fetch-route
 
 t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
-
 
 ### Repair: serial-retirement
 
 A synchronous producer retires valid on the ACK edge. Do not capture its old byte again on that edge; verify exact wire-frame and retirement counts.
 
-
 ### Repair: serial-parser
 
 The wire parser must keep receiving ACK tokens while parallel RX waits for its consumer. Keep parsing separate from the held receive byte.
-
 
 ### Repair: serial-ack
 
 Determine ACK ownership when its token starts. Idle or queued-byte ACKs must not complete a later transmission; preserve ACKs overlapping active DATA.
 
-
 ### Repair: boot-serial-retirement
 
 Remove the old serializer workaround that changed data during ACK. Use the registered reply index and check four distinct bytes, the final retirement and transfer of a queued command to the next owner. Four reply bytes need only a two-bit index.
-
 
 ### Repair: boot-handover
 
 A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
 
-
 ### Repair: lint-failures
 
 Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
-
 
 ### Repair: required-yosys
 
 A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
 
-
 ### Repair: required-builds
 
 Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.
-
 
 ### Repair: handover-activity
 
 A losing bootstrap byte is captured only on the handover edge. Present its candidate independently of memory ready to break the combinational path from boot completion through engine activity and CPU requests back to ready. Normal RX remains disabled during boot; retained ownership and ACKs are unchanged.
 
-
 ### Repair: hardware-validation
 
 Tie off the image loader at a hardware integration boundary so RAM can infer block memory. Add bounded Xilinx BRAM checks and CI coverage. The resource reports precede ABC and are not LUT or timing estimates.
-
 
 ### Repair: current-word
 
 t414b.occ BuildNextInstruction, lines 1097-1117, reads each instruction byte. Reload the current buffered word at the next undecoded byte after an aliasing store drains. Retain consumed prefix state and prevent stale decode strobes. This enforces the project trace model; ACWG 11.1 does not specify a silicon self-modification interlock. Nonalias stores retain their cycle counts.
 
-
 ### Repair: link-reset-wire
 
 t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve the transport ownership of an already offered byte until its ACK. The parallel API has no capture or cancellation signal, so offers are irrevocable. This is an explicit interface policy, not a measured silicon cancellation guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement; a new output must survive the old ACK.
 
-
 ### Repair: engine-wake-pc
 
 t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479-490), and the main loop handles channel tokens between instructions (2176-2182). Save the actual branch continuation instead of its fallthrough. Preserve the saved copy cursor for interrupted moves.
-
 
 ### Repair: core-command
 

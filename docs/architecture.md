@@ -5,35 +5,39 @@ what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
 
 ## Block diagram
 
-```
-                    +--------------------------------------------------+
-                    |                  t425_top                        |
-                    |                                                  |
- program image ---> | load_en/load_widx/load_data                      |
- (harness / boot)   |                                                  |
-                    |  +------------+  +-----------+  +-----------+  |
-                    |  | t425_core  |  | mem_bram  |  | mem_ext   |  |
-                    |  |  fetch/    |  | 1K x 32   |  | (outside  |  |
-                    |  |  decode/   |<=| block RAM |  |  the 4KB  |  |
-                    |  |  execute   |  | (4KB)     |  |  window)  |  |
-                    |  +------------+  +-----------+  +-----------+  |
-                    |        |           |                             |
-                    |   commit trace   write channel                   |
-                    |   (per insn)     (per word write)                |
-                    +--------------------------------------------------+
+```text
+                    +-----------------------------------------------+
+                    |                  t425_top                     |
+ harness image ---> | simulation load port                          |
+                    |                                               |
+                    | t425_core <-- port A --> mem_core             |
+                    |    |                     dual-port user RAM   |
+                    |    +--- fetch ---------> port B <--- link DMA |
+                    |                                      |        |
+ parallel links <-> | link_engine / reserved register ports         |
+                    |                                               |
+                    | CPU/engine external requests                  |
+                    |    +----> mem_arb ----> mem_ext (stub)         |
+                    |                                               |
+                    | CPU commit trace + write channel              |
+                    +-----------------------------------------------+
 ```
 
 - `mem_core` holds the internal user RAM (default 1024 words = 4 KB).
   Its registered port A serves CPU data accesses; port B serves instruction
   fetch and link DMA, with the engine taking priority over fetch. Fast CPU
   accesses issue from decode; routed accesses use the memory sequencer's
-  request/ready handshake. `mem_bram` remains a standalone backend.
+  request/ready handshake. Same-word accesses on both ports involving a
+  write are serialized in the CPU's favor: engine readiness is withheld so
+  its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
   user RAM array. The simulation load port has priority over control reset.
-- `mem_ext` is the external-window stub: any address outside
-  `[0x80000000, 0x80000000 + INT_RAM_WORDS*4)` completes with `mem_ready_i`
-  and `rdata = 0`. The authentic T425 T-state memory controller lands here in
-  Phase 8.
+- `mem_ext` is the external-memory placeholder. Requests outside the
+  configured internal window, after reserved-register decoding, pass through
+  the external-only `mem_arb`. The stub acknowledges transfers, returns zero
+  for reads and stores no data. Physical memory and ROM backends remain
+  Phase 8 work.
+
 - The reserved low page (`0x80000000..#6F`) is **not** RAM and never appears
   on the memory bus: the eight link channel words live in `link_engine` and
   the Event + scheduler words in a core register bank, reached through
@@ -49,7 +53,7 @@ The transputer instruction stream is a sequence of *bytes*, each holding a
 byte:  [ function (high nibble) | operand (low nibble) ]
 ```
 
-- Fourteen functions execute immediately (j, ldlp, ldnl, ldc, ldnlp, ldl,
+- Thirteen direct functions execute immediately (j, ldlp, ldnl, ldc, ldnlp, ldl,
   adc, call, cj, ajw, eqc, stl, stnl) plus `opr`, which executes the
   *secondary* instruction whose number has accumulated in `Oreg`.
 - Two functions are prefixes: `pfix` shifts `Oreg` left 4 bits after adding
@@ -57,6 +61,15 @@ byte:  [ function (high nibble) | operand (low nibble) ]
   operands form. `Oreg` clears after every non-prefix instruction.
 - Bytes fetch lowest-address-first from little-endian words. An instruction
   may span word boundaries freely.
+
+CPU stores that modify the current instruction word refresh its remaining
+bytes before the next instruction is decoded. The executing store commits
+once with its original operand; its changed bytes are not re-executed.
+Successor-word prefetch invalidation wins over same-cycle prefetch completion.
+These rules follow the project's per-byte fetch model (`BuildNextInstruction`
+in `t414b.occ`, lines 1097–1117). ACWG section 11.1 describes silicon
+prefetch without specifying this interlock; model parity does not establish
+a measured silicon self-modifying-code guarantee.
 
 The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
 (and in `FINDINGS.md` - see the errata for the published microcode sketch).
@@ -80,16 +93,19 @@ mis-executing. `testpranal` is unaffected.
 
 ## The core FSM
 
-`t425_core.v` implements the machine as one state machine:
+`t425_core.v` implements the machine as one state machine. Its state groups
+cover fetch/decode, routed memory access, arithmetic, moves, channels,
+scheduling and timer queues. The following states are examples; the complete
+state definitions live in the RTL.
 
 | State | Role |
 |-------|------|
-| `S_FETCH` | Capture one instruction word from RAM at `fetch_addr` |
-| `S_DECODE` | Consume the next byte: prefix, or latch and execute |
-| `S_READ` | Complete an `ldl`/`ldnl` load (one RAM read cycle) |
-| `S_WRITE` | Complete an `stl`/`stnl` store (RAM write visible this cycle) |
-| `S_CALLW` | `call`: four push cycles (C, B, A, return address) |
-| `S_ERROR` | Fatal halt: unimplemented `opr` in Phase 2a, or an off-RAM access |
+| `StFetch` | Fetch an instruction word |
+| `StDecode` | Consume a prefix or decode and execute an instruction |
+| `StRead` | Complete a routed memory read |
+| `StWrite` | Complete a routed memory write |
+| `StCallw` | Write the call frame |
+| `StError` | Halt on an unsupported secondary instruction |
 
 Fetch position lives in three registers: `ibase` (word address of `ireg`),
 `ibyte` (next byte within that word, 0-3) and `insn_pc` (the byte address of
@@ -110,6 +126,9 @@ trace-diff catches it immediately:
 3. Set `insn_first <= 1`, so the next decode latches a fresh `insn_pc`.
 4. Advance `ibyte`, or restart the fetch on a word boundary or jump target.
 
+Interrupted moves follow the F29 trace convention described below: resuming
+an already recorded move does not emit another instruction record.
+
 ## Architectural state
 
 | Register | Meaning |
@@ -120,44 +139,11 @@ trace-diff catches it immediately:
 | `Oreg` | Operand register for prefix chains |
 | `err_flag` | Architectural error flag (set by `adc` overflow; read by `testerr`) |
 
-Entry conventions for Phase 2a simulation: code loads at the RAM base
-`0x80000000`, the entry `Iptr` is `0x80000000`, and `Wptr` starts at the RAM
-top `0x80001000` and grows down. The real boot convention (first workspace
-pushes landing below `MinInt`, in external memory) arrives with
-boot-from-link in Phase 4 - the entry points are parameters, not constants.
-
-## The harness contract
-
-The top level exposes two observation channels that the C++ harness records:
-
-- *Commit trace*: one pulse per executed instruction carrying
-  `pc, fn, op, A, B, C, Wptr`. `op` is the full 32-bit accumulated operand.
-- *Write channel*: one pulse per RAM word write, carrying address and new
-  data. The harness keeps a software mirror of the RAM so it can attach the
-  *old* value to the instruction that caused the write - matching the golden
-  model's trace format exactly.
-
-Phase 2c adds a real external-memory interface behind an internal
-`mem_req` request interface; the plan lists the pluggable backends (BRAM,
-T425-style external bus, SDRAM, Zynq AXI) in `PLAN.md`.
-
-## Multi-core
-
-The end goal runs several cores per FPGA. The architecture supports this by
-construction: each core owns its RAM; the link engine is a standalone module
-(Phase 4) reusable for on-chip "synthetic" links; and the resource budget
-aims at roughly 2-3K LUTs plus eight M4K blocks per core (two cores on an
-EP2C5, three to four on an EP2C8).
-
-
-## Shared RAM port safety
-
-Two reads of the same word are safe. When a mixed-port access includes a
-write, the CPU data port wins and the second port retries. This includes
-fast CPU reads against DMA writes and CPU writes against instruction fetch.
-The engine holds its address, data and byte enables until ready; conflicting
-requests are delayed rather than dropped.
-
+Normal corpus and link-boot code begins at MemStart (`0x80000070`);
+simulation entry and workspace addresses are configurable. Link count-load
+sets the workspace above the rounded loaded image and C to the boot link's
+input-channel word. BootFromROM entry selection exists, but the external ROM
+backend is still a placeholder.
 
 ## Hardware event guards
 
@@ -168,7 +154,6 @@ at Wptr - 12. `disc` disables the guard and participates in selection.
 Only the selected `in` consumes the event and raises EventAck. A held request
 cannot be consumed twice; EventReq must go low before the next event.
 
-
 ## Interrupted copies
 
 Low-priority moves and soft-channel rendezvous copies check high-priority
@@ -177,7 +162,6 @@ the same service decision and retain their row/column cursor and strides.
 Context save records the cursor before running the high-priority process;
 the interrupted process resumes at the first byte still to copy.
 A soft-channel peer becomes runnable only after the copy finishes.
-
 
 ## Analyse bootstrap state
 
@@ -191,61 +175,56 @@ Analyse and `start` preserve low-page memory. Cold timer-head values are not
 specified; software initializes both heads before using timer queues. Reset
 disables alarms so stale heads do not trigger a timer walk during bootstrap.
 
+## Link commands and ownership
 
-### Link output ownership across restart
+The core keeps one command outstanding. A command is submitted on the edge
+that advances its issuing state, then the core waits for `cmd_done` before
+using the reply or executing another instruction. Memory wait states cannot
+resubmit the token. A completed StatusEnquiry may immediately issue Enable.
 
-An offered output byte remains owned by its transport until ACK. Boot
-handover retains it per port while accepted memory work drains. Its ACK
+An offered output byte remains owned by its transport until ACK. Software
+reset preserves the offer; boot handover retains it per port while accepted memory work drains. Its ACK
 cannot retire a new boot reply or program byte, and other ports can progress.
 The parallel API supplies no capture or cancellation indication, so the
 interface treats an offer as irrevocable. This policy does not establish
 silicon cancellation timing during software restart.
-
-
-## Hardware integration boundary
-
-`rtl/t425/t425_hw.v` exposes clock, control and parallel-link interfaces with
-the simulation loader tied off and trace outputs disconnected. Use this
-boundary for hardware synthesis so the image loader does not turn internal
-RAM into registers. Board wrappers provide serial adaptors, clock generation
-and the external memory backend; the current external backend remains a stub.
-
-Control and parallel-link inputs belong to the processor clock domain.
-`SYNC_TICK=1` synchronizes a tick source from another domain. The default
-hardware configuration uses external ticks (`SELF_TICK=0`).
-
-
-### Stores into the current instruction word
-
-A CPU store that changes the current buffered instruction word marks it dirty.
-Decode and prefetch pause until the completed store is visible, then fetch
-resumes at the next undecoded byte. Already consumed prefixes and the store
-itself are not executed again. Stores into other words keep their fast path.
-This follows the project byte-fetch model; silicon self-modification timing
-has not been established from ACWG section 11.1.
-
-
-### Link output ownership across restart
-
-An offered output byte remains owned by its transport until ACK. Boot
-handover retains it per port while accepted memory work drains. Its ACK
-cannot retire a new boot reply or program byte, and other ports can progress.
-The parallel API supplies no capture or cancellation indication, so the
-interface treats an offer as irrevocable. This policy does not establish
-silicon cancellation timing during software restart.
-
-
-### Continuation after a link wake
 
 A high-priority link wake saves the running process at its actual next PC,
 including a taken branch target. Interrupted copies retain their existing
 cursor and successor convention. The scheduler switch emits no instruction
 record of its own.
 
+The handover candidate for a losing input byte does not depend on memory
+completion. The port captures it on the handover edge, preserving ownership
+without a combinational ready/activity/request loop.
 
-### CPU commands to the link engine
+## The harness contract
 
-The core keeps one command outstanding. A command is submitted on the edge
-that advances its issuing state, then the core waits for `cmd_done` before
-using the reply or executing another instruction. Memory wait states cannot
-resubmit the token. A completed StatusEnquiry may immediately issue Enable.
+The top level exposes two observation channels that the C++ harness records:
+
+- *Commit trace*: one pulse per recorded instruction carrying
+  `pc, fn, op, A, B, C, Wptr`. `op` is the full accumulated operand.
+- *CPU write channel*: address, byte enables and new data for CPU writes.
+  The harness maintains a memory mirror to attach old and new word values
+  to trace records. Engine DMA writes do not appear on this channel.
+
+An interrupted move emits one instruction record when it suspends. It
+resumes without a second move record; resumed writes accumulate into the
+next emitted instruction record. Scheduler switches emit no records. This
+is the project's F29 trace convention, shared by the RTL and golden model.
+
+`t425_hw` is the hardware integration boundary. It ties off the simulation
+loader, omits trace fanout, exposes parallel link lanes and core service and
+timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Inputs
+belong to the processor clock domain; `SYNC_TICK=1` synchronizes an external
+tick source. Board clock/reset conditioning, serializers and physical
+memory remain integration work.
+
+## Multi-core
+
+The end goal runs several cores per FPGA. The architecture supports this by
+construction: each core owns its RAM, and the standalone link engine supports
+on-chip parallel links. Historical resource budgets were planning targets;
+BRAM mapping checks do not establish logic area, device fit or achievable
+clock frequency. Vendor implementation and board operation remain to be
+validated.

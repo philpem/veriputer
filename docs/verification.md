@@ -32,12 +32,21 @@ make ci            # everything: test + synth-check
 make sim-stub      # Phase 1 stub regression (kept as a harness sanity check)
 ```
 
-`make test` is the everyday gate. `make synth-check` synthesises only the
+Before committing, run `make smoke`, `make test` and `make synth-check`
+against the cumulative source. `make test` is the everyday gate. `make synth-check` synthesises only the
 modules that go to hardware - the core (`t425_top`, in its default and
 `INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
 adaptors - so that unsynthesisable RTL is caught early. The harness/wrapper
-tops (`soc2`, `ispy2`) are wire-only and are checked by `make lint`
-(Verilator elaboration) instead; they are not silicon.
+tops (`soc2`, `ispy2`, `ispy_net`) are wire-only and are checked by `make lint`
+(Verilator elaboration) instead; they are simulation integration wrappers.
+`t425_hw` is the separate hardware integration boundary.
+
+`make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx BRAM mapping
+for supported RAM geometries (0, 256, 512, 1024, 2048 and 4096 words) and
+selected instruction configurations. This bounded check stops at `map_ffram`
+before ABC, with logic cells unmapped. It does not validate logic area,
+clock frequency, place-and-route, device fit or physical operation. Record
+which configurations were actually checked with each validation result.
 
 The t425 corpus runs every `tests/asm/*.asm` file:
 
@@ -46,7 +55,12 @@ The t425 corpus runs every `tests/asm/*.asm` file:
    source, default 80) and writes the expected trace.
 3. The Verilator model runs for N instructions and writes the RTL trace.
 4. The runner compares record by record: `pc, fn, op, A, B, C, Wptr` plus
-   the list of `(address, old, new)` writes each instruction performed.
+   the list of `(address, old, new)` CPU writes attached to each record.
+
+An interrupted move emits one record at suspension. Resumption emits no
+second move record; its remaining writes attach to the next instruction
+record (F29). Scheduler switches emit no records, and engine DMA writes stay
+off the CPU write channel.
 
 A failure prints the first twenty differing fields, including the record
 index - start there. The traces land in `sim/build/<test>/rtl.jsonl` and
@@ -56,10 +70,16 @@ index - start there. The traces land in `sim/build/<test>/rtl.jsonl` and
 
 Each program starts with its contract in comments: what it exercises and
 how many steps to run. It ends in a spin loop (`end: j end`) so both sides
-produce identical trailing records. Workspace arithmetic must stay inside
-the on-chip RAM window (0x80000000-0x80000FFF) - the golden model raises
-and the RTL halts if anything steps outside, and that is a feature, not a
-bug: it keeps the corpus honest until Phase 2c adds the external bus.
+produce identical trailing records. Keep ordinary corpus workspaces in the
+configured internal-memory window. The reserved low page is register
+storage; user RAM begins at MemStart (`0x80000070`). Golden address checks
+and the RTL external-memory stub have different policies outside this window.
+
+`tests/test_current_word_coherence.py` covers fast and routed word stores,
+byte stores, changed prefixes and nonaliasing stores. It checks the
+project's per-byte fetch contract, not measured silicon self-modification
+behavior. `tests/test_fetch_coherence.py` checks successor-word prefetch
+invalidation with independently specified executed results.
 
 To add a test: write the `.asm` file, add a `; steps=N` line, and run
 `make test`. The discovery is automatic - no list to update.
@@ -115,13 +135,17 @@ programs both running.
 
 ## CPU/engine memory arbitration
 
-The CPU and its instruction prefetch, and the link engine's DMA, share one
-single-outstanding memory port. `rtl/t425/mem_arb.v` grants the CPU priority
-on a same-cycle tie and holds a grant until the backend's `ready`, so a
-transfer is never preempted mid-flight. Inside `t425_top` the two masters do
-not contend during normal execution - the CPU freezes in `StEngPump` while the
-engine is active - so the program corpus does not exercise the arbiter's
-priority path.
+Internal user RAM is `mem_core`, with CPU data accesses on port A and
+instruction fetch sharing port B with engine DMA. The engine has priority
+over fetch. A same-word access involving a write on both physical ports is
+serialized in favor of the CPU; the engine retries when ready is withheld.
+
+External requests share the single-outstanding `mem_arb` port. The arbiter
+grants CPU priority on a same-cycle tie and holds ownership until backend
+ready, so an in-flight transfer is never preempted. The current external
+backend is `mem_ext`, which acknowledges transfers and returns zero on reads.
+The core normally freezes in `StEngPump` during engine service, so the
+arbiter's priority behavior needs a direct block-level test.
 
 `tests/test_mem_arb.py` (with `tb/tb_mem_arb.cpp` and `tb/tb_mem_arb.v`)
 tests the arbiter directly instead: it drives both masters against a 2-cycle
@@ -216,8 +240,6 @@ cached under `obj_dir_c011_*`.
 particular the status-register write rule and the static handling of the
 LinkSpeed pin.
 
-
-
 Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then
 writes `sim/build/<test>/waves.fst`, which GTKWave opens directly:
 
@@ -275,7 +297,7 @@ committing link.
 `tb/tb_boot.cpp` is the iserver-like host peer: it drives the RX lane and the
 peek-reply TX lane, performs the control-byte protocol, then lets the core
 run and records the commit trace. It loads no image through the RAM port
-(only the reset-convention timer-queue heads), so a successful run proves the
+(only software-initialized timer-queue heads), so a successful run proves the
 bytes really arrived over the link. With `--race-win`/`--race-lose` it drives
 two peers at once to exercise the cross-link arbitration.
 
@@ -352,7 +374,7 @@ toolset and asserts program-level equivalence:
 - the final on-chip RAM matches the golden model word for word, including the
   eight computed results of `compute.occ`. The loaded program arrives by
   engine DMA, so the CPU-write mirror cannot reconstruct final memory; for
-  this the testbench dumps `t425_ram.mem` directly (exposed to the C++
+  this the testbench dumps the `mem_core` user RAM array directly (exposed to the C++
   harness with `/*verilator public*/`, a no-op for synthesis);
 - every commit record's pc/fn/op/A/B/C/Wptr and write *new* values match the
   golden model. Write *old* values are excluded because the loader's DMA
@@ -377,7 +399,6 @@ python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
     --raw-prog "$PWD/sim/build/occam/compute.btl" \
     --entry 0x80000070 --steps 20000
 ```
-
 
 The stub and the core have separate Verilator object directories
 (`obj_dir_tb_stub`, `obj_dir_t425_top`); builds are incremental.
@@ -405,6 +426,11 @@ ALT readiness does not acknowledge the event: the pin checks require Ack only
 after a consuming input. The instruction tests also check the shared State.s
 wake path rather than treating the event word as an ordinary soft channel.
 
+Event at `0x80000020` is a core service channel, not a ninth link-engine
+channel or ordinary software rendezvous. EventWaiting describes a blocked
+input, not an enabled ALT guard. The reset ignore-until-low and input
+handshake conventions are described in `FINDINGS.md` F39.
+
 ## ISPY host-link transport (Phase 7f)
 
 `INMOS-ispy` is the Inmos network spy: host tools for booting and diagnosing
@@ -427,20 +453,37 @@ top of the same protocol, so ispy's own tools can be built against it with
 `tests/test_ispy_transport.py` drives the transport as a host link tool would:
 it resets the core, pokes a word through the boot receiver and peeks it back
 (both directions of the lane), then count-loads a program and checks the first
-commit trace record is at MemStart. Building ispy's `check` against the
-transport and a routed two-core network are the next steps.
+commit trace record is at MemStart.
+
+`tests/test_ispy_topologies.py` requires exact full maps for `single` and
+`line`. `ring`, `ring3` and `all` have incomplete discovery: their tests
+require a stable root and nonzero exit, so passing these limitation
+assertions does not mean discovery succeeds. `EXPECTED_FULL` retains the
+exact maps as future acceptance targets.
+
+Earlier complete `ring3` maps were measured with the incorrect hard ALT
+ReadyRequest handler, which used State.s at Wptr + 12 and suppressed real
+notifications. The reference `HandleChannelRequest` uses Wptr - 12;
+correcting that offset exposes incomplete discovery in isolated reproductions
+(FINDINGS F60). The unequal-index ACK routing regression remains independent
+of ISPY boot and scheduling. Remaining discovery causes require investigation;
+the corrected offset and ACK routing do not establish an ISPY discovery fix.
 
 ## The golden model's limits
 
-- `ret` and all the scheduler/channel operations raise
-  `NotImplementedError` until Phase 3 implements them; the corpus stays
-  inside the implemented set.
-- Memory outside the on-chip RAM window raises `MemoryError` (Phase 2c
-  relaxes this when the external bus exists).
-- The golden model is deliberately strict about addresses, so it fails the
-  same way the RTL fails. If golden and RTL disagree about *whether* an
-  access is legal, fix the model first, then the RTL.
+The golden model implements the documented T425 integer instructions,
+scheduler, timers and channels. Unsupported secondary opcodes raise
+`NotImplementedError`; optional instruction groups follow their configuration
+gates. The default memory model is bounded and raises `MemoryError` outside
+its supported window. This differs from the RTL external-memory placeholder,
+which acknowledges accesses and returns zero for reads. Physical external
+memory behavior remains Phase 8 work.
 
+Cold timer-queue heads are unspecified. Software and test bootstraps
+initialize them before enabling alarms; Analyse and `start` preserve
+low-page memory, following T425 section 3.8 and Table 3.3.
+`tests/test_analyse_bootstrap.py` checks this lifecycle. Memory reset clears
+handshake and ownership state without clearing stored contents.
 
 ## Memory reset and collisions
 
@@ -449,12 +492,10 @@ load first. It starts control state nonzero, resets pending transfers, and
 checks that accepted writes survive reset. This prevents Verilator's usual
 zero startup from hiding missing control resets.
 
-
 The memory collision tests cover fast and routed CPU accesses against engine
 reads/writes, plus a CPU store against fetch. They require a withheld response
 on collision and the correct data after retry, independent of FPGA-specific
 read-during-write behaviour.
-
 
 ## Copy interruption checks
 
@@ -468,7 +509,6 @@ is suspended. That record contains the writes completed before interruption;
 resumed writes accompany the next committed instruction. Tests therefore
 check the saved cursor and final data separately from the record count.
 
-
 ## Analyse lifecycle tests
 
 `tests/test_analyse_bootstrap.py` drives Analyse and reset on an already
@@ -476,41 +516,33 @@ running core, checks the retained A/B values and flags, and exercises ROM
 hold/release and link bootstrap. It also preserves stale timer heads across
 the restart, initializes them in the loaded program, and verifies a fresh tin.
 
+## Link ownership and command checks
 
 `tests/test_boot_wire_handover.py` connects the engine to real serializers
 and tests delayed ACKs, active DATA, offers not yet captured and new normal
-output on every port. Boot tests also check progress on unrelated ports.
-
-
-## FPGA memory mapping gate
-
-`make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-core
-checks cover the default, optional-instruction and synchronized-tick branches
-at 1024 words. Focused memory probes cover 0, 256, 512, 1024, 2048 and 4096
-words. Explicit `FPGA_ARGS` can request a larger configuration matrix.
-
-The gate fails on missing tools, timeouts, unresolved memories, insufficient
-BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
-their scope and stop before ABC; unmapped logic counts are not LUT estimates
-or timing results. Board placement, routing and external-bus validation remain
-separate work.
-
-
-`tests/test_current_word_coherence.py` checks fast and routed word stores,
-byte stores, prefix changes and stores into unrelated words. It requires
-the modified opcode, one store retirement and unchanged nonalias timing.
-
-
-`tests/test_boot_wire_handover.py` connects the engine to real serializers
-and tests delayed ACKs, active DATA, offers not yet captured and new normal
-output on every port. Boot tests also check progress on unrelated ports.
-
+output on every port. Software reset cases cover DATA, ACK wait, queued
+offers and deferred DMA. Boot tests also check progress on unrelated ports.
 
 `tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken
 `j` and `cj` at all four byte alignments. The saved Iptr must contain the
 branch target, and the low-priority process must not run its fallthrough.
 
-
 `tests/test_core_link_commands.py` checks delayed command completion and
 state holds caused by memory transfers. It requires one token per operation
 and prevents stale replies or early instructions from passing the wait.
+
+## FPGA memory mapping gate
+
+`make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-wrapper
+checks cover the default, optional-instruction and synchronized-tick branches
+at 1024 words. Focused memory probes cover the other supported geometries:
+0, 256, 512, 2048 and 4096 words. An explicit `--memory-only` run can also
+probe 1024 words. `FPGA_ARGS` can request a larger configuration matrix.
+
+Post-map optimization removes unused register-bank read-mux padding.
+Detailed connectivity checks remain asserted and reject combinational loops.
+The gate fails on missing tools, timeouts, unresolved memories, insufficient
+BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
+their scope and stop before ABC; unmapped logic counts are not LUT estimates
+or timing results. Board placement, routing and external-bus validation remain
+separate work.

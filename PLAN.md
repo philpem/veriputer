@@ -1,8 +1,8 @@
 # T425/T805 Transputer in Synthesizable Verilog — Project Plan
 
-> **Status: active.** This file is the durable cross-session contract. It is intentionally
-> **untracked** (see .gitignore) — do not commit it. Progress notes go in git history and
-> Hindsight memory; this file only records the agreed plan.
+> **Status: active.** This tracked file is the durable cross-session contract.
+> Commit implementation status, decisions and next steps with the final phase commit.
+> FINDINGS.md remains an uncommitted local errata scratchpad.
 
 ## 1. Goal
 
@@ -33,13 +33,16 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
 | Arithmetic hardware | Small iterative units now (t425_div 32-cycle non-restoring per M5, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
-| Timing modes | **Fast** (default): one quantum/instruction — the core drives `tmr_step_o` on each quantum event (commit, per-byte move/2D step, process-running idle) and the corpus ties `tick_i` to it, so the tick schedule is model-independent. **Cycle-accurate**: each instruction takes its datasheet cycle count from internal RAM, so `tick_i` can follow a true clk:tick ratio; needs the same counts in golden + RTL, not a copy of the Inmos microarchitecture. Both keep the trace-diff invariant |
+| Timing modes | **Fast** (default): one quantum/instruction — the core drives `tmr_step_o` on each quantum event (commit, per-byte move/2D step, process-running idle) and the corpus ties `tick_i` to it, so the tick schedule is model-independent. **Cycle-accurate (deferred target)**: each instruction would take its datasheet cycle count from internal RAM, so `tick_i` can follow a true clk:tick ratio; needs the same counts in golden + RTL, not a copy of the Inmos microarchitecture. Both must keep the trace-diff invariant |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | Single and line require full maps. Ring, ring3 and all remain incomplete with correct ALT State.s handling; earlier ring3 completion used the incorrect ReadyRequest offset |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
+
+| Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
+| Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte |
 
 ## 3. Reference corpus
 
@@ -61,35 +64,38 @@ Web references:
 - github.com/pahihu/t4 — runs the Inmos Occam 2 Toolset (toolchain path)
 - github.com/dg1vs/Transputer-TRAM-TangNano — T805+4 links in a 20K-LUT Gowin part (resource proof)
 
-## 4. Architecture
+## 4. Current architecture
 
-### 4.1 Core (`rtl/t425/`)
-- `fetch` — IBus 2-word prefetch queue
-- `decode` — direct decode (pfix/nfix/opr); no microsequencer
-- `datapath` — A/B/C stack, Wptr, Iptr, Oreg, Treg, status/error; ALU + shifter
-- `scheduler` — 2-priority process queues, timer queues, ALT
-- `ram` — internal **Fast RAM** (user memory only, from MemStart), address-decoded **2-cycle block RAM** (registered address → data next cycle); size **parameterised** `INT_RAM_WORDS` (default **1024 words = 4KB**, the T425's internal memory; 0 = no user RAM). The reserved low page `#80000000..#6F` is **not RAM and never appears on the memory bus**: `#00..#1C` (link channel words) live in `link_engine`; `#20..#6F` (Event + scheduler state) live in a small **core register bank**
-- `memif` — native **single-outstanding** memory interface: `mem_req_o`, `mem_addr_o[31:0]`, `mem_wr_o`, `mem_wbe_o[3:0]`, `mem_wdata_o` → `mem_ready_i`, `mem_rdata_i[31:0]` (data valid in the ready cycle). **Unified port with arbitration**: the CPU (+ its instruction prefetch) has **higher priority than link-engine DMA** — evidence for shared, prioritised memory access rather than independent ports is the T425-20A contention measurements in *The Parallel Protocol Engine* (concurrent link activity costs the processor ≲10%). Address decode: low page `#00..#1C` → engine register port, `#20..#6F` → core register bank (both decoded **before** the bus, never on `memif`); user memory in range → `mem_bram`; outside → the external backend (not the old fatal `ram_ok`). **ZWS = the 2-cycle req→ready transfer** (Wishbone-Classic shape); extra `ready` delays = wait states. Trace stays cycle-agnostic (latency invisible). Backends:
-  - `mem_bram` (default; address-decoded 2-cycle block RAM, per-core)
-  - `mem_t425bus` (authentic T-states/`notMemS0-4`/`MemWait`/refresh/`MemConfig`; **synthesizable**; **deferred to Phase 7** — also the natural home for `MemConfig`-from-ROM and BootFromROM)
-  - `mem_sdram` (Cyclone II test board) / `mem_axi` (Zynq EBAZ4205) — adapter targets, Phase 6/7
-- `hard channels` — the 8 link channel words live in reserved RAM (`#00..#1C` of the 4KB, same rendezvous datastructure as soft channels). `in`/`out` decode the channel *operand*: `(addr-MinInt)>>2 < 8` → hard path = store Wdesc into the word, deschedule, issue `PerformIO{pri, count, ptr}` on a token channel to the engine; completion is `RunRequest`/`ReadyRequest` back on the return token channel (scheduler ALTs over all 8). No data through the CPU
-- `link_engine` — per-link DMA engine: per-channel Count/Pointer/Data regs (`o.testhardchan`), a **master port on the unified `memif`** (arbitrated with the CPU; CPU/prefetch wins, engine DMA is lower priority so links can DMA to **any** memory — internal Fast RAM or external), **owns the 8 link channel words** (`#00..#1C`, a small register bank; the CPU reaches them through a CPU→engine register port, and the engine exposes an engine→core port so boot poke/peek can reach the core's `#20..#6F` bank), token handshake with the CPU mirroring t414b.occ, boot-from-link receiver (first byte: 0=ROM, 1=link-peek, >1=count → MemStart; poke/peek — lives in the engine, ready 2 cycles after reset; Phase 4d). Transport is pluggable:
-  - `parallel_link` — **engine↔engine per-link ports; the stable transport contract**. Topology: **four independent 8-bit lanes** (one per link) — point-to-point, **no arbitration**: real link engines run concurrently (occam routers rely on it) and a shared medium would need owner election = glue + a cross-core deadlock surface. **Port encoding (user decision): four separate link ports, NOT packed vectors, and NO {valid,data} bundling — flat signals** — grid/ring/pipeline topologies cross-pair links (link1 on core N ↔ link2 on core N+1), so per-link hookup must be the trivial case; whole-vector hookup is the rare topology, and merging VALID into the data bus obscures the bus's function. Per link, 6 ports: `linkN_out_d[7:0]` + `linkN_out_valid` (out), `linkN_out_ack` (in), `linkN_in_d[7:0]` + `linkN_in_valid` (in), `linkN_in_ack` (out) — 24 ports/core; cross-wire = direct port-to-port wiring, 6 nets per connection. Unframed byte stream + per-byte acks — the consumer knows the count from its pending op, there are no headers; channel identity is CPU-side, one in/out word per link
-  - `link_serial` — **serializer** (COMMITTED d56f47b): parallel_link ↔ Inmos bit-serial per t425.pdf §7 — quiescent **LOW**; DATA = start(high)+marker(1)+8 data bits LSB-first+stop(low); ACK = start(high)+marker(0)+stop(low). Oversampled receiver (2–3 stage sync FFs → centre/majority sample → per-token resync on the rising start edge); parameters `CLKS_PER_BIT` (reference clocks per bit) + `OVERSAMPLE` (default = CLKS_PER_BIT). 10 Mbit/s standard (5/20 also legal; links are phase-insensitive, not synced to ClockIn). Bit-level golden `tools/serial_link.py` + `tb/tb_link_serial.cpp` (replay + pair loopback) diffed cycle-for-cycle; hostile peers rejected. One per physical link (Phase 4c)
-  - `c011_c012_clone` — `link_serial` + C011 register front-end + host-bus DMA side (Phase 5; separate deliverable, not a core dependency)
-- error/analyse ports
+The implementation is described in `docs/architecture.md` and the RTL in
+`rtl/t425/`. `t425_core` directly decodes instructions, maintains the A/B/C
+stack and scheduler state, and uses iterative multiply/divide units.
 
-### 4.2 Clocking
-- Single `procClock` domain. 5MHz ClockIn is accepted (TRAM mode) and multiplied via FPGA PLL; if the Cyclone II PLL can't take 5MHz directly: fabric 2×/4× doubler ahead of the PLL, or treat ClockIn as async reference and use board oscillator. **Verify Cyclone II PLL input range (datasheet) in Phase 0.**
-- `procClockOut` export is optional (TRAMs don't carry it per TN29).
-- Real-time timer master (Phase 7): 1 µs derived by dividing procClock (or a board clock) on the FPGA; the two-clock + phase-divider counter consumes it. In sim the quantum is virtual (1 tick/instruction) — ratio 1:64 always holds.
-- C011/C012 clone: 5MHz input optional; authentic ratio (5MHz → 10Mbit/s) verify from C011/C012 datasheets.
+`mem_core` holds parameterized user RAM (1024 words by default). CPU data
+uses port A; instruction fetch and engine DMA share port B with engine
+priority. Conflicting mixed-port writes retry behind CPU data accesses.
+The reserved low page is register storage: eight link words in `link_engine`
+and Event/scheduler words in `core_regs`, not user RAM. External accesses
+use `mem_arb` and `mem_ext`; the latter acknowledges without storing data
+and returns zero on reads. Physical backends remain Phase 8 work.
 
-### 4.3 Resource budgets (gate-count discipline)
-- Per core: ~2–3K LEs + 8 M4K blocks (4KB). EP2C5 (4,608 LE / 26 M4K) ≈ 2 cores; EP2C8 ≈ 3–4 cores.
+Four independent parallel byte lanes carry valid/data/ACK. `link_serial`
+provides physical bit framing. Boot control bytes mean 0=poke, 1=peek,
+greater than 1=count-load. BootFromROM is a separate entry selection;
+executable ROM remains deferred. CPU commands have one outstanding token
+and consume replies only after completion. An offered output byte is
+irrevocable until ACK because the parallel interface has no cancellation.
 
-## 5. Phases
+`t425_hw` ties off the simulation loader and omits trace fanout. Board
+clock/reset conditioning, serializers and physical memory require integration.
+External tick operation uses a board-supplied microsecond tick; SELF_TICK
+is retained for deterministic virtual-time tests. FPGA checks presently
+establish pre-ABC BRAM mapping only. Historical multi-core LE/LUT budgets
+are planning targets, not measured device-fit or timing results.
+
+## 5. Phase history and deferred roadmap
+
+The checkpoints below describe their recorded revisions. The final repair
+handoff at the end of this file defines current validation and next work.
 
 **Phase 0+1 — Foundations & verification infrastructure (merged, ~2–3 wks) — IN PROGRESS**
 - Repo skeleton, .gitignore, PLAN.md (this file), git init ✅ (commit 6f888b5)
@@ -349,13 +355,11 @@ are in `docs/design/phase7-pins.md`. Scope:
    `obj_dir_ispy_net_<name>`. `tests/test_ispy_topologies.py` builds each model,
    runs `check -x -i`, and asserts the final map. **`single` and `line` fully
    discover** (`0 … [ HOST ... ... ... ]`; `0 … [ HOST 1:1 ... ... ]` +
-   `1 … [ ... 0:1 ... ... ]`). **`ring`/`ring3`/`all` do not** (known ISPY probe
-   limitation, FINDINGS F45): the probe aborts at the first multi-link node, so
-   only the root appears with its first network link unprobed
-   (`0 T425a-255 32.0M 0 [ HOST ??? ... ... ]`, `check` rc 1). Those tests assert
-   the stable root row and record the full map each SHOULD reach
-   (`EXPECTED_FULL`) so they can be tightened once pacing lands; they run
-   concurrently because each idles on ISPY's probe timeout. `ispy_net` added to
+   `1 … [ ... 0:1 ... ... ]`). **`ring`/`ring3`/`all` remain incomplete**. Their tests assert
+   a stable root and unsuccessful discovery, retaining `EXPECTED_FULL` for
+   future exact-map acceptance. The cause remains unassigned (FINDINGS F60).
+   Earlier full ring3 maps used the incorrect hard ALT State.s offset.
+   `ispy_net` was added to
     `make lint` (-Wall via ring3, 0 warnings).
    **Blocker (FINDINGS F44) — FIXED:** a byte retained unacked on a losing link
    was handed to `link_port`'s RX buffer and then dropped by the `start`
@@ -365,14 +369,10 @@ are in `docs/design/phase7-pins.md`. Scope:
    `link_boot` skips any link whose port already holds a byte
    (`port_rx_busy_i`). This removed the double-boot; the multi-link *discovery*
    limitation below is separate.
-   **Deferred (was 7e):** the emulated-time *pacing hook* (a socket command
-   exposing the emulated 1 µs so ISPY times out in machine time) and the
-   cycle-accurate timing mode. Measured simulation speed is **≈0.70 Mcyc/s**
-   (≈0.7 MHz equivalent, ~28× *slower* than a T425-20), so ISPY's 4 s host
-   timeout already far exceeds the DUT's own probe timeout; the multi-link
-   failure is a DUT-side blocked hard `in` (the `handle.boot` vs probe-service
-   interaction, FINDINGS F45), which no timeout change fixes. `ring`/`ring3`/
-   `all` therefore stay documenting tests until that interaction is addressed.
+   **Deferred:** emulated-time pacing and complete cycle-accurate instruction
+   timing. Neither pacing nor an upstream probe diagnosis is an established
+   fix for the incomplete cyclic maps. `--steps` limits trace output, not
+   execution; diagnostic experiments must distinguish these budgets.
    **Gate: the core service/event semantics are trace-diffed and an ISPY
    network (single + line) runs in simulation.**
 
@@ -531,7 +531,7 @@ timer_* now diffed by test_sim_t425.py). What landed:
   StActR emits a spurious trace record with stale pc/fn/op.
 - tb_t425.cpp: TPtr words initialised via the load port before the image.
 
-**NEXT — adversarial review, then Phase 6 options / Phase 7 bring-up.** Phases
+**Historical handoff — adversarial review, then Phase 6/7.** Phases
 4a–4d and Phase 5 are COMPLETE (4a: golden ops f4f6287, RTL states 9bdde79 +
 boot_iptr_i port, corpus tests/channels/ 8 files trace-equivalent; 4b: golden
 hard channels + LinkEngine 55410b3, RTL hard path + link_engine.v c583e4a,
@@ -542,7 +542,7 @@ efd0048, serial integration c68fc11, occam `compute.btl` end-to-end e59986f;
 119/119 green, synth OK. The adversarial review pass is DONE and its Fix-Now
 findings are committed (c635829: C011 Mode1 output byte-loss, full-hierarchy
 lint to zero warnings, boot-base single source, tb DMA mirror, div/mul reset,
-core reset completeness, docs). NEXT (Phase 6 work in progress): the
+core reset completeness, docs). Historical Phase 6 next steps: the
 **memory-interface refactor** — native `mem_req`/`mem_ready`, internal Fast
 RAM as a 2-cycle block RAM, parameterised `INT_RAM_WORDS`, reserved low page
 as registers (link words in the engine, scheduler/event words in the core —
@@ -550,11 +550,11 @@ never on the bus), unified
 arbitrated port (CPU/prefetch > link DMA) so links can DMA to any memory
 (§4.1); plus a **BootFromROM** research pass. Then Phase 6 options (T805 FPU /
 multi-core productisation / performance variants / microcode research) and
-Phase 7 bring-up (`mem_t425bus` + `mem_rom` + BootFromROM + real DRAM).
+Phase 8 physical bring-up (`mem_t425bus` + `mem_rom` + BootFromROM + real DRAM).
 Known gaps: a full emulator *memory* diff (blocked — the emulator lacks a
 non-interactive dump; memory equivalence is RTL-vs-golden); C011 runtime mode
 switching (stretch goal, deferred); BootFromROM / `mem_t425bus` / `mem_rom`
-(deferred to Phase 7); L11 zero-length hard `in` (reference gap, FINDINGS F20);
+(deferred to Phase 8); L11 zero-length hard `in` (reference gap, FINDINGS F20);
 link_serial hostile-peer robustness (L12, Phase 7).
 Corpus-corrected link model (verified in t414b.occ + t425.pdf):
 the 8 link channel words are ordinary RAM rendezvous words at
@@ -685,7 +685,7 @@ metric; `t425_top` exposes `timer_hi_o`/`timer_lo_o`. Verified by
 See FINDINGS F46. The corpus stays in the fast per-instruction mode; the full
 cycle-accurate corpus mode remains deferred.
 
-**NEXT — Phase 8 (planning).** Phases 0-7 are complete, and a substantial
+**Historical pre-repair handoff — Phase 8 planning.** Phases 0-7 are complete, and a substantial
 performance thread has landed on top: the pipelined-core milestones (M0/M1/M2/
 M3 fetch-ahead + M5 divider) and the internal-memory-path stages (S0-S4 coupled
 CPU port) are all committed and gate-green with the corpus byte-identical
@@ -693,8 +693,7 @@ throughout. Phase 7 delivered the core service/event pins (`Analyse`,
 `Error`/`ErrorIn`/`HaltOnError`, `BootFromROM`, the timer tick and the hardware
 event channel), the real-time timer clocks, the ISPY link transport, `check` to
 completion, and the topology regression harness (single + line discover;
-ring/ring3/all are documenting tests pending the retained-byte/probe
-interaction). Deferred: the emulated-time pacing hook and cycle-accurate
+ring/ring3/all remain incomplete with their cause unassigned). Deferred: the emulated-time pacing hook and cycle-accurate
 instruction timing (accepted as a throughput gap - the register-op peak is
 matched and the datasheet sustained rate is beaten). Phase 8 is the FPGA SoC:
 `mem_t425bus`, `mem_rom` + BootFromROM execute-in-place, the PLL/`ClockIn`
@@ -712,7 +711,8 @@ refresh cycles, the Analyse skip), BootFromROM execute-in-place, and the
 `mem_t425bus` behind the external `memif`, a behavioural memory/ROM model, and a
 staged plan **P8-0..P8-6 (simulated + yosys-verified only)**; **P8-7 (real
 board bring-up, `mem_sdram`/`mem_axi`) needs hardware and is out of reach on
-this machine**, so the Phase 8 gate is recorded as *simulation-only verified*.
+this machine**. P8-0..P8-6 are proposed acceptance gates, not established
+validation results; this note is design work only.
 
 **Performance addendum — pipelined core (M0+M1+M2+M3 DONE; see
 `docs/design/pipelined-core.md`).** FINDINGS F47 measured ~2.43 cycles/commit
@@ -874,7 +874,8 @@ never assert together). Port A now serves CPU *data* only.
   byte-identical to a pristine HEAD 48ae6ab worktree (`diff -rq` zero diffs over
   all 52 `rtl.jsonl` + `mem.json`); `test_mem_arb`/`test_occam_btl`/
   `test_boot_serial`/`test_ispy2_network`/`test_ispy_topologies`/
-  `test_throughput` green. Uncommitted (review only). See FINDINGS F54.
+  `test_throughput` green. Implemented and tracked in 7147164. These are historical S5 measurements;
+  later repairs and final gates are recorded below. See FINDINGS F54.
 - **RTL.** `mem_core.v` gains `fetch_*` (shares port B via `b_is_eng`; one write
   + one registered read per port, BRAM idiom preserved). `t425_core.v` splits
   `rd_act` into `fetch_rd_act`, selects the fetch port via `x_fetch` (gated by
@@ -884,7 +885,7 @@ never assert together). Port A now serves CPU *data* only.
 - **Timing.** Widened the refill to any load decode (`dec_load_any`) and added a
   fast-store refill (`dec_store_fast_pf`) plus a boundary `stl` adopt
   (`store_bd_adopt`, `!wr_hits_pf`), all now safe because the fetch has its own
-  port. Exact integer counts: `adc`/`ldc` 1, `stl` 1, `ldl` 2, `ldnl` 2,
+  port. Project-model steady-state counts (not measured silicon timing): `adc`/`ldc` 1, `stl` 1, `ldl` 2, `ldnl` 2,
   `stnl` 2, taken `j` 3 (prefix `ldc` 7). `tests/test_throughput.py` asserts the
   N=300->400 steady-state delta equals the integer exactly.
 - **Hazards hit.** (1) `mem_xpf` for a combined fetch+store marked the *write*
@@ -895,163 +896,118 @@ never assert together). Port A now serves CPU *data* only.
 
 
 
-**Adversarial repair fetch — done.** Prefetch completion cannot override a same-cycle store invalidation. The successor-word self-modifying-code regression checks the executed result independently of trace agreement.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-**Adversarial repair execution — in progress.** Each defect is committed
-independently after `make smoke`, `make test`, and `make synth-check` pass on
-the cumulative source for that commit. Remaining work:
-
-- `t425_core.v` / `tools/golden.py`: signed arithmetic boundaries, logical
-  shifts, exact lsum carry, modulo timer expiry, tick-based SliceCount,
-  ReadyRequest workspace offsets, event ALT, move interruption and Analyse
-  bootstrap state. References: t414b.occ; ACWG 5.3.7; T425 tables 3.3/3.4.
-- `mem_core.v`, `mem_bram.v`, `mem_ext.v`: reset handshake state without
-  clearing RAM and exclude mixed-port read/write collisions.
-- `link_engine.v`, `link_port.v`: byte-enable propagation, completion while
-  the pump pauses, command ordering, pending-event progress and boot handover.
-- `link_serial.v` / `serial_link.py`: registered producer retirement,
-  parsing ACKs with a held RX byte, and ownership of ACK tokens. Then remove
-  the obsolete ACK-cycle lookahead from `link_boot.v` and test four-byte peek.
-- `ispy_net.v`: correct unequal-index ACK routing and retain full-map
-  diagnostics; ACK routing alone does not establish complete ring discovery.
-- `Makefile`, CI, `t425_hw.v`: make gate failures fatal, expose a loader-free
-  hardware top and validate BRAM inference across supported configurations.
-
-Tests must fail on installed-tool build failures. Cold timer-head values are
-unspecified; initialize them in software/test bootstraps, preserve them over
-Analyse/start, and do not add a blanket hardware reset of low-page memory.
-Finish by updating architecture/verification/maintenance documentation and
-the Hindsight initiative with actual validation and ISPY outcomes.
-
-
-**Adversarial repair mul — done.** Signed mul checks the sign-corrected high product word, including a zero high word with a negative low word. Unsigned lmul and wrapping prod remain unchanged.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair div — done.** Division error detection uses the original signed operands: MinInt / +1 is valid; MinInt / -1 and divisor zero set Error.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair shr — done.** ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair lsum — done.** lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair ispy-ack — done.** An unequal-index link must return ACK from its connected receive port. Check both directions independently of the CPU. With the arithmetic repairs, the three-node ring discovers all nodes: require its exact full map. The two-node ring and all-connected maps remain incomplete.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair timer — done.** Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin spanning clock rollover waits until its deadline; valid intervals are below half a timer period.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair slice — done.** SliceCount advances from the selected timer tick while a process runs. External-tick slices no longer depend on instruction or copy latency; SELF_TICK retains virtual quanta. Public scheduler traces compare register and divide workloads at two tick rates.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair memory-reset — done.** Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair memory-collision — done.** Mixed-port accesses to one word are undefined when either port writes. Include fast reads in arbitration and stall conflicting fetches or DMA.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair link-lanes — done.** Byte stores and input DMA must preserve the other bytes of a channel word. Pass CPU byte enables through to the link register bank and merge each lane.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair link-completion — done.** step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair link-command — done.** t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair link-event — done.** A pending ReadyRequest waits for AckReady rather than keeping the pump active. Prevent the same guard from re-entering before its event is acknowledged.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair hard-alt — done.** Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.
-Next: finish the remaining independent defect repairs and run ISPY topology checks; each fix receives its own regression, gates and commit.
-
-
-**Adversarial repair event-alt — done.** T425 section 6 requires ALT readiness without acknowledging the event. Keep guard enable separate from EventWaiting and consume only with the selected input.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair move-wakes — done.** t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair analyse-bootstrap — done.** T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair event-fetch-adoption — done.** Adopt a prefetched word only when the current opcode is allowed to execute. An event service at a word-end prefix must resume that prefix rather than skip it.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair diss-fetch-route — done.** t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair serial-retirement — done.** A synchronous producer retires valid on the ACK edge. Do not capture its old byte again on that edge; verify exact wire-frame and retirement counts.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair serial-parser — done.** The wire parser must keep receiving ACK tokens while parallel RX waits for its consumer. Keep parsing separate from the held receive byte.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair serial-ack — done.** Determine ACK ownership when its token starts. Idle or queued-byte ACKs must not complete a later transmission; preserve ACKs overlapping active DATA.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair boot-serial-retirement — done.** Remove the old serializer workaround that changed data during ACK. Use the registered reply index and check four distinct bytes, the final retirement and transfer of a queued command to the next owner. Four reply bytes need only a two-bit index.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair boot-handover — done.** A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Preserve retained-byte ownership across the handover.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair lint-failures — done.** Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair required-yosys — done.** A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair required-builds — done.** Keep optional-tool skips, but fail throughput and occam tests when an installed tool cannot build their required program or RTL model.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair handover-activity — done.** A losing bootstrap byte is captured only on the handover edge. Present its candidate independently of memory ready to break the combinational path from boot completion through engine activity and CPU requests back to ready. Normal RX remains disabled during boot; retained ownership and ACKs are unchanged.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair hardware-validation — done.** Tie off the image loader at a hardware integration boundary so RAM can infer block memory. Add bounded Xilinx BRAM checks and CI coverage. The resource reports precede ABC and are not LUT or timing estimates.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair current-word — done.** t414b.occ BuildNextInstruction, lines 1097-1117, reads each instruction byte. Reload the current buffered word at the next undecoded byte after an aliasing store drains. Retain consumed prefix state and prevent stale decode strobes. This enforces the project trace model; ACWG 11.1 does not specify a silicon self-modification interlock. Nonalias stores retain their cycle counts.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair link-reset-wire — done.** t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve the transport ownership of an already offered byte until its ACK. The parallel API has no capture or cancellation signal, so offers are irrevocable. This is an explicit interface policy, not a measured silicon cancellation guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement; a new output must survive the old ACK.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair engine-wake-pc — done.** t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479-490), and the main loop handles channel tokens between instructions (2176-2182). Save the actual branch continuation instead of its fallthrough. Preserve the saved copy cursor for interrupted moves.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
-
-
-**Adversarial repair core-command — done.** A link port can defer a CPU token until accepted DMA or input data retires. Keep one command outstanding and wait for cmd_done before using its reply. Submit each token only when its state advances, preventing repeated commands while a memory transfer holds that state. Pause decode during the wait and allow StatusEnquiry followed by Enable without a spare cycle. t414b.occ resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require the handshake or status reply before continuation.
-Next: continue the remaining file-specific tasks in the adversarial repair execution list above. Each defect receives its own gates and commit.
+## 6. Adversarial repair handoff
+
+**Implementation complete.** Each defect has its own commit and passed
+`make smoke`, `make test` and `make synth-check` on cumulative source before
+commit. The hardware boundary also passed `make synth-fpga`. Final validation passed all four gates on implementation revision `5565b60`
+plus the reviewed documentation. Smoke ran first, then three independent
+gate workers ran regression, generic synthesis and FPGA mapping.
+
+| Commit | Repair |
+|---|---|
+| `ecd0632` | Keep stores from reviving stale prefetched instructions |
+| `f4ac2c5` | Fix signed multiply overflow checks |
+| `989af47` | Allow MinInt division by positive one |
+| `bce106c` | Make right shifts fill with zeros |
+| `548b84f` | Preserve an exact long-sum carry |
+| `87283ef` | Return ISPY link ACKs to the correct port |
+| `b63a658` | Compare timer deadlines across clock rollover |
+| `072abc9` | Count real-time slices from timer ticks |
+| `c8885f2` | Reset pending memory responses without clearing RAM |
+| `9cabd1d` | Retry conflicting accesses on the second RAM port |
+| `863bd10` | Preserve byte lanes in link channel words |
+| `9b9f39d` | Finish accepted link DMA when pumping pauses |
+| `bf9add9` | Apply link commands after an overlapping DMA completes |
+| `3c8ef4d` | Let the CPU handle pending link events |
+| `0486249` | Use the correct workspace slot for hard ALT wakeups |
+| `dc953db` | Support the hardware event channel in ALT |
+| `5715ba0` | Service high-priority wakeups during block copies |
+| `9fbb560` | Preserve the halted process for Analyse bootstrap |
+| `891646a` | Keep diverted decode from skipping a prefixed instruction |
+| `af06423` | Finish skip-guard selection at an instruction word boundary |
+| `be3a145` | Avoid sending a registered producer byte twice |
+| `4025e9c` | Parse serial ACKs while an input byte is held |
+| `3675e82` | Reject serial ACKs that do not belong to an active byte |
+| `e24989f` | Hold boot reply bytes until their ACK edge |
+| `469b72e` | Drain accepted link work before boot takes ownership |
+| `e798e62` | Fail lint when any checked module has an error |
+| `bf6a5f1` | Fail the synthesis gate when Yosys is missing |
+| `9e15717` | Report installed-tool build failures as test errors |
+| `00120d6` | Keep bootstrap completion out of link activity |
+| `f007112` | Separate hardware ports from the simulation loader |
+| `9cf9d5a` | Reload instruction bytes changed by a CPU store |
+| `62d5f3c` | Keep an offered link byte through software reset |
+| `d436520` | Resume the branch target after a high-priority link wake |
+| `5565b60` | Wait for link commands to finish before continuing |
+
+Current contracts:
+
+- Event is a core service channel, not a ninth physical link channel. Input
+  consumes its handshake; ALT readiness leaves it pending until selection.
+- An interrupted move emits one record when it suspends. Resumption emits no
+  second move record; its writes join the next record (project F29 convention).
+- Cold timer heads are unspecified and software initializes them. Analyse
+  and start preserve low-page memory (T425 3.8/Table 3.3).
+- Store invalidation and current decoded-word reload match the project's
+  per-byte fetch model. This is not a measured silicon self-modification rule.
+- Branch interruption saves the actual continuation PC; copy interruption
+  preserves its cursor. Deferred engine replies block CPU continuation, and
+  stalled states submit commands once.
+- Boot handover drains accepted memory work. Offered output bytes retain
+  ownership through re-arm or software reset until their ACK; new traffic
+  cannot retire on the old ACK. Losing bootstrap input remains unacknowledged
+  until normal consumption, which sends its required ACK.
+
+ISPY single and line require exact full maps. Ring, ring3 and all remain
+incomplete; passing limitation assertions is not successful discovery.
+Earlier full ring3 maps through 3c8ef4d used the incorrect hard ALT
+ReadyRequest State.s +12 offset. Correct HandleChannelRequest uses -12 and
+reproducibly exposes partial discovery. Neither branch-PC nor command-wait
+repairs establish an ISPY fix. No upstream or timeout cause is assigned.
+
+Next work:
+
+1. Investigate cyclic discovery in `tests/test_ispy_topologies.py`,
+   `rtl/t425/ispy_net.v`, `link_engine.v`, `link_port.v` and `t425_core.v`.
+   Capture per-node CPU/engine/boot state with correct ALT notification.
+   Use actual crossbar arrays, not unused generated port aliases. `--steps`
+   is a trace cap, not an execution budget. Tighten tests to `EXPECTED_FULL`
+   only after exact complete maps are demonstrated reproducibly.
+2. Implement Phase 8 from `docs/design/phase8-mem-bus.md`: authentic external
+   bus controller, ROM execution, memory configuration, clock/PLL wrapper
+   and memory backends. Preserve reserved banks and synchronous BRAM.
+3. Run vendor implementation and board bring-up. Bounded Xilinx mapping
+   checks cover BRAM inference before ABC; LUT count, fmax, placement, device
+   fit and physical operation are still unvalidated. Supported RAM geometries
+   are 0/256/512/1024/2048/4096 words. Full wrapper checks cover default,
+   optional instruction configuration and synchronized external tick at 1024
+   words; the remaining geometry checks are focused RAM probes.
+
+Final gates target implementation revision `5565b60` plus this documentation update.
+
+External verification follow-on (proposed, not part of this repair gate):
+
+Michael Brustle's suite is available at `/workspace/brustle-tvs`. Keep it
+external: do not vendor its programs, inputs or reference outputs. Schedule
+a separate TVS1 T425A integer pilot after this batch, then consider an
+optional external-path runner with at most three isolated simulator workers.
+TVS2 memory snapshots need a separate completion/Analyse and reserved-bank
+review. No Brustle suite results are claimed by this validation handoff.
+
+Final validation evidence (2026-10-11 UTC):
+
+| Gate | Result |
+|---|---|
+| `make smoke` | Passed (0.07 s) |
+| `make synth-fpga` | Passed (145.19 s) |
+| `make test` | Passed (158.91 s) |
+| `make synth-check` | Passed (185.39 s) |
+
+The full regression ran 273 tests with no failures or skips. A strict
+MkDocs build also passed. Local logs are in
+`sim/build/migration-state/t425-final-*.log`; generated evidence stays
+uncommitted. Final FPGA reports retain the same bounded scope: each
+1024-word wrapper inferred one RAMB36E1; focused probes inferred 0/1/1/2/4
+BRAM cells for 0/256/512/2048/4096 words. These are pre-ABC memory results,
+not LUT counts, timing, device fit or board validation.
