@@ -641,3 +641,19 @@ A sustained low-priority TX/RX fixture checks ordered 256-byte transfers,
 handler progress before completion, stable outstanding requests and reset.
 With an Event raised just after accurate DIV starts under this traffic, the
 first handler marker arrives after 56 synchronous processor clocks.
+
+
+The final register-save edge can also read a new process's internal-RAM Iptr
+on the existing user-memory port. Activation consumes that synchronous response
+instead of issuing a second routed read. STOPP and active STOPERR write an
+internal workspace Iptr in decode. Busy ports, engine activity, reserved
+addresses and external addresses retain routed access. Reset discards the
+activation response and blocks the fast store; stores still invalidate cached
+instruction words and report their architectural writes.
+
+These changes reduce low-to-high RUNP occupancy to 10 clocks and high STOPP
+restoring low context to 11. The isolated accurate Event responses become
+53 clocks after DIV, 52 after MUL, 48 after SHL32 and 23 during MOVE16.
+Other priority and queue paths still differ from the unqualified instruction
+table. Uniform scheduler padding remains deferred until recovered control-word
+and common fetch timing can be reconciled for those subcases.

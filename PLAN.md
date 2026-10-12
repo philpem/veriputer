@@ -1556,3 +1556,42 @@ physical pin/externally stalled memory bound or Inmos four-step microcode claim.
 Required gates passed: smoke165, full regression379, synthesis and strict docs.
 Logs: sim/build/pump-repair/gates/. Next safe activation/STOPP, CALL/LEND, accurate
 branches and safe activation/STOPP improvements; no universal scheduler padding.
+
+
+### Scheduler activation and STOPP — done
+
+
+Status: safe internal-port repair implemented and independently verified;
+universal Table 11.18 timing is deferred pending reference reconciliation.
+
+The final SaveRegisters edge writes the reserved register bank and can also
+issue the new process's Iptr read on the existing user-RAM port. StActR consumes
+that registered response instead of starting another sequencer transfer.
+STOPP/active STOPERR can write internal Iptr.s in decode, with normal write
+metadata; external/reserved addresses and busy ports retain routed transfers.
+The new fast write is disabled during reset. Fetch invalidation includes it.
+No new FSM states, trace-padding states, or memory ports are introduced.
+
+Reviewable files: rtl/t425/t425_core.v, tb/tb_scheduler_overhead.cpp,
+tests/test_scheduler_overhead.py; optimization.patch applies only this change
+against base.v (which includes the root's timer-resume and fair-pump repairs).
+Root owns gates and any commit. The original tb_scheduler_overhead.cpp and
+run.py are isolated reproduction artifacts; they do not replace tracked files.
+
+Next reference work:
+1. Reconcile datasheet section 11.1.3/Table 11.18 with recovered T425C
+   RUNP paths 1AC/1AE and queue tails 13C/13D/136/137. Establish whether each
+   microword, memory request, and common 124/AC/Next tail consumes one clock.
+2. Count STARTP paths 2BA/94/96, STOPP paths 28D/F4/F6 and dequeue/restore,
+   and ENDP 29A/E0/E1 through successor byte acceptance. Include priority,
+   empty/singleton/multiple queues, and NotProcess save descriptor.
+3. Obtain a silicon/emulator discriminator for enqueue-empty vs nonempty
+   and high vs low priority. Keep prefixes, final opcode, architectural
+   commit, and next accepted byte separate; do not add activation/fetch twice.
+4. Only then implement accurate-mode subcase occupancy. Existing table-budget
+   experiment is an ignored model-policy experiment, not an adoption proposal.
+
+Locked decision proposal: preserve reference-supported scheduler variation;
+unqualified table entries do not justify uniform padding across all paths.
+
+Required integrated gates passed: smoke165, regression380, synthesis and strict docs. Logs: sim/build/scheduler-overhead/gates/. Next CALL/LEND then branch/prefix overhead; final full TVS1/ISPY replay after all RTL.

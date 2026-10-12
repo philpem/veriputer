@@ -862,3 +862,10 @@ It asserts byte order, DMA address/lane/data, request stability, at most four
 issued pulses per real-time burst, full-pass retirement before CPU credit,
 no CPU/engine memory overlap and reset during a beat. Virtual-mode runs check
 that handlers still follow complete transport drain.
+
+
+`tests/test_scheduler_overhead.py` checks final-opcode acceptance, architectural
+commit and first successor-byte acceptance separately. It covers RUNP/STOPP
+occupancy, both timing modes, queue links, save slots, zero/flag restoration,
+reset after an activation read, boot hold and reserved-bank routed fallbacks.
+The event samples use internal memory and synchronous core requests.

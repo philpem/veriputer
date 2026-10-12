@@ -496,6 +496,7 @@ module t425_core #(
     // scheduler temporaries
     reg [3:0]  save_cnt;     // SaveRegisters / RestoreRegisters slot index
     reg        deq_level;    // queue level being dequeued
+    reg        act_fast_r;   // final SaveW edge issued the internal Iptr read
     reg        act_from_op;  // StActR: trace the preempting startp/runp
     reg        endp_phase;   // endp: 0 = read count, 1 = read record Iptr
     reg        lend_phase;   // lend: 0 = read count, 1 = read record Iptr
@@ -849,7 +850,9 @@ module t425_core #(
     // value comes straight from the coupled port (a fire-and-forget read has
     // no sequencer transfer, so rdata_xfer would select the wrong source).
     wire        fast_ld_wait = (state == StRead) && fast_ld_r;
-    wire [31:0] body_rdata = sched_bank_read ? core_rdata : fast_ld_wait ? cpu_ram_rdata_i :
+    wire [31:0] body_rdata = ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
+                             sched_bank_read ? core_rdata :
+                             fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : rdata_xfer);
 
     // ------------------------------------------------------------------
@@ -1923,7 +1926,7 @@ module t425_core #(
     wire use_rd_addr = !sched_bank_read && (((state == StRead) && !fast_ld_r) ||
                        (state == StSnpRst) ||
                        (state == StSnpRstN) || (state == StSnpDeq) ||
-                       (state == StActR)   || (state == StFireB) ||
+                       ((state == StActR) && !act_fast_r) || (state == StFireB) ||
                        (state == StFireC)  || (state == StFireE) ||
                        (state == StFireG)  || (state == StInsT) ||
                        (state == StInsC)   || (state == StInsG) ||
@@ -2122,19 +2125,36 @@ module t425_core #(
     // (low-page or external target, a data-port transfer draining, or engine
     // active) the handlers use the ordinary sequencer path, which serialises.
     wire        dec_fast_ld   = dec_op_ok && dec_ld_fast;
+    // The final save uses the register bank, leaving user RAM port A free.
+    // Read the newcomer's Iptr on that edge and consume it in StActR.
+    wire save_last = (save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
+        ((save_cnt == 4'd0) && (wdesc == (NOT_PROCESS | 32'h1)));
+    wire [31:0] act_read_addr = (save_desc & 32'hFFFFFFFE) - 32'd4;
+    wire act_fast_read = sched_bank_save && save_last && body_en &&
+        (act_read_addr >= MEM_START) && (act_read_addr < INT_END) &&
+        !portA_busy && eng_idle;
+    // STOPP's workspace save is one synchronous internal store in decode.
+    // Retain the routed path for reserved/external addresses or busy ports.
+    wire [31:0] stop_write_addr = wptr - 32'd4;
+    wire stop_fast_write = !rst_i && !start_rst_r && dec_op_ok && (dfn == 4'hF) &&
+        ((op_now == SEC_STOPP) || ((op_now == SEC_STOPERR) && status_reg[31])) &&
+        (stop_write_addr >= MEM_START) && (stop_write_addr < INT_END) &&
+        !portA_busy && eng_idle;
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (mv_word_write ? mv_dst :
-                              (dec_fast_we ? dec_fwaddr : ram_waddr_o)) & 32'hFFFFFFFC;
+                              (stop_fast_write ? stop_write_addr :
+                              (dec_fast_we ? dec_fwaddr : ram_waddr_o))) & 32'hFFFFFFFC;
     // The reference model fetches each byte from memory (t414b.occ
     // BuildNextInstruction). A committed CPU store can also change bytes
     // still held in ireg, independently of the successor prefetch buffer.
     // Reload at the current byte offset after the store has drained; never
     // re-execute the store or any prefix bytes that have already been read.
     reg         iword_dirty_r;
-    wire        wr_hits_iword = (wr_act || dec_fast_we || mv_word_write) &&
+    wire        wr_hits_iword = (wr_act || dec_fast_we || stop_fast_write || mv_word_write) &&
                                  (st_word_addr == ibase);
-    wire        wr_hits_pf   = (wr_act || dec_fast_we || mv_word_write) && (st_word_addr == pf_addr);
+    wire        wr_hits_pf   = (wr_act || dec_fast_we || stop_fast_write || mv_word_write) &&
+                                 (st_word_addr == pf_addr);
     // F54/S5: a fast store that reaches its word's last byte adopts the
     // prefetched successor word (skipping StFetch) exactly like a register op,
     // *provided* it does not target that very word (self-modifying code:
@@ -2155,14 +2175,18 @@ module t425_core #(
     // address; the fast load drives the fire-and-forget read strobe.
     assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr && !x_fetch;
     assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
-    assign cpu_ram_fwe_o   = dec_fast_we || mv_word_write;
-    assign cpu_ram_fre_o   = dec_fast_ld || mv_word_read;
-    assign cpu_ram_addr_o  = mv_word_read ? mv_src :
+    assign cpu_ram_fwe_o   = dec_fast_we || stop_fast_write || mv_word_write;
+    assign cpu_ram_fre_o   = dec_fast_ld || act_fast_read || mv_word_read;
+    assign cpu_ram_addr_o  = act_fast_read ? act_read_addr :
+                             stop_fast_write ? stop_write_addr :
+                             mv_word_read ? mv_src :
                              (mv_word_write ? mv_dst :
                              (dec_fast_ld ? dec_ld_addr :
                              (dec_fast_we ? dec_fwaddr : x_addr)));
-    assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we || mv_word_read || mv_word_write) ? 4'hF : x_wbe;
-    assign cpu_ram_wdata_o = mv_word_write ? cpu_ram_rdata_i :
+    assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we || act_fast_read ||
+                              stop_fast_write || mv_word_read || mv_word_write) ? 4'hF : x_wbe;
+    assign cpu_ram_wdata_o = stop_fast_write ? next_now :
+                             mv_word_write ? cpu_ram_rdata_i :
                              (dec_fast_we ? dec_fwdata : x_wdata);
 
     // dedicated instruction-fetch port (F54/S5): the demand StFetch read and
@@ -2268,6 +2292,7 @@ module t425_core #(
 
     always @(posedge clk_i) begin
         if (rst_i || start_rst_r) begin
+            act_fast_r <= 1'b0;
             state       <= StFetch;
             fetch_addr  <= bootfromrom_i ? ROM_ENTRY :
                            (boot_iptr_i & 32'hFFFFFFFC);
@@ -2527,6 +2552,7 @@ module t425_core #(
             // wdesc in the same cycle (the core is still in StFetch).
             boot_hold_r <= boot_hold_i;
             if (!boot_hold_i && boot_hold_r) begin
+                act_fast_r <= 1'b0;
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)
             end
@@ -3408,7 +3434,7 @@ module t425_core #(
                                         if ((op_now == SEC_STOPP) ||
                                             (status_reg[31] == 1'b1)) begin
                                             begin
-                                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                                ram_wr_o    <= !stop_fast_write;  wr_valid_o <= 1'b1;
                                                 ram_waddr_o <= wptr - 32'd4;
                                                 wr_addr_o   <= wptr - 32'd4;
                                                 ram_wdata_o <= next_now;
@@ -5525,6 +5551,7 @@ module t425_core #(
                 // fetch engine. A preempting runp also pulses the trace here
                 // (A/B/C = the old process's, Wptr = the newcomer's).
                 StActR: begin
+                    act_fast_r <= 1'b0;
                     fetch_addr  <= body_rdata & 32'hFFFFFFFC;
                     fetch_ibyte <= body_rdata[1:0];
                     oreg        <= 32'h0;
@@ -5567,6 +5594,7 @@ module t425_core #(
                     if ((save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
                         ((save_cnt == 4'd0) &&
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
+                        act_fast_r <= act_fast_read;
                         // nothing left to save: activate the newcomer
                         wdesc       <= save_desc;
                         timer_live_r <= 1'b0;
