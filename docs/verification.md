@@ -1220,3 +1220,37 @@ and results are retained under `sim/build/selector-next/`.
 NORM acceptance passes smoke (165 tests), full regression (435 tests),
 synthesis and strict documentation. The default synthesis profile covers
 serial normalization; the optional profile selects CLZ/barrel.
+
+
+## Bit-count algorithm verification
+
+`tests/test_bitcnt.py` checks the serial recurrence, balanced parallel count,
+accumulator wrap, busy requests and reset cancellation, including a held
+reset with a zero operand. `tests/test_bitcnt_core.py` checks both algorithms
+and timing settings across instruction alignments, flags, elapsed ticks and
+reset during every serial bit, followed by reuse. Nonzero serial execution
+must take `bit_length(A)+1` clocks; zero and parallel execution take one.
+
+Standalone Yosys 0.52 mapping gives serial/parallel BITCNT counts of 146/58
+LUT cells and 65/0 external flip-flops on Xilinx 7-series. ECP5 gives 224/116
+LUT cells and 65/0 flip-flops. These mapped block resources do not establish
+device fit or routed maximum clock frequency.
+
+The final current-source sweep runs full LSHL, LSHR, NORM and BITCNT cases
+with accurate timing enabled in both configurations: stock selectors and
+barrel shifts, parallel normalization/bit count, inferred-DSP multiplication
+and two-bit division. All eight runs pass, comparing 798,720 packets byte
+for byte without sampling or masks. This is the affected-case sweep, not a
+rerun of every TVS1 case.
+
+Fresh external-tick ISPY runs pass line, ring, three-node ring and fully
+connected maps in both configurations: eight exact-map checks with both
+process exit codes zero. Each uses `SELF_TICK=0`, tick period 20 and link
+delay zero. ISPY's instruction-calibrated CPU estimate with fast algorithms
+is not the physical clock. Results, executable hashes and source fingerprints
+remain under `sim/build/selector-next/`.
+
+BITCNT acceptance passes smoke (165 tests), focused checks (33 tests), full
+regression (444 tests), synthesis and strict documentation. Synthesis covers
+serial BITCNT in the default profile and the parallel tree in the optional
+profile. Validation runs use at most three runtime harnesses concurrently.

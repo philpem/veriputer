@@ -24,6 +24,7 @@ module soc2 #(
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
+    parameter integer BITCNT_ALGORITHM = BITCOUNTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -113,6 +114,7 @@ module soc2 #(
     t425_top #(
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
+        .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
         .MUL_ALGORITHM(MUL_ALGORITHM),
         .DIV_ALGORITHM(DIV_ALGORITHM),
@@ -196,6 +198,7 @@ module soc2 #(
     t425_top #(
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
+        .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
         .MUL_ALGORITHM(MUL_ALGORITHM),
         .DIV_ALGORITHM(DIV_ALGORITHM),

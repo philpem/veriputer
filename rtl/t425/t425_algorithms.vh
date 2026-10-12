@@ -13,4 +13,6 @@ localparam integer CRC_SERIAL = 0;
 localparam integer CRC_PARALLEL = 1;
 localparam integer NORMALIZER_SERIAL = 0;
 localparam integer NORMALIZER_CLZ_BARREL = 1;
+localparam integer BITCOUNTER_SERIAL = 0;
+localparam integer BITCOUNTER_PARALLEL = 1;
 /* verilator lint_on UNUSEDPARAM */

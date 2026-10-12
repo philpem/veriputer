@@ -65,7 +65,12 @@ struct Sim {
 
 int main(int argc, char **argv) {
     CHECK(argc >= 14 && argc <= 16);
-    bool reset_pending = argc >= 15 && std::strcmp(argv[14], "reset") == 0;
+    bool reset_pending = argc >= 15 &&
+        (std::strcmp(argv[14], "reset") == 0 || std::strncmp(argv[14], "reset:", 6) == 0);
+    // Optional reset:N cancels after the Nth accepted execution edge. The
+    // original reset form still cancels immediately before retirement.
+    const unsigned reset_phase = reset_pending && argv[14][5] == ':' ?
+        unsigned(number(argv[14]+6)) : unsigned(number(argv[13])-1);
     const bool halt_mode = argc == 16;
     const uint32_t fn = number(argv[2]), op = number(argv[3]), pc = number(argv[4]);
     const uint32_t a = number(argv[5]), b = number(argv[6]), c = number(argv[7]);
@@ -123,7 +128,7 @@ int main(int argc, char **argv) {
             CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
             // Cancel a live result and rerun after loading fresh RAM. A reset
             // cancels both the arithmetic unit and any deferred commit packet.
-            if (reset_pending && cycle-begin+2 == latency) {
+            if (reset_pending && cycle-begin+1 == reset_phase) {
                 reset_pending = false;
                 sim.reload();
                 accepted = committed = false;

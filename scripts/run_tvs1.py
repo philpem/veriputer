@@ -63,7 +63,9 @@ def model_sources():
     return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp']}
 
 
-def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial'):
+def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
+    if bitcnt_algorithm not in ('serial', 'parallel'):
+        raise ValueError(f'unknown bit count algorithm {bitcnt_algorithm!r}')
     if norm_algorithm not in ('serial', 'parallel'):
         raise ValueError(f'unknown normalization algorithm {norm_algorithm!r}')
     if shift_algorithm not in ('serial', 'barrel'):
@@ -79,11 +81,12 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
             'DIV_ALGORITHM': int(div_algorithm == 'two-bit'),
             'SHIFT_ALGORITHM': int(shift_algorithm == 'barrel'),
             'NORM_ALGORITHM': int(norm_algorithm == 'parallel'),
+            'BITCNT_ALGORITHM': int(bitcnt_algorithm == 'parallel'),
             'ACCURATE_INSTRUCTION_TIMING': accurate_instruction_timing}
 
 
-def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial'):
-    model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm)
+def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
+    model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm)
     suffix = '_' + mul_algorithm if mul_algorithm != 'serial' else ''
     if div_algorithm == 'two-bit':
         suffix += '_div2bit'
@@ -91,22 +94,24 @@ def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_a
         suffix += '_barrel'
     if norm_algorithm == 'parallel':
         suffix += '_norm_parallel'
+    if bitcnt_algorithm == 'parallel':
+        suffix += '_bitcnt_parallel'
     if accurate_instruction_timing:
         suffix += '_accurate'
     return ROOT / ('obj_dir_tvs1' + suffix)
 
 
-def verify_executable(executable, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial'):
+def verify_executable(executable, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
     stamp=json.loads((executable.parent/'build-manifest.json').read_text())
     if stamp.get('executable_sha256') != digest(executable) or stamp.get('sources') != model_sources():
         raise ValueError('simulator build manifest is stale; rebuild without --executable')
-    if stamp.get('parameters') != model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm):
+    if stamp.get('parameters') != model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm):
         raise ValueError('simulator parameters do not match TVS1 configuration')
     return stamp
 
 
-def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial'):
-    parameters = model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm)
+def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
+    parameters = model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm)
     executable_dir.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
@@ -115,6 +120,7 @@ def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial',
            f'-GDIV_ALGORITHM={parameters["DIV_ALGORITHM"]}',
            f'-GSHIFT_ALGORITHM={parameters["SHIFT_ALGORITHM"]}',
            f'-GNORM_ALGORITHM={parameters["NORM_ALGORITHM"]}',
+           f'-GBITCNT_ALGORITHM={parameters["BITCNT_ALGORITHM"]}',
            '--Mdir', str(executable_dir), '-o', 'tvs1_sim', '-CFLAGS', '-O2 -std=c++17']
     cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
     cmd += [str(ROOT / 'tb/tb_tvs1.cpp')]
@@ -244,7 +250,7 @@ def write_matrix(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines = ['# TVS1 T425A results', '',
-             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={int(report.get('div_algorithm', 'serial') == 'two-bit')}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
+             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={int(report.get('div_algorithm', 'serial') == 'two-bit')}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, BITCNT_ALGORITHM={int(report.get('bitcnt_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
              '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
              '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
              '|---|---|---:|---:|---|---:|---:|']
@@ -270,6 +276,8 @@ def main(argv=None):
                         help='multiply datapath selector; default serial')
     parser.add_argument('--div-algorithm', choices=('serial', 'two-bit'), default='serial',
                         help='divide datapath selector; default serial')
+    parser.add_argument('--bitcnt-algorithm', choices=('serial', 'parallel'), default='serial',
+                        help='bit count datapath selector; default serial')
     parser.add_argument('--norm-algorithm', choices=('serial', 'parallel'), default='serial',
                         help='normalization datapath selector; default serial')
     parser.add_argument('--shift-algorithm', choices=('serial', 'barrel'), default='serial',
@@ -293,10 +301,10 @@ def main(argv=None):
         if directory.is_relative_to(args.tvs_dir.resolve()):
             raise ValueError('output directory must be outside the external suite')
         directory.mkdir(parents=True,exist_ok=True)
-        exe=args.executable.resolve() if args.executable else build(build_directory(args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm),
-                                                                            args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm)
+        exe=args.executable.resolve() if args.executable else build(build_directory(args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm),
+                                                                            args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm)
         if not exe.is_file():raise ValueError('missing simulator executable '+str(exe))
-        stamp=verify_executable(exe, args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm)
+        stamp=verify_executable(exe, args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm)
         report={'suite':'TVS1','reference':'T425A','suite_directory':str(args.tvs_dir.resolve()),
                 'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
@@ -307,6 +315,7 @@ def main(argv=None):
                 'div_algorithm':args.div_algorithm,
                 'shift_algorithm':args.shift_algorithm,
                 'norm_algorithm':args.norm_algorithm,
+                'bitcnt_algorithm':args.bitcnt_algorithm,
                 'build_manifest':stamp,'executable_sha256':digest(exe),'clk_mhz':args.clk_mhz,'results':[]}
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures=[pool.submit(run_case,c,exe,directory,args.sample,args.timeout,args.clk_mhz) for c in cases]

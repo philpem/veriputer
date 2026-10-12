@@ -909,3 +909,18 @@ serial count selects the additional stock overhead; the default path needs
 no combinational leading-zero detector. `NORMALIZER_CLZ_BARREL` (1) uses
 leading-zero detection and a barrel shift, committing in one execution clock
 with either timing setting and without reference padding.
+
+
+## Selectable bit count
+
+`BITCNT_ALGORITHM=BITCOUNTER_SERIAL` (0) consumes one bit of A per clock,
+adding each set bit to the original B modulo 32 bits. It stops when the
+remaining A becomes zero and commits on the final bit. Nonzero A takes
+`bit_length(A)+1` execution clocks; zero commits in one clock. This natural
+serial timing matches the reference with either instruction-timing setting.
+
+`BITCOUNTER_PARALLEL` (1) uses a balanced population-count tree and commits
+in one execution clock with either timing setting. Both choices pop the
+stack: A becomes the sum, B becomes the original C, and C is retained.
+Error and HaltOnError remain unchanged, including on accumulator wrap.
+Reset cancels serial work; timer ticks continue while it executes.

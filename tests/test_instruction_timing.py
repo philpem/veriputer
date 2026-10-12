@@ -44,7 +44,7 @@ for n in (0, 1, 31, 32):
     add('bitrevnbits', n, b, 37, (r, 37, 37), n + 4)
 add('bitrevword', 305419896, 23, 37, (int(f'{305419896:032b}'[::-1], 2), 23, 37), 36)
 for a in (1, 2, 2147483648, 4294967295):
-    add('bitcnt', a, 23, 37, (23 + a.bit_count(), 37, 37), a.bit_length() + 1)
+    add('bitcnt', a, 23, 37, (23 + a.bit_count(), 37, 37), a.bit_length() + 1, a.bit_length() + 1)
 for a, b, c in [(3, 7, 0), (3, 7, 1), (2147483647, 1, 1), (2147483648, 1, 1)]:
     for name in ('ladd', 'lsub', 'lsum', 'ldiff'):
         total = (S(b) + S(a) + (c & 1) if name == 'ladd' else S(b) - S(a) - (c & 1)) if name in ('ladd', 'lsub') else b + a + (c & 1) if name == 'lsum' else b - a - (c & 1)

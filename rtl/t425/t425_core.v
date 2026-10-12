@@ -81,6 +81,7 @@ module t425_core #(
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
+    parameter integer BITCNT_ALGORITHM = BITCOUNTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -432,7 +433,7 @@ module t425_core #(
                      // branch (start_rst_r) fires on the next edge, so this
                      // state never executes a body while start_rst_r is high.
                      StStart   = 7'd110,
-                     StShift   = 7'd111, // SHL/SHR: iterative shift + commit
+                     StShift   = 7'd111, // serial shift/normalize/bit-count completion
                      StCrc     = 7'd112, // CRC: serial feedback + commit
                      StMovePre = 7'd113,
                      StMoveRd  = 7'd114,
@@ -1385,7 +1386,8 @@ module t425_core #(
                 // bitcnt (0x76): A := B + set-bit count of A, B := C
                 // (ACWG F.4; C unchanged, matching pahihu).
                 if (INCLUDE_T800_OPS != 0) begin
-                    sec_a = breg + {26'b0, popcnt32(areg)};
+                    sec_a = ((BITCNT_ALGORITHM == BITCOUNTER_SERIAL) && (areg == 32'd0)) ?
+                            breg : bitcnt_result;
                     sec_b = creg; sec_known = 1'b1;
                 end
             end
@@ -1632,8 +1634,6 @@ module t425_core #(
             SEC_BITREVWORD: if (INCLUDE_T800_OPS != 0) timed_sec_target = 7'd36;
             SEC_BITREVNBITS: if ((INCLUDE_T800_OPS != 0) && (areg <= 32'd32))
                 timed_sec_target = areg[6:0] + 7'd4;
-            SEC_BITCNT: if ((INCLUDE_T800_OPS != 0) && (areg != 32'd0))
-                timed_sec_target = {1'b0, msb64({32'd0, areg})} + 7'd2;
             default: timed_sec_target = 7'd1;
         endcase
     end
@@ -1727,6 +1727,8 @@ module t425_core #(
     // simply skips the prefetch that cycle.
     wire sec_routes =
         ((ACCURATE_INSTRUCTION_TIMING != 0) && (timed_sec_target > 7'd1)) ||
+        ((BITCNT_ALGORITHM == BITCOUNTER_SERIAL) && (INCLUDE_T800_OPS != 0) &&
+         (areg != 32'd0) && (op_now == SEC_BITCNT)) ||
         ((NORM_ALGORITHM == NORMALIZER_SERIAL) && (op_now == SEC_NORM)) ||
         ((CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
          ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) ||
@@ -1878,14 +1880,7 @@ module t425_core #(
         end
     endfunction
 
-    function [5:0] popcnt32(input [31:0] x);
-        integer k;
-        begin
-            popcnt32 = 6'd0;
-            for (k = 0; k < 32; k = k + 1)
-                popcnt32 = popcnt32 + {5'b0, x[k]};
-        end
-    endfunction
+
 
     // ChanOffset (t414b.occ 986): hard channels are the eight link words at
     // MinInt + 4*hc; (chan - MinInt) >> 2 < 8 selects the hard path
@@ -2431,6 +2426,18 @@ module t425_core #(
         .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
         .result_o(longshift_result), .done_o(longshift_done)
     );
+    wire bitcnt_start = (BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
+        (INCLUDE_T800_OPS != 0) && (areg != 32'd0) && body_en &&
+        (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_BITCNT) &&
+        !decode_unit_blocked;
+    wire [31:0] bitcnt_result;
+    wire bitcnt_done;
+    t425_bitcnt #(.BITCNT_ALGORITHM(BITCNT_ALGORITHM)) bit_counter (
+        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(bitcnt_start),
+        .value_i(areg), .add_i(breg), .result_o(bitcnt_result), .done_o(bitcnt_done)
+    );
+    wire bitcnt_active = (BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
+        (INCLUDE_T800_OPS != 0) && (exe_op == SEC_BITCNT);
     wire norm_start = (NORM_ALGORITHM == NORMALIZER_SERIAL) && body_en &&
         (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_NORM) &&
         !decode_unit_blocked;
@@ -2449,10 +2456,14 @@ module t425_core #(
         ((norm_count < 7'd32) ? norm_count + 7'd5 : norm_count - 7'd26);
     wire [6:0] shift_reference_target = norm_active ? norm_reference_target : timing_target_r;
     wire longshift_active = (exe_op == SEC_LSHL) || (exe_op == SEC_LSHR);
-    wire shift_commit_done = norm_active ? norm_done : longshift_active ? longshift_done : shift_done;
-    wire [31:0] shift_commit_a = norm_active ? norm_result[31:0] : longshift_active ? longshift_result[31:0] : shift_result;
-    wire [31:0] shift_commit_b = norm_active ? norm_result[63:32] : longshift_active ? longshift_result[63:32] : creg;
-    wire [31:0] shift_commit_c = norm_active ? {25'd0, norm_count} : longshift_active ? longshift_result[63:32] : creg;
+    wire shift_commit_done = bitcnt_active ? bitcnt_done :
+        norm_active ? norm_done : longshift_active ? longshift_done : shift_done;
+    wire [31:0] shift_commit_a = bitcnt_active ? bitcnt_result :
+        norm_active ? norm_result[31:0] : longshift_active ? longshift_result[31:0] : shift_result;
+    wire [31:0] shift_commit_b = norm_active ? norm_result[63:32] :
+        longshift_active ? longshift_result[63:32] : creg;
+    wire [31:0] shift_commit_c = norm_active ? {25'd0, norm_count} :
+        longshift_active ? longshift_result[63:32] : creg;
 
     wire crc_start = (CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
@@ -3485,6 +3496,14 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state <= StShift;
+                                    end else if ((BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
+                                                 (INCLUDE_T800_OPS != 0) && (areg != 32'd0) &&
+                                                 (op_now == SEC_BITCNT)) begin
+                                        // Capture B, scan one A bit per clock and retire
+                                        // with the final bit: bit_length(A)+1 clocks.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state <= StShift;
                                     end else if ((op_now == SEC_DIVX) ||
                                                  (op_now == SEC_REMX) ||
                                                  (op_now == SEC_LDIVX)) begin
@@ -4383,7 +4402,7 @@ module t425_core #(
                     end
                 end
 
-                // Serial shifts keep A/B/C intact until completion. External timer
+                // Serial arithmetic keeps A/B/C intact until completion. External timer
                 // ticks continue during the shift; engine pumping and scheduler
                 // dispatch remain at instruction boundaries, as for mul/div.
                 StShift: begin

@@ -420,3 +420,13 @@ provenance verifies it. Compute the serial reference target from its final
 count, not a separate leading-zero detector at decode. The serial completion
 state shares the existing deferred result/trace path with shifts. Reset must
 cancel the unit and any pending reference-overhead packet.
+
+
+BITCNT uses `--bitcnt-algorithm serial|parallel` in simulation and TVS.
+The parallel choice maps to `BITCOUNTER_PARALLEL=1` and adds
+`_bitcnt_parallel` to its cache. All wrappers forward `BITCNT_ALGORITHM`;
+TVS replay provenance verifies it. Serial BITCNT shares the serial completion
+state, gated by the T800 instruction option. Its final bit contributes to
+the result before retirement, avoiding an extra completion clock. Zero
+uses direct decode. The parallel population-count tree belongs only in its
+generate branch.
