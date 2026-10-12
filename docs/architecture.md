@@ -379,3 +379,27 @@ included inside each module. Both selectors pass through the hardware and
 network wrappers. Selecting a faster algorithm intentionally changes latency;
 it is not padded back to the serial algorithm's count. These blocks alone do
 not establish timing accuracy for the complete processor.
+
+
+## Multiplier execution
+
+The serial multiplier samples operands on the accepted final-opcode edge and
+exposes its final sum before the last iteration edge. The core commits on that
+edge, giving `lmul` 33 execution clocks: setup plus 32 iterations. Prefixes and
+fetch waits remain additional. A and B receive the low and high words of unsigned `B*A+C`; C retains the measured silicon high-word result. Error is
+unchanged.
+
+`prod` scans the absolute value of signed A and stops when that short operand
+is exhausted. MININT has magnitude 2,147,483,648; magnitude is not truncated
+to a signed 32-bit value. Its low-word result wraps without setting Error. Native execution
+takes `max(1, bit_length(abs(A))) + 1` clocks. This implements the early-exit
+algorithm; instruction overhead matching T425's positive `b+4` and negative
+`m+5` is a subsequent accurate-timing step. Here b and m are zero-based highest
+set-bit indices in A and abs(A), respectively. A positive A=3 therefore has a
+published five-clock cost; that is not a fixed PROD cost.
+
+`mul` and `fmul` use all 32 iterations and currently take 33 execution clocks.
+Their signed overflow and fractional rounding rules are unchanged. Reference
+padding to MUL38 and FMUL35/40 remains pending. Architectural registers and
+Error update only at completion; external timer ticks continue, and reset
+cancels unfinished multiplication.

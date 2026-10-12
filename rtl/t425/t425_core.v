@@ -727,9 +727,8 @@ module t425_core #(
     reg [31:0] div_dv_r;
     reg        div_err_r;               // latched error rule (see StDiv)
 
-    // multiplier (mul/prod/lmul): t425_mul instance, inputs latched at decode
-    reg        mul_start_r;
-    reg [31:0] mul_a_r, mul_b_r, mul_add_r;
+    // Original operands retained for signed high-word and FMUL correction.
+    reg [31:0] mul_a_r, mul_b_r;
     wire [63:0] mul_product;
     wire        mul_done;
     // lmul is unsigned; signed mul needs a corrected high product word.
@@ -1682,13 +1681,6 @@ module t425_core #(
         end
     endfunction
 
-    // CRC of a_in with generator c_in and accumulator b_in, MSB first;
-    // per bit: shift {b:a} left, xor the generator into b if the bit shifted
-    // out of b was set. Returns the new CRC.
-
-
-
-
     // ChanOffset (t414b.occ 986): hard channels are the eight link words at
     // MinInt + 4*hc; (chan - MinInt) >> 2 < 8 selects the hard path
     function [31:0] chan_num(input [31:0] c);
@@ -2107,13 +2099,18 @@ module t425_core #(
         .done_o     (div_done)
     );
 
+    wire mul_start = body_en && (state == StDecode) && (dfn == 4'hF) &&
+        ((op_now == SEC_MUL) || (op_now == SEC_PROD) ||
+         (op_now == SEC_FMUL) || (op_now == SEC_LMUL)) && !decode_unit_blocked;
+
     t425_mul multiplier (
         .clk_i     (clk_i),
-        .rst_i     (rst_i),
-        .start_i   (mul_start_r),
-        .a_i       (mul_a_r),
-        .b_i       (mul_b_r),
-        .add_i     (mul_add_r),
+        .rst_i     (rst_i || start_rst_r),
+        .start_i   (mul_start),
+        .a_i       (breg),
+        .b_i       (areg),
+        .add_i     ((op_now == SEC_LMUL) ? creg : 32'h0),
+        .short_i   (op_now == SEC_PROD),
         .product_o (mul_product),
         .done_o    (mul_done)
     );
@@ -2187,7 +2184,6 @@ module t425_core #(
             wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
             div_start_r <= 1'b0;
-            mul_start_r <= 1'b0;
             // fetch/decode/move/channel working state and the div/mul input
             // latches: reset them too so the "reset every register"
             // invariant holds (docs/maintenance.md). None of this is
@@ -2232,7 +2228,6 @@ module t425_core #(
             div_err_r    <= 1'b0;
             mul_a_r      <= 32'h0;
             mul_b_r      <= 32'h0;
-            mul_add_r    <= 32'h0;
             // committed-trace and CPU write-channel output registers
             trace_pc_o   <= 32'h0;
             trace_fn_o   <= 4'h0;
@@ -2342,7 +2337,6 @@ module t425_core #(
                 pf_valid <= 1'b0;
             wr_be_r     <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
-            mul_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;
             // Phase 7c event channel level handling (t425.pdf section 6):
@@ -2441,9 +2435,9 @@ module t425_core #(
                     mem_busy <= 1'b0;
             end
 
-            // The shifter has no memory transaction and runs every clock;
-            // its completion must not wait on speculative fetch bookkeeping.
-            if (body_en || (state == StShift) || (state == StCrc)) begin
+            // Arithmetic units have no memory transaction and run every clock;
+            // completion must not wait on speculative fetch bookkeeping.
+            if (body_en || (state == StShift) || (state == StCrc) || (state == StMul)) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -3066,8 +3060,6 @@ module t425_core #(
                                     // unit; the low 32 bits are sign-agnostic
                                     mul_a_r     <= breg;
                                     mul_b_r     <= areg;
-                                    mul_add_r   <= (op_now == SEC_LMUL) ? creg : 32'h0;
-                                    mul_start_r <= 1'b1;
                                     state       <= StMul;
                                 end else if (op_now == SEC_LDPI) begin
                                         // ldpi: A := next-insn address + A

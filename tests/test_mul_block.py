@@ -1,0 +1,27 @@
+"""Multiplier values, native completion edges, busy isolation and reset."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+ROOT = Path(__file__).resolve().parents[1]
+
+@unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
+class TestMulBlock(unittest.TestCase):
+
+    def test_values_native_edges_busy_and_reset(self):
+        with tempfile.TemporaryDirectory(prefix='t425-mul-proposal-') as tmp:
+            command = [
+                'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wall',
+                '--top-module', 't425_mul', '--Mdir', tmp,
+                str(ROOT / 'rtl/t425/t425_mul.v'),
+                str(ROOT / 'tb/tb_t425_mul.cpp'),
+                '-CFLAGS', '-std=c++17', '-o', 'check',
+            ]
+            build = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(Path(tmp) / 'check')], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            print(run.stdout.strip())
+if __name__ == '__main__':
+    unittest.main()

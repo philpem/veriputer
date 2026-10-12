@@ -1,0 +1,126 @@
+"""Independent native multiply integration values, inclusive edges and external ticks."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+ROOT = Path(__file__).resolve().parents[1]
+from tpasm import assemble
+MASK = 0xffffffff
+
+def signed(x):
+    return x if x < 0x80000000 else x - (1 << 32)
+
+def image(op, a, b, c, align=0, error=False, halt=False):
+    setup = ('seterr\n' if error else 'testerr\n')
+    setup += ('sethalterr\n' if halt else '')
+    setup += f'ldc {c}\nldc {b}\nldc {a}\n'
+    p, _ = assemble(setup)
+    enc, _ = assemble(op + '\n')
+    pad = (align - (len(p) + len(enc) - 1)) % 4
+    tail, _ = assemble('testerr\nstopp\n')
+    return p + bytes([32] * pad) + enc + tail
+
+@unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
+class TestMulCore(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix='mul-core-proposal-')
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.work = Path(cls.tmp.name)
+        cls.exe = cls.work / 'obj/check'
+        command = [
+            'verilator',
+            '--cc',
+            '--exe',
+            '--build',
+            '-j',
+            '2',
+            '-Wno-fatal',
+            '-I' + str(ROOT / 'rtl/t425'),
+            '--public-flat-rw',
+            '--top-module',
+            't425_top',
+            '-GSELF_TICK=0',
+            '--Mdir',
+            str(cls.work / 'obj'),
+            '-o',
+            'check',
+            '-CFLAGS',
+            '-std=c++17',
+            *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+            str(ROOT / 'tb/tb_t425_mul_core.cpp'),
+        ]
+        r = subprocess.run(command, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(r.stdout + r.stderr)
+
+    def case(self, op, a, b, c, align=0, error=False, reset=False, halt=False):
+        if op == 'lmul':
+            p = a * b + c
+            ea = p & MASK
+            eb = ec = p >> 32
+            overflow = False
+            lat = 33
+        elif op == 'fmul':
+            p = signed(a) * signed(b)
+            floor = p // (1 << 31)
+            rem = p % (1 << 31)
+            ea = floor + (rem > 1 << 30 or (rem == 1 << 30 and floor & 1)) & MASK
+            eb = c
+            ec = floor & MASK
+            overflow = a == b == 0x80000000
+            lat = 33
+        else:
+            p = signed(a) * signed(b)
+            ea = p & MASK
+            eb = ec = c
+            overflow = op == 'mul' and (not -(1 << 31) <= p < 1 << 31)
+            lat = max(1, abs(signed(a)).bit_length()) + 1 if op == 'prod' else 33
+        binary = self.work / 'program.bin'
+        binary.write_bytes(image(op, a, b, c, align, error, halt))
+        opcode = {'lmul': 49, 'fmul': 114, 'mul': 83, 'prod': 8}[op]
+        cmd = [
+            str(self.exe),
+            str(binary),
+            *map(str, (opcode, a, b, c, ea, eb, ec, lat, align, int(error), int(error or overflow), int(halt and overflow and (not error)))),
+        ]
+        if reset:
+            restart = self.work / 'restart.bin'
+            restart.write_bytes(image('lmul', 1, 2, 3))
+            cmd.append(str(restart))
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, str((op, a, b, c, align, error)) + r.stdout + r.stderr)
+
+    def test_values_timing_alignments_flags(self):
+        vectors = [
+            (0, 0xffffffff, 0x13579bdf),
+            (1, 0xffffffff, 1),
+            (3, 0x80000003, 0x13579bdf),
+            (0xffffffff, 0x80000003, 7),
+            (0x80000000, 2, 0),
+            (0xffffffff, 0xffffffff, 0xffffffff),
+            (0x12345678, 0x9abcdef0, 0x13579bdf),
+            (0x80000000, 0x80000000, 0),
+            (3, 0x40000000, 7),
+            (5, 0xc0000000, 7),
+        ]
+        for op in ('lmul', 'prod', 'mul', 'fmul'):
+            for a, b, c in vectors:
+                for align in range(4):
+                    with self.subTest(op=op, a=a, b=b, align=align):
+                        self.case(op, a, b, c, align, bool(align & 1))
+
+    def test_halt_on_error_rise_and_sticky_error(self):
+        for op in ('mul', 'fmul'):
+            self.case(op, 0x80000000, 0x80000000, 7, halt=True)
+            self.case(op, 0x80000000, 0x80000000, 7, error=True, halt=True)
+        self.case('prod', 0x80000000, 0x80000000, 7, halt=True)
+        self.case('lmul', 0x80000000, 0x80000000, 7, halt=True)
+
+    def test_reset_pending(self):
+        for op in ('lmul', 'prod', 'mul', 'fmul'):
+            self.case(op, 0x80000000, 0xffffffff, 7, 3, True, True)
+if __name__ == '__main__':
+    unittest.main()

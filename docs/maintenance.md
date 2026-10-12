@@ -304,3 +304,13 @@ clock tests. Do not claim whole-processor timing accuracy from these blocks.
 Default synthesis covers stock hardware; the optional core configuration covers
 both accelerated implementations, and a standalone serial CRC synthesis pass
 retains the CRC datapath that the default disabled T800 feature gate removes.
+
+
+The multiplier's `done_o` describes the impending final iteration edge, and
+`product_o` exposes the final sum before that edge. Start is combinational from
+accepted decode, guarded by the same dispatch conditions as shift/CRC. Retain
+operand shadows for signed high-word correction and FMUL rounding; the unit
+latches its own operands directly. Starts during an active request are ignored.
+Do not register either launch or completion again: doing so adds clocks to
+LMUL's 33-clock interface. Keep instruction padding in the core, outside the
+bit-iteration unit.

@@ -770,3 +770,13 @@ an independent bit-step oracle. `tests/test_crc_core.py` checks 112 algorithm,
 operand and opcode-alignment cases, including 35/11-clock serial timing,
 one-clock parallel timing, architectural registers, unchanged Error, external
 ticks and no memory writes. Two further cases cancel serial operations by reset.
+
+
+`tests/test_mul_block.py` checks 21,874 standalone multiplier operations against
+native integer arithmetic, including short signed operands, carry, completion
+edges, busy-request rejection and reset. `tests/test_mul_core.py` checks 170
+instruction cases with independent Python integer results: LMUL33, native
+PROD early exit, MUL/FMUL33, all final-opcode alignments, external ticks,
+register stability, sticky Error, HaltOnError transitions and cancellation.
+These measurements exclude prefixes and instruction-fetch waits; MUL/FMUL/PROD
+instruction overhead is not yet padded to the published timing.

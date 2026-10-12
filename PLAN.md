@@ -1316,8 +1316,8 @@ Remaining repairs, each in a separate fully gated commit:
   preserving overlap semantics, resumability and byte-ordered trace writes.
   Virtual SELF_TICK scheduling may require retaining the legacy byte path;
   real external ticks must continue throughout the hardware word path.
-- Multiplier interface: start directly on accepted decode and commit on the
-  final iteration edge to reach LMUL33. Implement PROD short-A early exit;
+- Multiplier interface — done: direct accepted decode
+  start and final iteration commit reach LMUL33. PROD short-A early exit is in place;
   ACWG 5.3.4 and T425 table 11.11 give positive b+4 and negative m+5, while
   MUL is bpw+6=38. The recovered T425C listing supports the early exit and
   the five-clock A=3 case. Zero's three-clock path is a decoder inference,
@@ -1342,3 +1342,24 @@ external microcode or TVS into the repository.
 First repair gates passed: 165 smoke tests, 360 full regression tests, generic
 synthesis (stock core, accelerated core, C011/C012 and serial CRC), and strict
 MkDocs. Logs: `sim/build/timing-work/selector-crc-{smoke,test,synth,docs}.log`.
+
+
+Multiplier repair: `rtl/t425/t425_mul.v` now supplies the final sum before its
+last iteration edge; `t425_core.v` starts it directly at accepted decode and
+commits in StMul on that same edge. Native LMUL/MUL/FMUL33; PROD native
+max(1,bit_length(abs(A)))+1. Subsequent accurate-mode padding must supply
+MUL38, FMUL35/40 and positive/negative PROD overhead; do not describe this
+repair alone as matching those published costs. Independent block/core tests
+cover 21,874 operations and 170 instruction cases. New tests are
+`tests/test_mul_block.py`, `tests/test_mul_core.py` and corresponding tb files.
+Aligned MOVE is being prepared separately and remains uncommitted.
+CRC silicon replay at ae7d64e passed all 409,600 CRCWORD/CRCBYTE packets,
+byte-exact/unmasked, with no missing or extra output. Matrix:
+`sim/build/timing-work/crc-tvs/results.md` and JSON build provenance.
+
+Multiplier repair gates passed: 165 smoke tests, 364 full regression tests,
+generic synthesis and strict MkDocs. Logs: `sim/build/timing-work/mul-{smoke,
+test,synth,docs}.log`. Full external MUL/PROD/FMUL/LMUL vectors also passed
+all 281,600 packets byte-exact with no missing/extra output; matrix and source
+provenance: `sim/build/timing-work/mul-tvs/results.md` / `results.json`.
+Next repair remains aligned MOVE; accurate-mode padding follows separately.

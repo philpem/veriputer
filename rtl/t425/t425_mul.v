@@ -1,74 +1,65 @@
-// t425_mul - iterative shift-add multiplier: 32x32 + 32 -> 64.
-//
-// One small unit serves all three multiply instructions (mul, prod, lmul).
-// Signed and unsigned operands have the same low 32 product bits. The
-// core corrects the high word for signed mul's overflow check:
-//   mul/prod: A := product[31:0], B := C; mul flags overflow when the high
-//             word is not the sign extension of the low word
-//   lmul:     (B:A) := (Breg*Areg + Creg), unsigned, no error rule
-//
-// The unit takes ~33 cycles per multiply (historical T425 microcode takes
-// ~39); cycle counts are our own choice (instruction-accurate, not
-// cycle-exact - see PLAN.md). The request/done interface matches t425_div
-// so Phase 6 performance work can substitute a faster (DSP / pipelined)
-// implementation without touching the core.
-//
-// Area note (yosys, same script on both trees): the core with a
-// combinational 32x32 multiplier synthesises to 34,393 generic cells;
-// with this iterative unit the core is 25,921 + 1,358 here = 27,279
-// (-20.7%). See PLAN.md Phase 2 note.
-
+// Iterative unsigned 32x32+32 multiplier, with optional signed short operand.
+// start_i is sampled on the accepted decode edge. Full-width completion is
+// visible before the 32nd iteration edge, allowing a core commit on that edge.
+// short_i scans abs(b_i); its signed product is used by PROD's low-word result.
+// No instruction timing padding belongs here. Reset cancels an active request.
 `default_nettype none
-
 module t425_mul (
-    input  wire        clk_i,
-    input  wire        rst_i,        // synchronous, active-high
-    input  wire        start_i,
-    input  wire [31:0] a_i,        // multiplicand (Breg)
-    input  wire [31:0] b_i,        // multiplier (Areg), bit-scanned
-    input  wire [31:0] add_i,      // carry-in: Creg for lmul, 0 for mul/prod
-    output reg  [63:0] product_o,
-    output reg         done_o
+    input wire clk_i,
+    input wire rst_i,
+    input wire start_i,
+    input wire [31:0] a_i,
+    input wire [31:0] b_i,
+    input wire [31:0] add_i,
+    input wire short_i,
+    output wire [63:0] product_o,
+    output wire done_o
 );
-
-    reg        running;             // only start_i sets it: no self-start
-    reg [63:0] acc_q;               // running sum; starts at add_i
-    reg [63:0] addend_q;            // a_i << k (64-bit so shifted bits survive)
-    reg [31:0] mplier_q;            // bit-scanned multiplier
-    reg [5:0]  iter_q;              // iteration counter, terminal value 32
+    reg busy_q;
+    reg short_q;
+    reg negate_q;
+    reg [5:0] remaining_q;
+    reg [63:0] acc_q;
+    reg [63:0] addend_q;
+    reg [31:0] multiplier_q;
+    reg [63:0] result_q;
+    wire [63:0] final_sum = acc_q + (multiplier_q[0] ? addend_q : 64'd0);
+    wire [63:0] signed_sum = negate_q ? (~final_sum + 64'd1) : final_sum;
+    // Zero short operands still have a completion edge immediately after start.
+    assign done_o = busy_q && (short_q ? (multiplier_q <= 32'd1)
+                                               : (remaining_q == 6'd1));
+    assign product_o = done_o ? signed_sum : result_q;
 
     always @(posedge clk_i) begin
-        done_o <= 1'b0;
         if (rst_i) begin
-            // Reset the control/accumulator state (docs/maintenance.md reset
-            // discipline); the unit is idle.
-            running   <= 1'b0;
-            acc_q     <= 64'h0;
-            addend_q  <= 64'h0;
-            mplier_q  <= 32'h0;
-            iter_q    <= 6'd0;
-            product_o <= 64'h0;
+            busy_q <= 1'b0;
+            short_q <= 1'b0;
+            negate_q <= 1'b0;
+            remaining_q <= 6'd0;
+            acc_q <= 64'd0;
+            addend_q <= 64'd0;
+            multiplier_q <= 32'd0;
+            result_q <= 64'd0;
+        end else if (busy_q) begin
+            // Ignore new requests until this operation has completed.
+            if (done_o) begin
+                result_q <= signed_sum;
+                busy_q <= 1'b0;
+            end else begin
+                acc_q <= final_sum;
+                addend_q <= addend_q << 1;
+                multiplier_q <= multiplier_q >> 1;
+                remaining_q <= remaining_q - 6'd1;
+            end
         end else if (start_i) begin
-            acc_q     <= {32'b0, add_i};
-            addend_q  <= {32'b0, a_i};
-            mplier_q  <= b_i;
-            iter_q    <= 6'd0;
-            running   <= 1'b1;
-        end else if (running) begin
-            if (mplier_q[0]) begin
-                acc_q <= acc_q + addend_q;
-            end
-            addend_q <= addend_q << 1;
-            mplier_q <= mplier_q >> 1;
-            iter_q   <= iter_q + 6'd1;
-            if (iter_q == 6'd31) begin
-                product_o <= acc_q + (mplier_q[0] ? addend_q : 64'h0);
-                running   <= 1'b0;
-                done_o    <= 1'b1;
-            end
+            busy_q <= 1'b1;
+            short_q <= short_i;
+            negate_q <= short_i && b_i[31];
+            remaining_q <= 6'd32;
+            acc_q <= {32'd0, add_i};
+            addend_q <= {32'd0, a_i};
+            multiplier_q <= (short_i && b_i[31]) ? (~b_i + 32'd1) : b_i;
         end
     end
-
 endmodule
-
 `default_nettype wire
