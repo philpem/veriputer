@@ -1768,7 +1768,7 @@ new builds used two compiler jobs. Never stage ignored artifacts,
 `FINDINGS.md`, `docs/external/` or the user's `.opencode/`.
 
 
-### Remaining scheduler timing and ISPY timebase — in progress
+### Remaining scheduler timing and ISPY timebase — done
 
 User approved completing the scheduler priority/queue timing audit and
 using simulated elapsed time for ISPY throughput. Reference reconstruction
@@ -1777,7 +1777,7 @@ against raw T425C ROM, with one microcode word per processor period from
 datasheet section 5.1.12. Queueing and switching have different budgets;
 RUNP's published 10 is compatible with low-priority nonempty enqueue, not
 a universal preemption cost. Fetch overlap depends on when Iptr changes.
-Detailed implementation and discriminating tests are being prepared.
+Implementation and discriminating tests are complete in the gated commits below.
 
 ISPY already measures throughput with target LDTIMER, not host wall time.
 The shipped type32 firmware consumes one warmup byte, samples LDTIMER at
@@ -1795,9 +1795,8 @@ requires runtime --clk-mhz20, legacy ispy2 is virtual-only; network single/line
 provide elapsed-clock equivalents. Pure CLI tests cover default/explicit/
 legacy choices, separate caches and invalid configurations.
 
-The ISPY configuration is committed below. Next: integrate scheduler timing
-after independent reference review and the full priority/queue matrix, then
-finish bounded continuation checkpoints and fresh external validation.
+The ISPY configuration, clean scheduler paths and bounded continuation
+checkpoints are committed and validated below.
 Keep native external bus at2 clocks; no blanket table padding or shared
 RUNP budget for asynchronous Event/link/timer entry. Keep each repair
 separately gated, maximum3 RTL runtime processes, compilerjobs2 for newbuilds.
@@ -1809,8 +1808,8 @@ strictMkDocs. Public default network/single firmware reportsT425a-20 and
 2.8Mbytes/s with exactmap and zeroexits; explicit clock/tick mismatch is
 rejected before opening the socket. Evidence: `sim/build/ispy-timer-cli/`
 (firmware/default-cli-evidence.json, gates/firmware-verification.log).
-No RTL or third-party firmware changed. Scheduler timing remains in progress;
-review isolated proposal and reference matrix before integration.
+No RTL or third-party firmware changed in81da740. The separate scheduler
+repairs below complete this timing batch.
 
 ### Scheduler priority/queue timing repair — done
 
@@ -1844,13 +1843,13 @@ Required root gates pass: smoke165, full regression399 in289.796seconds,
 synthesis and strictDocs. Standard FPGA profiles/geometries and accurate-stock
 FPGA (oneBRAM) also pass. Logs: sim/build/scheduler-clean-gates/; test-final.log
 is authoritative, the earlier398-case run records the corrected old probe failure.
-Fresh external TVS1/ISPY acceptance follows the bounded continuation repair.
-Do not mark complete before actual integrated evidence. Public elapsed-timer
+Committed clean repair d2cf7bc; final external acceptance is recorded below.
+Public elapsed-timer
 ISPY configuration already shipped in81da740; no further CLI change is needed.
 
-Next: MOVE/IO and timer-walk bounded continuation checkpoints with saved
-cursor and exact write/commit behavior; asynchronous activation/restore callers
-need independent occupancy evidence. Keep native external bus2, optional
+The stock1D MOVE and timer-walk checkpoints are complete below. Future IO/2D
+and asynchronous activation/restore audits need independent reference and
+occupancy evidence. Keep native external bus2, optional
 physical bus3 deferred. No universal scheduler padding, whole-ISA timing or
 physical Event bound claim. Preserve separately gated repairs and update the
 initiative memory only after the phase outcomes are known.
@@ -1858,8 +1857,9 @@ initiative memory only after the phase outcomes are known.
 ### Bounded continuation checkpoint timing — done
 
 Clean scheduler repair `d2cf7bc` is committed with the root's 399-test
-regression. The next separate repair is reviewed as StSchedResumePad126 in
-sim/build/scheduler-resume-repair/proposed/rtl/t425/t425_core.v.
+regression. Continuation repair dca0a83 adds StSchedResumePad126 in
+rtl/t425/t425_core.v; isolated proposal evidence remains under
+sim/build/scheduler-resume-repair/.
 Focused evidence passes12 MOVE cases per mode and16 genuine timer cases,
 including native parity, external-source fallback and saved-successor redirects.
 Two reset and two Analyse checkpoint probes are included; root strengthened
@@ -1882,9 +1882,48 @@ reset/one-clock Analyse cases. Required gates pass: smoke165, full regression401
 in729.662seconds under shared external-validation load, synthesis and strictDocs.
 Standard FPGA profiles/geometries and accurate-stock FPGA (oneBRAM) pass.
 Evidence: sim/build/scheduler-resume-gates/.
-Fresh full TVS1 workers2 is active with matching frozen RTL; nine ISPY builds
-are ready, awaiting a runtime slot. Artifacts: sim/build/scheduler-final/.
+Fresh full TVS1 workers2 passed54/54 and3179360 packets with matching frozen
+RTL dca0a83; nine fresh ISPY builds match it and all33 cases pass.
+Artifacts: sim/build/scheduler-final/.
 Preserve separate commits and distinguish recovered inference from silicon.
 Next asynchronous/IO/2D/external path audits need their own reference and
 semantic fixtures. Nativebus2 and optional physical Phase8bus3 remain separate;
 no universal full-cycle-accuracy or Event-bound claim is added.
+
+
+### Final remaining-scheduler and ISPY timebase validation — done
+
+Accepted RTL: dca0a83097ad185666e2c9c82f997391525d0663; CLI81da740 and
+clean scheduler d2cf7bc each have their own gated commit. Core SHA256
+e49feab18bf7d006e51e2cfa1de3faff1813afb852f86be58183e9df4b982632.
+Final TVS1 passes54/54,3179360 full byte-exact packets from external
+/workspace/brustle-tvs, no masks/sampling/vendor additions. Matrix and
+reference/executable/source fingerprints are under sim/build/scheduler-final/.
+The raw precommit revision/dirty fields are preserved; source hashes match
+accepted dca0a83. Aggregate case wall1492.046seconds is shared local execution,
+not GitHub Actions usage. Final CI feasibility still needs an actual GH pilot.
+
+Public CLI default accurate1 firmware passes T425a20/2.8Mbytes/sec and rejects
+clock/tick mismatch. Two additional all/external0 cases pass before the fresh
+33-case ISPY matrix (single control plus four topologies, bothtimer policies,
+delays0/14/28/56). Fresh matrix passes33/33 exact maps and zero exits from
+both processes.
+Artifact: ispy/run-20261012-112147/results.md; raw output for all five elapsed-
+timer topologies is collected in topology-output.md.
+
+Final root gates pass smoke165, regression401 in283.426seconds and synthesis.
+Standard default/optional/sync-tick FPGA profiles and RAM0/256/512/1024/2048/4096
+pass; accurate1stock profile maps oneBRAM. Strict docs and final provenance
+are verified before the documentation commit. validation-provenance.json ties
+TVS/ISPY/source/executable/reference/tool hashes to accepted code and records
+raw precommit metadata unchanged. Preserve source immutability and maximum3 aggregate
+harnesses; never stage the external TVS, build evidence, FINDINGS or .opencode.
+
+Next after closure: audit asynchronous Event/timer/link caller occupancy and
+valid IO/2D continuation branches independently; RUNP opcode budgets are not
+shared interrupt bounds. Audit LB/SB, channel/memory retirement and unaligned
+MOVE timing with semantic/write/cursor fixtures before new accurate budgets.
+Use scripts/run_tvs1.py in a GH pilot with external TVS_DIR, immutable suite
+provenance, uploaded matrices/logs and measured setup/build/execution/job
+minutes; do not infer GitHub usage from local aggregate case time. Native
+externalbus2 remains accepted; optional physicalbus3, TVS2 and boardwork defer.

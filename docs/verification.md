@@ -994,4 +994,24 @@ Required gates pass: 165 smoke tests, 401 regression tests, synthesis, strict
 docs and additional standard/accurate FPGA checks. Logs are under
 `sim/build/scheduler-resume-gates/`.
 Fresh full TVS1 and the 33-case ISPY matrix use frozen matching RTL under
-`sim/build/scheduler-final/`; final acceptance and provenance are pending.
+`sim/build/scheduler-final/`; their source fingerprints match `dca0a83`.
+TVS1 passes all 54 cases and 3,179,360 packets byte-exact, without masks or
+sampling. ISPY passes 33/33 exact maps with zero process exits, including
+all four topologies under both timer policies and delays 0/14/28/56 plus the
+single-node control. The public elapsed-timer CLI reports
+`T425a-20` and `2.8M bytes/sec`, and rejects inconsistent clock/timer periods.
+Two additional fully connected, external-timer, zero-delay runs pass.
+Final gates pass: 165 smoke tests, 401 regression tests, synthesis and strict
+documentation. Standard FPGA profiles and supported RAM geometries pass; the
+accurate stock profile maps one BRAM. `validation-provenance.json` verifies
+source, executable, suite-reference and matrix hashes against `dca0a83`, while
+preserving the raw precommit revision/dirty metadata.
+
+The fresh matrices are `tvs1/results.md` and
+`ispy/run-20261012-112147/results.md`. `topology-output.md` collects raw ISPY
+output for all five elapsed-timer topologies. These artifacts are under
+`sim/build/scheduler-final/`; earlier matrices retain their own revisions.
+TVS aggregate case wall time is 1,492.046 seconds under shared local load,
+which is not GitHub Actions usage. A CI pilot must measure actual job minutes.
+Functional acceptance and recovered-reference checkpoint timing remain
+distinct from whole-ISA cycle accuracy and physical serial-link/board evidence.
