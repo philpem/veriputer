@@ -92,7 +92,7 @@ class TestEngineWakePcRtl(unittest.TestCase):
         if os.environ.get('T425_ENGINE_WAKE_CORE'):
             shutil.copy2(os.environ['T425_ENGINE_WAKE_CORE'], rtl / 't425_core.v')
         obj = wd / 'obj'
-        cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
+        cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
                '--top-module', 't425_top', '-GSELF_TICK=0', '--Mdir', str(obj),
                '-o', 'engine_wake_pc', '-CFLAGS', '-std=c++17']
         cmd += [str(p) for p in sorted(rtl.glob('*.v'))]

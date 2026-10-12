@@ -339,9 +339,9 @@ clock settings and watchdog configuration.
 
 ## Selectable single-word shifter
 
-`CYCLE_ACCURATE_SHIFT` selects the implementation of `shl` and `shr`.
-The default, `0`, retains their existing combinational execution. Setting it
-to `1` uses `t425_shift` to shift one bit per processor clock. The final
+`SHIFT_ALGORITHM` selects the implementation of `shl` and `shr`.
+The default, `SHIFTER_SERIAL` (`0`), uses `t425_shift` to shift one bit per
+processor clock. `SHIFTER_BARREL` (`1`) executes in one decode clock. The final
 opcode decode latches the operands, exactly `n` clocks shift the value, and
 one completion clock commits the instruction. These `n + 2` execution clocks
 follow T425 table 11.11; prefix decoding and instruction-fetch waits are
@@ -361,3 +361,21 @@ have separate timing rules. It does not certify cycle accuracy for the whole
 processor. `SELF_TICK` remains an independent timer selection: virtual ticks
 advance on execution events, while `SELF_TICK=0` accepts a free-running
 microsecond tick derived from the processor clock.
+
+
+## Selectable CRC implementation
+
+`CRC_ALGORITHM=CRC_SERIAL` (`0`, the default) processes one bit per clock
+in a shift register. `crcword` takes 35 execution clocks and `crcbyte` takes
+11, measured from final opcode acceptance through commit, excluding prefixes
+and fetch waits (T425 table 11.22). A supplies the data, B the initial CRC,
+and C the generator; completion puts the CRC in A and C and the generator
+in B. Error is unchanged. Reset cancels an unfinished calculation, and external
+timer ticks continue during it.
+
+`CRC_PARALLEL` (`1`) computes the same result in one decode clock. CRC remains
+behind `INCLUDE_T800_OPS`. Named constants come from `t425_algorithms.vh`,
+included inside each module. Both selectors pass through the hardware and
+network wrappers. Selecting a faster algorithm intentionally changes latency;
+it is not padded back to the serial algorithm's count. These blocks alone do
+not establish timing accuracy for the complete processor.

@@ -78,9 +78,9 @@ module t425_core #(
     // opcodes fall through to the ordinary unimplemented-secondary path
     // (StError), never a silent mis-execute.
     parameter integer INCLUDE_T800_OPS = 0,
-    // Select only SHL/SHR timing; other instruction latencies are independent.
-    // 0 retains the combinational shifter, 1 shifts one bit per processor clock.
-    parameter integer CYCLE_ACCURATE_SHIFT = 0,
+    // Stock serial algorithms are zero; accelerated implementations are opt-in.
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL,
     // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
     // the timer clocks. Set to 1 when tick_i comes from a *different* clock
     // domain (a separate 1us source). Leave 0 when tick_i is same-domain -
@@ -283,6 +283,8 @@ module t425_core #(
     input  wire [31:0] reg_load_data_i
 );
 
+    `include "t425_algorithms.vh"
+
     // ------------------------------------------------------------------
     // states
     // FSM states (LowRISC enum-value naming; the register is a plain reg)
@@ -421,7 +423,8 @@ module t425_core #(
                      // branch (start_rst_r) fires on the next edge, so this
                      // state never executes a body while start_rst_r is high.
                      StStart   = 7'd110,
-                     StShift   = 7'd111; // SHL/SHR: iterative shift + commit
+                     StShift   = 7'd111, // SHL/SHR: iterative shift + commit
+                     StCrc     = 7'd112; // CRC: serial feedback + commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -1301,14 +1304,14 @@ module t425_core #(
                 // crcword (0x74): A:=CRC, B:=generator (old C), C:=CRC
                 // (ACWG 8.2/F.4; pahihu p.c 0x74).
                 if (INCLUDE_T800_OPS != 0) begin
-                    sec_a = crc_calc(areg, breg, creg, 32);
+                    sec_a = crc_result;
                     sec_b = creg; sec_c = sec_a; sec_known = 1'b1;
                 end
             end
             SEC_CRCBYTE: begin
                 // crcbyte (0x75): CRC of the top (most significant) byte.
                 if (INCLUDE_T800_OPS != 0) begin
-                    sec_a = crc_calc(areg, breg, creg, 8);
+                    sec_a = crc_result;
                     sec_b = creg; sec_c = sec_a; sec_known = 1'b1;
                 end
             end
@@ -1525,7 +1528,9 @@ module t425_core #(
     // single-outstanding memory port. Conservative: an opcode listed here
     // simply skips the prefetch that cycle.
     wire sec_routes =
-        ((CYCLE_ACCURATE_SHIFT != 0) &&
+        ((CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
+         ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) ||
+        ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
          ((op_now == SEC_SHL) || (op_now == SEC_SHR))) ||
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
@@ -1680,25 +1685,7 @@ module t425_core #(
     // CRC of a_in with generator c_in and accumulator b_in, MSB first;
     // per bit: shift {b:a} left, xor the generator into b if the bit shifted
     // out of b was set. Returns the new CRC.
-    function [31:0] crc_calc;
-        input [31:0] a_in;
-        input [31:0] b_in;
-        input [31:0] c_in;
-        input integer bits;
-        integer i;
-        reg [31:0] a, b;
-        reg        out;
-        begin
-            a = a_in; b = b_in;
-            for (i = 0; i < bits; i = i + 1) begin
-                out = b[31];
-                b = (b << 1) | (a >> 31);
-                if (out) b = b ^ c_in;
-                a = a << 1;
-            end
-            crc_calc = b;
-        end
-    endfunction
+
 
 
 
@@ -2078,7 +2065,7 @@ module t425_core #(
     // Start on the final opcode's decode edge, rather than registering a
     // start pulse and adding an extra clock. These guards mirror StDecode's
     // boundary dispatch: a discarded decode must never start the unit.
-    wire shift_decode_blocked = error_halt_r || analyse_halt_r ||
+    wire decode_unit_blocked = error_halt_r || analyse_halt_r ||
         (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
         status_reg[1] || status_reg[3] ||
         (insn_first && (eng_pump_active_i ||
@@ -2087,15 +2074,26 @@ module t425_core #(
          (event_pending && !event_pri_r) ||
          (pri && ((ten1_r && tint_en1_r && deadline_reached(clk1_eff, tnext1_r)) ||
                   eng_pend1_valid_i || (event_pending && event_pri_r)))));
-    wire shift_start = (CYCLE_ACCURATE_SHIFT != 0) && body_en &&
+    wire shift_start = (SHIFT_ALGORITHM == SHIFTER_SERIAL) && body_en &&
         (state == StDecode) && (dfn == 4'hF) &&
-        ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && !shift_decode_blocked;
+        ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && !decode_unit_blocked;
     wire [31:0] shift_result;
     wire shift_done;
-    t425_shift #(.CYCLE_ACCURATE(CYCLE_ACCURATE_SHIFT)) shifter (
+    t425_shift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) shifter (
         .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(shift_start),
         .count_i(areg), .value_i(breg), .right_i(op_now == SEC_SHR),
         .result_o(shift_result), .done_o(shift_done)
+    );
+
+    wire crc_start = (CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
+        body_en && (state == StDecode) && (dfn == 4'hF) &&
+        ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE)) && !decode_unit_blocked;
+    wire [31:0] crc_result;
+    wire crc_done;
+    t425_crc #(.CRC_ALGORITHM(CRC_ALGORITHM)) crc_unit (
+        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(crc_start),
+        .state_i(breg), .data_i(areg), .generator_i(creg),
+        .byte_i(op_now == SEC_CRCBYTE), .result_o(crc_result), .done_o(crc_done)
     );
 
     t425_div divider (
@@ -2445,7 +2443,7 @@ module t425_core #(
 
             // The shifter has no memory transaction and runs every clock;
             // its completion must not wait on speculative fetch bookkeeping.
-            if (body_en || (state == StShift)) begin
+            if (body_en || (state == StShift) || (state == StCrc)) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -2993,7 +2991,15 @@ module t425_core #(
                                                 state       <= StFetch;
                                             end
                                         end
-                                    end else if ((CYCLE_ACCURATE_SHIFT != 0) &&
+                                    end else if ((CRC_ALGORITHM == CRC_SERIAL) &&
+                                                 (INCLUDE_T800_OPS != 0) &&
+                                                 ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) begin
+                                        // T425 table 11.22: 32/8 feedback clocks,
+                                        // decode setup, finish and commit = 35/11.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state <= StCrc;
+                                    end else if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
                                                  ((op_now == SEC_SHL) || (op_now == SEC_SHR))) begin
                                         // Decode/setup + n one-bit shifts + commit:
                                         // T425 table 11.11, n+2 execution clocks.
@@ -3762,6 +3768,35 @@ module t425_core #(
                         trace_a_o <= shift_result;
                         trace_b_o <= creg;
                         trace_c_o <= creg;
+                        trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
+                    end
+                end
+
+                // ------------------------------------------------------
+                // Serial CRC keeps all architectural operands until its final
+                // edge. Parallel CRC takes the ordinary decode commit path.
+                StCrc: begin
+                    if (crc_done) begin
+                        areg <= crc_result;
+                        breg <= creg;
+                        creg <= crc_result;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc;
+                        trace_fn_o <= 4'hF;
+                        trace_op_o <= exe_op;
+                        trace_a_o <= crc_result;
+                        trace_b_o <= creg;
+                        trace_c_o <= crc_result;
                         trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin

@@ -54,7 +54,7 @@ int main() {
             harness.write_text(cpp.replace('#include <cassert>',
                                            '#include <cassert>\n#include <initializer_list>'))
             obj = root/'obj'
-            command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
+            command = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                        '--top-module', 'ispy_lane_delay', '-Wno-fatal',
                        '--Mdir', str(obj), str(ROOT/'rtl/t425/ispy_net.v'),
                        str(harness), '-o', 'check']

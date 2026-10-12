@@ -30,13 +30,23 @@ TOPO_NET = {
 }
 
 
-def build(top, genvars=None, tag='', cycle_accurate_shift=False):
-    if cycle_accurate_shift:
-        if top not in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
-                       'timer', 'soc2', 'soc2_boot'):
-            raise SystemExit(f'cycle-accurate shifts are unavailable for {top}')
-        genvars = list(genvars or []) + ['-GCYCLE_ACCURATE_SHIFT=1']
-        tag += '_accurate_shift'
+def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial'):
+    if shift_algorithm not in ('serial', 'barrel'):
+        raise ValueError(f'unknown shift algorithm {shift_algorithm!r}')
+    if crc_algorithm not in ('serial', 'parallel'):
+        raise ValueError(f'unknown CRC algorithm {crc_algorithm!r}')
+    algorithm_tops = ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+                      'timer', 'soc2', 'soc2_boot')
+    if top in algorithm_tops:
+        genvars = list(genvars or []) + [
+            f'-GSHIFT_ALGORITHM={int(shift_algorithm == "barrel")}',
+            f'-GCRC_ALGORITHM={int(crc_algorithm == "parallel")}']
+    elif shift_algorithm != 'serial' or crc_algorithm != 'serial':
+        raise SystemExit(f'shift/CRC algorithm selectors are unavailable for {top}')
+    if shift_algorithm == 'barrel':
+        tag += '_barrel'
+    if crc_algorithm == 'parallel':
+        tag += '_crc_parallel'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
@@ -136,6 +146,7 @@ def build(top, genvars=None, tag='', cycle_accurate_shift=False):
     else:
         raise SystemExit(f'unknown top {top}')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
+           '-I' + os.path.join(ROOT, 'rtl', 't425'),
            '--top-module', modname, '-o', exe_name, '--Mdir', obj,
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
@@ -272,13 +283,16 @@ def main():
                     help='ispy_net network topology (ispy_net build)')
     ap.add_argument('--ispy-external-tick', action='store_true',
                     help='ispy_net: use external timer ticks in a separate build cache')
-    ap.add_argument('--cycle-accurate-shift', action='store_true',
-                    help='use iterative SHL/SHR timing in a separate build cache')
+    ap.add_argument('--shift-algorithm', choices=('serial', 'barrel'), default='serial',
+                    help='select counted serial or fast barrel SHL/SHR hardware')
+    ap.add_argument('--crc-algorithm', choices=('serial', 'parallel'), default='serial',
+                    help='select counted serial or fast parallel CRC hardware')
     args = ap.parse_args()
 
     def build_model(top, genvars=None, tag=''):
         return build(top, genvars=genvars, tag=tag,
-                     cycle_accurate_shift=args.cycle_accurate_shift)
+                     shift_algorithm=args.shift_algorithm,
+                     crc_algorithm=args.crc_algorithm)
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)

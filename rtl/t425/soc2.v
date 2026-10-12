@@ -21,7 +21,9 @@
 `default_nettype none
 
 module soc2 #(
-    parameter integer CYCLE_ACCURATE_SHIFT = 0
+    // Serial algorithms preserve the documented counted execution timing.
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
@@ -87,6 +89,8 @@ module soc2 #(
     output wire        halted1_o
 );
 
+    `include "t425_algorithms.vh"
+
     // active cross-wire: core0.Link1 <-> core1.Link2
     // The cores' unused link lanes and boot_done outputs are left open on
     // purpose (documented topology), so silence PINCONNECTEMPTY here.
@@ -101,7 +105,8 @@ module soc2 #(
     // fed by core1's Link2 out-lane. Links 0/2/3 are unused -> tied off.
     // ---------------------------------------------------------------
     t425_top #(
-        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM)
     ) u_core0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
@@ -178,7 +183,8 @@ module soc2 #(
     // core 1: mirror wiring on Link2; links 0/1/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
-        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM)
     ) u_core1 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),

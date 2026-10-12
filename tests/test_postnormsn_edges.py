@@ -33,11 +33,11 @@ class TestPostnormsnStall(unittest.TestCase):
     def setUpClass(cls):
         cls.build = tempfile.TemporaryDirectory(prefix='postnormsn-stall-')
         cls.addClassCleanup(cls.build.cleanup)
-        cmd = ['verilator', '--cc', '--exe', '--build', '-j', '1', '-Wno-fatal',
+        cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '1', '-Wno-fatal',
                '--top-module', 'postnormsn_stall_dut', '--Mdir', cls.build.name,
                str(ROOT/'tb/postnormsn_stall_dut.v')]
         cmd += [str(ROOT/'rtl/t425'/f'{name}.v') for name in
-                ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift')]
+                ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_crc')]
         cmd += [str(ROOT/'tb/tb_postnormsn_stall.cpp')]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode: raise RuntimeError(result.stdout+result.stderr)

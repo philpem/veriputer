@@ -15,8 +15,8 @@ class TestShiftBlock(unittest.TestCase):
             with self.subTest(cycle_accurate=accurate), tempfile.TemporaryDirectory() as tmp:
                 obj = Path(tmp)
                 build = subprocess.run(['verilator', '--cc', '--exe', '--build',
-                    '-j', '2', '-Wall', '--top-module', 't425_shift',
-                    f'-GCYCLE_ACCURATE={accurate}', '--Mdir', str(obj),
+                    '-j', '2', '-I'+str(ROOT/'rtl/t425'), '-Wall', '--top-module', 't425_shift',
+                    f'-GSHIFT_ALGORITHM={1-accurate}', '--Mdir', str(obj),
                     str(ROOT/'rtl/t425/t425_shift.v'), str(ROOT/'tb/tb_t425_shift.cpp'),
                     '-CFLAGS', f'-std=c++17 -DSHIFT_ACCURATE={accurate}', '-o', 'check'],
                     capture_output=True, text=True)

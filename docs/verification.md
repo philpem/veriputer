@@ -728,18 +728,20 @@ external TVS download and checksum before enabling that workflow.
 
 ## Shifter timing selection
 
-Build with `--cycle-accurate-shift` to select iterative `shl`/`shr` execution:
+Serial `shl`/`shr` execution is the default. Select algorithms explicitly:
 
 ```sh
 python3 scripts/run_sim.py --top ispy_net --topology line \
-  --ispy-external-tick --cycle-accurate-shift --build-only
+  --ispy-external-tick --shift-algorithm serial --crc-algorithm serial --build-only
 ```
 
-The executable uses a separate cache, for example
-`obj_dir_ispy_net_line_external_tick_accurate_shift/ispy_net_sim`. Run the
+Accelerated builds use separate caches with `_barrel` and `_crc_parallel`
+suffixes; select them with `--shift-algorithm barrel` and
+`--crc-algorithm parallel`. Run the
 network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20 MHz
-processor. The build flag is also available for the single-core, timer,
-boot and two-core harnesses. Without it, the default fast shifter is retained.
+processor. The selectors are also available for the single-core, timer, link-boot
+and two-core processor harnesses. The standalone serial bootstrap receiver
+has no processor and accepts only the default selections.
 
 `tests/test_shift.py` checks both block implementations, intermediate one-bit
 results, completion edges, operand latching and reset cancellation.
@@ -761,3 +763,10 @@ rates 2.0 MB/s with zero added byte delay. These observations validate this
 calibration workload, rather than every instruction or physical serial link.
 The per-topology output and build evidence are in
 `sim/build/shift-validation/ispy/results.md` and `results.json`.
+
+
+`tests/test_crc_block.py` checks serial and parallel CRC implementations against
+an independent bit-step oracle. `tests/test_crc_core.py` checks 112 algorithm,
+operand and opcode-alignment cases, including 35/11-clock serial timing,
+one-clock parallel timing, architectural registers, unchanged Error, external
+ticks and no memory writes. Two further cases cancel serial operations by reset.

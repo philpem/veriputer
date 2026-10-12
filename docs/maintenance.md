@@ -287,15 +287,20 @@ legacy socket clients and complete ISPY maps.
 
 ## Functional-block timing choices
 
-Timing selectors are specific to the implemented block. `CYCLE_ACCURATE_SHIFT`
-currently selects single-word `shl`/`shr` only, defaults to `0`, and is passed
-through `t425_top`, `t425_hw`, `soc2`, `ispy2` and every `ispy_net` node.
-The unit's own parameter is `CYCLE_ACCURATE`. Keep timer-source selection
-independent of the execution implementation.
+Algorithm selectors use module-local named constants from
+`rtl/t425/t425_algorithms.vh`. Include that header inside each module body and
+add `-Irtl/t425` to Verilator and Yosys source commands. The header intentionally
+has no global include guard: each module needs its own local constants.
+Verilog-2001 permits the parameter defaults to reference those local constants.
 
-When extending these choices to multiply or divide, give each block its own
-selector and reference-derived timing tests. Algorithm choices such as an
-iterative, Booth or combinational multiplier are future work. Do not describe
-the processor as fully cycle accurate merely because one block is selected.
-The existing optional lint and synthesis configuration enables the iterative
-shifter; the default configuration covers fast execution.
+`SHIFT_ALGORITHM=SHIFTER_SERIAL` and `CRC_ALGORITHM=CRC_SERIAL` are the stock
+zero defaults. `SHIFTER_BARREL` and `CRC_PARALLEL` select faster implementations.
+Both parameters pass through `t425_top`, `t425_hw`, `soc2`, `ispy2` and every
+`ispy_net` node. The previous `CYCLE_ACCURATE_SHIFT` API is superseded.
+Keep timer-source selection independent of algorithm selection.
+
+Give further blocks their own selectors and independent reference-derived
+clock tests. Do not claim whole-processor timing accuracy from these blocks.
+Default synthesis covers stock hardware; the optional core configuration covers
+both accelerated implementations, and a standalone serial CRC synthesis pass
+retains the CRC datapath that the default disabled T800 feature gate removes.

@@ -247,7 +247,7 @@ class TestIspyLinkRouting(unittest.TestCase):
     def test_asymmetric_link_ack(self):
         # Preserve the production node interface while replacing its internals.
         with open(os.path.join(ROOT, 'rtl', 't425', 't425_top.v')) as f:
-            header = f.read().split('\n);', 1)[0] + '\n);\n'
+            header = re.split(r'(?m)^\);$', f.read(), maxsplit=1)[0] + ');\n'
         outputs = re.findall(r'output\s+wire\s*(?:\[[^]]+\]\s*)?(\w+)',
                              header)
         drives = {
@@ -261,7 +261,7 @@ class TestIspyLinkRouting(unittest.TestCase):
                 f'load_data_i[{8 * link + 7}:{8 * link}]')
             drives[f'link{link}_out_valid_o'] = f'load_data_i[{link - 1}]'
             drives[f'link{link}_in_ack_o'] = f'load_data_i[{link + 2}]'
-        stub = header + '\n'.join(
+        stub = header + '`include "t425_algorithms.vh"\n' + '\n'.join(
             f"assign {port} = {drives.get(port, '0')};" for port in outputs)
         stub += '\nendmodule\n'
         harness = r'''
@@ -335,7 +335,7 @@ int main(int argc, char **argv) {
                                    'all': (4, 2)}[top]
                     obj = os.path.join(tmp, top)
                     build = subprocess.run(
-                        ['verilator', '--cc', '--exe', '--build', '-j', '2',
+                        ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                          '-Wno-fatal', '--top-module', 'ispy_net', '--Mdir', obj,
                          f'-GTOPOLOGY={code}', f'-GNODES={nodes}',
                          os.path.join(ROOT, 'rtl', 't425', 'ispy_net.v'),

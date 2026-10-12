@@ -25,12 +25,12 @@ class TestCoreLinkCommands(unittest.TestCase):
     def setUpClass(cls):
         cls.build_dir = tempfile.TemporaryDirectory(prefix='core-link-commands-')
         cls.addClassCleanup(cls.build_dir.cleanup)
-        command = ['verilator', '--cc', '--exe', '--build', '-j', '1',
+        command = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '1',
                    '-Wno-fatal', '--top-module', 'core_link_commands_dut',
                    '--Mdir', cls.build_dir.name,
                    str(ROOT / 'tb/core_link_commands_dut.v'),
                    *[str(ROOT / 'rtl/t425' / (name + '.v'))
-                     for name in ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift')],
+                     for name in ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_crc')],
                    str(ROOT / 'tb/tb_core_link_commands.cpp')]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:

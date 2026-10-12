@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (
-    "t425_div t425_mul t425_shift core_regs mem_arb mem_bram mem_core mem_ext "
+    "t425_div t425_mul t425_shift t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
     "link_boot link_port link_engine link_serial t425_core t425_top t425_hw"
 ).split()
 # Zero-RAM plus power-of-two hardware configurations through 16 KiB.
@@ -91,10 +91,10 @@ def run_case(yosys, config, words, timeout, directory, memory_only=False):
     if memory_only:
         wrapper = directory / "memory_hw.v"
         wrapper.write_text(memory_wrapper(words))
-        read = f'read_verilog rtl/t425/mem_core.v "{wrapper}";\n'
+        read = f'read_verilog -Irtl/t425 rtl/t425/mem_core.v "{wrapper}";\n'
         parameters = ""
     else:
-        read = "read_verilog " + " ".join(f"rtl/t425/{n}.v" for n in CORE) + ";\n"
+        read = "read_verilog -Irtl/t425 " + " ".join(f"rtl/t425/{n}.v" for n in CORE) + ";\n"
         parameters = (
             f"chparam -set INT_RAM_WORDS {words} -set INCLUDE_TEST_OPS {test} "
             f"-set INCLUDE_T800_OPS {t800} -set SELF_TICK {self_tick} "

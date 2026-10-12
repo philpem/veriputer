@@ -60,7 +60,7 @@ def sample_indices(total, requested):
 
 
 def model_sources():
-    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), ROOT/'tb/tb_tvs1.cpp']}
+    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp']}
 
 
 def verify_executable(executable):
@@ -75,7 +75,7 @@ def verify_executable(executable):
 def build(executable_dir):
     executable_dir.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
-           '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
+           '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
            '--Mdir', str(executable_dir), '-o', 'tvs1_sim', '-CFLAGS', '-O2 -std=c++17']
     cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
     cmd += [str(ROOT / 'tb/tb_tvs1.cpp')]
@@ -251,7 +251,7 @@ def main(argv=None):
                 'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                 'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
-                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*(ROOT/'rtl/t425').glob('*.v'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/run_tvs1.py']},
+                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*(ROOT/'rtl/t425').glob('*.v'), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/run_tvs1.py']},
                 'build_manifest':stamp,'executable_sha256':digest(exe),'clk_mhz':args.clk_mhz,'results':[]}
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures=[pool.submit(run_case,c,exe,directory,args.sample,args.timeout,args.clk_mhz) for c in cases]

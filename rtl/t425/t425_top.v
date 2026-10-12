@@ -27,8 +27,9 @@ module t425_top #(
     // SYNC_TICK: passed to t425_core; set 1 when an external tick_i
     // (SELF_TICK=0) comes from another clock domain. Default 0.
     parameter integer SYNC_TICK = 0,
-    // Select iterative SHL/SHR execution with count-dependent latency.
-    parameter integer CYCLE_ACCURATE_SHIFT = 0
+    // Serial algorithms preserve the documented counted execution timing.
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -117,6 +118,8 @@ module t425_top #(
     input  wire        link3_in_valid_i,
     output wire        link3_in_ack_o
 );
+
+    `include "t425_algorithms.vh"
 
     // internal Fast RAM window [0x80000000, 0x80000000 + INT_RAM_WORDS*4).
     // The CPU reaches this window through the coupled port A of mem_core
@@ -291,7 +294,8 @@ module t425_top #(
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
         .SYNC_TICK  (SYNC_TICK),
         .INT_RAM_WORDS (INT_RAM_WORDS),
-        .CYCLE_ACCURATE_SHIFT (CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM (SHIFT_ALGORITHM),
+        .CRC_ALGORITHM (CRC_ALGORITHM)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),

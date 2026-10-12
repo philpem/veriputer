@@ -81,7 +81,7 @@ class TestCurrentWordCoherence(unittest.TestCase):
             variant.write_text(top)
             obj=wd/('slow' if routed else 'fast')
             sources=[str(p) for p in sorted(rtl.glob('*.v')) if p.name!='t425_top.v']
-            cmd=['verilator','--cc','--exe','--build','-j','2','-Wno-fatal',
+            cmd=['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc','--exe','--build','-j','2','-Wno-fatal',
                  '--top-module','t425_top','--Mdir',str(obj),'-o','current_word',
                  '-CFLAGS','-std=c++17',*sources,str(variant),str(ROOT/'tb/tb_t425.cpp')]
             r=subprocess.run(cmd,capture_output=True,text=True)

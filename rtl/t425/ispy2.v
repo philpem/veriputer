@@ -21,7 +21,9 @@
 `default_nettype none
 
 module ispy2 #(
-    parameter integer CYCLE_ACCURATE_SHIFT = 0
+    // Serial algorithms preserve the documented counted execution timing.
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
@@ -96,6 +98,8 @@ module ispy2 #(
     output wire        halted1_o
 );
 
+    `include "t425_algorithms.vh"
+
     // active cross-wire: node0.Link1 <-> node1.Link1
     /* verilator lint_off PINCONNECTEMPTY */
     wire [7:0] c0_l1_out_d, c0_l1_in_d;
@@ -107,7 +111,8 @@ module ispy2 #(
     // node 0: Link0 -> host socket; Link1 -> node1.Link1; 2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
-        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM)
     ) u_node0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
@@ -180,7 +185,8 @@ module ispy2 #(
     // node 1: link-booted from node0 over Link1; links 0/2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
-        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM)
     ) u_node1 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),

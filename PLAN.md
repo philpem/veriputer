@@ -44,7 +44,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
-| Functional-block timing selection | User approved independent timing/algorithm choices for shift, multiply and divide. `CYCLE_ACCURATE_SHIFT=0` retains fast SHL/SHR; `1` selects one-bit-per-clock execution with full unsigned count and n+2 execution clocks. Multiply/divide algorithm selection and full processor cycle accuracy remain future work. Timer source stays independent. |
+| Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in future accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -1259,7 +1259,7 @@ whole-job elapsed time on the actual runner; compare 1 and 3 workers within
 one job before selecting PR samples and full-run frequency. Keep the suite
 external and cache builds only with complete source/tool/parameter keys.
 
-### Selectable single-word shifter — done
+### Selectable single-word shifter — done (original API superseded below)
 
 User requested independent functional-block timing and algorithm choices,
 starting with the shifter. `rtl/t425/t425_shift.v` implements logical SHL/SHR
@@ -1291,8 +1291,54 @@ full regression rerun.
 Next timing work: extract separate multiply/divide reference latency tables,
 choose independent implementation selectors (iterative/Booth/combinational
 where applicable), and add independent execution-clock tests before claiming
-accuracy. Preserve the fast default and separate timer source selection.
+accuracy. The subsequent stock-zero decision supersedes the original fast default; preserve separate timer source selection.
 Full processor timing, physical serial timing, external TVS CI feasibility
 pilot and TVS2 remain future/deferred work. The previous complete TVS1 result
 predates this shifter feature; this step uses the full repository regression
 and independent shifter tests rather than claiming a new complete TVS replay.
+
+
+### Reference-oriented algorithms and instruction timing — in progress
+
+First repair — done: named shifter/CRC selectors and a serial CRC datapath.
+Stock defaults are zero, with serial SHL/SHR n+2 clocks and CRCWORD/CRCBYTE
+35/11 clocks. Accelerated barrel/parallel algorithms take one decode clock.
+`rtl/t425/t425_algorithms.vh` defines module-local constants; wrappers forward
+both selectors. `scripts/run_sim.py` exposes `--shift-algorithm` and
+`--crc-algorithm` and isolates accelerated caches. This replaces the old shifter
+API. CRC stays behind INCLUDE_T800_OPS. Independent unit/core tests check results,
+timing, pending register stability, reset cancellation and external timer ticks.
+
+Remaining repairs, each in a separate fully gated commit:
+
+- Aligned internal-RAM MOVE: current byte path takes 80 clocks for 16 bytes;
+  target table 11.14's 2w+8. Investigate a two-edge word read/write path while
+  preserving overlap semantics, resumability and byte-ordered trace writes.
+  Virtual SELF_TICK scheduling may require retaining the legacy byte path;
+  real external ticks must continue throughout the hardware word path.
+- Multiplier interface: start directly on accepted decode and commit on the
+  final iteration edge to reach LMUL33. Implement PROD short-A early exit;
+  ACWG 5.3.4 and T425 table 11.11 give positive b+4 and negative m+5, while
+  MUL is bpw+6=38. The recovered T425C listing supports the early exit and
+  the five-clock A=3 case. Zero's three-clock path is a decoder inference,
+  not an explicit published formula. Naive recovered LMUL microstep counting
+  differs from published33; follow the published timing without claiming that
+  recovered clock accounting is resolved.
+- Add accurate instruction timing mode and padding for audited instructions,
+  including MUL38, DIV39, REM37 and data-dependent FMUL/PROD. Faster selected
+  algorithms must remain faster. Recheck prefix and refill accounting before
+  changing branch/call/return costs; the two-byte NFIX/J loop currently takes
+  three clocks, whereas the reference basic J3 plus its prefix requires four.
+- Finish documentation and final validation, including TVS1 replay with external
+  TVS_DIR and at most three harness workers. The previous full TVS pass predates
+  these algorithm changes. Full ISA timing, physical links and CI runner-minute
+  measurement must not be claimed from unit timing tests.
+
+Proposal artifacts and gate logs are under `sim/build/timing-work/`; they stay
+uncommitted. Reference sources: local T425 datasheet tables 11.11/11.12/11.22,
+ACWG 5.3.4, t414b.occ and the recovered decoded T425C listing. Do not copy the
+external microcode or TVS into the repository.
+
+First repair gates passed: 165 smoke tests, 360 full regression tests, generic
+synthesis (stock core, accelerated core, C011/C012 and serial CRC), and strict
+MkDocs. Logs: `sim/build/timing-work/selector-crc-{smoke,test,synth,docs}.log`.

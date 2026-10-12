@@ -5,7 +5,7 @@
 `default_nettype none
 
 module t425_shift #(
-    parameter integer CYCLE_ACCURATE = 0
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL
 )(
     input  wire        clk_i,
     input  wire        rst_i,  // synchronous, active-high
@@ -16,8 +16,10 @@ module t425_shift #(
     output wire [31:0] result_o,
     output wire        done_o
 );
+    `include "t425_algorithms.vh"
+
     generate
-        if (CYCLE_ACCURATE != 0) begin : g_counted
+        if (SHIFT_ALGORITHM == SHIFTER_SERIAL) begin : g_counted
             reg        busy_q;
             reg        right_q;
             reg [31:0] remaining_q;
@@ -51,7 +53,7 @@ module t425_shift #(
                     result_q    <= value_i;
                 end
             end
-        end else begin : g_fast
+        end else if (SHIFT_ALGORITHM == SHIFTER_BARREL) begin : g_fast
             reg [31:0] result_q;
             reg        done_q;
             assign result_o = result_q;
@@ -71,6 +73,9 @@ module t425_shift #(
                     end
                 end
             end
+        end
+        else begin : g_invalid_algorithm
+            invalid_shift_algorithm invalid_configuration();
         end
     endgenerate
 endmodule

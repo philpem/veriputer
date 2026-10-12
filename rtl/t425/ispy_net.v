@@ -37,8 +37,9 @@ module ispy_net #(
     parameter integer TOPOLOGY = 1,
     parameter integer NODES    = 2,
     parameter integer SELF_TICK = 1,
-    // Select iterative SHL/SHR execution with count-dependent latency.
-    parameter integer CYCLE_ACCURATE_SHIFT = 0
+    // Serial algorithms preserve the documented counted execution timing.
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
@@ -154,6 +155,8 @@ module ispy_net #(
     output wire        errorpin2_o,
     output wire        halted2_o
 );
+
+    `include "t425_algorithms.vh"
 
     assign self_tick_o = (SELF_TICK != 0);
 
@@ -271,7 +274,8 @@ module ispy_net #(
     // ---------------------------------------------------------------
     t425_top #(
         .SELF_TICK(SELF_TICK),
-        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM)
     ) u_node0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
@@ -347,7 +351,8 @@ module ispy_net #(
         if (NODES > 1) begin : g_node1
             t425_top #(
                 .SELF_TICK(SELF_TICK),
-                .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+                .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+                .CRC_ALGORITHM(CRC_ALGORITHM)
             ) u_node1 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
@@ -446,7 +451,8 @@ module ispy_net #(
         if (NODES > 2) begin : g_node2
             t425_top #(
                 .SELF_TICK(SELF_TICK),
-                .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+                .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+                .CRC_ALGORITHM(CRC_ALGORITHM)
             ) u_node2 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
