@@ -53,6 +53,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
 | Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte |
+| Parallel receive optimisation | On `experiment/link-transfer-bubbles`, capture a fresh byte and launch its write on one permitted step. ACK remains tied to memory retirement; no extra receive buffering or consume chaining. Retained boot bytes preserve their existing path. |
 
 ## 3. Reference corpus
 
@@ -1927,3 +1928,43 @@ Use scripts/run_tvs1.py in a GH pilot with external TVS_DIR, immutable suite
 provenance, uploaded matrices/logs and measured setup/build/execution/job
 minutes; do not infer GitHub usage from local aggregate case time. Native
 externalbus2 remains accepted; optional physicalbus3, TVS2 and boardwork defer.
+
+
+### Parallel-link receive transfer bubbles — done on experimental branch
+
+Branch: `experiment/link-transfer-bubbles`, based on final scheduler docs
+`4b0c734`. User approved the first optimisation only: remove redundant DMA
+launch overhead, preserving ACK after memory retirement and bounded transport
+pumping. `rtl/t425/link_port.v` offers a fresh wire byte to consume arbitration
+on the same step that captures it into the existing empty receive buffer.
+CPU tokens, pending DMA, retained boot bytes and occupied buffers preserve
+their existing ordering; no extra buffering, early ACK or consume chaining.
+
+New `tb/tb_link_throughput.cpp` / `tests/test_link_throughput.py` check complete
+256-byte receive, send and simultaneous traffic, memory stalls, pump pauses,
+TX ACK backpressure and reset of an outstanding receive. A CPU ResetRequest
+also waits for write retirement with the pump paused. Baseline HEAD source
+and measurements are under `sim/build/link-bubbles/`: two-clock RAM isolated
+RX gap 4, TX gap 4, duplex gap 5. Fresh elapsed-clock accurate-mode single ISPY
+reports 4.3 MB/s versus baseline 2.8 MB/s. Candidate RX gap 3 and 768 clocks for
+256 bytes (baseline 1024); TX gap 4/1024 and duplex gap 5/1280 unchanged.
+The initial native-timing exploratory run was superseded by accurate-matrix
+validation; retain its partial results as exploratory evidence only. These are effective parallel payload
+rates, not physical serial rates or a whole-core timing claim.
+
+Root gates pass: 165 smoke tests, 409 regression tests, synthesis and strict
+documentation. The 13 focused cases and the 17-case accurate elapsed-timer
+topology/delay matrix pass; source/executable fingerprints and benchmark
+comparison are under sim/build/link-bubbles/.
+Keep this experiment on its branch. Next, review it for integration; measure
+TX launch overhead independently before any further transport changes.
+Buffering, word packing and broader transport scheduling changes require
+separate measured work and remain deferred. Full external TVS1 was not rerun
+for this branch; its previous acceptance retains its original source revision.
+
+Validation gotcha: `tests/test_ispy_topologies.py` invokes the public CLI
+(default elapsed ticks) but then executes the historical unqualified object
+paths. For this experiment those five virtual-model paths are explicitly
+rebuilt from candidate RTL before the full gate; the separate accurate matrix
+uses fresh tagged models. Follow up by making that test use the executable
+reported by its build, with an explicit timer policy, in a separate repair.

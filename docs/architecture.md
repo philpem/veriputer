@@ -253,6 +253,14 @@ The handover candidate for a losing input byte does not depend on memory
 completion. The port captures it on the handover edge, preserving ownership
 without a combinational ready/activity/request loop.
 
+For an already-requested input, an empty receive buffer can capture a fresh
+wire byte and launch its DMA write on the same permitted transport step.
+The engine latches the byte, address and byte enables; the port retains the
+byte until the write completes. ACK still follows memory retirement. CPU
+tokens, an occupied buffer and active DMA exclude this path; retained boot
+bytes use their existing capture path. This removes the separate write-launch
+clock without adding buffering or extending a transport pass.
+
 ## The harness contract
 
 The top level exposes two observation channels that the C++ harness records:

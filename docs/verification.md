@@ -1015,3 +1015,37 @@ TVS aggregate case wall time is 1,492.046 seconds under shared local load,
 which is not GitHub Actions usage. A CI pilot must measure actual job minutes.
 Functional acceptance and recovered-reference checkpoint timing remain
 distinct from whole-ISA cycle accuracy and physical serial-link/board evidence.
+
+
+## Parallel-link receive launch experiment
+
+`tests/test_link_throughput.py` drives the standalone engine through complete
+256-byte receive, transmit and simultaneous transfers. Its synchronous memory
+model checks stable outstanding requests, exact addresses and byte enables,
+and input ACK only when the corresponding write retires. Additional cases
+stall memory, pause transport steps, withhold output ACK and reset an
+outstanding receive before starting a fresh transfer. A separate CPU
+ResetRequest check verifies that the command waits for the captured write
+to retire while transport pumping is paused.
+
+With an always-serviced engine and two-clock memory, capturing an incoming
+byte and launching its write on the same step reduces the receive gap from
+four clocks to three (1,024 to 768 clocks for 256 bytes). Transmit remains
+four clocks per byte; simultaneous traffic remains five clocks per byte in
+each direction. These isolated measurements exclude processor scheduling.
+The accurate-instruction, elapsed-timer single-node ISPY measurement rises
+from 2.8 to 4.3 MB/s at nominal 20 MHz. ISPY includes scheduling overhead and
+prints rounded rates; this comparison does not establish physical serial
+throughput. Baseline and candidate evidence is under `sim/build/link-bubbles/`.
+
+The branch experiment passes all 17 accurate-instruction, elapsed-timer ISPY
+cases: a single-node control and line, ring, three-node ring and fully
+connected networks at delays 0/14/28/56. Each case requires exact full map
+agreement and zero exits from both processes. Results are in
+`sim/build/link-bubbles/accurate-matrix/results.md`; `comparison.json` records
+baseline and candidate engine measurements and source/executable fingerprints.
+
+Required branch gates pass: 165 smoke tests, 409 full regression tests,
+synthesis and strict documentation. The external full TVS1 acceptance above
+belongs to its recorded scheduler revision; this experiment does not claim a
+new full TVS1 replay.

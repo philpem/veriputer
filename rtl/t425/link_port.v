@@ -75,7 +75,7 @@ module link_port #(
     input  wire [31:0] ram_rdata_i,   // read data from the engine RAM port
 
     // in-channel RAM write arbitration (engine picks the lowest link index)
-    output wire        cons_req_o,    // in channel has a latched byte to store
+    output wire        cons_req_o,    // in channel has a byte to capture/store
     input  wire        cons_grant_i,
     output wire [31:0] cons_waddr_o,
     output wire [3:0]  cons_wbe_o,
@@ -220,12 +220,21 @@ module link_port #(
     assign cs_dbuff_o = cs_sel_in ? i_dbuff : o_dbuff;
 
     // combinational RAM read/write views for the engine's second RAM port
+    // An already-requested input can capture a fresh wire byte and launch
+    // its write on the same edge. rx_arrival requires a permitted pump and
+    // an empty, idle buffer; the token exclusions below preserve PRI ALT's
+    // command ordering. The engine latches this payload at cons_start_i,
+    // while the normal RX capture keeps the byte here until cons_grant_i.
+    // ACK therefore still follows memory completion. Retained boot bytes
+    // keep their separate capture/ack path and never take this bypass.
+    wire fresh_rx_cons = rx_arrival && !boot_ret_valid_i;
+    wire [7:0] cons_byte = i_rdy ? i_byte : in_d_i;
     assign send_req_o   = !cmd_valid_i && !token_pending && (o_evt == EVT_NONE) && o_req && o_rdy && (o_cnt != 32'd0);
     assign send_ptr_o   = o_ptr;
-    assign cons_req_o   = !cmd_valid_i && !token_pending && (i_evt == EVT_NONE) && i_req && i_rdy;
+    assign cons_req_o   = !cmd_valid_i && !token_pending && (i_evt == EVT_NONE) && i_req && (i_rdy || fresh_rx_cons);
     assign cons_waddr_o = i_ptr;
     assign cons_wbe_o   = 4'h1 << i_ptr[1:0];
-    assign cons_wdata_o = {24'h0, i_byte} << (8 * i_ptr[1:0]);
+    assign cons_wdata_o = {24'h0, cons_byte} << (8 * i_ptr[1:0]);
 
     // a retained boot byte is taken into the in buffer on the pump that
     // latches it; the combinational ack clears the boot block's latch then.
