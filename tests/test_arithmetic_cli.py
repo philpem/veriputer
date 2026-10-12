@@ -101,7 +101,87 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'booth')
+            verify.assert_called_once_with(exe.resolve(), 0, 'booth', 'serial')
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'booth')
             self.assertIn('MUL_ALGORITHM=1', (root / 'out/results.md').read_text())
+
+    def test_divide_build_propagation_and_default_cache_preservation(self):
+        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+                    'timer', 'soc2', 'soc2_boot', 'boot_serial'):
+            paths = []
+            for algorithm, value in (('serial', 0), ('two-bit', 1)):
+                with self.subTest(top=top, algorithm=algorithm), \
+                     mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    paths.append(sim.build(top, div_algorithm=algorithm))
+                    self.assertIn(f'-GDIV_ALGORITHM={value}', compile_call.call_args.args[0])
+            self.assertNotIn('_div2bit', paths[0])
+            self.assertIn('_div2bit', paths[1])
+            self.assertNotEqual(paths[0], paths[1])
+
+    def test_divide_cli_selects_two_bit_and_rejects_invalid_choices(self):
+        argv = ['run_sim.py', '--top', 'ispy_net', '--build-only',
+                '--div-algorithm', 'two-bit']
+        with mock.patch.object(sys, 'argv', argv), \
+             mock.patch.object(sim, 'build', return_value='/fixture/simulator') as build, \
+             contextlib.redirect_stdout(io.StringIO()):
+            sim.main()
+        self.assertEqual(build.call_args.kwargs['div_algorithm'], 'two-bit')
+        for module, argv in ((sim, ['run_sim.py', '--div-algorithm', 'unknown']),
+                             (tvs, ['run_tvs1.py', '--div-algorithm', 'unknown'])):
+            with mock.patch.object(sys, 'argv', argv), \
+                 contextlib.redirect_stderr(io.StringIO()), \
+                 self.assertRaises(SystemExit) as caught:
+                module.main()
+            self.assertEqual(caught.exception.code, 2)
+        with self.assertRaises(ValueError):
+            tvs.model_parameters(div_algorithm='unknown')
+        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+            with self.assertRaises(ValueError):
+                sim.build('t425_top', div_algorithm='unknown')
+            with self.assertRaises(SystemExit):
+                sim.build('tb_stub', div_algorithm='two-bit')
+            compile_call.assert_not_called()
+
+    def test_tvs_divide_cache_build_and_replay_provenance(self):
+        self.assertEqual(tvs.build_directory(div_algorithm='two-bit'),
+                         ROOT / 'obj_dir_tvs1_div2bit')
+        self.assertEqual(tvs.build_directory(1, 'booth', 'two-bit'),
+                         ROOT / 'obj_dir_tvs1_booth_div2bit_accurate')
+        with tempfile.TemporaryDirectory() as tmp:
+            for algorithm, value in (('serial', 0), ('two-bit', 1)):
+                directory = Path(tmp) / algorithm
+
+                def compile_fixture(command, **kwargs):
+                    (directory / 'tvs1_sim').write_bytes(b'independent divide fixture')
+
+                with mock.patch.object(tvs, 'model_sources', return_value={}), \
+                     mock.patch.object(tvs.subprocess, 'run', side_effect=compile_fixture) as compile_call, \
+                     mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
+                    exe = tvs.build(directory, div_algorithm=algorithm)
+                    self.assertIn(f'-GDIV_ALGORITHM={value}', compile_call.call_args.args[0])
+                    stamp = tvs.verify_executable(exe, div_algorithm=algorithm)
+                    self.assertEqual(stamp['parameters']['DIV_ALGORITHM'], value)
+                    with self.assertRaisesRegex(ValueError, 'parameters'):
+                        tvs.verify_executable(exe, div_algorithm=('two-bit' if value == 0 else 'serial'))
+
+    def test_tvs_cli_records_and_verifies_divide_selector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / 'simulator'
+            exe.write_bytes(b'fixture')
+            argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'out'),
+                    '--executable', str(exe), '--div-algorithm', 'two-bit']
+            with mock.patch.object(tvs, 'inventory', return_value=[{'name': 'fixture'}]), \
+                 mock.patch.object(tvs, 'run_case', return_value={
+                     'case': 'fixture', 'coverage': 'full', 'status': 'pass',
+                     'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
+                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'digest', return_value='fixture'), \
+                 mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
+                self.assertEqual(tvs.main(argv), 0)
+            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'two-bit')
+            report = json.loads((root / 'out/results.json').read_text())
+            self.assertEqual(report['div_algorithm'], 'two-bit')
+            self.assertIn('DIV_ALGORITHM=1', (root / 'out/results.md').read_text())

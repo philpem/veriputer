@@ -1079,3 +1079,38 @@ The multiplier stage passes the required smoke gate (165 tests), full
 regression (414 tests), synthesis and strict documentation. The accelerated
 synthesis profile explicitly selects Booth, while the default profile covers
 shift-and-add.
+
+
+## Divider algorithm verification
+
+`tests/test_div_block.py` checks both divider options with 20,513 cases each:
+valid quotient/remainder oracles, boundary and random inputs, deterministic
+out-of-domain recurrence results, exact 32/16 iteration counts, busy restart
+and reset cancellation. `tests/test_div_core_algorithms.py` uses 113 vectors
+across both algorithms, both timing settings and all four byte alignments.
+It checks signed results, LDIV high-word boundaries, DIV's quotient-parity C
+tail, zero/overflow errors, sticky flags, HaltOnError, external timer ticks and
+reset before retirement. The two-bit option must take 19 execution clocks
+with timing either enabled or disabled, while stock budgets remain unchanged.
+
+The complete external TVS1 `div`, `rem` and `ldiv` cases pass with Booth
+multiplication, two-bit division and accurate timing selected: 256,000 packets
+compared byte for byte, without sampling or masks. Together with the multiplier
+stage, seven affected cases cover 537,600 packets. This is an arithmetic subset;
+the full 54-case suite was not rerun for this branch. The suite remains outside
+the repository in `/workspace/brustle-tvs`.
+
+A freshly built fully connected ISPY network also passes with both faster
+algorithms and elapsed processor timers: both processors identify as T425a-20,
+the complete link map matches, and both process exit codes are zero.
+Standalone generic Yosys synthesis reports 989 cells for the one-bit divider
+and 1,281 for the two-bit divider. These counts describe generic mapped cells,
+not FPGA LUT usage or measured maximum clock frequency. The two cascaded
+recurrences increase the combinational path and need target-specific timing
+measurement before claiming a wall-clock speedup.
+
+The divider stage passes the required smoke gate (165 tests), full regression
+(421 tests), synthesis and strict documentation. The optional synthesis profile
+selects Booth multiplication and two-bit division together; the default profile
+covers both stock implementations. Results and source fingerprints are retained
+in `sim/build/arithmetic-algorithms/`.

@@ -16,6 +16,7 @@ module t425_hw #(
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
+    parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
     input  wire        clk_i,
@@ -74,6 +75,7 @@ module t425_hw #(
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
         .MUL_ALGORITHM(MUL_ALGORITHM),
+        .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_top (
         .clk_i(clk_i),

@@ -1,5 +1,5 @@
 // t425_div - iterative NON-RESTORING divider: unsigned 64-bit dividend by
-// 32-bit divisor, 32 steps per operation (no combinational divider: those
+// 32-bit divisor, 32 or 16 iteration clocks per operation (no combinational divider: those
 // hang synthesis tools and wreck the EP2C5 resource budget).
 //
 // Algorithm (Gavin Crate's recovered-T425 microcode recurrence, PLAN.md
@@ -29,8 +29,8 @@
 //        (sign of dividend), B := C
 //   ldiv: unsigned (C:B) / A; error if C >= A; A := quotient, B := remainder
 //
-// One start pulse begins a 32-step shift-add-subtract; `done` pulses for one
-// cycle with `quot`/`rem` valid. New starts are ignored while busy. The
+// One start pulse begins 32 radix-2 steps (one or two per clock); `done` pulses for one
+// cycle with `quot`/`rem` valid. New starts restart the operation, including while busy. The
 // quotient is returned with a zero high word (it always fits 32 bits for the
 // div/rem and valid-ldiv cases the core commits); on the error cases
 // (divisor=0, ldiv C>=A) the outputs are discarded by the core and the high
@@ -43,7 +43,7 @@
 // docs/maintenance.md). Reset is synchronous active-high (rst_i), a
 // documented deviation from the guide's active-low default: it keeps
 // register initialisation BRAM-friendly on the target FPGAs.
-module t425_div (
+module t425_div #(parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING) (
     input  wire        clk_i,
     input  wire        rst_i,        // synchronous, active-high
     input  wire        start_i,
@@ -54,6 +54,13 @@ module t425_div (
     output reg         done_o
 );
 
+    `include "t425_algorithms.vh"
+    generate
+        if ((DIV_ALGORITHM != DIVIDER_NONRESTORING) &&
+            (DIV_ALGORITHM != DIVIDER_NONRESTORING_2BIT)) begin : g_invalid_algorithm
+            invalid_div_algorithm invalid_configuration();
+        end
+    endgenerate
     reg        running;
     reg [33:0] rem_r;                   // signed working remainder, 34-bit
     reg [31:0] dv_r;                    // divisor
@@ -79,6 +86,19 @@ module t425_div (
     wire [31:0] rem_fin = rem_sum[33] ? (rem_sum[31:0] + dv_r)
                                       : rem_sum[31:0];
 
+    // Two cascaded radix-2 recurrences emit two bits per clock. The
+    // quotient and remainder share both arithmetic stages.
+    wire [33:0] rem_sh2 = {rem_sum[32:0], dd_r[30]};
+    wire [33:0] rem_sum2 = rem_sum[33] ? (rem_sh2 + dv34) : (rem_sh2 - dv34);
+    wire q_bit2 = ~rem_sum2[33];
+    wire two_bits = (DIV_ALGORITHM != DIVIDER_NONRESTORING) &&
+                    (DIV_ALGORITHM == DIVIDER_NONRESTORING_2BIT);
+    wire [33:0] rem_next = two_bits ? rem_sum2 : rem_sum;
+    wire [31:0] rem_finish = two_bits ?
+        (rem_sum2[33] ? (rem_sum2[31:0] + dv_r) : rem_sum2[31:0]) : rem_fin;
+    wire [31:0] quotient_next = two_bits ? {quo_r[29:0], q_bit, q_bit2} :
+                                                         {quo_r, q_bit};
+
     always @(posedge clk_i) begin
         done_o <= 1'b0;
         if (rst_i) begin
@@ -102,13 +122,13 @@ module t425_div (
             cnt     <= 5'd0;
             running <= 1'b1;
         end else if (running) begin
-            rem_r <= rem_sum;
-            quo_r <= {quo_r[29:0], q_bit};
-            dd_r  <= dd_r << 1;
-            cnt   <= cnt + 5'd1;
-            if (cnt == 5'd31) begin
-                quot_o  <= {32'b0, quo_r, q_bit};   // 32-bit quotient
-                rem_o   <= rem_fin;
+            rem_r <= rem_next;
+            quo_r <= quotient_next[30:0];
+            dd_r  <= dd_r << (two_bits ? 2 : 1);
+            cnt   <= cnt + (two_bits ? 5'd2 : 5'd1);
+            if (cnt == (two_bits ? 5'd30 : 5'd31)) begin
+                quot_o  <= {32'b0, quotient_next};   // 32-bit quotient
+                rem_o   <= rem_finish;
                 running <= 1'b0;
                 done_o  <= 1'b1;
             end

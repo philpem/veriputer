@@ -837,3 +837,20 @@ therefore take 18 execution clocks; PROD takes its group count plus one.
 Stock algorithms retain reference timing when enabled. Prefixes and fetch
 stalls are separate from these execution counts. Selecting a faster block
 does not disable timing for unrelated instructions.
+
+
+## Selectable division
+
+`DIV_ALGORITHM` selects `DIVIDER_NONRESTORING=0` or
+`DIVIDER_NONRESTORING_2BIT=1`. Both use the same unsigned 64-by-32 non-restoring
+recurrence, producing quotient and remainder together. The second option
+cascades two recurrence steps per clock, reducing 32 iterations to 16.
+The core retains signed DIV/REM correction, LDIV overflow checks, register
+results and Error/HaltOnError behavior.
+
+The two-bit option takes 19 instruction execution clocks in both timing
+modes. Stock accurate execution remains 39 clocks for DIV, 37 for REM and 35 for LDIV. Non-zero
+algorithms skip artificial padding; operand capture, arithmetic completion
+and architectural retirement still require their actual clocks.
+The two arithmetic stages lengthen the combinational path; reduced instruction
+clock counts do not establish a higher maximum operating frequency.

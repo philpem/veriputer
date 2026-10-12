@@ -377,3 +377,12 @@ padding for their affected instructions in both instruction timing modes.
 Future DSP multiplication should use portable HDL inference before considering
 manufacturer-specific primitives; resource mapping and clock frequency require
 separate measurement.
+
+
+`DIV_ALGORITHM` follows the same forwarding and timing policy as
+`MUL_ALGORITHM`. Its values are `DIVIDER_NONRESTORING=0` and
+`DIVIDER_NONRESTORING_2BIT=1`; CLI names are `--div-algorithm serial|two-bit`.
+The two-bit build suffix is `_div2bit`, independent of the multiplier suffix.
+TVS provenance verifies both selections. The divider preserves its existing
+restart-on-start behavior even while busy; the core issues one start pulse
+per operation. This differs from the multiplier's ignore-while-busy protocol.

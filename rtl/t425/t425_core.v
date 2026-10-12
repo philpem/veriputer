@@ -82,6 +82,7 @@ module t425_core #(
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
+    parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
     // Opt-in timing coverage is an explicit whitelist, not whole-ISA timing.
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0,
     // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
@@ -2441,7 +2442,7 @@ module t425_core #(
         .byte_i(op_now == SEC_CRCBYTE), .result_o(crc_result), .done_o(crc_done)
     );
 
-    t425_div divider (
+    t425_div #(.DIV_ALGORITHM(DIV_ALGORITHM)) divider (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
         .start_i    (div_start_r),
@@ -4432,7 +4433,9 @@ module t425_core #(
                 //   ldiv: A := quotient, B/C := remainder; error -> (oldB,oldC,oldC)
                 StDiv: begin
                     if (div_done) begin
+                        // Nonstock division commits on completion without dummy cycles.
                         if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                            (DIV_ALGORITHM == DIVIDER_NONRESTORING) &&
                             (timing_elapsed_r + 7'd1 < timing_target_r)) begin
                             pad_a_r <= timed_div_a; pad_b_r <= timed_div_b; pad_c_r <= timed_div_c;
                             pad_set_error_r <= div_err_r; pad_clear_error_r <= 1'b0;
