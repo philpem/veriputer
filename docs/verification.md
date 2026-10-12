@@ -1049,3 +1049,33 @@ Required branch gates pass: 165 smoke tests, 409 full regression tests,
 synthesis and strict documentation. The external full TVS1 acceptance above
 belongs to its recorded scheduler revision; this experiment does not claim a
 new full TVS1 replay.
+
+
+## Multiplier algorithm verification
+
+`tests/test_mul_block.py` checks both shift-and-add and radix-4 Booth choices
+against an independent integer oracle. Each choice covers 23,746 operations,
+including unsigned high-bit operands, short signed operands with nonzero
+addends, carry, random inputs, exact completion edges, poisoned busy inputs
+and reset cancellation. `tests/test_mul_core.py` checks MUL, PROD, LMUL and
+FMUL across both algorithms and both instruction timing modes, byte alignments,
+external timer ticks, sticky Error, HaltOnError and reset during execution.
+For Booth the expected execution cost is identical with instruction timing
+on or off: 18 clocks for full products, and the short group count plus one
+for PROD. The stock accurate costs remain MUL38, LMUL33 and FMUL35/40.
+
+The Booth configuration passes the full external TVS MUL, PROD, LMUL and
+FMUL cases: four cases, 281,600 packets, byte-exact with no sampling or masks.
+Results are under `sim/build/arithmetic-algorithms/mul-tvs/`. Standalone
+Yosys generic synthesis reports 1,552 cells for shift-and-add and 2,718 for
+Booth; this is not FPGA LUT utilization or measured maximum clock frequency.
+The resource report is `sim/build/arithmetic-algorithms/mul-resources.json`.
+
+A fresh fully connected ISPY model with Booth selected and accurate instruction
+timing enabled also passes exact full-map discovery with zero exits from
+both processes. Its result is under `sim/build/arithmetic-algorithms/mul-ispy/`.
+
+The multiplier stage passes the required smoke gate (165 tests), full
+regression (414 tests), synthesis and strict documentation. The accelerated
+synthesis profile explicitly selects Booth, while the default profile covers
+shift-and-add.

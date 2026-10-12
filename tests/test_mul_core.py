@@ -29,7 +29,13 @@ class TestMulCore(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='mul-core-proposal-')
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.work = Path(cls.tmp.name)
-        cls.exe = cls.work / 'obj/check'
+        cls.executables = {}
+        for algorithm, mode in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            cls.build_model(algorithm, mode)
+
+    @classmethod
+    def build_model(cls, algorithm, mode):
+        obj = cls.work / f'obj{algorithm}_{mode}'
         command = [
             'verilator',
             '--cc',
@@ -43,18 +49,21 @@ class TestMulCore(unittest.TestCase):
             '--top-module',
             't425_top',
             '-GSELF_TICK=0',
+            f'-GMUL_ALGORITHM={algorithm}',
+            f'-GACCURATE_INSTRUCTION_TIMING={mode}',
             '--Mdir',
-            str(cls.work / 'obj'),
+            str(obj),
             '-o',
             'check',
             '-CFLAGS',
-            '-std=c++17',
+            f'-std=c++17 -DMUL_CORE_STEPS={17 if algorithm else 32}',
             *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
             str(ROOT / 'tb/tb_t425_mul_core.cpp'),
         ]
         r = subprocess.run(command, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(r.stdout + r.stderr)
+        cls.executables[algorithm, mode] = obj / "check"
 
     def case(self, op, a, b, c, align=0, error=False, reset=False, halt=False):
         if op == 'lmul':
@@ -82,7 +91,7 @@ class TestMulCore(unittest.TestCase):
         binary.write_bytes(image(op, a, b, c, align, error, halt))
         opcode = {'lmul': 49, 'fmul': 114, 'mul': 83, 'prod': 8}[op]
         cmd = [
-            str(self.exe),
+            str(next(iter(self.executables.values()))),
             str(binary),
             *map(str, (opcode, a, b, c, ea, eb, ec, lat, align, int(error), int(error or overflow), int(halt and overflow and (not error)))),
         ]
@@ -90,8 +99,26 @@ class TestMulCore(unittest.TestCase):
             restart = self.work / 'restart.bin'
             restart.write_bytes(image('lmul', 1, 2, 3))
             cmd.append(str(restart))
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, str((op, a, b, c, align, error)) + r.stdout + r.stderr)
+        for (algorithm, mode), exe in self.executables.items():
+            steps = 17 if algorithm else 32
+            if op == 'prod':
+                bits = abs(signed(a)).bit_length()
+                steps = bits // 2 + 1 if algorithm else max(1, bits)
+            latency = steps + 1
+            if mode and algorithm == 0:
+                if op == 'mul':
+                    latency = steps + 6
+                elif op == 'fmul':
+                    residue = p % (1 << 31)
+                    rounding = residue > (1 << 30) or (residue == (1 << 30) and floor & 1)
+                    latency = steps + (8 if rounding else 3)
+                elif op == 'prod':
+                    latency = 3 if a == 0 else steps + (4 if signed(a) < 0 else 3)
+            cmd[0] = str(exe)
+            cmd[9] = str(latency)
+            with self.subTest(algorithm=algorithm, mode=mode):
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, str((op, a, b, c, align, error)) + r.stdout + r.stderr)
 
     def test_values_timing_alignments_flags(self):
         vectors = [

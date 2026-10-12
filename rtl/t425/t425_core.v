@@ -81,6 +81,7 @@ module t425_core #(
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
+    parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     // Opt-in timing coverage is an explicit whitelist, not whole-ISA timing.
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0,
     // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
@@ -2455,7 +2456,7 @@ module t425_core #(
         ((op_now == SEC_MUL) || (op_now == SEC_PROD) ||
          (op_now == SEC_FMUL) || (op_now == SEC_LMUL)) && !decode_unit_blocked;
 
-    t425_mul multiplier (
+    t425_mul #(.MUL_ALGORITHM(MUL_ALGORITHM)) multiplier (
         .clk_i     (clk_i),
         .rst_i     (rst_i || start_rst_r),
         .start_i   (mul_start),
@@ -4496,7 +4497,9 @@ module t425_core #(
                 // fmul: signed Q1.31 product rounded to nearest, ties to even.
                 StMul: begin
                     if (mul_done) begin
+                        // Nonstock algorithms opt out of artificial reference padding.
                         if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                            (MUL_ALGORITHM == MULTIPLIER_SHIFT_ADD) &&
                             (timing_elapsed_r + 7'd1 < timed_mul_target)) begin
                             pad_a_r <= timed_mul_a; pad_b_r <= timed_mul_b; pad_c_r <= timed_mul_c;
                             pad_set_error_r <= timed_mul_error; pad_clear_error_r <= 1'b0;

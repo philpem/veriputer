@@ -365,3 +365,15 @@ unaligned source read until the following edge; reset clears it and the
 private resume selector. Preserve the deferred high opcode's trace fields
 while restoring the low timer frontend. Unsupported continuation flags
 retain the routed fallback rather than inheriting ordinary restore budgets.
+
+
+`MUL_ALGORITHM` is forwarded through all processor wrappers and network nodes.
+Its named values are `MULTIPLIER_SHIFT_ADD=0` and
+`MULTIPLIER_BOOTH_RADIX4=1`. Use `--mul-algorithm serial|booth` with
+`scripts/run_sim.py` or `scripts/run_tvs1.py`; non-default builds use a separate
+cache suffix and TVS provenance records the selector. Synthesis must cover
+both generated implementations. Non-zero algorithms skip artificial timing
+padding for their affected instructions in both instruction timing modes.
+Future DSP multiplication should use portable HDL inference before considering
+manufacturer-specific primitives; resource mapping and clock frequency require
+separate measurement.

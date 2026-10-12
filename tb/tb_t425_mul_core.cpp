@@ -8,6 +8,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#ifndef MUL_CORE_STEPS
+#define MUL_CORE_STEPS 32
+#endif
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#c); std::exit(2); } } while (0)
 struct Sim  {
     Vt425_top d;
@@ -106,7 +109,7 @@ int main(int argc,char**argv) {
     if(argc==15) {
         CHECK(!s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],true));
         s.load(argv[14]);
-        CHECK(s.run(0x31,1,2,3,5,0,0,33,0,false,false));
+        CHECK(s.run(0x31,1,2,3,5,0,0,MUL_CORE_STEPS+1,0,false,false));
     }
     else CHECK(s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],false,v[11]));
 }

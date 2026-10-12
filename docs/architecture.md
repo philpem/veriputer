@@ -816,3 +816,24 @@ the continuation and pending opcode; an eligible Analyse request commits its
 original END record and halts before a resumed memory request. These inferred
 reference budgets do not establish a universal latency bound or whole-ISA
 cycle accuracy.
+
+
+## Selectable multiplication
+
+`MUL_ALGORITHM` selects `MULTIPLIER_SHIFT_ADD=0` (the existing stock default)
+or `MULTIPLIER_BOOTH_RADIX4=1`. Both implement unsigned 32-by-32 multiplication
+with a 32-bit addend; the core retains signed MUL overflow handling, PROD's
+low-word result, LMUL carry and FMUL rounding and error behavior.
+
+Booth recodes two multiplier bits per step. Full unsigned multiplication uses
+17 groups, including the leading-zero group needed when bit 31 is set.
+PROD retains early exit: its absolute operand needs
+`floor(bit_length(abs(A))/2)+1` groups, including one group for zero.
+Requests while busy are ignored and reset cancels an operation.
+
+A non-zero arithmetic algorithm bypasses artificial instruction timing
+padding even when `ACCURATE_INSTRUCTION_TIMING=1`. Booth MUL, LMUL and FMUL
+therefore take 18 execution clocks; PROD takes its group count plus one.
+Stock algorithms retain reference timing when enabled. Prefixes and fetch
+stalls are separate from these execution counts. Selecting a faster block
+does not disable timing for unrelated instructions.

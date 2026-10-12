@@ -43,7 +43,8 @@ static void run(uint32_t a,uint32_t b,uint32_t c,bool sh) {
     uint32_t mag= sh && (b>>31) ? uint32_t(0-b):b;
     uint64_t expected=uint64_t(a)*mag+c;
     if(sh&&(b>>31)) expected=uint64_t(0)-expected;
-    unsigned iterations=sh?bits(mag):32;
+    unsigned iterations = MUL_ALGORITHM == 1 ? (sh ? bits(mag) / 2 + 1 : 17) :
+                                                (sh ? bits(mag) : 32);
     uint64_t old=d.product_o;
     d.a_i=a;
     d.b_i=b;
@@ -61,9 +62,10 @@ static void run(uint32_t a,uint32_t b,uint32_t c,bool sh) {
         check(bool(d.done_o)==(i==iterations),"completion edge count");
         if(i==iterations) check(d.product_o==expected,"pre-edge final product");
         else check(d.product_o==old,"result changed before completion");
-        if(i==iterations)d.start_i=0;
         edge();
     }
+    d.start_i=0;
+    d.eval();
     check(!d.done_o,"completion must retire");
     check(d.product_o==expected,"latched product");
     for(unsigned i=0;i<3;++i) {
@@ -80,12 +82,22 @@ int main(int argc,char**argv) {
     }
     ;
     for(auto a:v)for(auto b:v)for(auto c:v)run(a,b,c,false);
-    for(auto a:v)for(auto b:v)run(a,b,0,true);
+    for(auto a:v)for(auto b:v)for(auto c:v)run(a,b,c,true);
+    // Every top-bit position and its neighbours exercise radix-4 top carry,
+    // particularly even-length magnitudes, with a nonzero carry-producing add.
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        uint32_t power = uint32_t(1) << bit;
+        for (uint32_t b : {power - 1, power, power + 1}) {
+            run(0xffffffff, b, 0xffffffff, false);
+            run(0xffffffff, b, 0xffffffff, true);
+            run(0xffffffff, uint32_t(0) - b, 0xffffffff, true);
+        }
+    }
     std::mt19937 rng(0x425531);
     for(unsigned i=0;i<10000;++i) {
         uint32_t a=rng(),b=rng(),c=rng();
         run(a,b,c,false);
-        run(a,b,0,true);
+        run(a,b,c,true);
     }
     // Cancel a long operation before its result can escape, then use the unit anew.
     for (bool sh : {false, true}) {
@@ -104,5 +116,6 @@ int main(int argc,char**argv) {
         }
         run(0x12345678,3,0,sh);
     }
-    std::printf("PASS %u multiply operations, exact native edges, busy isolation and reset\n",cases);
+    std::printf("PASS algorithm %d: %u multiply operations, exact native edges, busy isolation and reset\n",
+                MUL_ALGORITHM, cases);
 }

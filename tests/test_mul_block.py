@@ -10,13 +10,20 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestMulBlock(unittest.TestCase):
 
     def test_values_native_edges_busy_and_reset(self):
+        for algorithm in (0, 1):
+            with self.subTest(algorithm=algorithm):
+                self.check_algorithm(algorithm)
+
+    def check_algorithm(self, algorithm):
         with tempfile.TemporaryDirectory(prefix='t425-mul-proposal-') as tmp:
             command = [
                 'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wall',
                 '--top-module', 't425_mul', '--Mdir', tmp,
+                '-I' + str(ROOT / 'rtl/t425'),
+                f'-GMUL_ALGORITHM={algorithm}',
                 str(ROOT / 'rtl/t425/t425_mul.v'),
                 str(ROOT / 'tb/tb_t425_mul.cpp'),
-                '-CFLAGS', '-std=c++17', '-o', 'check',
+                '-CFLAGS', f'-std=c++17 -DMUL_ALGORITHM={algorithm}', '-o', 'check',
             ]
             build = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

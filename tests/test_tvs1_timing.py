@@ -16,7 +16,7 @@ class TvsTimingProvenance(unittest.TestCase):
     def stamp(self, root, mode):
         executable = root / 'fake-sim'
         executable.write_bytes(b'independent original simulator fixture')
-        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0,
                       'ACCURATE_INSTRUCTION_TIMING': mode}
         stamp = {'sources': {'fixture': 'original'},
                  'parameters': parameters,
@@ -39,7 +39,7 @@ class TvsTimingProvenance(unittest.TestCase):
                             tvs1.verify_executable(executable, 1 - built_mode)
                 executable = self.stamp(root, 0)
                 self.assertEqual(tvs1.verify_executable(executable)['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
     def test_missing_mode_is_rejected(self):
@@ -73,7 +73,7 @@ class TvsTimingProvenance(unittest.TestCase):
                 self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
                 stamp = json.loads((directory / 'build-manifest.json').read_text())
                 self.assertEqual(stamp['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': mode})
                 self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
 
@@ -93,7 +93,7 @@ class TvsTimingProvenance(unittest.TestCase):
                      mock.patch.object(tvs1, 'write_matrix'), \
                      mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                     self.assertEqual(tvs1.main(argv), 0)
-                verify.assert_called_once_with(executable.resolve(), mode)
+                verify.assert_called_once_with(executable.resolve(), mode, 'serial')
 
     def test_matrix_records_mode_in_json_and_readable_output(self):
         with tempfile.TemporaryDirectory() as tmp:

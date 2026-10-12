@@ -21,6 +21,7 @@ module tb_boot_serial #(
     parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
+    parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
     input  wire        clk_i,
@@ -110,6 +111,7 @@ module tb_boot_serial #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
+        .MUL_ALGORITHM(MUL_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) dut (
         .clk_i        (clk_i),
