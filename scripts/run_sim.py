@@ -288,8 +288,12 @@ def main():
     ap.add_argument('--topology', default='line',
                     choices=sorted(TOPO_NET),
                     help='ispy_net network topology (ispy_net build)')
-    ap.add_argument('--ispy-external-tick', action='store_true',
-                    help='ispy_net: use external timer ticks in a separate build cache')
+    timer_group = ap.add_mutually_exclusive_group()
+    timer_group.add_argument('--ispy-timer', choices=('external', 'virtual'),
+                             help='ispy_net timer source; default external elapsed-clock ticks')
+    timer_group.add_argument('--ispy-external-tick', dest='ispy_timer',
+                             action='store_const', const='external',
+                             help='legacy alias for --ispy-timer external')
     ap.add_argument('--shift-algorithm', choices=('serial', 'barrel'), default='serial',
                     help='select counted serial or fast barrel SHL/SHR hardware')
     ap.add_argument('--crc-algorithm', choices=('serial', 'parallel'), default='serial',
@@ -297,6 +301,10 @@ def main():
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
+    if args.ispy_timer is not None and args.top != 'ispy_net':
+        ap.error('--ispy-timer is available for --top ispy_net')
+    if args.top == 'ispy_net' and args.tick_period <= 0:
+        ap.error('--tick-period requires a positive integer')
 
     def build_model(top, genvars=None, tag=''):
         return build(top, genvars=genvars, tag=tag,
@@ -312,10 +320,11 @@ def main():
         # obj_dir. The test harness spawns the printed executable itself.
         code, nodes = TOPO_NET[args.topology]
         genvars = [f'-GTOPOLOGY={code}', f'-GNODES={nodes}']
-        if args.ispy_external_tick:
-            genvars.append('-GSELF_TICK=0')
+        timer_policy = args.ispy_timer or 'external'
+        genvars.append(f'-GSELF_TICK={int(timer_policy == "virtual")}')
+        timer_tag = '_external_tick' if timer_policy == 'external' else '_virtual_tick'
         exe = build_model('ispy_net', genvars=genvars,
-                    tag='_' + args.topology + ('_external_tick' if args.ispy_external_tick else ''))
+                          tag='_' + args.topology + timer_tag)
         print(exe)
         return
 

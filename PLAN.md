@@ -35,6 +35,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
 | Timing modes | Timer policy and instruction timing are independent. Virtual SELF_TICK preserves deterministic instruction-level golden trace grouping. SELF_TICK=0 uses external ticks; resumable timer walks and bounded transport interleaving use independent real-time semantic fixtures. ACCURATE_INSTRUCTION_TIMING selects audited reference costs for a partial instruction set; whole-ISA cycle accuracy remains in progress. Golden need not duplicate elapsed RTL clocks to retain the virtual trace contract |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
+| ISPY network timer default | The network command uses elapsed processor-clock timer ticks by default; explicit virtual mode remains for instruction-quantum testing. Firmware measures its own 256-byte receive interval; host wall time is only a transport watchdog |
 | Sequenced memory response ownership | Request arbitration may select a combinational winner; completion-ready belongs only to the latched pending transfer and granted master. Fetch suppression also requires a matching pending speculative transfer or marked valid buffer; an intent marker alone cannot own a response. Native two-edge request/response timing remains unchanged |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
@@ -1765,3 +1766,48 @@ Whole-ISA cycle accuracy and a universal physical Event latency bound remain
 unvalidated. Runtime validation used at most three harnesses in aggregate;
 new builds used two compiler jobs. Never stage ignored artifacts,
 `FINDINGS.md`, `docs/external/` or the user's `.opencode/`.
+
+
+### Remaining scheduler timing and ISPY timebase — in progress
+
+User approved completing the scheduler priority/queue timing audit and
+using simulated elapsed time for ISPY throughput. Reference reconstruction
+is under `sim/build/scheduler-reference/`: 39 paths/362 transitions checked
+against raw T425C ROM, with one microcode word per processor period from
+datasheet section 5.1.12. Queueing and switching have different budgets;
+RUNP's published 10 is compatible with low-priority nonempty enqueue, not
+a universal preemption cost. Fetch overlap depends on when Iptr changes.
+Detailed implementation and discriminating tests are being prepared.
+
+ISPY already measures throughput with target LDTIMER, not host wall time.
+The shipped type32 firmware consumes one warmup byte, samples LDTIMER at
+offset0xd7, receives256bytes and samples again at0xe5. The host reads its
+16-bit duration and computes256e6/duration bytes/s. Root traffic is enqueued
+as one complete257-byte frame before delivery, so host pauses cannot split
+the timed block. Virtual timer quanta caused the misleading32M/433k values.
+
+`scripts/run_sim.py --top ispy_net` now defaults to SELF_TICK0, with
+`--ispy-timer external|virtual` and the legacy external alias. Direct build()
+API defaults remain unchanged for existing functional fixtures. External
+network harnesses reject an explicit nominal clock inconsistent with the
+timer period; runtime tick_period20 gives1us ticks at20MHz. Legacy ispy
+requires runtime --clk-mhz20, legacy ispy2 is virtual-only; network single/line
+provide elapsed-clock equivalents. Pure CLI tests cover default/explicit/
+legacy choices, separate caches and invalid configurations.
+
+Next: root run required gates and actual firmware timebase evidence before
+the separate ISPY configuration commit, then integrate scheduler timing
+proposal after independent reference review and full priority/queue matrix.
+Keep native external bus at2 clocks; no blanket table padding or shared
+RUNP budget for asynchronous Event/link/timer entry. Keep each repair
+separately gated, maximum3 RTL runtime processes, compilerjobs2 for newbuilds.
+
+
+ISPY elapsed-time configuration is complete. Required root gates passed:
+165 smoke tests, 396 full regression tests in310.224seconds, synthesis and
+strictMkDocs. Public default network/single firmware reportsT425a-20 and
+2.8Mbytes/s with exactmap and zeroexits; explicit clock/tick mismatch is
+rejected before opening the socket. Evidence: `sim/build/ispy-timer-cli/`
+(firmware/default-cli-evidence.json, gates/firmware-verification.log).
+No RTL or third-party firmware changed. Scheduler timing remains in progress;
+review isolated proposal and reference matrix before integration.

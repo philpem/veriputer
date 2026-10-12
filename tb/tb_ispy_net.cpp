@@ -491,6 +491,15 @@ int main(int argc, char **argv) {
         if (!h.link_trace) { perror(link_trace_path); return 2; }
     }
     auto *m = new Vispy_net;
+    m->eval();  // Settle the constant timer-policy output before opening a socket.
+    if (!m->self_tick_o && nominal_clock_mhz > 0 &&
+        nominal_clock_mhz != tick_period) {
+        fprintf(stderr, "external timers require --clock-mhz to equal --tick-period "
+                        "for a 1us tick\n");
+        if (h.link_trace) fclose(h.link_trace);
+        delete m;
+        return 2;
+    }
     h.m = m;
     Trace tr0, tr1, tr2;
     tr0.tr = trace_out ? fopen(trace_out, "w") : nullptr;

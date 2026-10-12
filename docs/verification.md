@@ -502,11 +502,18 @@ preserves the direct connection. `--link-trace-out links.jsonl` records
 consumed bytes with their cycle, source node and link, bounded by
 `--max-link-events` (default 100000).
 
-Build with `--ispy-external-tick` to select a separate model cache whose
-timers use elapsed processor clocks. Its harness `--tick-period 20` supplies
-one tick per 20 clocks, corresponding to a nominal 20 MHz processor and
-1 microsecond timer tick. The default model retains instruction-driven
-ticks. Vary timer policy independently of byte delay: delayed transfers
+The `run_sim.py --top ispy_net` command defaults to elapsed processor-clock
+timers. `--ispy-timer external` selects this policy explicitly;
+`--ispy-external-tick` remains its legacy alias. Its harness `--tick-period 20`
+supplies one tick per 20 clocks, corresponding to a nominal 20 MHz processor
+and 1 microsecond timer tick. Keep `--clock-mhz` equal to `--tick-period` for
+this interpretation. `--ispy-timer virtual` selects instruction/copy/idle
+quanta instead, using a separate `_virtual_tick` cache. Direct Python calls
+to `scripts.run_sim.build()` retain their existing RTL parameter defaults.
+The legacy single-node `--top ispy` harness needs runtime `--clk-mhz 20`
+for elapsed-clock timers; legacy `--top ispy2` remains virtual-only. Use
+`ispy_net --topology single` or `line` for the corresponding elapsed-clock
+network. Vary timer policy independently of byte delay: delayed transfers
 alone do not establish serial-link equivalence or a particular speed ratio.
 The harness prints a `TIMING` JSON record with the configuration and cycles.
 
@@ -752,9 +759,18 @@ word alignment, counts above 32, and external ticks during a long shift.
 ISPY's CPU estimate times a shift by 1,000 places. Virtual `SELF_TICK` values
 cannot measure its processor-clock latency; use external ticks for that
 experiment. ISPY's link-rate column is bytes per second, calculated from a
-256-byte transfer. Parallel-interface rates do not establish physical serial
-link throughput. Correct shifter timing alone does not validate every
-instruction's latency or the complete CPU calibration interval.
+256-byte transfer. This rate comes from the target timer, not host wall
+clock: the shipped `type32.h` firmware consumes one warmup byte, executes
+`ldtimer` at byte offset `0xd7`, receives 256 bytes, and executes `ldtimer`
+at `0xe5`. It returns their difference as a two-byte statistic, and
+`check.c:getstats` computes `256e6 / duration`. Root tests enqueue all 257
+bytes in one host frame; forwarded tests send tag 9 and the parent firmware
+outputs 257 bytes. `SELF_TICK=1` durations count virtual quanta, so values
+such as 32 Mbyte/s are not elapsed-cycle throughput. At a nominal 20 MHz,
+elapsed time is processor cycles divided by 20 cycles per microsecond.
+Parallel-interface rates do not establish physical serial-link throughput.
+Correct shifter timing alone does not validate every instruction's latency
+or the complete CPU calibration interval.
 
 With iterative SHL/SHR and external ticks every 20 processor clocks, all five
 ISPY topologies (single, line, ring, ring3 and all) passed their exact maps.
