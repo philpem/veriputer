@@ -68,7 +68,7 @@ class Tvs1Runner(unittest.TestCase):
 
     def test_matrix_keeps_sample_pass_distinct_from_full_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
-            report={'revision':'fixture','clk_mhz':20,'results':[
+            report={'revision':'fixture','clk_mhz':20,'accurate_instruction_timing':0,'results':[
                 {'case':'add','coverage':'sample','input_packets_tested':2,
                  'input_packets_total':10,'output_records_tested':2,'status':'sample_pass'}]}
             tvs1.write_matrix(report,Path(tmp))
@@ -176,7 +176,8 @@ class Tvs1Runner(unittest.TestCase):
             import json
             root=Path(tmp);exe=root/'fake-sim';exe.write_bytes(b'original fixture')
             stamp={'sources':{'fixture':'1'},'executable_sha256':tvs1.digest(exe),
-                   'parameters':{'INCLUDE_T800_OPS':0,'SELF_TICK':0}}
+                   'parameters':{'INCLUDE_T800_OPS':0,'SELF_TICK':0,
+                                 'ACCURATE_INSTRUCTION_TIMING':0}}
             (root/'build-manifest.json').write_text(json.dumps(stamp))
             with mock.patch.object(tvs1,'model_sources',return_value={'fixture':'1'}):
                 with self.assertRaisesRegex(ValueError,'parameters'):

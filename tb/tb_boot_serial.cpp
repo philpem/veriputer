@@ -18,9 +18,9 @@
 //             5 = core fatal error.
 
 #include "Vtb_boot_serial.h"
-#include "Vtb_boot_serial_tb_boot_serial.h"
-#include "Vtb_boot_serial_t425_top.h"
-#include "Vtb_boot_serial_mem_core.h"
+// Include actual parameter-specialized child classes for memory inspection.
+// Their generated names vary with the selected processor algorithms.
+#include "Vtb_boot_serial__Syms.h"
 #include "verilated.h"
 #include <cstdio>
 #include <cstdlib>

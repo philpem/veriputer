@@ -1,0 +1,112 @@
+"""TVS build and replay provenance must distinguish both instruction timing modes."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('tvs_timing', ROOT / 'scripts/run_tvs1.py')
+tvs1 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tvs1)
+
+
+class TvsTimingProvenance(unittest.TestCase):
+    def stamp(self, root, mode):
+        executable = root / 'fake-sim'
+        executable.write_bytes(b'independent original simulator fixture')
+        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+                      'ACCURATE_INSTRUCTION_TIMING': mode}
+        stamp = {'sources': {'fixture': 'original'},
+                 'parameters': parameters,
+                 'executable_sha256': tvs1.digest(executable)}
+        (root / 'build-manifest.json').write_text(json.dumps(stamp))
+        return executable
+
+    def test_replay_rejects_the_other_mode_in_both_directions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(tvs1, 'model_sources',
+                                   return_value={'fixture': 'original'}):
+                for built_mode in (0, 1):
+                    executable = self.stamp(root, built_mode)
+                    with self.subTest(built=built_mode):
+                        stamp = tvs1.verify_executable(executable, built_mode)
+                        self.assertEqual(stamp['parameters']['ACCURATE_INSTRUCTION_TIMING'],
+                                         built_mode)
+                        with self.assertRaisesRegex(ValueError, 'parameters'):
+                            tvs1.verify_executable(executable, 1 - built_mode)
+                executable = self.stamp(root, 0)
+                self.assertEqual(tvs1.verify_executable(executable)['parameters'],
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+                                  'ACCURATE_INSTRUCTION_TIMING': 0})
+
+    def test_missing_mode_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executable = self.stamp(root, 0)
+            stamp_path = root / 'build-manifest.json'
+            stamp = json.loads(stamp_path.read_text())
+            del stamp['parameters']['ACCURATE_INSTRUCTION_TIMING']
+            stamp_path.write_text(json.dumps(stamp))
+            with mock.patch.object(tvs1, 'model_sources',
+                                   return_value={'fixture': 'original'}):
+                with self.assertRaisesRegex(ValueError, 'parameters'):
+                    tvs1.verify_executable(executable)
+
+    def test_build_uses_the_requested_parameter_and_separate_default_caches(self):
+        self.assertEqual(tvs1.build_directory(), ROOT / 'obj_dir_tvs1')
+        self.assertEqual(tvs1.build_directory(1), ROOT / 'obj_dir_tvs1_accurate')
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode in (0, 1):
+                directory = Path(tmp) / str(mode)
+
+                def fake_compile(command, **kwargs):
+                    (directory / 'tvs1_sim').write_bytes(b'original build fixture')
+
+                with mock.patch.object(tvs1, 'model_sources', return_value={}), \
+                     mock.patch.object(tvs1.subprocess, 'run', side_effect=fake_compile) as compile_call, \
+                     mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture-version'):
+                    executable = tvs1.build(directory) if mode == 0 else tvs1.build(directory, 1)
+                command = compile_call.call_args.args[0]
+                self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
+                stamp = json.loads((directory / 'build-manifest.json').read_text())
+                self.assertEqual(stamp['parameters'],
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+                                  'ACCURATE_INSTRUCTION_TIMING': mode})
+                self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
+
+    def test_cli_routes_selected_mode_to_replay_and_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for mode in (0, 1):
+                executable = root / 'fake-sim'
+                executable.write_bytes(b'original CLI fixture')
+                argv = ['--tvs-dir', str(root / 'external'),
+                        '--output-dir', str(root / 'output'),
+                        '--executable', str(executable),
+                        '--accurate-instruction-timing', str(mode)]
+                with mock.patch.object(tvs1, 'inventory', return_value=[]), \
+                     mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                     mock.patch.object(tvs1, 'digest', return_value='original'), \
+                     mock.patch.object(tvs1, 'write_matrix'), \
+                     mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
+                    self.assertEqual(tvs1.main(argv), 0)
+                verify.assert_called_once_with(executable.resolve(), mode)
+
+    def test_matrix_records_mode_in_json_and_readable_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for mode in (0, 1):
+                report = {'revision': 'independent-fixture', 'clk_mhz': 20,
+                          'accurate_instruction_timing': mode, 'results': []}
+                tvs1.write_matrix(report, root)
+                self.assertEqual(json.loads((root / 'results.json').read_text())
+                                 ['accurate_instruction_timing'], mode)
+                self.assertIn(f'ACCURATE_INSTRUCTION_TIMING={mode}',
+                              (root / 'results.md').read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()

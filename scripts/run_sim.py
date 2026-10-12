@@ -30,23 +30,30 @@ TOPO_NET = {
 }
 
 
-def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial'):
+def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
+          accurate_instruction_timing=0):
     if shift_algorithm not in ('serial', 'barrel'):
         raise ValueError(f'unknown shift algorithm {shift_algorithm!r}')
     if crc_algorithm not in ('serial', 'parallel'):
         raise ValueError(f'unknown CRC algorithm {crc_algorithm!r}')
+    if accurate_instruction_timing not in (0, 1):
+        raise ValueError('accurate instruction timing must be 0 or 1')
     algorithm_tops = ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
-                      'timer', 'soc2', 'soc2_boot')
+                      'timer', 'soc2', 'soc2_boot', 'boot_serial')
     if top in algorithm_tops:
         genvars = list(genvars or []) + [
             f'-GSHIFT_ALGORITHM={int(shift_algorithm == "barrel")}',
-            f'-GCRC_ALGORITHM={int(crc_algorithm == "parallel")}']
-    elif shift_algorithm != 'serial' or crc_algorithm != 'serial':
-        raise SystemExit(f'shift/CRC algorithm selectors are unavailable for {top}')
+            f'-GCRC_ALGORITHM={int(crc_algorithm == "parallel")}',
+            f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
+    elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
+          accurate_instruction_timing != 0):
+        raise SystemExit(f'processor algorithm/timing selectors are unavailable for {top}')
     if shift_algorithm == 'barrel':
         tag += '_barrel'
     if crc_algorithm == 'parallel':
         tag += '_crc_parallel'
+    if accurate_instruction_timing:
+        tag += '_accurate'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
@@ -287,12 +294,15 @@ def main():
                     help='select counted serial or fast barrel SHL/SHR hardware')
     ap.add_argument('--crc-algorithm', choices=('serial', 'parallel'), default='serial',
                     help='select counted serial or fast parallel CRC hardware')
+    ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
+                    default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
 
     def build_model(top, genvars=None, tag=''):
         return build(top, genvars=genvars, tag=tag,
                      shift_algorithm=args.shift_algorithm,
-                     crc_algorithm=args.crc_algorithm)
+                     crc_algorithm=args.crc_algorithm,
+                     accurate_instruction_timing=args.accurate_instruction_timing)
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)

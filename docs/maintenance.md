@@ -330,3 +330,18 @@ this from the instruction committed on that edge: resumed MOVE writes belong
 to a later instruction under the established trace contract. Synthesis covers
 the virtual byte path in the default core and the real word path in the optional
 SELF_TICK=0 configuration.
+
+
+Accurate instruction timing is an explicit whitelist controlled by
+ACCURATE_INSTRUCTION_TIMING. Count elapsed edges from accepted final decode;
+the final padding edge is itself the architectural commit. StPad120 holds
+A/B/C and Error actions until then. Select TESTERR's count from old Error and
+FMUL's count from the actual rounding decision. Keep reset, HaltOnError's
+0-to-1 transition and timer progression identical to the native paths.
+
+Prevent final-byte prefetch adoption from overriding a routed timing state;
+EQC must leave dec_reg_only when accurate mode is enabled. Stock shifter/CRC
+units already meet their counts, and accelerated choices must bypass padding.
+Keep virtual MOVE timer policy intact; its word path remains real-time only.
+Default synthesis covers native timing, while the optional accurate mode,
+real-time MOVE and accelerated unit configuration retains the new logic.

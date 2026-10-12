@@ -740,8 +740,8 @@ suffixes; select them with `--shift-algorithm barrel` and
 `--crc-algorithm parallel`. Run the
 network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20 MHz
 processor. The selectors are also available for the single-core, timer, link-boot
-and two-core processor harnesses. The serial boot integration wrapper currently uses the default selections;
-it contains a processor but does not yet expose these parameters.
+and two-core processor harnesses. The serial boot integration wrapper also forwards both selectors and the
+accurate instruction timing parameter to its processor.
 
 `tests/test_shift.py` checks both block implementations, intermediate one-bit
 results, completion edges, operand latching and reset cancellation.
@@ -778,8 +778,8 @@ edges, busy-request rejection and reset. `tests/test_mul_core.py` checks 170
 instruction cases with independent Python integer results: LMUL33, native
 PROD early exit, MUL/FMUL33, all final-opcode alignments, external ticks,
 register stability, sticky Error, HaltOnError transitions and cancellation.
-These measurements exclude prefixes and instruction-fetch waits; MUL/FMUL/PROD
-instruction overhead is not yet padded to the published timing.
+These native measurements exclude prefixes and instruction-fetch waits.
+The separate instruction-timing tests verify accurate-mode overhead.
 
 
 `tests/test_move_words.py` compares 56 full instruction traces against the golden
@@ -792,3 +792,44 @@ External-range fixtures use the existing zero-return stub; they establish
 unchanged fallback selection, not arbitrary external-memory wait behaviour.
 The pre-existing unaligned +1 overlap disagreement is excluded from this word
 repair and remains a reference/golden-model investigation.
+
+
+## Audited instruction timing mode
+
+Build a processor harness with `--accurate-instruction-timing 1`; its executable
+uses an `_accurate` cache suffix. For a nominal 20 MHz ISPY network with stock
+algorithms and physical timer time:
+
+```sh
+python3 scripts/run_sim.py --top ispy_net --topology line \
+  --ispy-external-tick --accurate-instruction-timing 1 --build-only
+```
+
+`tests/test_instruction_timing.py` checks 792 independent result/timing cases
+across mode0/1 and all final-opcode alignments, including positive/negative
+PROD, FMUL rounding branches, Error/HaltOnError, external ticks, accelerated
+algorithm bypass and reset immediately before commit. Architecture lists the
+covered instructions and the timing that remains outside this mode.
+
+TVS1 accepts the same explicit mode and records it in the JSON and Markdown
+matrix. Builds have separate caches; reuse rejects wrong-mode or mode-less
+manifests even when source and executable hashes otherwise match:
+
+```sh
+make tvs1 TVS_DIR=/workspace/brustle-tvs \
+  TVS_ARGS="--accurate-instruction-timing 1 --workers 3 --output-dir sim/build/tvs1-accurate"
+```
+
+TVS compares silicon-reference outputs, not instruction-cycle measurements.
+An accurate-mode TVS pass therefore complements the independent timing tests;
+it does not establish timing coverage for the rest of the ISA.
+
+The final reference-timing validation passed all 54 full TVS1 cases
+(3,179,360 input packets) with accurate instruction timing enabled. It also
+passed 374 regression tests and 33 ISPY topology/timer/pacing cases: one
+single-node external-timer case, plus line, ring, ring3 and all topologies
+with virtual or external timers and byte delays of 0, 14, 28 and 56 clocks.
+The local matrices are `sim/build/timing-work/final-tvs1/results.md` and
+`sim/build/timing-work/final-ispy/run-20261012-022042/results.md`.
+These results establish functional compatibility for those cases; timing
+coverage remains limited to the instruction table in architecture.md.

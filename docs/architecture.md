@@ -394,15 +394,15 @@ unchanged.
 `prod` scans the absolute value of signed A and stops when that short operand
 is exhausted. MININT has magnitude 2,147,483,648; magnitude is not truncated
 to a signed 32-bit value. Its low-word result wraps without setting Error. Native execution
-takes `max(1, bit_length(abs(A))) + 1` clocks. This implements the early-exit
-algorithm; instruction overhead matching T425's positive `b+4` and negative
-`m+5` is a subsequent accurate-timing step. Here b and m are zero-based highest
+takes `max(1, bit_length(abs(A))) + 1` clocks. With `ACCURATE_INSTRUCTION_TIMING=1`, instruction overhead matches
+T425's positive `b+4` and negative `m+5`. Here b and m are zero-based highest
 set-bit indices in A and abs(A), respectively. A positive A=3 therefore has a
 published five-clock cost; that is not a fixed PROD cost.
 
-`mul` and `fmul` use all 32 iterations and currently take 33 execution clocks.
-Their signed overflow and fractional rounding rules are unchanged. Reference
-padding to MUL38 and FMUL35/40 remains pending. Architectural registers and
+`mul` and `fmul` use all 32 iterations and take 33 native execution clocks.
+Accurate timing mode adds instruction overhead: MUL38 and FMUL35/40, depending
+on whether rounding increments the result. Signed overflow and fractional
+rounding rules are unchanged. Architectural registers and
 Error update only at completion; external timer ticks continue, and reset
 cancels unfinished multiplication.
 
@@ -430,3 +430,41 @@ It does not measure elapsed processor-clock time and does not use this word
 path. Unaligned overlapping MOVE semantics and the reference's last-word rewrite
 on interruption remain separate compatibility questions; this repair preserves
 the existing byte path and resume policy.
+
+
+## Accurate instruction timing coverage
+
+`ACCURATE_INSTRUCTION_TIMING=1` enables the audited computational timing below;
+its default is `0`. The core latches results and Error actions, then commits
+at the reference clock count. Registers and Error remain unchanged during
+padding, reset cancels it, and external ticks continue. Costs count accepted
+final opcode through architectural commit, excluding prefixes and fetch waits.
+
+| Instruction | Basic execution clocks in accurate mode |
+|---|---:|
+| EQC, GT, LADD, LSUB, CSUB0 | 2 |
+| LSUM, LDIFF, CCNT1 | 3 |
+| TESTERR, Error clear / set | 2 / 3 |
+| MUL / LMUL | 38 / 33 |
+| PROD, positive / negative A | b+4 / m+5 |
+| PROD, A=0 | 3, inferred from the recovered T425C path |
+| FMUL, no rounding increment / increment | 35 / 40 |
+| DIV / REM / LDIV | 39 / 37 / 35 |
+| LSHL/LSHR, count n in 0..64 | n+3 below32; n-28 otherwise |
+| NORM, normalization shift n | n+5 below32; n-26 for32..63; zero input3 |
+| BITREVWORD / BITREVNBITS, count n in 0..32 | 36 / n+4 |
+| BITCNT, nonzero A | highest set-bit index+2 |
+
+Bit/CRC operations retain their INCLUDE_T800_OPS feature gate.
+Serial SHL/SHR and CRC already supply their reference counts. Selecting barrel
+SHL/SHR or parallel CRC still gives one-clock execution with accurate mode on.
+Aligned MOVE's independent `2*w+8` path requires `SELF_TICK=0`; virtual timer
+compatibility retains byte copying. Use external ticks to relate execution
+clocks to physical timer time.
+
+This is partial timing coverage. CALL, RET, J/CJ, LB/SB, other memory operations,
+channels, scheduler paths and unaligned MOVE retain their current timing.
+The two-byte NFIX/J loop remains three clocks; reference J3 plus its prefix
+requires four. BITCNT zero and out-of-domain long-shift/bit-reverse counts
+retain native timing without a published timing claim. Whole-stream throughput,
+external-memory timing and complete T425 cycle accuracy remain future work.

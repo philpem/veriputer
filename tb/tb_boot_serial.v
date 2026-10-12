@@ -18,7 +18,10 @@
 module tb_boot_serial #(
     parameter integer CLKS_PER_BIT = 4,
     parameter integer OVERSAMPLE   = 4,
-    parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000
+    parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
+    parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer CRC_ALGORITHM = CRC_SERIAL,
+    parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,     // synchronous, active-high
@@ -58,6 +61,8 @@ module tb_boot_serial #(
     output wire        halted_o,
     output wire        boot_done_o
 );
+
+    `include "t425_algorithms.vh"
 
     // serial pins joining the two serializers
     wire core_so, host_so;
@@ -102,7 +107,10 @@ module tb_boot_serial #(
     );
 
     t425_top #(
-        .ENTRY_WPTR (ENTRY_WPTR)
+        .ENTRY_WPTR (ENTRY_WPTR),
+        .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .CRC_ALGORITHM(CRC_ALGORITHM),
+        .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) dut (
         .clk_i        (clk_i),
         .rst_i        (rst_i),

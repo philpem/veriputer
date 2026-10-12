@@ -44,7 +44,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
-| Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in future accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. |
+| Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -1298,7 +1298,7 @@ predates this shifter feature; this step uses the full repository regression
 and independent shifter tests rather than claiming a new complete TVS replay.
 
 
-### Reference-oriented algorithms and instruction timing — in progress
+### Reference-oriented algorithms and instruction timing — initial batch done
 
 First repair — done: named shifter/CRC selectors and a serial CRC datapath.
 Stock defaults are zero, with serial SHL/SHR n+2 clocks and CRCWORD/CRCBYTE
@@ -1309,7 +1309,7 @@ both selectors. `scripts/run_sim.py` exposes `--shift-algorithm` and
 API. CRC stays behind INCLUDE_T800_OPS. Independent unit/core tests check results,
 timing, pending register stability, reset cancellation and external timer ticks.
 
-Remaining repairs, each in a separate fully gated commit:
+Repairs completed in separate fully gated commits:
 
 - Aligned internal-RAM MOVE — done: real-time
   word copying reaches table 11.14's 2w+8 (16 clocks for16bytes, formerly80).
@@ -1325,15 +1325,15 @@ Remaining repairs, each in a separate fully gated commit:
   not an explicit published formula. Naive recovered LMUL microstep counting
   differs from published33; follow the published timing without claiming that
   recovered clock accounting is resolved.
-- Add accurate instruction timing mode and padding for audited instructions,
+- Accurate instruction timing mode — done:
   including MUL38, DIV39, REM37 and data-dependent FMUL/PROD. Faster selected
   algorithms must remain faster. Recheck prefix and refill accounting before
   changing branch/call/return costs; the two-byte NFIX/J loop currently takes
   three clocks, whereas the reference basic J3 plus its prefix requires four.
-- Finish documentation and final validation, including TVS1 replay with external
-  TVS_DIR and at most three harness workers. The previous full TVS pass predates
-  these algorithm changes. Full ISA timing, physical links and CI runner-minute
-  measurement must not be claimed from unit timing tests.
+- Documentation and final validation — done: full TVS1 replay with external
+  TVS_DIR, 33 ISPY cases and all required gates passed. Harness concurrency
+  stayed at or below three. Full ISA timing, physical links and CI runner-minute
+  measurement remain future work.
 
 Proposal artifacts and gate logs are under `sim/build/timing-work/`; they stay
 uncommitted. Reference sources: local T425 datasheet tables 11.11/11.12/11.22,
@@ -1348,12 +1348,12 @@ MkDocs. Logs: `sim/build/timing-work/selector-crc-{smoke,test,synth,docs}.log`.
 Multiplier repair: `rtl/t425/t425_mul.v` now supplies the final sum before its
 last iteration edge; `t425_core.v` starts it directly at accepted decode and
 commits in StMul on that same edge. Native LMUL/MUL/FMUL33; PROD native
-max(1,bit_length(abs(A)))+1. Subsequent accurate-mode padding must supply
-MUL38, FMUL35/40 and positive/negative PROD overhead; do not describe this
-repair alone as matching those published costs. Independent block/core tests
+max(1,bit_length(abs(A)))+1 at95e2aee. The later accurate-mode repair supplies
+MUL38, FMUL35/40 and positive/negative PROD overhead; that earlier native
+interface commit alone does not supply those published costs. Independent block/core tests
 cover 21,874 operations and 170 instruction cases. New tests are
 `tests/test_mul_block.py`, `tests/test_mul_core.py` and corresponding tb files.
-Aligned MOVE is being prepared separately and remains uncommitted.
+Aligned MOVE landed separately in beeb395.
 CRC silicon replay at ae7d64e passed all 409,600 CRCWORD/CRCBYTE packets,
 byte-exact/unmasked, with no missing or extra output. Matrix:
 `sim/build/timing-work/crc-tvs/results.md` and JSON build provenance.
@@ -1363,7 +1363,7 @@ generic synthesis and strict MkDocs. Logs: `sim/build/timing-work/mul-{smoke,
 test,synth,docs}.log`. Full external MUL/PROD/FMUL/LMUL vectors also passed
 all 281,600 packets byte-exact with no missing/extra output; matrix and source
 provenance: `sim/build/timing-work/mul-tvs/results.md` / `results.json`.
-Next repair remains aligned MOVE; accurate-mode padding follows separately.
+The subsequent aligned MOVE and accurate-mode repairs are recorded below.
 
 
 Aligned MOVE repair uses StMovePre/Rd/Wr/Post113–116 in `t425_core.v`,
@@ -1382,9 +1382,9 @@ byte-copy semantics. T42511.5 says interruption rewrites the last word; the
 existing nonduplicate resume policy is preserved here and remains a separate
 silicon-visible timing/side-effect question. Details and baseline evidence:
 `sim/build/timing-work/move-proposal/README.md`, focus/provenance JSON.
-Next: apply the separately tested accurate-instruction-timing whitelist
-(StPad120), forward its parameter through wrappers and CLI, run final TVS1
-with the external suite and full source/mode provenance, then final docs/gates.
+The accurate-instruction-timing whitelist (StPad120) is now implemented and
+forwarded through wrappers and CLI. Final validation below records the new
+full TVS1 replay and its source/mode provenance.
 
 Aligned MOVE repair gates passed: 165 smoke tests, 368 full regression tests,
 generic synthesis (legacy virtual and real word paths), strict MkDocs and a
@@ -1392,3 +1392,53 @@ final four-test focused rerun after making Verilator include discovery portable.
 Logs: `sim/build/timing-work/move-{smoke,test,synth,docs,focused-final}.log`.
 No full TVS1 replay is claimed at this intermediate repair; final replay follows
 the accurate-mode integration.
+
+
+Accurate timing repair adds ACCURATE_INSTRUCTION_TIMING0/1 (default0) through
+all processor wrappers, including serial boot. `scripts/run_sim.py` and
+`scripts/run_tvs1.py` accept --accurate-instruction-timing0/1 and isolate caches;
+TVS requires exact mode provenance and rejects stale/mode-less manifests.
+StPad120 defers A/B/C/Error until target clocks, covering EQC/GT, long add/sub
+and checks, TESTERR, MUL/PROD/FMUL/LMUL/DIV/REM/LDIV, defined long shifts/NORM
+and bounded bit operations. The 792-case independent suite checks both modes,
+all alignments, actual FMUL rounding, HaltOnError and cancellation immediately
+before commit. Serial SHL/SHR and CRC are already timed; accelerated choices
+stay faster. MOVE's word path remains SELF_TICK0 only to preserve virtual
+per-byte quanta. Optional synthesis now enables accurate mode to retain StPad.
+
+Coverage limits are explicit in docs/architecture.md: CALL/RET/J/CJ, LB/SB,
+other memory/channel/scheduler paths and unaligned MOVE remain unaudited or
+unrepaired for timing. This is a completed step toward cycle accuracy, not
+whole-ISA timing certification. Future control-flow work must first resolve
+prefix/refill accounting and CALL9 versus published7; byte memory needs actual
+retirement timing, not early side effects hidden by padding. Zero PROD3 is a
+recovered-path inference; BITCNT zero and out-of-domain shift/bit counts have
+no published timing claim. Final full TVS1 passed 54/54 cases and 3,179,360 packets. The clean regression
+and topology validation passed; this repair and validation batch are complete.
+
+
+Final validation checkpoint: full external TVS1 in accurate mode1 passed all54
+cases /3,179,360 packets byte-exact, unmasked, with no missing or extra output.
+Matrix and complete source/executable/mode provenance are in
+`sim/build/timing-work/final-tvs1/results.md` / results.json. The first374-test
+regression found four serial boot build failures: parameter forwarding changes
+Verilator's generated child specialization name. `tb/tb_boot_serial.cpp` now
+includes the generated symbol-table header, which supplies the actual child
+classes instead of hardcoding a t425_top header. The clean gates passed:
+165 smoke tests, 374 full regression tests, generic synthesis and strict MkDocs.
+Logs: `sim/build/timing-work/padding-{smoke,test,synth,docs}-final.log`.
+FPGA BRAM checks passed for three hardware profiles and memory geometries
+0/256/512/2048/4096 words; `final-fpga.log` records mapping before ABC,
+without establishing fmax/device fit. All 33 ISPY cases passed exact maps and
+both process exits: single external-clock case plus line/ring/ring3/all,
+virtual/external timers and byte delays 0/14/28/56. Matrix and complete logs:
+`sim/build/timing-work/final-ispy/run-20261012-022042/`. Two ISPY workers
+ran alongside the one regression harness.
+
+Next timing work: use docs/architecture.md coverage table and the internal-RAM
+audit to resolve prefix/refill accounting before repairing J/CJ/CALL/RET;
+optimize CALL memory sequencing toward seven clocks, then audit LB/SB effects
+at retirement. Reference-check BITCNT zero, scheduler/channel timing and
+unaligned MOVE interruption semantics. Do not override virtual MOVE byte
+quanta or infer physical link timing from parallel-lane ISPY pacing. CI-minute
+measurement still needs a durable external TVS download/checksum and a GH run.

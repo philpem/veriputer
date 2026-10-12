@@ -29,7 +29,8 @@ module t425_top #(
     parameter integer SYNC_TICK = 0,
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
-    parameter integer CRC_ALGORITHM = CRC_SERIAL
+    parameter integer CRC_ALGORITHM = CRC_SERIAL,
+    parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -297,7 +298,8 @@ module t425_top #(
         .INT_RAM_WORDS (INT_RAM_WORDS),
         .VIRTUAL_TICK (SELF_TICK),
         .SHIFT_ALGORITHM (SHIFT_ALGORITHM),
-        .CRC_ALGORITHM (CRC_ALGORITHM)
+        .CRC_ALGORITHM (CRC_ALGORITHM),
+        .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),

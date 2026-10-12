@@ -81,6 +81,8 @@ module t425_core #(
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
+    // Opt-in timing coverage is an explicit whitelist, not whole-ISA timing.
+    parameter integer ACCURATE_INSTRUCTION_TIMING = 0,
     // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
     // the timer clocks. Set to 1 when tick_i comes from a *different* clock
     // domain (a separate 1us source). Leave 0 when tick_i is same-domain -
@@ -427,11 +429,12 @@ module t425_core #(
                      // state never executes a body while start_rst_r is high.
                      StStart   = 7'd110,
                      StShift   = 7'd111, // SHL/SHR: iterative shift + commit
+                     StCrc     = 7'd112, // CRC: serial feedback + commit
                      StMovePre = 7'd113,
                      StMoveRd  = 7'd114,
                      StMoveWr  = 7'd115,
                      StMovePost= 7'd116,
-                     StCrc     = 7'd112; // CRC: serial feedback + commit
+                     StPad     = 7'd120; // deferred architectural timing commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -1483,6 +1486,56 @@ module t425_core #(
         endcase
     end
 
+    // Deferred results never alter architectural operands or Error before
+    // the timing commit. Elapsed is inclusive from accepted final decode.
+    reg [31:0] pad_a_r, pad_b_r, pad_c_r;
+    reg pad_set_error_r, pad_clear_error_r;
+    reg [6:0] timing_elapsed_r, timing_target_r;
+    reg [6:0] timed_sec_target;
+    wire [31:0] prod_magnitude = areg[31] ? -areg : areg;
+    always @* begin
+        timed_sec_target = 7'd1;
+        case (op_now)
+            SEC_GT, SEC_LADD, SEC_LSUB, SEC_CSUB0: timed_sec_target = 7'd2;
+            SEC_LSUM, SEC_LDIFF, SEC_CCNT1: timed_sec_target = 7'd3;
+            SEC_TESTERR: timed_sec_target = status_reg[31] ? 7'd3 : 7'd2;
+            SEC_MUL: timed_sec_target = 7'd38;
+            SEC_LMUL: timed_sec_target = 7'd33;
+            SEC_FMUL: timed_sec_target = 7'd35; // rounding branch chosen at result
+            SEC_PROD: timed_sec_target = (areg == 32'd0) ? 7'd3 :
+                ({1'b0, msb64({32'd0, prod_magnitude})} + (areg[31] ? 7'd5 : 7'd4));
+            SEC_DIVX: timed_sec_target = 7'd39;
+            SEC_REMX: timed_sec_target = 7'd37;
+            SEC_LDIVX: timed_sec_target = 7'd35;
+            SEC_LSHL, SEC_LSHR: if (areg <= 32'd64)
+                timed_sec_target = areg[6:0] < 7'd32 ? areg[6:0] + 7'd3 : areg[6:0] - 7'd28;
+            SEC_NORM: timed_sec_target = norm_zero ? 7'd3 :
+                ((norm_shift < 6'd32) ? {1'b0, norm_shift} + 7'd5 : {1'b0, norm_shift} - 7'd26);
+            SEC_BITREVWORD: if (INCLUDE_T800_OPS != 0) timed_sec_target = 7'd36;
+            SEC_BITREVNBITS: if ((INCLUDE_T800_OPS != 0) && (areg <= 32'd32))
+                timed_sec_target = areg[6:0] + 7'd4;
+            SEC_BITCNT: if ((INCLUDE_T800_OPS != 0) && (areg != 32'd0))
+                timed_sec_target = {1'b0, msb64({32'd0, areg})} + 7'd2;
+            default: timed_sec_target = 7'd1;
+        endcase
+    end
+    wire [6:0] timed_mul_target = (exe_op == SEC_FMUL) ?
+        (fmul_round ? 7'd40 : 7'd35) : timing_target_r;
+    wire [31:0] timed_mul_a = (exe_op == SEC_FMUL) ? fmul_result : mul_product[31:0];
+    wire [31:0] timed_mul_b = (exe_op == SEC_LMUL) ? mul_product[63:32] : creg;
+    wire [31:0] timed_mul_c = (exe_op == SEC_LMUL) ? mul_product[63:32] :
+        ((exe_op == SEC_FMUL) ? fmul_floor : creg);
+    wire timed_mul_error = ((exe_op == SEC_FMUL) && fmul_overflow) ||
+        ((exe_op == SEC_MUL) && (mul_signed_hi != (mul_product[31] ? 32'hFFFFFFFF : 32'd0)));
+    wire [31:0] timed_div_a = (exe_op == SEC_LDIVX) ?
+        (div_err_r ? breg : div_q[31:0]) :
+        (div_err_r ? ((exe_op == SEC_DIVX) ? areg : breg) :
+         ((exe_op == SEC_DIVX) ? (div_sign_q ? -div_q[31:0] : div_q[31:0]) :
+                                (div_sign_b ? -div_r : div_r)));
+    wire [31:0] timed_div_b = (exe_op == SEC_LDIVX) && !div_err_r ? div_r : creg;
+    wire [31:0] timed_div_c = div_err_r ? creg :
+        ((exe_op == SEC_DIVX) ? div_tail : div_r);
+
     // latched values (for multi-cycle exec paths)
     wire [31:0] tgt_latch = exe_next + exe_op;
     // lend: loop-body entry = next-instruction address - Areg (byte stride)
@@ -1550,6 +1603,7 @@ module t425_core #(
     // single-outstanding memory port. Conservative: an opcode listed here
     // simply skips the prefetch that cycle.
     wire sec_routes =
+        ((ACCURATE_INSTRUCTION_TIMING != 0) && (timed_sec_target > 7'd1)) ||
         ((CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
          ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) ||
         ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
@@ -1583,6 +1637,7 @@ module t425_core #(
     // not redirect: the direct register ops, or a secondary that is not one of
     // the routed opcodes above.
     wire dec_reg_only = ecmd_can_step && (state == StDecode) &&
+        !((ACCURATE_INSTRUCTION_TIMING != 0) && (dfn == 4'hC)) &&
         (  (dfn == 4'h1) || (dfn == 4'h2) || (dfn == 4'h4) || (dfn == 4'h5) ||
            (dfn == 4'h6) || (dfn == 4'h8) || (dfn == 4'hB) || (dfn == 4'hC) ||
            ((dfn == 4'hF) && sec_known && !sec_routes) );
@@ -2231,6 +2286,9 @@ module t425_core #(
             pf_addr      <= 32'h0;
             br_pf        <= 1'b0;
             insn_pc      <= 32'h0;
+            pad_a_r <= 32'd0; pad_b_r <= 32'd0; pad_c_r <= 32'd0;
+            pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
+            timing_elapsed_r <= 7'd0; timing_target_r <= 7'd1;
             exe_fn       <= 4'h0;
             exe_op       <= 32'h0;
             exe_next     <= 32'h0;
@@ -2473,7 +2531,11 @@ module t425_core #(
 
             // Arithmetic units have no memory transaction and run every clock;
             // completion must not wait on speculative fetch bookkeeping.
-            if (body_en || (state == StShift) || (state == StCrc) || (state == StMul)) begin
+            if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                ((state == StPad) || (state == StMul) || (state == StDiv)))
+                timing_elapsed_r <= timing_elapsed_r + 7'd1;
+            if (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||
+                (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv))) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -2669,6 +2731,8 @@ module t425_core #(
                         end else begin                             // execute
                                 exe_fn <= dfn;
                                 exe_op <= op_now;
+                                timing_elapsed_r <= 7'd1;
+                                timing_target_r <= (dfn == 4'hC) ? 7'd2 : timed_sec_target;
                             case (dfn)
                                 // j: unconditional jump (timeslice: Phase 3).
                                 // j0 breakpoint (tn61): with EnableJ0BreakFlag
@@ -2801,6 +2865,12 @@ module t425_core #(
 
                                 // eqc: A := (A == op)
                                 4'hC: begin
+                                    if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                        pad_a_r <= (areg == op_now) ? 32'd1 : 32'd0;
+                                        pad_b_r <= breg; pad_c_r <= creg;
+                                        pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
+                                        state <= StPad;
+                                    end else begin
                                     areg <= (areg == op_now) ? 32'd1 : 32'd0;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
@@ -2815,6 +2885,7 @@ module t425_core #(
                                         fetch_addr  <= ibase + 32'd4;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
+                                    end
                                     end
                                 end
 
@@ -3552,6 +3623,12 @@ module t425_core #(
                                         testchan_sel_r  <= chan_idx(areg);
                                         testchan_push_r <= breg;
                                         state           <= StThc0;
+                                    end else if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                                                 (timed_sec_target > 7'd1)) begin
+                                        pad_a_r <= sec_a; pad_b_r <= sec_b; pad_c_r <= sec_c;
+                                        pad_set_error_r <= sec_err;
+                                        pad_clear_error_r <= (op_now == SEC_TESTERR);
+                                        state <= StPad;
                                     end else begin
                                         areg <= sec_a; breg <= sec_b; creg <= sec_c;
                                         if (sec_err) begin
@@ -3812,6 +3889,29 @@ module t425_core #(
                 end
 
                 // ------------------------------------------------------
+                // Deferred computational result: no bus work or next decode
+                // occurs here. The last padding edge is the commit edge itself.
+                StPad: begin
+                    if (timing_elapsed_r + 7'd1 >= timing_target_r) begin
+                        areg <= pad_a_r; breg <= pad_b_r; creg <= pad_c_r;
+                        if (pad_clear_error_r) status_reg[31] <= 1'b0;
+                        else if (pad_set_error_r) begin
+                            status_reg[31] <= 1'b1;
+                            if (!status_reg[31] && status_reg[7]) error_halt_r <= 1'b1;
+                        end
+                        oreg <= 32'd0; insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc; trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        trace_a_o <= pad_a_r; trace_b_o <= pad_b_r; trace_c_o <= pad_c_r;
+                        trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr <= ibase + 32'd4; fetch_ibyte <= 2'd0;
+                            state <= StFetch;
+                        end else state <= StDecode;
+                    end
+                end
+
                 // Serial CRC keeps all architectural operands until its final
                 // edge. Parallel CRC takes the ordinary decode commit path.
                 StCrc: begin
@@ -3847,6 +3947,12 @@ module t425_core #(
                 //   ldiv: A := quotient, B/C := remainder; error -> (oldB,oldC,oldC)
                 StDiv: begin
                     if (div_done) begin
+                        if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                            (timing_elapsed_r + 7'd1 < timing_target_r)) begin
+                            pad_a_r <= timed_div_a; pad_b_r <= timed_div_b; pad_c_r <= timed_div_c;
+                            pad_set_error_r <= div_err_r; pad_clear_error_r <= 1'b0;
+                            state <= StPad;
+                        end else begin
                         if (div_err_r) begin
                             status_reg[31] <= 1'b1;
                             // HaltOnError: only a 0->1 Error rise halts
@@ -3895,6 +4001,7 @@ module t425_core #(
                         end else begin
                             state <= StDecode;
                         end
+                        end
                     end
                 end
 
@@ -3905,6 +4012,13 @@ module t425_core #(
                 // fmul: signed Q1.31 product rounded to nearest, ties to even.
                 StMul: begin
                     if (mul_done) begin
+                        if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                            (timing_elapsed_r + 7'd1 < timed_mul_target)) begin
+                            pad_a_r <= timed_mul_a; pad_b_r <= timed_mul_b; pad_c_r <= timed_mul_c;
+                            pad_set_error_r <= timed_mul_error; pad_clear_error_r <= 1'b0;
+                            timing_target_r <= timed_mul_target;
+                            state <= StPad;
+                        end else begin
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
                         trace_valid_o <= 1'b1;
@@ -3956,6 +4070,7 @@ module t425_core #(
                             state       <= StFetch;
                         end else begin
                             state <= StDecode;
+                        end
                         end
                     end
                 end

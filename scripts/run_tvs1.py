@@ -63,26 +63,41 @@ def model_sources():
     return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp']}
 
 
-def verify_executable(executable):
+def model_parameters(accurate_instruction_timing=0):
+    if accurate_instruction_timing not in (0, 1):
+        raise ValueError('accurate instruction timing must be 0 or 1')
+    return {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
+            'ACCURATE_INSTRUCTION_TIMING': accurate_instruction_timing}
+
+
+def build_directory(accurate_instruction_timing=0):
+    model_parameters(accurate_instruction_timing)
+    suffix = '_accurate' if accurate_instruction_timing else ''
+    return ROOT / ('obj_dir_tvs1' + suffix)
+
+
+def verify_executable(executable, accurate_instruction_timing=0):
     stamp=json.loads((executable.parent/'build-manifest.json').read_text())
     if stamp.get('executable_sha256') != digest(executable) or stamp.get('sources') != model_sources():
         raise ValueError('simulator build manifest is stale; rebuild without --executable')
-    if stamp.get('parameters') != {'INCLUDE_T800_OPS':1,'SELF_TICK':0}:
+    if stamp.get('parameters') != model_parameters(accurate_instruction_timing):
         raise ValueError('simulator parameters do not match TVS1 configuration')
     return stamp
 
 
-def build(executable_dir):
+def build(executable_dir, accurate_instruction_timing=0):
+    parameters = model_parameters(accurate_instruction_timing)
     executable_dir.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
+           f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}',
            '--Mdir', str(executable_dir), '-o', 'tvs1_sim', '-CFLAGS', '-O2 -std=c++17']
     cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
     cmd += [str(ROOT / 'tb/tb_tvs1.cpp')]
     with (executable_dir / 'build.log').open('w') as log:
         subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
     exe=executable_dir/'tvs1_sim'
-    stamp={'sources':model_sources(),'parameters':{'INCLUDE_T800_OPS':1,'SELF_TICK':0},
+    stamp={'sources':model_sources(),'parameters':parameters,
            'command':cmd,'verilator':subprocess.check_output(['verilator','--version'],text=True).strip(),
            'executable_sha256':digest(exe)}
     (executable_dir/'build-manifest.json').write_text(json.dumps(stamp,indent=2)+'\n')
@@ -205,7 +220,7 @@ def write_matrix(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines = ['# TVS1 T425A results', '',
-             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, tick every {report['clk_mhz']} clocks.",
+             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, tick every {report['clk_mhz']} clocks.",
              '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
              '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
              '|---|---|---:|---:|---|---:|---:|']
@@ -227,6 +242,8 @@ def main(argv=None):
     parser.add_argument('--timeout',type=float,default=1200,help='wall seconds per case')
     parser.add_argument('--clk-mhz',type=int,default=20,help='processor clocks per external microsecond tick')
     parser.add_argument('--executable',type=Path,help='reuse an already built TVS1 simulator')
+    parser.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
+                        default=0, help='instruction timing mode; default 0')
     parser.add_argument('--list',action='store_true')
     args=parser.parse_args(argv)
     if args.sample<0 or args.timeout<=0 or args.clk_mhz<=0:
@@ -244,14 +261,16 @@ def main(argv=None):
         if directory.is_relative_to(args.tvs_dir.resolve()):
             raise ValueError('output directory must be outside the external suite')
         directory.mkdir(parents=True,exist_ok=True)
-        exe=args.executable.resolve() if args.executable else build(ROOT/'obj_dir_tvs1')
+        exe=args.executable.resolve() if args.executable else build(build_directory(args.accurate_instruction_timing),
+                                                                            args.accurate_instruction_timing)
         if not exe.is_file():raise ValueError('missing simulator executable '+str(exe))
-        stamp=verify_executable(exe)
+        stamp=verify_executable(exe, args.accurate_instruction_timing)
         report={'suite':'TVS1','reference':'T425A','suite_directory':str(args.tvs_dir.resolve()),
                 'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                 'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
                 'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*(ROOT/'rtl/t425').glob('*.v'), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/run_tvs1.py']},
+                'accurate_instruction_timing':args.accurate_instruction_timing,
                 'build_manifest':stamp,'executable_sha256':digest(exe),'clk_mhz':args.clk_mhz,'results':[]}
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures=[pool.submit(run_case,c,exe,directory,args.sample,args.timeout,args.clk_mhz) for c in cases]

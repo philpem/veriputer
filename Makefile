@@ -56,8 +56,8 @@ lint:
 	    echo "verilator lint OK (t425_hw, -Wall)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GSHIFT_ALGORITHM=1 -GCRC_ALGORITHM=1 --top-module t425_top $(CORE_RTL); \
-	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1)"; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GACCURATE_INSTRUCTION_TIMING=1 -GSHIFT_ALGORITHM=1 -GCRC_ALGORITHM=1 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1, ACCURATE_INSTRUCTION_TIMING=1, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v; \
@@ -74,7 +74,7 @@ lint:
 # that matters is elaborated exactly once:
 #   * t425_top (default: T800 off, TEST_OPS on) - the core and all its children;
 #   * t425_top with T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1 - optional
-#     decode branches and the accelerated shifter/CRC branches in one pass;
+#     decode branches, accurate padding, real-time MOVE and accelerated units;
 #   * c011_serial MODE=1                        - the Mode 1 front end;
 #   * t425_crc (serial)                      - retained serial CRC datapath;
 #   * c012 (Mode 2)                             - the Mode 2 front end + link_serial.
@@ -85,8 +85,8 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set CRC_ALGORITHM 1 -set SELF_TICK 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1, SELF_TICK=0) synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set CRC_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
