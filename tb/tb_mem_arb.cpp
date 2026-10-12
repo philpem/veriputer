@@ -41,6 +41,7 @@ static void edge() {
 
 static void reset_dut() {
     m->rst_i = 1;
+    m->backend_hold_ready_i = 0;
     m->cpu_req_i = 0; m->cpu_addr_i = 0; m->cpu_wr_i = 0;
     m->cpu_wbe_i = 0xF; m->cpu_wdata_i = 0;
     m->eng_req_i = 0; m->eng_addr_i = 0; m->eng_wr_i = 0;
@@ -48,6 +49,47 @@ static void reset_dut() {
     settle(); edge(); edge();
     m->rst_i = 0;
     settle();
+}
+
+// A high idle backend ready is not completion of a newly offered request.
+// Prime the backend with distinct old data, then test the public master
+// completion/data contract before and after the fresh request edge.
+static void stale_backend_ready(int requester) {
+    reset_dut();
+    m->cpu_req_i = 1;
+    m->cpu_addr_i = 0xA5A5;
+    settle();
+    CHECK(!m->cpu_ready_o);
+    edge();
+    CHECK(m->cpu_ready_o);
+    CHECK(m->cpu_rdata_o == 0xB5A5);
+    m->cpu_req_i = 0;
+    edge();
+    m->backend_hold_ready_i = 1;
+    settle();
+    CHECK(!m->cpu_ready_o && !m->eng_ready_o);
+
+    // requester 0: CPU, 1: engine, 2: both (CPU must win).
+    m->cpu_req_i = requester != 1;
+    m->eng_req_i = requester != 0;
+    m->cpu_addr_i = 0x2468;
+    m->eng_addr_i = 0x1357;
+    settle();
+    CHECK(m->mem_req_o);
+    CHECK(!m->cpu_ready_o && !m->eng_ready_o);
+    edge();
+    if (requester == 1) {
+        CHECK(m->eng_ready_o && !m->cpu_ready_o);
+        CHECK(m->eng_rdata_o == 0x2357);
+    } else {
+        CHECK(m->cpu_ready_o && !m->eng_ready_o);
+        CHECK(m->cpu_rdata_o == 0x3468);
+    }
+    m->cpu_req_i = 0;
+    m->eng_req_i = 0;
+    m->backend_hold_ready_i = 0;
+    edge();
+    CHECK(!m->cpu_ready_o && !m->eng_ready_o);
 }
 
 int main(int argc, char **argv) {
@@ -140,6 +182,11 @@ int main(int argc, char **argv) {
         edge();
     }
     CHECK(wr_seen);
+
+    // ---- 5. stale backend ready must not complete a new request --------
+    for (int requester = 0; requester < 3; requester++) {
+        stale_backend_ready(requester);
+    }
 
     delete m;
     if (failures) {

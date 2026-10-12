@@ -12,6 +12,8 @@
 module tb_mem_arb (
     input  wire        clk_i,
     input  wire        rst_i,
+    // A backend may leave ready high after an earlier response.
+    input  wire        backend_hold_ready_i,
 
     input  wire        cpu_req_i,
     input  wire [31:0] cpu_addr_i,
@@ -88,7 +90,7 @@ module tb_mem_arb (
             pend <= 1'b0;
         end
     end
-    assign mem_ready = pend;
+    assign mem_ready = pend || backend_hold_ready_i;
     assign mem_rdata = rd;
 
 endmodule

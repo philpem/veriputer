@@ -2036,9 +2036,18 @@ module t425_core #(
     // the write phase): the read phase is a fetch, the write phase is CPU data
     // on port A. x_wr distinguishes them.
     wire        x_fetch = (mem_busy ? mem_xpf : (fetch_rd_act || pf_any)) && !x_wr;
-    wire        ready_xfer = x_low ? reg_ready :
-                             (x_int ? (x_fetch ? fetch_ram_ready_i : cpu_ram_ready_i)
-                                    : mem_ready_i);
+    // Completion belongs to the registered transaction, never the live
+    // request candidate. Feeding x_addr/x_fetch into ready would close a
+    // SELF_TICK loop through body_en, timer guards and prefetch acceptance.
+    // Every sequenced transfer completes after its request edge; an idle
+    // backend ready therefore cannot advance the FSM or adopt stale data.
+    wire        pending_low = is_link_adr(mem_xaddr) || is_core_adr(mem_xaddr);
+    wire        pending_int = (mem_xaddr >= MEM_START) && (mem_xaddr < INT_END);
+    wire        pending_fetch = mem_xpf && !mem_xwr;
+    wire        ready_xfer = mem_busy &&
+        (pending_low ? reg_ready :
+         (pending_int ? (pending_fetch ? fetch_ram_ready_i : cpu_ram_ready_i)
+                      : mem_ready_i));
     wire [31:0] rdata_xfer = x_low ? reg_rdata :
                              (x_int ? (x_fetch ? fetch_ram_rdata_i : cpu_ram_rdata_i)
                                     : mem_rdata_i);

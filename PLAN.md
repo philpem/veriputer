@@ -35,6 +35,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
 | Timing modes | Timer policy and instruction timing are independent. Virtual SELF_TICK preserves deterministic instruction-level golden trace grouping. SELF_TICK=0 uses external ticks; resumable timer walks and bounded transport interleaving use independent real-time semantic fixtures. ACCURATE_INSTRUCTION_TIMING selects audited reference costs for a partial instruction set; whole-ISA cycle accuracy remains in progress. Golden need not duplicate elapsed RTL clocks to retain the virtual trace contract |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
+| Sequenced memory response ownership | Request arbitration may select a combinational winner; completion-ready belongs only to the latched pending transfer and granted master. Native two-edge request/response timing remains unchanged |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
 | ISPY timing investigation | Preserve direct parallel links as the baseline; vary byte latency and timer policy independently. Do not assume the user's approximate 10x speed ratio or change production defaults without evidence |
@@ -1647,3 +1648,31 @@ Run make synth-fpga BRAM mappings; preserve actual source/tool/executable hashes
 Aggregate max3 runtime harnesses, compilerjobs2 newbuilds. Fill final docs
 summary and gate evidence; historical4cc matrices are not finalbatch proof.
 No native externalbus timing change or uniform scheduler padding.
+
+
+### Pending-transfer response ownership — done; final validation in progress
+
+Final FPGA validation of1fde1e5 found3 combinational dependencycycles in
+optionalSELF_TICK1 profile (defaultSELF0 andaccurate-stockSELF0 passed).
+Accepted-decode/prefetch issue fed live request routing back into body_en
+through ready_xfer and mem_arb's unlatched request-cycle response winner.
+Raw/accepted target split and core-only latched mux experiments each failed
+the same unchanged detailedcheck; both are excluded.
+
+rtl/t425/t425_core.v now selects completion readiness from mem_xaddr,mem_xpf,
+mem_xwr and requires mem_busy. rtl/t425/mem_arb.v qualifies CPU/engine ready
+with granted/sel; request payload priority is unchanged. No new registers,
+states or nativebus cycles. Removed unused owner_cpu wire. tb/tb_mem_arb.v/.cpp
+held-ready publicinterface test reproduces3 prematureacks onoldRTL and
+passesnewresponseowner logic plusallpreviouschecks.
+
+Required root gates passed: smoke165, regression389, generic synthesis,
+strict docs and fullFPGA profiles/geometry/accurate-stock checks; logs
+sim/build/prefetch-feedback/gates/. Root standardFPGA default/optional/sync-tick profiles and RAM geometries pass,
+plus accurate1 stockalgorithms profileBRAM1. Agent9focused branch/control
+methods pass in3profiles; old/fixed held-ready discrimination proved independently.
+Candidate1fde1e5 fullTVS stoppedincomplete and9ISPYmodels builtbutnotrun;
+retain evidence sim/build/control-scheduler-final/candidate-1fde1e5.txt.
+Next separatelycommitstructuralrepair afterallgates, then fullaccurateTVS1
+newoutput tvs1-after-fpga-fix,33ISPY ispy-after-fpga-fix andFPGA fingerprints.
+Max3 aggregate runtimeharnesses; all externalTVS files remainunvendored.

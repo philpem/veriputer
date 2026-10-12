@@ -91,7 +91,6 @@ module mem_arb (
 
     // the owner of the current transfer: latched while granted, else the
     // combinational winner on the request cycle
-    wire owner_cpu = granted ? (sel == 1'b0) :  cpu_req_i;
     wire owner_eng = granted ? (sel == 1'b1) : eng_wins;
 
     assign mem_req_o   = granted | cpu_req_i | eng_req_i;
@@ -100,9 +99,12 @@ module mem_arb (
     assign mem_wbe_o   = owner_eng ? eng_wbe_i   : cpu_wbe_i;
     assign mem_wdata_o = owner_eng ? eng_wdata_i : cpu_wdata_i;
 
-    assign cpu_ready_o = owner_cpu & mem_ready_i;
+    // Response ownership is latched: the request-cycle winner only drives
+    // the backend payload. A backend response cannot acknowledge a fresh
+    // ungranted request or feed request arbitration back into CPU progress.
+    assign cpu_ready_o = granted & ~sel & mem_ready_i;
     assign cpu_rdata_o = mem_rdata_i;
-    assign eng_ready_o = owner_eng & mem_ready_i;
+    assign eng_ready_o = granted & sel & mem_ready_i;
     assign eng_rdata_o = mem_rdata_i;
 
     // engine write observation: valid from the request cycle through the

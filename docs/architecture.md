@@ -699,3 +699,12 @@ an internal/reserved or internal/external boundary and later CALL reset edges
 would strengthen the audit; these coverage gaps are not observed defects.
 Whole-processor cycle accuracy and a universal physical Event bound remain
 unvalidated.
+
+
+Memory completion uses the pending transfer's latched address and read/write
+type. Request routing still uses the candidate address. The external-memory
+arbiter returns ready only to its latched owner, so an idle backend response
+cannot acknowledge a fresh ungranted request. These changes separate request
+selection from completion and remove the virtual-timer/prefetch dependency
+cycle found by the flattened FPGA check. They add no state or transfer cycle;
+the native backend retains its two-edge request/response protocol.

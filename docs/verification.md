@@ -893,3 +893,11 @@ ISPY covers the single-node external-timer control and four network topologies
 under both timer policies at delays 0/14/28/56. Earlier matrices above belong
 to older revisions. Functional acceptance and isolated timing evidence remain
 separate validation claims.
+
+
+The memory-arbiter harness also holds an old backend ready high while offering
+a fresh CPU, engine or simultaneous request. It requires no completion before
+the request edge and checks fresh response data afterward. The original arbiter
+fails all three cases; grant-qualified responses pass them and the existing
+priority/ownership checks. The FPGA gate's flattened detailed loop check remains
+enabled; simulation and generic synthesis alone did not detect this dependency.
