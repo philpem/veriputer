@@ -621,3 +621,23 @@ resume. The private bank preserves original trace identity, while completion
 uses the restored successor for the low workspace Iptr and subsequent fetch.
 This is checked with a redirected continuation whose prefixes cross a word
 boundary, alongside unchanged-successor cases.
+
+
+Real-time transport pumping now alternates bounded bursts with CPU work.
+A burst issues at most four registered transport steps, and a pending high
+request stops further issue immediately. The core then waits for the current
+complete DMA pass to retire before granting one instruction or copy checkpoint.
+The credit survives prefix decoding and scheduler service so a newly activated
+high task can execute while a long low-priority transfer is still actionable.
+The next CPU boundary permits another burst. Idle and MOVE/copy pumping use
+the same retirement rule. Virtual mode retains drain-to-quiescence ordering.
+
+link_engine exports `dma_idle_o`; the core requires both DMA idle and the old
+registered step pulse low before yielding. This prevents a same-edge launch
+from being overlooked and never cancels a held memory request. The four-step
+quantum is an arbitration policy, not a claimed Inmos microcode count. External
+memory response time and physical Event synchronization remain separate.
+A sustained low-priority TX/RX fixture checks ordered 256-byte transfers,
+handler progress before completion, stable outstanding requests and reset.
+With an Event raised just after accurate DIV starts under this traffic, the
+first handler marker arrives after 56 synchronous processor clocks.

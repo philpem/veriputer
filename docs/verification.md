@@ -853,3 +853,12 @@ The full-top fixture uses ordinary mem_core responses, checks canonical save
 slots, successor PCs, exact queue write ordering, head-deadline rearming and
 one original low commit. A reset during suspension checks cancellation.
 Virtual timer corpus tests continue to check atomic golden trace equivalence.
+
+
+`tests/test_transport_fairness.py` drives actual low-priority link DMA with
+ordinary RAM and wire handshakes. It checks high timer/Event progress before
+both 256-byte transfers drain, including an in-flight accurate DIV case.
+It asserts byte order, DMA address/lane/data, request stability, at most four
+issued pulses per real-time burst, full-pass retirement before CPU credit,
+no CPU/engine memory overlap and reset during a beat. Virtual-mode runs check
+that handlers still follow complete transport drain.

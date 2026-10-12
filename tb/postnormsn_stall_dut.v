@@ -104,6 +104,7 @@ t425_core #(.INT_RAM_WORDS(0)) core (
     .eng_cmd_reply_i(eng_cmd_reply_i),
     .eng_step_o(),
     .eng_pump_active_i(1'h0),
+    .eng_dma_idle_i(1'b1),
     .eng_busy_i(eng_busy_i),
     .eng_pend0_valid_i(1'h0),
     .eng_pend0_hc_i(3'h0),

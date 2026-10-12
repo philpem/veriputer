@@ -56,7 +56,7 @@ module boot_wire_handover_dut (
         .cmd_valid_i(cmd_valid_i), .cmd_hc_i(cmd_hc_i), .cmd_op_i(cmd_op_i),
         .cmd_pri_i(32'd0), .cmd_ptr_i(cmd_ptr_i), .cmd_cnt_i(cmd_cnt_i),
         .cmd_done_o(cmd_done_o), .cmd_reply_o(cmd_reply_o),
-        .step_i(step_i), .active_o(), .busy_o(),
+        .step_i(step_i), .active_o(), .dma_idle_o(), .busy_o(),
         .boot_en_i(boot_en_i), .boot_rearm_i(boot_rearm_i),
         .boot_done_o(boot_done_o), .boot_wptr_o(), .boot_iptr_o(), .boot_link_o(),
         .pend0_valid_o(), .pend0_hc_o(), .pend0_tok_o(),

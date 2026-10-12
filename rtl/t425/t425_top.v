@@ -185,7 +185,7 @@ module t425_top #(
     wire        eng_cmd_valid, eng_cmd_done, eng_step;
     wire [2:0]  eng_cmd_hc, eng_cmd_op, eng_cmd_reply;
     wire [31:0] eng_cmd_pri, eng_cmd_ptr, eng_cmd_cnt;
-    wire        eng_pump_active, eng_busy;
+    wire        eng_pump_active, eng_busy, eng_dma_idle;
     wire        eng_pend0_valid, eng_pend1_valid;
     wire [2:0]  eng_pend0_hc, eng_pend0_tok, eng_pend1_hc, eng_pend1_tok;
 
@@ -364,6 +364,7 @@ module t425_top #(
         .eng_cmd_reply_i(eng_cmd_reply),
         .eng_step_o     (eng_step),
         .eng_pump_active_i(eng_pump_active),
+        .eng_dma_idle_i(eng_dma_idle),
         .eng_busy_i     (eng_busy),
         .eng_pend0_valid_i(eng_pend0_valid),
         .eng_pend0_hc_i (eng_pend0_hc),
@@ -404,6 +405,7 @@ module t425_top #(
         .cmd_reply_o(eng_cmd_reply),
         .step_i     (eng_step),
         .active_o   (eng_pump_active),
+        .dma_idle_o (eng_dma_idle),
         .busy_o     (eng_busy),
         .boot_en_i  (boot_en_i),
         .boot_rearm_i(core_start_rst),

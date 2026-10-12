@@ -116,6 +116,7 @@ link_engine u (
     .cmd_reply_o(cmd_reply_o),
     .step_i(step_i),
     .active_o(active_o),
+    .dma_idle_o(),
     .busy_o(busy_o),
     .boot_en_i(boot_en_i),
     .boot_rearm_i(boot_rearm_i),

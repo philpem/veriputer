@@ -239,6 +239,7 @@ module t425_core #(
     input  wire [2:0]  eng_cmd_reply_i,
     output reg         eng_step_o,
     input  wire        eng_pump_active_i,
+    input  wire        eng_dma_idle_i,
     input  wire        eng_busy_i,
     input  wire        eng_pend0_valid_i,
     input  wire [2:0]  eng_pend0_hc_i,
@@ -667,6 +668,24 @@ module t425_core #(
     // input byte. Keep one command outstanding and use its reply only after
     // completion; the next state may then issue StatusEnquiry's Enable.
     reg        ecmd_wait_r;
+    // Real clocks fairly alternate bounded transport passes with one CPU
+    // instruction/checkpoint. Virtual clocks retain drain-to-quiescence.
+    reg [2:0] pump_count_r;
+    reg pump_credit_r;
+    wire pump_required = eng_pump_active_i &&
+        ((VIRTUAL_TICK != 0) || !pump_credit_r);
+    // Account for the pulse consumed on this edge before arming another.
+    wire [3:0] pump_count_eff = {1'b0, pump_count_r} + {3'b0, eng_step_o};
+    wire hi_service_due =
+        (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
+        (eng_pend0_valid_i && eng_pend0_tok_i != ENG_EVT_FALSE) ||
+        (event_pending && !event_pri_r);
+    wire pump_budget_left = (VIRTUAL_TICK != 0) ||
+        ((pump_count_eff < 4'd4) && !hi_service_due);
+    // eng_step_o is registered: its previous pulse may start a new beat on
+    // this edge. Do not yield until that pulse and the full DMA pass retire.
+    wire pump_yield = (VIRTUAL_TICK == 0) && !pump_budget_left &&
+        eng_dma_idle_i && !eng_step_o;
     wire       ecmd_can_step = !ecmd_wait_r || eng_cmd_done_i;
     reg        ecmd_valid;
     reg [2:0]  ecmd_hc, ecmd_op;
@@ -2046,13 +2065,13 @@ module t425_core #(
         (event_pending && !event_pri_r));
     assign tmr_step_o = trace_valid_o |
                         (body_en && ((state == StMove) || (state == StChCopy)) && (mv_len   != 32'h0) &&
-                         !hi_move_wake && !eng_pump_active_i) |
+                         !hi_move_wake && !pump_required) |
                         (body_en && (state == StM2dCopy) && (m2d_rows != 32'h0) &&
-                         !hi_move_wake && !eng_pump_active_i) |
+                         !hi_move_wake && !pump_required) |
                         (body_en && (state == StIdle));
 
     wire mv_word_read = !rst_i && body_en && (state == StMoveRd) &&
-        !portA_busy && !eng_pump_active_i && !hi_move_wake;
+        !portA_busy && !pump_required && !hi_move_wake;
     // Finish the atomic word even if a wake arrives between read and write.
     // cpu_ram_rdata_i is the registered result of the preceding read edge.
     wire mv_word_write = !rst_i && body_en && (state == StMoveWr);
@@ -2068,7 +2087,7 @@ module t425_core #(
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
         !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
-        !(insn_first && (eng_pump_active_i ||
+        !(insn_first && (pump_required ||
             (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
             (event_pending && !event_pri_r) ||
@@ -2192,7 +2211,7 @@ module t425_core #(
     wire decode_unit_blocked = error_halt_r || analyse_halt_r ||
         (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
         status_reg[1] || status_reg[3] ||
-        (insn_first && (eng_pump_active_i ||
+        (insn_first && (pump_required ||
          (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
          (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
          (event_pending && !event_pri_r) ||
@@ -2402,6 +2421,8 @@ module t425_core #(
             // link engine interface
             ecmd_wait_r     <= 1'b0;
             eng_step_o      <= 1'b0;
+            pump_count_r <= 3'd0;
+            pump_credit_r <= 1'b0;
             hard_hc         <= 3'd0;
             hard_chan_addr  <= 32'h0;
             eng_tok         <= 3'd0;
@@ -2482,6 +2503,15 @@ module t425_core #(
             div_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;
+            if ((VIRTUAL_TICK == 0) && eng_step_o && pump_count_r < 3'd4)
+                pump_count_r <= pump_count_r + 3'd1;
+            if (pump_credit_r || !eng_pump_active_i) pump_count_r <= 3'd0;
+            if ((VIRTUAL_TICK == 0) && body_en &&
+                (((state == StDecode) && dec_op_ok && dfn != 4'h2 && dfn != 4'h6) ||
+                 ((state == StMoveWr)) ||
+                 (((state == StMove) || (state == StChCopy) || (state == StM2dCopy)) &&
+                  !pump_required && !hi_move_wake) || (state == StIdle)))
+                pump_credit_r <= 1'b0;
             // Phase 7c event channel level handling (t425.pdf section 6):
             // EventReq low re-arms the edge latch and drops EventAck; the wake
             // itself (in StEngH1 / StIdle / StDecode) sets EventAck high and
@@ -2696,7 +2726,7 @@ module t425_core #(
                         // deschedule requested by the previous commit:
                         // drop this decode (the process saved its Iptr)
                         state <= StSnp;
-                    end else if (insn_first && eng_pump_active_i) begin
+                    end else if (insn_first && pump_required) begin
                         // transport: pump to quiescence before servicing
                         // (mirrors golden step()'s engine.pump())
                         state <= StEngPump;
@@ -4168,9 +4198,9 @@ module t425_core #(
                                 state <= StDecode;
                             end
                         end
-                    end else if (eng_pump_active_i) begin
-                        // Let a link transfer complete at this copy checkpoint.
-                        eng_step_o <= 1'b1;
+                    end else if (pump_required) begin
+                        if (pump_yield) pump_credit_r <= 1'b1;
+                        else if (pump_budget_left) eng_step_o <= 1'b1;
                     end else if (hi_move_wake) begin
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
@@ -4220,8 +4250,9 @@ module t425_core #(
                     else state <= StMoveRd;
                 end
                 StMoveRd: begin
-                    if (eng_pump_active_i) begin
-                        eng_step_o <= 1'b1;
+                    if (pump_required) begin
+                        if (pump_yield) pump_credit_r <= 1'b1;
+                        else if (pump_budget_left) eng_step_o <= 1'b1;
                     end else if (hi_move_wake) begin
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
@@ -4367,9 +4398,9 @@ module t425_core #(
                         end else begin
                             state <= StM2dDone;
                         end
-                    end else if (eng_pump_active_i) begin
-                        // Let a link transfer complete at this copy checkpoint.
-                        eng_step_o <= 1'b1;
+                    end else if (pump_required) begin
+                        if (pump_yield) pump_credit_r <= 1'b1;
+                        else if (pump_budget_left) eng_step_o <= 1'b1;
                     end else if (hi_move_wake) begin
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, keep MoveBits set and preempt.
@@ -4648,9 +4679,9 @@ module t425_core #(
                 StChCopy: begin
                     if (mv_len == 32'h0) begin
                         state <= StChRun;                // copy done: Run(peer)
-                    end else if (eng_pump_active_i) begin
-                        // Let a link transfer complete at this copy checkpoint.
-                        eng_step_o <= 1'b1;
+                    end else if (pump_required) begin
+                        if (pump_yield) pump_credit_r <= 1'b1;
+                        else if (pump_budget_left) eng_step_o <= 1'b1;
                     end else if (hi_move_wake) begin
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
@@ -5150,8 +5181,10 @@ module t425_core #(
 
                 // boundary pump: hold while the transport can progress
                 StEngPump: begin
-                    if (eng_pump_active_i) eng_step_o <= 1'b1;
-                    else                  state        <= StDecode;
+                    if (!eng_pump_active_i || pump_yield) begin
+                        if (VIRTUAL_TICK == 0) pump_credit_r <= 1'b1;
+                        state <= StDecode;
+                    end else if (pump_budget_left) eng_step_o <= 1'b1;
                 end
 
                 StEngH0: begin
@@ -5661,8 +5694,10 @@ module t425_core #(
 
                 // idle transport pump: hold while the transport can progress
                 StIdlePump: begin
-                    if (eng_pump_active_i) eng_step_o <= 1'b1;
-                    else                  state        <= StIdle;
+                    if (!eng_pump_active_i || pump_yield) begin
+                        if (VIRTUAL_TICK == 0) pump_credit_r <= 1'b1;
+                        state <= StIdle;
+                    end else if (pump_budget_left) eng_step_o <= 1'b1;
                 end
 
                 // HandleTimerRequest: disarm the queue, unlink the head,

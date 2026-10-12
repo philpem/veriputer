@@ -1537,3 +1537,22 @@ authoritative on resume. High-handler successor edits are independently tested.
 All gates passed after both corrections: smoke165, regression378, synthesis
 and strict docs. Logs: sim/build/timer-repair/gates/. Next: transport pump fairness; CALL/LEND
 optimizations and accurate control/scheduling overhead proposals remain isolated.
+
+
+### Bounded real-time transport pumping — done
+
+VIRTUAL_TICK0 alternates at most four registered transport issue pulses with
+one CPU instruction/copy checkpoint. High timer/link/Event pending stops new
+issue immediately; credit waits for engine dma_idle_o and previous eng_step0,
+including TS_SEND's optional chained consume. Credit survives high service and
+prefixes. Default virtual1 retains exact pump-to-quiescence golden ordering.
+Top forwards new idle signal; five direct test mocks explicitly wire it.
+Root review fixed off-by-one budgeting by including the old registered pulse
+in the effective count and corrected fixture DMA priorities to1 (low).
+Actual sustained256-byte TX/RX tests check handler progress, byte/order/address/
+lane/data, request stability, max4 pulses, DMA retirement, exclusivity and reset;
+Event during accurateDIV responds56 synchronous clocks. This is not a universal
+physical pin/externally stalled memory bound or Inmos four-step microcode claim.
+Required gates passed: smoke165, full regression379, synthesis and strict docs.
+Logs: sim/build/pump-repair/gates/. Next safe activation/STOPP, CALL/LEND, accurate
+branches and safe activation/STOPP improvements; no universal scheduler padding.

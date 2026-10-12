@@ -60,6 +60,7 @@ module link_engine (
 
     // transport pump
     input  wire        step_i,       // pulse: advance one transport pass
+    output wire        dma_idle_o,   // no latched transport or boot RAM request
     output wire        active_o,     // combinational: some channel can progress
     output wire        busy_o,       // requested or pending event outstanding
 
@@ -389,6 +390,7 @@ module link_engine (
     // transfer is still in flight (so the CPU keeps pumping it to ready)
     assign active_o = lp_active[0] | lp_active[1] | lp_active[2] | lp_active[3] |
                       (ts != TS_IDLE);
+    assign dma_idle_o = (ts == TS_IDLE) && !boot_active;
     assign busy_o   = lp_busy[0]   | lp_busy[1]   | lp_busy[2]   | lp_busy[3];
 
     // ------------------------------------------------------------------
