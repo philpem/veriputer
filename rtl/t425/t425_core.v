@@ -322,7 +322,7 @@ module t425_core #(
                      StFireG   = 7'd24,  // fire: read front.Pointer.s
                      StFireH   = 7'd25,  // fire: write Ready + Run dispatch
                      StFireQ   = 7'd26,  // fire: enqueue (running machine)
-                     // insert (tin / taltwt): atomic timer-queue insert
+                     // insert (tin / taltwt): resumable real-clock queue walk
                      StInsA    = 7'd27,  // write State.s := Waiting
                      StInsB    = 7'd28,  // write Time.s := time
                      StInsT    = 7'd29,  // walk: test node at rd_addr
@@ -434,6 +434,8 @@ module t425_core #(
                      StMoveRd  = 7'd114,
                      StMoveWr  = 7'd115,
                      StMovePost= 7'd116,
+                     StTimerYield = 7'd123, // completed unsuccessful timer test
+                     StTimerRestore = 7'd124, // recover suspended instruction
                      StPad     = 7'd120; // deferred architectural timing commit
 
     // architectural registers
@@ -552,6 +554,14 @@ module t425_core #(
     reg [31:0] del_sub;             // dist delete: Wptr's successor node
     reg [31:0] del_head;            // dist delete: new queue head descriptor
 
+    // A timer step may be interrupted only after an unsuccessful test.
+    // Architectural progress lives in A/B/C and Status (t414b.occ 667-769).
+    // One private low-context bank protects trace metadata from high tin.
+    reg timer_live_r, timer_saved_r;
+    reg [31:0] timer_pc_r, timer_op_r;
+    reg [31:0] timer_wdesc_r;
+    reg [3:0] timer_fn_r;
+
     // fetch state
     reg [31:0] ireg;                    // current instruction word
     reg [31:0] ibase;                   // word-aligned address of ireg
@@ -560,6 +570,10 @@ module t425_core #(
     reg [1:0]  fetch_ibyte;             // byte offset for next fetch
     reg        insn_first;              // next byte starts a new instruction
     reg [31:0] insn_pc;                 // first byte address of current insn
+    // Slot 1 restored the public successor Iptr into the fetch cursor. A
+    // high handler may edit it; private timer metadata must not override it.
+    wire [31:0] timer_restore_iptr = fetch_addr | {30'b0, fetch_ibyte};
+    wire [31:0] timer_restore_byte = timer_restore_iptr - 32'd1;
 
     // fetch-ahead buffer (pipelined-core design note, milestone M1). A
     // one-entry, *unconditional* prefetch of the sequential next word
@@ -1868,7 +1882,8 @@ module t425_core #(
     always @* begin
         case (save_cnt)
             4'd0: sched_save_data = wdesc;
-            4'd1: sched_save_data = (mv_resume || m2d_resume) ?
+            4'd1: sched_save_data = timer_live_r ? exe_next :
+                                    (mv_resume || m2d_resume) ?
                 (fetch_addr | {30'b0, fetch_ibyte}) : (save_fire ? pc_now : exe_next);
             4'd2: sched_save_data = areg;
             4'd3: sched_save_data = breg;
@@ -2291,6 +2306,11 @@ module t425_core #(
             ten0_r      <= 1'b0;            ten1_r <= 1'b0;
             tm_q        <= 1'b0;            fire_idle <= 1'b0;
             tm_front    <= 32'h0;           tm_second <= 32'h0;
+            timer_live_r <= 1'b0;
+            timer_saved_r <= 1'b0;
+            timer_pc_r <= 32'b0;
+            timer_op_r <= 32'b0; timer_fn_r <= 4'b0;
+            timer_wdesc_r <= 32'b0;
             ins_time    <= 32'h0;           ins_prev_addr <= 32'h0;
             ins_subsequent <= 32'h0;        ins_head <= 32'h0;
             del_prev    <= 32'h0;           del_sub  <= 32'h0;
@@ -5225,7 +5245,7 @@ module t425_core #(
                         if (mv_resume) begin
                             mv_resume <= 1'b0;
                             state <= StFetch;
-                        end else state <= StDecode; // no trace; resume mid-word
+                        end else state <= timer_live_r ? StTimerYield : StDecode;
                     end else if (ch_desc[0] == 1'b0) begin
                         save_desc    <= ch_desc;
                         // HandleChannelRequest runs between instructions:
@@ -5252,7 +5272,8 @@ module t425_core #(
                     // mid-word (e.g. after a prefixed ldc), so re-entering
                     // StFetch here would re-read the word from its start and
                     // re-execute the preceding bytes.
-                    state <= (wptr == NOT_PROCESS) ? StIdlePump : StDecode;
+                    state <= (wptr == NOT_PROCESS) ? StIdlePump :
+                             (timer_live_r ? StTimerYield : StDecode);
                 end
 
                 // ------------------------------------------------------
@@ -5445,7 +5466,11 @@ module t425_core #(
                               else           mv_len   <= body_rdata;
                         default: ;
                     endcase
-                    if (save_cnt == 4'd5 && !body_rdata[3]) begin
+                    if (save_cnt == 4'd5 && (VIRTUAL_TICK == 0) &&
+                        (body_rdata[5] || body_rdata[4]) && timer_saved_r &&
+                        (wdesc == timer_wdesc_r)) begin
+                        state <= StTimerRestore;
+                    end else if (save_cnt == 4'd5 && !body_rdata[3]) begin
                         state <= StFetch;       // fetch from slot 1
                     end else if (save_cnt == 4'd9) begin
                         if (m2d_rst_r) begin
@@ -5489,6 +5514,12 @@ module t425_core #(
                 // NotProcess | 1). The final cycle installs the newcomer's
                 // descriptor and keeps only ErrorFlag | HaltOnError.
                 StSaveW: begin
+                    if ((save_cnt == 4'd0) && timer_live_r) begin
+                        timer_saved_r <= 1'b1;
+                        timer_wdesc_r <= wdesc;
+                        timer_pc_r <= insn_pc;
+                        timer_fn_r <= exe_fn; timer_op_r <= exe_op;
+                    end
                     if ((save_cnt == 4'd0) ||
                         (wdesc != (NOT_PROCESS | 32'h1))) begin
                         wr_valid_o  <= 1'b1;
@@ -5505,6 +5536,7 @@ module t425_core #(
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
                         // nothing left to save: activate the newcomer
                         wdesc       <= save_desc;
+                        timer_live_r <= 1'b0;
                         mv_resume <= 1'b0;
                         m2d_resume <= 1'b0;
                         status_reg  <= status_reg & 32'h80000080;
@@ -5695,7 +5727,8 @@ module t425_core #(
                         // continuing the already-fetched word (StDecode, not
                         // StFetch - a mid-word boundary must not re-read the
                         // word from its start).
-                        state <= fire_idle ? StIdlePump : StDecode;
+                        state <= fire_idle ? StIdlePump :
+                                 (timer_live_r ? StTimerYield : StDecode);
                     end
                 end
 
@@ -5757,15 +5790,73 @@ module t425_core #(
                     // Resume the running process in place: continue the
                     // already-fetched word (see StEngDone). The fired process
                     // was just queued behind it.
-                    state <= StDecode;
+                    state <= timer_live_r ? StTimerYield : StDecode;
                 end
 
-                // Atomic timer-queue insert (tin / taltwt): write State.s
-                // and Time.s, walk the queue comparing deadlines, then link
-                // the workspace in front of the first node whose deadline is
-                // not later. The golden model performs the same sequence
-                // atomically, so all writes land in one trace record.
+                // Timer insertion writes State/Time, then tests queue nodes.
+                // Virtual mode stays atomic for the instruction golden model.
+                // Real mode yields after unsuccessful tests (TimeInsBit),
+                // while the final link/head update remains uninterrupted.
+                // Only final completion emits the original instruction trace;
+                // preemption can attribute earlier writes to a high commit.
+                // No read is issued in these states: the previous timer
+                // read has completed before PRI ALT arbitration begins.
+                StTimerRestore: begin
+                    timer_live_r <= 1'b1;
+                    timer_saved_r <= 1'b0;
+                    insn_pc <= timer_pc_r;
+                    exe_next <= timer_restore_iptr;
+                    exe_fn <= timer_fn_r; exe_op <= timer_op_r;
+                    // Completion normally advances ibyte by one. Use a
+                    // synthetic final byte immediately before restored Iptr
+                    // so both the mid-word and word-crossing paths land there.
+                    // With an unchanged successor this is the original byte.
+                    ibase <= timer_restore_byte & 32'hFFFFFFFC;
+                    ibyte <= timer_restore_byte[1:0];
+                    insn_first <= 1'b0;
+                    // A high process may modify code while low is suspended.
+                    // Final completion must re-fetch before its next decode.
+                    iword_dirty_r <= 1'b1;
+                    pf_valid <= 1'b0;
+                    state <= StTimerYield;
+                end
+
+                StTimerYield: begin
+                    // Main PRI ALT 2165-2197: only high services may run
+                    // while a low timer step is incomplete. No pump here.
+                    if (ten0_r && tint_en0_r &&
+                        deadline_reached(clk0_eff, tnext0_r)) begin
+                        tm_q <= 1'b0;
+                        fire_idle <= 1'b0;
+                        state <= StFireA;
+                    end else if (eng_pend0_valid_i &&
+                                 (eng_pend0_tok_i != ENG_EVT_FALSE)) begin
+                        eng_hc <= eng_pend0_hc_i;
+                        eng_tok <= eng_pend0_tok_i;
+                        eng_is_event <= 1'b0;
+                        state <= StEngH0;
+                    end else if (event_pending && !event_pri_r) begin
+                        eng_is_event <= 1'b1;
+                        eng_tok <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
+                        state <= StEngH0;
+                    end else if (status_reg[5]) begin
+                        ins_time <= areg;
+                        ins_subsequent <= creg;
+                        ins_prev_addr <= creg - 32'd16;
+                        rd_addr <= creg - 32'd16;
+                        state <= StInsT;
+                    end else begin
+                        del_prev <= creg - 32'd16;
+                        rd_addr <= creg - 32'd16;
+                        state <= StDistD1;
+                    end
+                end
+
                 StInsA: begin
+                    if (VIRTUAL_TICK == 0) begin
+                        status_reg[5] <= 1'b1;
+                        timer_live_r <= 1'b1;
+                    end
                     ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
                     ram_waddr_o <= wptr - 32'd12;            // State.s
                     wr_addr_o   <= wptr - 32'd12;
@@ -5803,9 +5894,18 @@ module t425_core #(
                     if (!later_than(ins_time, body_rdata)) begin
                         state <= StInsD;
                     end else begin
-                        ins_prev_addr <= ins_subsequent - 32'd16; // next TLink
-                        rd_addr       <= ins_subsequent - 32'd16;
-                        state         <= StInsT;
+                        if ((VIRTUAL_TICK == 0) && pri) begin
+                            // InsertTest failed: B is the tested link word,
+                            // C its candidate. MiddleStep advances C.TLink.
+                            areg <= ins_time;
+                            breg <= ins_prev_addr;
+                            creg <= ins_subsequent;
+                            state <= StTimerYield;
+                        end else begin
+                            ins_prev_addr <= ins_subsequent - 32'd16;
+                            rd_addr <= ins_subsequent - 32'd16;
+                            state <= StInsT;
+                        end
                     end
                 end
 
@@ -5845,6 +5945,10 @@ module t425_core #(
                 end
 
                 StInsH: begin
+                    if (VIRTUAL_TICK == 0) begin
+                        status_reg[5] <= 1'b0;
+                        timer_live_r <= 1'b0;
+                    end
                     if (pri) begin
                         tnext1_r <= body_rdata;
                         ten1_r   <= 1'b1;
@@ -6184,6 +6288,10 @@ module t425_core #(
                         // the timer queue (t414b.occ DeleteFirstStep ->
                         // DeleteMiddleStep* -> DeleteFinalStep). Disarm the
                         // queue while the walk runs (TEnabled := FALSE).
+                        if (VIRTUAL_TICK == 0) begin
+                            status_reg[4] <= 1'b1;
+                            timer_live_r <= 1'b1;
+                        end
                         if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
                         del_prev <= TIMER_BASE + {29'b0, pri, 2'b00};
                         rd_addr  <= TIMER_BASE + {29'b0, pri, 2'b00};
@@ -6198,9 +6306,18 @@ module t425_core #(
                         rd_addr <= wptr - 32'd16;    // successor = Wptr.TLink
                         state   <= StDistD2;
                     end else begin
-                        del_prev <= body_rdata - 32'd16;
-                        rd_addr  <= body_rdata - 32'd16;
-                        state    <= StDistD1;
+                        if ((VIRTUAL_TICK == 0) && pri) begin
+                            // o.dist clears A after DeleteFirstStep before
+                            // the main loop can accept a high-priority wake.
+                            areg <= 32'd0;
+                            breg <= del_prev;
+                            creg <= body_rdata;
+                            state <= StTimerYield;
+                        end else begin
+                            del_prev <= body_rdata - 32'd16;
+                            rd_addr <= body_rdata - 32'd16;
+                            state <= StDistD1;
+                        end
                     end
                 end
 
@@ -6236,6 +6353,10 @@ module t425_core #(
                         state   <= StDistD5;
                     end else begin
                         if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
+                        if (VIRTUAL_TICK == 0) begin
+                            status_reg[4] <= 1'b0;
+                            timer_live_r <= 1'b0;
+                        end
                         areg <= 32'd0; breg <= body_rdata; creg <= del_sub;
                         trace_a_o <= 32'd0; trace_b_o <= body_rdata;
                         trace_c_o <= del_sub;
@@ -6259,6 +6380,10 @@ module t425_core #(
 
                 // Head Time.s arrived: re-arm the queue and commit.
                 StDistD5: begin
+                    if (VIRTUAL_TICK == 0) begin
+                        status_reg[4] <= 1'b0;
+                        timer_live_r <= 1'b0;
+                    end
                     if (pri) begin tnext1_r <= body_rdata; ten1_r <= 1'b1; end
                     else     begin tnext0_r <= body_rdata; ten0_r <= 1'b1; end
                     areg <= 32'd0; breg <= del_head; creg <= del_sub;

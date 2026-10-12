@@ -843,3 +843,13 @@ sizes 0/1/2. It also restores zero-valued registers/flags and resets during
 save. The reference 58-clock maximum is a comparison for these isolated
 internal-memory cases; the harness does not model physical pad synchronization
 or establish a bound under arbitrary transport traffic.
+
+
+`tests/test_timer_resume.py` checks long low-priority insertion/deletion walks
+interrupted by either an external high timer or a synchronous high Event.
+The high task executes its own timer operation, so overwriting live scratch
+state discriminates a real saved continuation from a merely delayed walk.
+The full-top fixture uses ordinary mem_core responses, checks canonical save
+slots, successor PCs, exact queue write ordering, head-deadline rearming and
+one original low commit. A reset during suspension checks cancellation.
+Virtual timer corpus tests continue to check atomic golden trace equivalence.

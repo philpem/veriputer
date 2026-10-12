@@ -1518,3 +1518,22 @@ zero-register restore, cursor state and reset. Main focused suite passed12.
 Gates passed: smoke165, full regression375, synthesis and strict docs; logs
 under sim/build/scheduler-repair/gates/. Next proposals remain isolated: resumable
 real-time timer walks, transport fairness, CALL/LEND and control-flow overhead.
+
+
+### Resumable real-time timer walks — done
+
+StTimerYield123/StTimerRestore124 permit only high timer/link/Event service
+after failed low insertion/deletion comparisons when VIRTUAL_TICK0. Final
+link/unlink remains atomic. TimeIns5/TimeDel4 with canonical A/B/C travel
+through the six standard save slots; DIST A is already FALSE per o.dist.
+Private low frontend metadata survives high tin/dist scratch reuse and restores
+before fetch, emitting exactly one original timer commit after completion.
+SELF_TICK1 retains atomic golden trace grouping. External/native bus unchanged.
+Full mem_core tests exercise insert/delete × timer/Event with high timer scratch
+overwrite, save slots, queue chain/write order, deadline rearm and reset; no
+forced body enable/read responses. Reference: t414b.occ667–769, o.dist1738–1761,
+main2157–2197. Root review corrected saved DIST A from1 to0 and made public SaveBase.Iptr
+authoritative on resume. High-handler successor edits are independently tested.
+All gates passed after both corrections: smoke165, regression378, synthesis
+and strict docs. Logs: sim/build/timer-repair/gates/. Next: transport pump fairness; CALL/LEND
+optimizations and accurate control/scheduling overhead proposals remain isolated.

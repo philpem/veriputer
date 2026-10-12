@@ -593,3 +593,31 @@ physical Event synchronization and transport traffic. Independent tests check
 arithmetic results before preemption, saved continuation/registers/flags,
 MOVE cursors, queue sizes 0/1/2, restore with zero registers, and reset during
 save. A universal Event response bound is still not claimed.
+
+
+In real-time mode (`SELF_TICK=0`), low-priority timer insertion and deletion
+now permit high-priority service after an unsuccessful queue comparison.
+Final linking/unlinking and deadline rearming complete atomically. These are
+the InsertMiddleStep/DeleteMiddleStep boundaries of t414b.occ. A/B/C and
+TimeIns/TimeDel publish the reference cursor; DIST has already cleared A at
+that boundary. The standard six save words preserve those registers, flags
+and successor Iptr. A private suspended-low frontend bank preserves the
+initiating instruction's trace metadata while high timer operations use the
+live scratch registers. Restore resumes the walk before fetching another
+instruction, and completion emits the original timer instruction once.
+
+Writes from the unfinished low instruction can therefore precede high-process
+commits in real-time mode. The write channel remains ordered and each completed
+instruction gets one record. `SELF_TICK=1` retains atomic timer operations and
+the deterministic instruction-level golden trace grouping. Real-time fixtures
+use ordinary memory sequencing and check actual interleaving independently.
+Reset clears the private continuation, and resumed fetch invalidates cached
+instruction words in case the high process changed code. Normal high/low timer
+queues are separate; arbitrary writes into another process's queue do not
+provide an additional cursor-consistency guarantee.
+
+A high task's edit to public SaveBase.Iptr remains authoritative on timer
+resume. The private bank preserves original trace identity, while completion
+uses the restored successor for the low workspace Iptr and subsequent fetch.
+This is checked with a redirected continuation whose prefixes cross a word
+boundary, alongside unchanged-successor cases.
