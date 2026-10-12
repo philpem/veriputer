@@ -30,6 +30,9 @@ TOPO_NET = {
 }
 
 
+DIV_ALGORITHMS = {'serial': 0, 'two-bit': 1, 'four-bit': 2}
+
+
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
           accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
     if bitcnt_algorithm not in ('serial', 'parallel'):
@@ -40,7 +43,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         raise ValueError(f'unknown shift algorithm {shift_algorithm!r}')
     if crc_algorithm not in ('serial', 'parallel'):
         raise ValueError(f'unknown CRC algorithm {crc_algorithm!r}')
-    if div_algorithm not in ('serial', 'two-bit'):
+    if div_algorithm not in ('serial', 'two-bit', 'four-bit'):
         raise ValueError(f'unknown divide algorithm {div_algorithm!r}')
     if mul_algorithm not in ('serial', 'booth', 'dsp'):
         raise ValueError(f'unknown multiply algorithm {mul_algorithm!r}')
@@ -55,7 +58,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
             f'-GSHIFT_ALGORITHM={int(shift_algorithm == "barrel")}',
             f'-GCRC_ALGORITHM={int(crc_algorithm == "parallel")}',
             f'-GMUL_ALGORITHM={dict(serial=0, booth=1, dsp=2)[mul_algorithm]}',
-            f'-GDIV_ALGORITHM={int(div_algorithm == "two-bit")}',
+            f'-GDIV_ALGORITHM={DIV_ALGORITHMS[div_algorithm]}',
             f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
     elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
           mul_algorithm != 'serial' or div_algorithm != 'serial' or norm_algorithm != 'serial' or bitcnt_algorithm != 'serial' or
@@ -69,6 +72,8 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         tag += '_' + mul_algorithm
     if div_algorithm == 'two-bit':
         tag += '_div2bit'
+    elif div_algorithm == 'four-bit':
+        tag += '_div_four_bit'
     if norm_algorithm == 'parallel':
         tag += '_norm_parallel'
     if bitcnt_algorithm == 'parallel':
@@ -325,8 +330,8 @@ def main():
                     help='select counted serial or fast parallel CRC hardware')
     ap.add_argument('--mul-algorithm', choices=('serial', 'booth', 'dsp'), default='serial',
                     help='select shift-add, radix-4 Booth, or inferred DSP multiply hardware')
-    ap.add_argument('--div-algorithm', choices=('serial', 'two-bit'), default='serial',
-                    help='select counted one-bit or two-bit non-restoring divide hardware')
+    ap.add_argument('--div-algorithm', choices=('serial', 'two-bit', 'four-bit'), default='serial',
+                    help='select counted one-bit, two-bit or four-bit non-restoring divide hardware')
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()

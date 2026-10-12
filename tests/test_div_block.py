@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
 class TestDivBlock(unittest.TestCase):
     def test_values_native_edges_restart_and_reset(self):
-        for algorithm in (0, 1):
+        for algorithm in (0, 1, 2):
             with self.subTest(algorithm=algorithm), tempfile.TemporaryDirectory(prefix='t425-div-') as tmp:
                 command = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wall',
                            '--top-module', 't425_div', '-I' + str(ROOT / 'rtl/t425'), '--Mdir', tmp,

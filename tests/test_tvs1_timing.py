@@ -42,6 +42,33 @@ class TvsTimingProvenance(unittest.TestCase):
                                  {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
+    def test_four_bit_replay_distinguishes_all_dividers_and_timing_modes(self):
+        algorithms = ('serial', 'two-bit', 'four-bit')
+        caches = set()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(tvs1, 'model_sources',
+                                   return_value={'fixture': 'original'}):
+                for mode in (0, 1):
+                    for selector, algorithm in enumerate(algorithms):
+                        cache = tvs1.build_directory(mode, div_algorithm=algorithm)
+                        self.assertNotIn(cache, caches)
+                        caches.add(cache)
+                        executable = self.stamp(root, mode)
+                        path = root / 'build-manifest.json'
+                        stamp = json.loads(path.read_text())
+                        stamp['parameters']['DIV_ALGORITHM'] = selector
+                        path.write_text(json.dumps(stamp))
+                        self.assertEqual(tvs1.verify_executable(
+                            executable, mode, div_algorithm=algorithm)['parameters'],
+                            stamp['parameters'])
+                        for other in algorithms:
+                            if other != algorithm:
+                                with self.assertRaisesRegex(ValueError, 'parameters'):
+                                    tvs1.verify_executable(executable, mode, div_algorithm=other)
+                        with self.assertRaisesRegex(ValueError, 'parameters'):
+                            tvs1.verify_executable(executable, 1 - mode, div_algorithm=algorithm)
+
     def test_missing_mode_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

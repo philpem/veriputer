@@ -9,6 +9,7 @@ localparam integer MULTIPLIER_BOOTH_RADIX4 = 1;
 localparam integer MULTIPLIER_INFERRED_DSP = 2;
 localparam integer DIVIDER_NONRESTORING = 0;
 localparam integer DIVIDER_NONRESTORING_2BIT = 1;
+localparam integer DIVIDER_NONRESTORING_4BIT = 2;
 localparam integer CRC_SERIAL = 0;
 localparam integer CRC_PARALLEL = 1;
 localparam integer NORMALIZER_SERIAL = 0;

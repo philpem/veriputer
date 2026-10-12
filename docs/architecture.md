@@ -843,19 +843,28 @@ does not disable timing for unrelated instructions.
 
 ## Selectable division
 
-`DIV_ALGORITHM` selects `DIVIDER_NONRESTORING=0` or
-`DIVIDER_NONRESTORING_2BIT=1`. Both use the same unsigned 64-by-32 non-restoring
-recurrence, producing quotient and remainder together. The second option
-cascades two recurrence steps per clock, reducing 32 iterations to 16.
-The core retains signed DIV/REM correction, LDIV overflow checks, register
-results and Error/HaltOnError behavior.
+`DIV_ALGORITHM` selects three implementations of the same unsigned 64-by-32
+non-restoring recurrence, producing quotient and remainder together:
 
-The two-bit option takes 19 instruction execution clocks in both timing
-modes. Stock accurate execution remains 39 clocks for DIV, 37 for REM and 35 for LDIV. Non-zero
-algorithms skip artificial padding; operand capture, arithmetic completion
-and architectural retirement still require their actual clocks.
-The two arithmetic stages lengthen the combinational path; reduced instruction
-clock counts do not establish a higher maximum operating frequency.
+| Value | Named constant | Steps per clock | Iteration clocks | Native execution clocks |
+|---|---|---:|---:|---:|
+| 0 | `DIVIDER_NONRESTORING` | 1 | 32 | 35 |
+| 1 | `DIVIDER_NONRESTORING_2BIT` | 2 | 16 | 19 |
+| 2 | `DIVIDER_NONRESTORING_4BIT` | 4 | 8 | 11 |
+
+The core retains signed DIV/REM correction, LDIV overflow checks, register
+results and Error/HaltOnError behavior. Stock accurate execution remains
+39 clocks for DIV, 37 for REM and 35 for LDIV. Non-zero algorithms skip
+artificial padding in both timing modes; operand capture, arithmetic completion
+and architectural retirement still require their actual clocks. Prefixes and
+fetch stalls are separate from these execution counts.
+
+At a common clock frequency, two-step division uses 45.7% fewer execution
+clocks than native stock; four-step uses 68.6% fewer. More cascaded arithmetic
+lengthens the combinational path, so these counts do not establish physical
+elapsed-time improvement. Eight-step division is deferred: it would save only
+four more execution clocks while increasing area and dependent arithmetic
+depth substantially. Four steps is the selected upper bound for this batch.
 
 
 ## Inferred DSP multiplication

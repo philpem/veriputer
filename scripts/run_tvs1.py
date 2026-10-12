@@ -70,7 +70,7 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
         raise ValueError(f'unknown normalization algorithm {norm_algorithm!r}')
     if shift_algorithm not in ('serial', 'barrel'):
         raise ValueError(f'unknown shift algorithm {shift_algorithm!r}')
-    if div_algorithm not in ('serial', 'two-bit'):
+    if div_algorithm not in ('serial', 'two-bit', 'four-bit'):
         raise ValueError(f'unknown divide algorithm {div_algorithm!r}')
     if mul_algorithm not in ('serial', 'booth', 'dsp'):
         raise ValueError(f'unknown multiply algorithm {mul_algorithm!r}')
@@ -78,7 +78,7 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
         raise ValueError('accurate instruction timing must be 0 or 1')
     return {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
             'MUL_ALGORITHM': {'serial': 0, 'booth': 1, 'dsp': 2}[mul_algorithm],
-            'DIV_ALGORITHM': int(div_algorithm == 'two-bit'),
+            'DIV_ALGORITHM': {'serial': 0, 'two-bit': 1, 'four-bit': 2}[div_algorithm],
             'SHIFT_ALGORITHM': int(shift_algorithm == 'barrel'),
             'NORM_ALGORITHM': int(norm_algorithm == 'parallel'),
             'BITCNT_ALGORITHM': int(bitcnt_algorithm == 'parallel'),
@@ -90,6 +90,8 @@ def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_a
     suffix = '_' + mul_algorithm if mul_algorithm != 'serial' else ''
     if div_algorithm == 'two-bit':
         suffix += '_div2bit'
+    elif div_algorithm == 'four-bit':
+        suffix += '_div_four_bit'
     if shift_algorithm == 'barrel':
         suffix += '_barrel'
     if norm_algorithm == 'parallel':
@@ -250,7 +252,7 @@ def write_matrix(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines = ['# TVS1 T425A results', '',
-             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={int(report.get('div_algorithm', 'serial') == 'two-bit')}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, BITCNT_ALGORITHM={int(report.get('bitcnt_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
+             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={model_parameters(div_algorithm=report.get('div_algorithm', 'serial'))['DIV_ALGORITHM']}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, BITCNT_ALGORITHM={int(report.get('bitcnt_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
              '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
              '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
              '|---|---|---:|---:|---|---:|---:|']
@@ -274,7 +276,7 @@ def main(argv=None):
     parser.add_argument('--executable',type=Path,help='reuse an already built TVS1 simulator')
     parser.add_argument('--mul-algorithm', choices=('serial', 'booth', 'dsp'), default='serial',
                         help='multiply datapath selector; default serial')
-    parser.add_argument('--div-algorithm', choices=('serial', 'two-bit'), default='serial',
+    parser.add_argument('--div-algorithm', choices=('serial', 'two-bit', 'four-bit'), default='serial',
                         help='divide datapath selector; default serial')
     parser.add_argument('--bitcnt-algorithm', choices=('serial', 'parallel'), default='serial',
                         help='bit count datapath selector; default serial')

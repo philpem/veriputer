@@ -68,14 +68,14 @@ def main():
         packing = [{ 'name': name, 'type': cell['type'], 'register_parameters': {k: v for k, v in cell.get('parameters', {}).items() if 'REG' in k}} for name, cell in cells.items() if cell['type'] in ('DSP48E1', 'MULT18X18D')]
         return {'backend': backend, 'unit': unit, 'algorithm': algorithm, 'lut_cells': lut, 'external_ff': ff, 'dsp': dsp, 'cell_counts': dict(counts), 'dsp_registers': packing, 'script': ys.name, 'log': stem.with_suffix('.log').name}
 
-    jobs = [(b, u, a) for b in ('xc7', 'ecp5') for u, algorithms in (('mul', range(3)), ('div', range(2)), ('longshift', range(2)), ('norm', range(2)), ('bitcnt', range(2))) for a in algorithms]
+    jobs = [(b, u, a) for b in ('xc7', 'ecp5') for u, algorithms in (('mul', range(3)), ('div', range(3)), ('longshift', range(2)), ('norm', range(2)), ('bitcnt', range(2))) for a in algorithms]
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         rows = list(pool.map(run, jobs))
     (out / 'report.json').write_text(json.dumps({'metadata': metadata, 'results': rows}, indent=2) + '\n')
     lines = ['# Standalone arithmetic FPGA mapping', '', metadata['yosys_version'], '', metadata['limitations'], '', '| Backend | Unit | Selector | LUT cells | External FF | DSP |', '|---|---|---:|---:|---:|---:|']
     for row in rows:
         lines.append('| {backend} | {unit} | {algorithm} | {lut_cells} | {external_ff} | {dsp} |'.format(**row))
-    lines += ['', 'Multiplier selectors: 0 shift/add, 1 radix-4 Booth, 2 inferred DSP. Divider selectors: 0 one non-restoring step/clock, 1 two steps/clock. Long-shift selectors: 0 serial with word skip, 1 barrel. Normalizer selectors: 0 serial with word skip, 1 CLZ/barrel. Bit-count selectors: 0 serial, 1 balanced parallel.', '', 'JSON records source/tool hashes, full cell counts, and DSP register parameters. Each case preserves its synthesis script, log, mapped Verilog and JSON netlist. Input source snapshots are retained under source/.', '']
+    lines += ['', 'Multiplier selectors: 0 shift/add, 1 radix-4 Booth, 2 inferred DSP. Divider selectors: 0 one non-restoring step/clock, 1 two steps/clock, 2 four steps/clock. Long-shift selectors: 0 serial with word skip, 1 barrel. Normalizer selectors: 0 serial with word skip, 1 CLZ/barrel. Bit-count selectors: 0 serial, 1 balanced parallel.', '', 'JSON records source/tool hashes, full cell counts, and DSP register parameters. Each case preserves its synthesis script, log, mapped Verilog and JSON netlist. Input source snapshots are retained under source/.', '']
     (out / 'report.md').write_text('\n'.join(lines))
     print('\n'.join(lines))
 

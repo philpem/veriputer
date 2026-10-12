@@ -9,7 +9,7 @@
 #endif
 static Vt425_div d;
 static unsigned cases;
-static constexpr unsigned steps = DIV_ALGORITHM_TEST ? 16 : 32;
+static constexpr unsigned steps = DIV_ALGORITHM_TEST == 2 ? 8 : (DIV_ALGORITHM_TEST == 1 ? 16 : 32);
 static void check(bool p,const char* s) {
     if(!p) { std::fprintf(stderr,"case %u: %s\n",cases,s); std::exit(1); }
 }
@@ -61,6 +61,13 @@ int main(int argc,char**argv) {
         uint32_t v=rng()|1,h=rng()%v,l=rng(); run((uint64_t(h)<<32)|l,v);
         run(uint64_t(rng()),v); // signed-operation magnitudes use high=0
     }
+    // Unrestricted high words exercise the fixed-width raw recurrence even
+    // when the architectural LDIV result would be discarded.
+    for(int i=0;i<2000;++i) {
+        uint32_t h=rng(),l=rng(),v=rng();
+        run((uint64_t(h)<<32)|l,v);
+        if(i%16==0)run((uint64_t(h)<<32)|l,0);
+    }
     // Actual interface contract: a start while busy RESTARTS, even on the
     // edge that would otherwise have completed the previous operation.
     for(unsigned delay:{0u,3u,steps-1}) {
@@ -70,8 +77,17 @@ int main(int argc,char**argv) {
         launch(0x123456789abcdefULL,0x12345678);
         finish(0x123456789abcdefULL,0x12345678,oldq,oldr);
     }
-    launch(999,7); for(int i=0;i<4;++i)edge(); reset();
-    for(unsigned i=0;i<steps+3;++i) { edge(); check(!d.done_o,"cancelled completion"); }
+    // Reset cancels both a middle iteration and the would-be completion.
+    // It also wins over a simultaneous start and acts only on a clock edge.
+    for(unsigned delay:{4u,steps-1}) {
+        launch(999,7); for(unsigned i=0;i<delay;++i)edge();
+        uint64_t oldq=d.quot_o; uint32_t oldr=d.rem_o;
+        d.rst_i=1; d.start_i=1; d.eval();
+        check(d.quot_o==oldq && d.rem_o==oldr && !d.done_o,"synchronous reset");
+        edge(); d.rst_i=0; d.start_i=0; d.eval();
+        check(!d.done_o && !d.quot_o && !d.rem_o,"reset overrides start");
+        for(unsigned i=0;i<steps+3;++i) { edge(); check(!d.done_o,"cancelled completion"); }
+    }
     run(123,7);
     std::printf("PASS %u divides, %u iteration edges, restart and reset\n",cases,steps);
 }

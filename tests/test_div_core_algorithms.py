@@ -1,4 +1,4 @@
-"""Independent division results and accepted-decode costs for both datapaths.
+"""Independent division results and accepted-decode costs for all three datapaths.
 
 The shared C++ scoreboard checks external ticks, unchanged pending registers,
 retirement traces, error flags, halt-on-error and reset before completion.
@@ -90,7 +90,7 @@ class TestDivCoreAlgorithms(unittest.TestCase):
         cls.addClassCleanup(cls.directory.cleanup)
         cls.work = Path(cls.directory.name)
         cls.executables = {}
-        for algorithm in (0, 1):
+        for algorithm in (0, 1, 2):
             for mode in (0, 1):
                 obj = cls.work / f'obj{algorithm}_{mode}'
                 command = [
@@ -124,7 +124,7 @@ class TestDivCoreAlgorithms(unittest.TestCase):
         for byte in code:
             opcode = opcode << 4 | (byte & 15)
         for (algorithm, mode), exe in self.executables.items():
-            latency = 19 if algorithm else ({'div': 39, 'rem': 37, 'ldiv': 35}[op] if mode else 35)
+            latency = {1: 19, 2: 11}[algorithm] if algorithm else ({'div': 39, 'rem': 37, 'ldiv': 35}[op] if mode else 35)
             command = [str(exe), str(path), str(code[-1] >> 4), str(opcode), str(pc),
                        str(a), str(b), str(c), *map(str, answer),
                        str(int(old_error)), str(int(old_error or error)), str(latency)]

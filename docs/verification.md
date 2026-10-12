@@ -1254,3 +1254,39 @@ BITCNT acceptance passes smoke (165 tests), focused checks (33 tests), full
 regression (444 tests), synthesis and strict documentation. Synthesis covers
 serial BITCNT in the default profile and the parallel tree in the optional
 profile. Validation runs use at most three runtime harnesses concurrently.
+
+
+## Four-step divider verification
+
+The divider block and core scoreboards cover all three selector values. The
+four-step unit must complete exactly eight iteration clocks after accepting
+its start; DIV, REM and LDIV must retire in 11 execution clocks with either
+instruction-timing setting. Tests retain independent valid quotient/remainder
+oracles and the fixed-width recurrence oracle for raw invalid inputs. They
+check flags, signed and high-word boundaries, stack tails, byte alignment,
+external ticks, busy restart and reset, including the would-be completion edge.
+
+CLI tests check the `four-bit` selector, separate cache and executable replay
+provenance. The synthesis gate covers stock and two-bit core profiles plus a
+standalone four-step divider. FPGA mapping compares all three choices; mapped
+resources do not establish physical maximum clock frequency or device fit.
+
+Standalone Yosys 0.52 mappings give serial/two-step/four-step divider counts
+of 201/269/404 LUT cells and 200/198/195 external flip-flops on Xilinx 7-series.
+ECP5 gives 136/199/305 LUT cells and the same flip-flop counts. The four-step
+implementation adds about 50% LUTs over two-step on Xilinx and 53% on ECP5.
+These are standalone block mappings, with no placement or routing.
+
+Four-step DIV, REM and LDIV pass their complete external TVS1 cases with
+accurate timing enabled: 256,000 packets compared byte for byte, without
+sampling or masks. A fresh fully connected external-tick ISPY build also
+passes its exact map and both process exit codes. Block acceptance passes
+22,638 cases per algorithm, including raw invalid arithmetic. The focused
+36-test run confirms 11-clock core retirement with both timing settings.
+Evidence and source fingerprints are retained under `sim/build/divider-fourbit/`.
+
+Four-step acceptance passes smoke (165 tests), focused checks (36 tests),
+full regression (447 tests), synthesis and strict documentation. Runtime
+validation uses at most three harnesses concurrently; compiler builds use
+two jobs. Eight-step remains deferred because its smaller incremental cycle
+saving comes with greater area and arithmetic depth.

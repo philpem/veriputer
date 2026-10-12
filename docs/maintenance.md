@@ -380,10 +380,12 @@ separate measurement.
 
 
 `DIV_ALGORITHM` follows the same forwarding and timing policy as
-`MUL_ALGORITHM`. Its values are `DIVIDER_NONRESTORING=0` and
-`DIVIDER_NONRESTORING_2BIT=1`; CLI names are `--div-algorithm serial|two-bit`.
+`MUL_ALGORITHM`. Its values are `DIVIDER_NONRESTORING=0`,
+`DIVIDER_NONRESTORING_2BIT=1` and `DIVIDER_NONRESTORING_4BIT=2`; CLI names are
+`--div-algorithm serial|two-bit|four-bit`.
 The two-bit build suffix is `_div2bit`, independent of the multiplier suffix.
-TVS provenance verifies both selections. The divider preserves its existing
+The four-bit build has its own cache suffix, `_div_four_bit`.
+TVS provenance verifies all three selections. The divider preserves its existing
 restart-on-start behavior even while busy; the core issues one start pulse
 per operation. This differs from the multiplier's ignore-while-busy protocol.
 
