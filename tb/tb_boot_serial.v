@@ -49,6 +49,7 @@ module tb_boot_serial #(
     output wire [31:0] trace_wptr_o,
 
     output wire        wr_valid_o,
+    output wire        wr_copy_word_o,
     output wire [31:0] wr_addr_o,
     output wire [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,
@@ -123,6 +124,7 @@ module tb_boot_serial #(
         .trace_c_o    (trace_c_o),
         .trace_wptr_o (trace_wptr_o),
         .wr_valid_o   (wr_valid_o),
+        .wr_copy_word_o(wr_copy_word_o),
         .wr_addr_o    (wr_addr_o),
         .wr_data_o    (wr_data_o),
         .wr_be_o      (wr_be_o),

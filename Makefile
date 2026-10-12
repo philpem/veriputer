@@ -85,8 +85,8 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set CRC_ALGORITHM 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1) synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set CRC_ALGORITHM 1 -set SELF_TICK 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1, SELF_TICK=0) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"

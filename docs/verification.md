@@ -740,8 +740,8 @@ suffixes; select them with `--shift-algorithm barrel` and
 `--crc-algorithm parallel`. Run the
 network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20 MHz
 processor. The selectors are also available for the single-core, timer, link-boot
-and two-core processor harnesses. The standalone serial bootstrap receiver
-has no processor and accepts only the default selections.
+and two-core processor harnesses. The serial boot integration wrapper currently uses the default selections;
+it contains a processor but does not yet expose these parameters.
 
 `tests/test_shift.py` checks both block implementations, intermediate one-bit
 results, completion edges, operand latching and reset cancellation.
@@ -780,3 +780,15 @@ PROD early exit, MUL/FMUL33, all final-opcode alignments, external ticks,
 register stability, sticky Error, HaltOnError transitions and cancellation.
 These measurements exclude prefixes and instruction-fetch waits; MUL/FMUL/PROD
 instruction overhead is not yet padded to the published timing.
+
+
+`tests/test_move_words.py` compares 56 full instruction traces against the golden
+model in real and virtual timer modes. It checks `2*w+8` clocks for 4/8/16/32/64
+bytes, aligned forward/backward overlap, byte-order write tuples, boundary
+selection and fallback. Pin/link wakes before a read and between read/write,
+three real timer deadlines, and reset in all four word-copy phases check exact
+cursor journals, complete ordered resumed bytes and a single MOVE record.
+External-range fixtures use the existing zero-return stub; they establish
+unchanged fallback selection, not arbitrary external-memory wait behaviour.
+The pre-existing unaligned +1 overlap disagreement is excluded from this word
+repair and remains a reference/golden-model investigation.

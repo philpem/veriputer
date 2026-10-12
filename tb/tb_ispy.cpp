@@ -324,7 +324,9 @@ struct Ispy {
         if (tr) {
             if (m->e_we_o) tr->note_engine(m->e_waddr_o, m->e_wbe_o, m->e_wdata_o);
             if (m->wr_valid_o) {
-                if (m->wr_be_o == 0xF) tr->note_word(m->wr_addr_o, m->wr_data_o);
+                if (m->wr_copy_word_o) {
+                    for (int lane = 0; lane < 4; lane++) tr->note_byte(m->wr_addr_o, 1u << lane, m->wr_data_o);
+                } else if (m->wr_be_o == 0xF) tr->note_word(m->wr_addr_o, m->wr_data_o);
                 else                   tr->note_byte(m->wr_addr_o, m->wr_be_o, m->wr_data_o);
             }
             if (m->trace_valid_o && tr->records < tr->steps) {

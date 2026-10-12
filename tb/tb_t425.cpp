@@ -191,7 +191,7 @@ int main(int argc, char **argv) {
         }
         if (m->wr_valid_o) {
             uint32_t be = m->wr_be_o;
-            if (be == 0xF) {
+            if (be == 0xF && !m->wr_copy_word_o) {
                 uint32_t a = m->wr_addr_o, nv = m->wr_data_o;
                 uint32_t ov = 0;
                 auto it = mirror.find(a);
@@ -201,7 +201,8 @@ int main(int argc, char **argv) {
             } else {
                 // byte-lane write: record at byte granularity (one record)
                 uint32_t base = m->wr_addr_o & ~3u;
-                int lane = __builtin_ctz(be);
+                for (int lane = 0; lane < 4; lane++) {
+                if (!(be & (1u << lane))) continue;
                 uint32_t byte_addr = base + (uint32_t)lane;
                 uint32_t shift = (uint32_t)(8 * lane);
                 uint32_t oldw = 0, a = base;
@@ -213,6 +214,7 @@ int main(int argc, char **argv) {
                 mirror[base] = neww;
                 wr_addr_q.push_back(byte_addr); wr_old_q.push_back(oldb); wr_new_q.push_back(newb);
                 (void)a;
+                }
             }
         }
         if (m->trace_valid_o && tr) {

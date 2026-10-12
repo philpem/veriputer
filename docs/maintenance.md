@@ -314,3 +314,19 @@ latches its own operands directly. Starts during an active request are ignored.
 Do not register either launch or completion again: doing so adds clocks to
 LMUL's 33-clock interface. Keep instruction padding in the core, outside the
 bit-iteration unit.
+
+
+Aligned MOVE uses the coupled RAM port only in real-time mode. The top passes
+SELF_TICK to the core's VIRTUAL_TICK parameter; retain the legacy byte path for
+virtual scheduling. Read/write pairs remain atomic, and copy checkpoints yield
+to an active engine pump. An engine waiting for link input must not block the
+copy merely because it is busy. Advance saved source/destination/count only
+after the write, and invalidate instruction buffers on actual word stores.
+
+`wr_copy_word_o` is trace metadata, not another memory operation. Every JSON
+harness must expand marked word writes into four ascending byte tuples and
+update its mirror per lane. Other word stores retain word tuples. Never infer
+this from the instruction committed on that edge: resumed MOVE writes belong
+to a later instruction under the established trace contract. Synthesis covers
+the virtual byte path in the default core and the real word path in the optional
+SELF_TICK=0 configuration.

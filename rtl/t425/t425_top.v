@@ -72,6 +72,7 @@ module t425_top #(
 
     // write channel
     output wire        wr_valid_o,
+    output wire        wr_copy_word_o,
     output wire [31:0] wr_addr_o,
     output wire [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
@@ -294,6 +295,7 @@ module t425_top #(
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
         .SYNC_TICK  (SYNC_TICK),
         .INT_RAM_WORDS (INT_RAM_WORDS),
+        .VIRTUAL_TICK (SELF_TICK),
         .SHIFT_ALGORITHM (SHIFT_ALGORITHM),
         .CRC_ALGORITHM (CRC_ALGORITHM)
     ) core (
@@ -343,6 +345,7 @@ module t425_top #(
         .trace_c_o  (trace_c_o),
         .trace_wptr_o(trace_wptr_o),
         .wr_valid_o (wr_valid_o),
+        .wr_copy_word_o (wr_copy_word_o),
         .wr_addr_o  (wr_addr_o),
         .wr_data_o  (wr_data_o),
         .wr_be_o    (wr_be_o),

@@ -91,6 +91,7 @@ module t425_core #(
     // window that the coupled port A serves, [MEM_START, MEM_START +
     // INT_RAM_WORDS*4 - 0x70). 0 = no user RAM (all internal addresses fall
     // through to the external memif).
+    parameter integer VIRTUAL_TICK = 1,
     parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
@@ -202,6 +203,8 @@ module t425_core #(
     // write channel (one pulse per write; harness collects; wr_be lanes:
     // 4'hF = word, else a single byte lane - the record granularity follows)
     output reg         wr_valid_o,
+    // A physical word write represents four ordered MOVE byte trace writes.
+    output reg         wr_copy_word_o,
     output reg  [31:0] wr_addr_o,
     output reg  [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,
@@ -424,6 +427,10 @@ module t425_core #(
                      // state never executes a body while start_rst_r is high.
                      StStart   = 7'd110,
                      StShift   = 7'd111, // SHL/SHR: iterative shift + commit
+                     StMovePre = 7'd113,
+                     StMoveRd  = 7'd114,
+                     StMoveWr  = 7'd115,
+                     StMovePost= 7'd116,
                      StCrc     = 7'd112; // CRC: serial feedback + commit
 
     // architectural registers
@@ -588,6 +595,7 @@ module t425_core #(
 
     // move (0x4A): copy A bytes from B to C, one byte per cycle
     reg [31:0] mv_src, mv_dst, mv_len;
+    reg [1:0]  mv_pad;
     reg        mv_resume;                // block move resumed after preemption
     reg [31:0] ereg_r;                   // Ereg: descriptor Run() at move end
     reg [31:0] dreg_r;                   // Dreg: microcode datapath register
@@ -858,6 +866,21 @@ module t425_core #(
     wire [63:0] lshift_t = {creg, breg};
     // move: source byte (from the src lane of the word being read) placed
     // at the dst lane of the written word
+    function move_word_ok;
+        input [31:0] src, dst, count;
+        reg [32:0] src_end, dst_end;
+        begin
+            src_end = {1'b0, src} + {1'b0, count};
+            dst_end = {1'b0, dst} + {1'b0, count};
+            move_word_ok = (VIRTUAL_TICK == 0) && !count[31] &&
+                (count != 32'd0) && (count[1:0] == 2'd0) &&
+                (src[1:0] == 2'd0) && (dst[1:0] == 2'd0) &&
+                (src >= MEM_START) && (dst >= MEM_START) &&
+                (src_end <= {1'b0, INT_END}) &&
+                (dst_end <= {1'b0, INT_END});
+        end
+    endfunction
+    wire mv_word_ok = move_word_ok(mv_src, mv_dst, mv_len);
     wire [7:0] mv_byte = body_rdata[8*mv_src[1:0] +: 8];
     // 2D move: source byte from the m2d_src lane of the word being read
     wire [7:0] m2d_byte = body_rdata[8*m2d_src[1:0] +: 8];
@@ -1826,7 +1849,7 @@ module t425_core #(
     wire rd_act = use_rd_addr ||
                   fetch_rd_act ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
-                  (((state == StMove) || (state == StChCopy)) &&
+                  (((state == StMove && !mv_word_ok) || (state == StChCopy)) &&
                    (mv_len != 32'h0));
     wire wr_act = ram_wr_o;
 
@@ -1930,6 +1953,12 @@ module t425_core #(
                          !hi_move_wake && !eng_pump_active_i) |
                         (body_en && (state == StIdle));
 
+    wire mv_word_read = !rst_i && body_en && (state == StMoveRd) &&
+        !portA_busy && !eng_pump_active_i && !hi_move_wake;
+    // Finish the atomic word even if a wake arrives between read and write.
+    // cpu_ram_rdata_i is the registered result of the preceding read edge.
+    wire mv_word_write = !rst_i && body_en && (state == StMoveWr);
+
     // ---- fast direct store (S2/F52) --------------------------------------
     // The register-relative stl/stnl forms commit in the decode cycle: the
     // coupled store fires here (cpu_ram_fwe_o) and the trace / write-channel
@@ -1978,16 +2007,17 @@ module t425_core #(
     wire        dec_fast_ld   = dec_op_ok && dec_ld_fast;
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
-    wire [31:0] st_word_addr = (dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
+    wire [31:0] st_word_addr = (mv_word_write ? mv_dst :
+                              (dec_fast_we ? dec_fwaddr : ram_waddr_o)) & 32'hFFFFFFFC;
     // The reference model fetches each byte from memory (t414b.occ
     // BuildNextInstruction). A committed CPU store can also change bytes
     // still held in ireg, independently of the successor prefetch buffer.
     // Reload at the current byte offset after the store has drained; never
     // re-execute the store or any prefix bytes that have already been read.
     reg         iword_dirty_r;
-    wire        wr_hits_iword = (wr_act || dec_fast_we) &&
+    wire        wr_hits_iword = (wr_act || dec_fast_we || mv_word_write) &&
                                  (st_word_addr == ibase);
-    wire        wr_hits_pf   = (wr_act || dec_fast_we) && (st_word_addr == pf_addr);
+    wire        wr_hits_pf   = (wr_act || dec_fast_we || mv_word_write) && (st_word_addr == pf_addr);
     // F54/S5: a fast store that reaches its word's last byte adopts the
     // prefetched successor word (skipping StFetch) exactly like a register op,
     // *provided* it does not target that very word (self-modifying code:
@@ -2008,12 +2038,15 @@ module t425_core #(
     // address; the fast load drives the fire-and-forget read strobe.
     assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr && !x_fetch;
     assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
-    assign cpu_ram_fwe_o   = dec_fast_we;
-    assign cpu_ram_fre_o   = dec_fast_ld;
-    assign cpu_ram_addr_o  = dec_fast_ld ? dec_ld_addr :
-                             (dec_fast_we ? dec_fwaddr : x_addr);
-    assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we) ? 4'hF : x_wbe;
-    assign cpu_ram_wdata_o = dec_fast_we ? dec_fwdata : x_wdata;
+    assign cpu_ram_fwe_o   = dec_fast_we || mv_word_write;
+    assign cpu_ram_fre_o   = dec_fast_ld || mv_word_read;
+    assign cpu_ram_addr_o  = mv_word_read ? mv_src :
+                             (mv_word_write ? mv_dst :
+                             (dec_fast_ld ? dec_ld_addr :
+                             (dec_fast_we ? dec_fwaddr : x_addr)));
+    assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we || mv_word_read || mv_word_write) ? 4'hF : x_wbe;
+    assign cpu_ram_wdata_o = mv_word_write ? cpu_ram_rdata_i :
+                             (dec_fast_we ? dec_fwdata : x_wdata);
 
     // dedicated instruction-fetch port (F54/S5): the demand StFetch read and
     // the prefetch read. Internal user RAM only; an external fetch keeps the
@@ -2180,6 +2213,7 @@ module t425_core #(
             del_head    <= 32'h0;
             trace_valid_o <= 1'b0;
             wr_valid_o    <= 1'b0;
+            wr_copy_word_o <= 1'b0;
             ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
@@ -2201,6 +2235,7 @@ module t425_core #(
             exe_op       <= 32'h0;
             exe_next     <= 32'h0;
             rd_addr      <= 32'h0;
+            mv_pad       <= 2'd0;
             mv_src       <= 32'h0;
             mv_dst       <= 32'h0;
             mv_len       <= 32'h0;
@@ -2316,6 +2351,7 @@ module t425_core #(
             if (trace_valid_o && analyse_i && desched_trace)
                 analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
+            wr_copy_word_o <= 1'b0;
             ram_wr_o      <= 1'b0;
             // Fetch-ahead invalidation (pipelined-core M1/M2). The buffer only
             // describes the successor of the word being decoded, so it is
@@ -3031,7 +3067,10 @@ module t425_core #(
                                         status_reg[3] <= ~areg[31] & |areg;
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
-                                        state  <= StMove;
+                                        if (move_word_ok(creg, breg, areg)) begin
+                                            mv_pad <= 2'd2;
+                                            state <= StMovePre;
+                                        end else state <= StMove;
                                     end else if (op_now == SEC_MOVE2DINIT) begin
                                         // move2dinit: write A/B/C to the
                                         // per-priority parameter block (one
@@ -3992,6 +4031,8 @@ module t425_core #(
                                 state <= StFetch;
                             end else state <= StDecode;
                         end
+                    end else if (mv_word_ok) begin
+                        state <= StMoveRd;
                     end else begin
                         // body_rdata holds mem[mv_src & ~3] (see raddr mux);
                         // extract the source lane, write it to the dst lane
@@ -4006,6 +4047,64 @@ module t425_core #(
                         mv_dst    <= mv_dst + 32'd1;
                         mv_len    <= mv_len - 32'd1;
                     end
+                end
+
+                // Physical-time-only aligned internal-RAM MOVE. Decode plus
+                // three setup edges, two edges per word, four completion edges.
+                StMovePre: begin
+                    if (mv_pad != 2'd0) mv_pad <= mv_pad - 2'd1;
+                    else state <= StMoveRd;
+                end
+                StMoveRd: begin
+                    if (eng_pump_active_i) begin
+                        eng_step_o <= 1'b1;
+                    end else if (hi_move_wake) begin
+                        // high-priority wake at a copy checkpoint: commit the
+                        // partial copy, mark MoveBit and preempt.
+                        status_reg[3] <= 1'b1;
+                        trace_valid_o <= !mv_resume;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= 4'hF;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                        trace_wptr_o<= wptr;
+                        // The instruction is committed once here. Fetch/decode
+                        // selects timer, link, then event via shared paths.
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        if (mv_resume) begin
+                            state <= StFetch;
+                        end else begin
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else state <= StDecode;
+                        end
+                    end else if (!portA_busy) begin
+                        state <= StMoveWr;
+                    end
+                end
+                StMoveWr: begin
+                    // The registered RAM read result is stable at this edge.
+                    // Cursor progress is journalled only after the atomic write.
+                    wr_valid_o <= 1'b1;
+                    wr_copy_word_o <= 1'b1;
+                    wr_addr_o <= mv_dst;
+                    wr_data_o <= cpu_ram_rdata_i;
+                    wr_be_r <= 4'hF;
+                    mv_src <= mv_src + 32'd4;
+                    mv_dst <= mv_dst + 32'd4;
+                    mv_len <= mv_len - 32'd4;
+                    if (mv_len == 32'd4) begin
+                        mv_pad <= 2'd2;
+                        state <= StMovePost;
+                    end else state <= StMoveRd;
+                end
+                StMovePost: begin
+                    if (mv_pad != 2'd0) mv_pad <= mv_pad - 2'd1;
+                    else state <= StMove; // Existing completion is the fourth edge.
                 end
 
                 // ------------------------------------------------------

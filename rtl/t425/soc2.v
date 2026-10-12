@@ -45,6 +45,7 @@ module soc2 #(
     output wire [31:0] trace0_wptr_o,
 
     output wire        wr0_valid_o,
+    output wire        wr0_copy_word_o,
     output wire [31:0] wr0_addr_o,
     output wire [31:0] wr0_data_o,
     output wire [3:0]  wr0_be_o,
@@ -75,6 +76,7 @@ module soc2 #(
     output wire [31:0] trace1_wptr_o,
 
     output wire        wr1_valid_o,
+    output wire        wr1_copy_word_o,
     output wire [31:0] wr1_addr_o,
     output wire [31:0] wr1_data_o,
     output wire [3:0]  wr1_be_o,
@@ -138,6 +140,7 @@ module soc2 #(
         .trace_c_o        (trace0_c_o),
         .trace_wptr_o     (trace0_wptr_o),
         .wr_valid_o       (wr0_valid_o),
+        .wr_copy_word_o(wr0_copy_word_o),
         .wr_addr_o        (wr0_addr_o),
         .wr_data_o        (wr0_data_o),
         .wr_be_o          (wr0_be_o),
@@ -213,6 +216,7 @@ module soc2 #(
         .trace_c_o        (trace1_c_o),
         .trace_wptr_o     (trace1_wptr_o),
         .wr_valid_o       (wr1_valid_o),
+        .wr_copy_word_o(wr1_copy_word_o),
         .wr_addr_o        (wr1_addr_o),
         .wr_data_o        (wr1_data_o),
         .wr_be_o          (wr1_be_o),

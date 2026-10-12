@@ -280,7 +280,9 @@ int main(int argc, char **argv) {
         for (long cyc = 0; cyc < max_cycles; cyc++) {
             hw.rise();
             if (m->wr_valid_o) {
-                if (m->wr_be_o == 0xF) tr.note_word(m->wr_addr_o, m->wr_data_o);
+                if (m->wr_copy_word_o) {
+                    for (int lane = 0; lane < 4; lane++) tr.note_byte(m->wr_addr_o, 1u << lane, m->wr_data_o);
+                } else if (m->wr_be_o == 0xF) tr.note_word(m->wr_addr_o, m->wr_data_o);
                 else                   tr.note_byte(m->wr_addr_o, m->wr_be_o, m->wr_data_o);
             }
             if (m->trace_valid_o) {
@@ -350,7 +352,9 @@ int main(int argc, char **argv) {
             for (long cyc = 0; cyc < max_cycles; cyc++) {
                 host.rise();
                 if (m->wr_valid_o) {
-                    if (m->wr_be_o == 0xF) tr.note_word(m->wr_addr_o, m->wr_data_o);
+                    if (m->wr_copy_word_o) {
+                        for (int lane = 0; lane < 4; lane++) tr.note_byte(m->wr_addr_o, 1u << lane, m->wr_data_o);
+                    } else if (m->wr_be_o == 0xF) tr.note_word(m->wr_addr_o, m->wr_data_o);
                     else                   tr.note_byte(m->wr_addr_o, m->wr_be_o, m->wr_data_o);
                 }
                 if (m->trace_valid_o) {

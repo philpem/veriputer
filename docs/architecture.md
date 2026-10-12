@@ -260,8 +260,10 @@ The top level exposes two observation channels that the C++ harness records:
 - *Commit trace*: one pulse per recorded instruction carrying
   `pc, fn, op, A, B, C, Wptr`. `op` is the full accumulated operand.
 - *CPU write channel*: address, byte enables and new data for CPU writes.
-  The harness maintains a memory mirror to attach old and new word values
-  to trace records. Engine DMA writes do not appear on this channel.
+  The harness maintains a memory mirror to attach old and new values
+  to trace records. `wr_copy_word_o` marks MOVE word writes, which the harness
+  expands into four ascending byte tuples; ordinary word stores remain word
+  tuples. Engine DMA writes do not appear on this channel.
 
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the
@@ -403,3 +405,28 @@ Their signed overflow and fractional rounding rules are unchanged. Reference
 padding to MUL38 and FMUL35/40 remains pending. Architectural registers and
 Error update only at completion; external timer ticks continue, and reset
 cancels unfinished multiplication.
+
+
+## Aligned internal-RAM MOVE
+
+With external ticks (`SELF_TICK=0`), positive word-multiple MOVE lengths and
+aligned source/destination ranges wholly inside internal user RAM use one
+read clock and one write clock per word. Setup and completion add eight clocks,
+giving `2*w+8` basic execution clocks (T425 table 11.14). A 16-byte copy now takes
+16 clocks instead of the byte path's 80. Prefixes, fetch refill and contention
+remain additional. The reserved register page, unaligned ranges, partial words,
+nonpositive counts and external ranges retain the existing byte path.
+
+Reads follow the preceding word write, preserving forward overlap for aligned
+ranges. The read/write pair is atomic; high-priority timer, link and pin-event
+wakes are checked before the next read. Cursor journals advance only after a
+completed write. Resume retains the existing single-record trace convention,
+and the write marker preserves byte-ordered old/new values even when remaining
+writes attach to the next instruction's record. Self-modifying writes invalidate
+both the current instruction word and the prefetch buffer.
+
+`SELF_TICK=1` retains byte checkpoints and virtual per-byte timer quanta.
+It does not measure elapsed processor-clock time and does not use this word
+path. Unaligned overlapping MOVE semantics and the reference's last-word rewrite
+on interruption remain separate compatibility questions; this repair preserves
+the existing byte path and resume policy.

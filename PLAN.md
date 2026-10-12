@@ -1311,11 +1311,12 @@ timing, pending register stability, reset cancellation and external timer ticks.
 
 Remaining repairs, each in a separate fully gated commit:
 
-- Aligned internal-RAM MOVE: current byte path takes 80 clocks for 16 bytes;
-  target table 11.14's 2w+8. Investigate a two-edge word read/write path while
-  preserving overlap semantics, resumability and byte-ordered trace writes.
-  Virtual SELF_TICK scheduling may require retaining the legacy byte path;
-  real external ticks must continue throughout the hardware word path.
+- Aligned internal-RAM MOVE — done: real-time
+  word copying reaches table 11.14's 2w+8 (16 clocks for16bytes, formerly80).
+  Two-edge word pairs preserve aligned forward overlap, word-boundary wake
+  journals and byte-ordered trace writes through wr_copy_word_o metadata.
+  Virtual SELF_TICK scheduling retains the legacy byte path; external ticks
+  continue during the hardware word path.
 - Multiplier interface — done: direct accepted decode
   start and final iteration commit reach LMUL33. PROD short-A early exit is in place;
   ACWG 5.3.4 and T425 table 11.11 give positive b+4 and negative m+5, while
@@ -1363,3 +1364,31 @@ test,synth,docs}.log`. Full external MUL/PROD/FMUL/LMUL vectors also passed
 all 281,600 packets byte-exact with no missing/extra output; matrix and source
 provenance: `sim/build/timing-work/mul-tvs/results.md` / `results.json`.
 Next repair remains aligned MOVE; accurate-mode padding follows separately.
+
+
+Aligned MOVE repair uses StMovePre/Rd/Wr/Post113–116 in `t425_core.v`,
+VIRTUAL_TICK forwarded from top SELF_TICK, and wr_copy_word_o propagated to
+all JSON harnesses. Positive aligned complete internal ranges take2w+8;
+all other cases and virtual timers retain the old path. Focused tests in
+`tests/test_move_words.py` / `tb/tb_t425_move_wake.cpp` / reset fixture compare
+56 golden traces plus exact clock counts and real pin/link/timer interruptions.
+The optional generic synthesis core now uses SELF_TICK0 to retain the new path.
+
+Gotcha for future overlap work: +1 unaligned overlap disagrees with golden in
+both modes and on pristine ae7d64e; the recovered high-level reference buffers
+source words (t414b.occ865–932), unlike golden's forward per-byte reads. That
+mismatch alone does not prove RTL is wrong. Resolve separately before changing
+byte-copy semantics. T42511.5 says interruption rewrites the last word; the
+existing nonduplicate resume policy is preserved here and remains a separate
+silicon-visible timing/side-effect question. Details and baseline evidence:
+`sim/build/timing-work/move-proposal/README.md`, focus/provenance JSON.
+Next: apply the separately tested accurate-instruction-timing whitelist
+(StPad120), forward its parameter through wrappers and CLI, run final TVS1
+with the external suite and full source/mode provenance, then final docs/gates.
+
+Aligned MOVE repair gates passed: 165 smoke tests, 368 full regression tests,
+generic synthesis (legacy virtual and real word paths), strict MkDocs and a
+final four-test focused rerun after making Verilator include discovery portable.
+Logs: `sim/build/timing-work/move-{smoke,test,synth,docs,focused-final}.log`.
+No full TVS1 replay is claimed at this intermediate repair; final replay follows
+the accurate-mode integration.

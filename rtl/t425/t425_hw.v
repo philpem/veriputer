@@ -98,6 +98,7 @@ module t425_hw #(
         .trace_c_o(),
         .trace_wptr_o(),
         .wr_valid_o(),
+        .wr_copy_word_o(),
         .wr_addr_o(),
         .wr_data_o(),
         .wr_be_o(),

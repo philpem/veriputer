@@ -204,7 +204,9 @@ int main(int argc, char **argv) {
         io1.note_engine(m->e1_we_o, m->e1_waddr_o, m->e1_wbe_o, m->e1_wdata_o);
 
         if (m->wr0_valid_o) {
-            if (m->wr0_be_o == 0xF) io0.note_word(m->wr0_addr_o, m->wr0_data_o);
+            if (m->wr0_copy_word_o) {
+                for (int lane = 0; lane < 4; lane++) io0.note_byte(m->wr0_addr_o, 1u << lane, m->wr0_data_o);
+            } else if (m->wr0_be_o == 0xF) io0.note_word(m->wr0_addr_o, m->wr0_data_o);
             else                    io0.note_byte(m->wr0_addr_o, m->wr0_be_o, m->wr0_data_o);
         }
         if (m->trace0_valid_o) {
@@ -214,7 +216,9 @@ int main(int argc, char **argv) {
         }
 
         if (m->wr1_valid_o) {
-            if (m->wr1_be_o == 0xF) io1.note_word(m->wr1_addr_o, m->wr1_data_o);
+            if (m->wr1_copy_word_o) {
+                for (int lane = 0; lane < 4; lane++) io1.note_byte(m->wr1_addr_o, 1u << lane, m->wr1_data_o);
+            } else if (m->wr1_be_o == 0xF) io1.note_word(m->wr1_addr_o, m->wr1_data_o);
             else                    io1.note_byte(m->wr1_addr_o, m->wr1_be_o, m->wr1_data_o);
         }
         if (m->trace1_valid_o) {
