@@ -39,6 +39,7 @@ module ispy_net #(
     parameter integer SELF_TICK = 1,
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -281,6 +282,7 @@ module ispy_net #(
     t425_top #(
         .SELF_TICK(SELF_TICK),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .NORM_ALGORITHM(NORM_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
         .MUL_ALGORITHM(MUL_ALGORITHM),
         .DIV_ALGORITHM(DIV_ALGORITHM),
@@ -362,6 +364,7 @@ module ispy_net #(
             t425_top #(
                 .SELF_TICK(SELF_TICK),
                 .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .NORM_ALGORITHM(NORM_ALGORITHM),
                 .CRC_ALGORITHM(CRC_ALGORITHM),
                 .MUL_ALGORITHM(MUL_ALGORITHM),
                 .DIV_ALGORITHM(DIV_ALGORITHM),
@@ -467,6 +470,7 @@ module ispy_net #(
             t425_top #(
                 .SELF_TICK(SELF_TICK),
                 .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .NORM_ALGORITHM(NORM_ALGORITHM),
                 .CRC_ALGORITHM(CRC_ALGORITHM),
                 .MUL_ALGORITHM(MUL_ALGORITHM),
                 .DIV_ALGORITHM(DIV_ALGORITHM),

@@ -11,4 +11,6 @@ localparam integer DIVIDER_NONRESTORING = 0;
 localparam integer DIVIDER_NONRESTORING_2BIT = 1;
 localparam integer CRC_SERIAL = 0;
 localparam integer CRC_PARALLEL = 1;
+localparam integer NORMALIZER_SERIAL = 0;
+localparam integer NORMALIZER_CLZ_BARREL = 1;
 /* verilator lint_on UNUSEDPARAM */

@@ -411,3 +411,12 @@ barrel hardware belongs only in its generate branch. TVS accepts
 `--shift-algorithm serial|barrel`, checks it in replay provenance, and gives
 barrel models a separate `_barrel` cache. The FPGA comparison includes both
 long-shift choices.
+
+
+NORM uses `--norm-algorithm serial|parallel` in simulation and TVS. The parallel
+choice maps to `NORMALIZER_CLZ_BARREL=1` and adds `_norm_parallel` to its cache.
+All hardware wrappers and serial boot forward `NORM_ALGORITHM`; replay
+provenance verifies it. Compute the serial reference target from its final
+count, not a separate leading-zero detector at decode. The serial completion
+state shares the existing deferred result/trace path with shifts. Reset must
+cancel the unit and any pending reference-overhead packet.

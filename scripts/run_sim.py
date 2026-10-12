@@ -31,7 +31,9 @@ TOPO_NET = {
 
 
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
-          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial'):
+          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial'):
+    if norm_algorithm not in ('serial', 'parallel'):
+        raise ValueError(f'unknown normalization algorithm {norm_algorithm!r}')
     if shift_algorithm not in ('serial', 'barrel'):
         raise ValueError(f'unknown shift algorithm {shift_algorithm!r}')
     if crc_algorithm not in ('serial', 'parallel'):
@@ -46,13 +48,14 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
                       'timer', 'soc2', 'soc2_boot', 'boot_serial')
     if top in algorithm_tops:
         genvars = list(genvars or []) + [
+            f'-GNORM_ALGORITHM={int(norm_algorithm == "parallel")}',
             f'-GSHIFT_ALGORITHM={int(shift_algorithm == "barrel")}',
             f'-GCRC_ALGORITHM={int(crc_algorithm == "parallel")}',
             f'-GMUL_ALGORITHM={dict(serial=0, booth=1, dsp=2)[mul_algorithm]}',
             f'-GDIV_ALGORITHM={int(div_algorithm == "two-bit")}',
             f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
     elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
-          mul_algorithm != 'serial' or div_algorithm != 'serial' or
+          mul_algorithm != 'serial' or div_algorithm != 'serial' or norm_algorithm != 'serial' or
           accurate_instruction_timing != 0):
         raise SystemExit(f'processor algorithm/timing selectors are unavailable for {top}')
     if shift_algorithm == 'barrel':
@@ -63,6 +66,8 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         tag += '_' + mul_algorithm
     if div_algorithm == 'two-bit':
         tag += '_div2bit'
+    if norm_algorithm == 'parallel':
+        tag += '_norm_parallel'
     if accurate_instruction_timing:
         tag += '_accurate'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
@@ -305,6 +310,8 @@ def main():
     timer_group.add_argument('--ispy-external-tick', dest='ispy_timer',
                              action='store_const', const='external',
                              help='legacy alias for --ispy-timer external')
+    ap.add_argument('--norm-algorithm', choices=('serial', 'parallel'), default='serial',
+                    help='normalization datapath selector; default serial')
     ap.add_argument('--shift-algorithm', choices=('serial', 'barrel'), default='serial',
                     help='select counted serial or fast barrel SHL/SHR hardware')
     ap.add_argument('--crc-algorithm', choices=('serial', 'parallel'), default='serial',
@@ -324,6 +331,7 @@ def main():
     def build_model(top, genvars=None, tag=''):
         return build(top, genvars=genvars, tag=tag,
                      shift_algorithm=args.shift_algorithm,
+                     norm_algorithm=args.norm_algorithm,
                      crc_algorithm=args.crc_algorithm,
                      mul_algorithm=args.mul_algorithm,
                      div_algorithm=args.div_algorithm,

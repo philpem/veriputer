@@ -1194,3 +1194,29 @@ A freshly built accurate-timing barrel ISPY network passes its full link map
 and both exit-code checks. ISPY's CPU-speed estimate assumes stock instruction
 costs and must not be used as the physical clock for faster selected algorithms.
 Artifacts and source fingerprints are retained under `sim/build/selector-next/`.
+
+
+## Normalizer algorithm verification
+
+`tests/test_norm.py` checks all leading positions, tails, random double words,
+serial steps, the 32-bit word-zero shortcut, busy requests and cancellation.
+`tests/test_norm_core.py` checks all four selector/timing profiles and byte
+alignments using an independent arithmetic and retirement scoreboard. It
+verifies pending registers, Error/HaltOnError, elapsed ticks and reset.
+The stock piecewise timing comes from T425 table 11.12; the CLZ/barrel
+alternative must commit in one clock with accurate timing enabled or disabled.
+
+Standalone Yosys 0.52 mapping gives serial/parallel NORM counts of 91/393
+LUT cells and 72/0 external flip-flops on Xilinx 7-series. ECP5 gives
+270/1,051 LUT cells and 72/0 flip-flops. These are mapped block resources;
+no device fit or routed maximum-clock claim follows from them.
+
+Both NORM algorithms pass the complete external TVS1 case with accurate
+timing selected: 409,600 packets compared byte for byte, without sampling
+or masks. A fresh parallel-NORM ISPY network also passes its complete
+fully connected map and both process exit-code checks. Source fingerprints
+and results are retained under `sim/build/selector-next/`.
+
+NORM acceptance passes smoke (165 tests), full regression (435 tests),
+synthesis and strict documentation. The default synthesis profile covers
+serial normalization; the optional profile selects CLZ/barrel.

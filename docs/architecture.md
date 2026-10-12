@@ -892,3 +892,20 @@ either timing mode. It skips reference padding. Both choices retain the
 measured low/high/high stack result, sticky Error and all-zero result for
 unsigned counts above 64. Those invalid counts commit directly in one clock.
 Reset cancels pending serial work or padding; ticks continue throughout.
+
+
+## Selectable normalization
+
+`NORM_ALGORITHM` selects normalization of the unsigned double word `B:A`.
+`NORMALIZER_SERIAL` (0) checks the upper word for zero, transfers the lower
+word when needed, then shifts one bit per clock until bit 63 is set.
+It returns the normalized low/high words in A/B and total shift count in C.
+Zero leaves A/B unchanged and sets C to 64. Error and HaltOnError are unchanged.
+
+Native serial execution takes `n+2` clocks for fewer than 32 shifts, `n-30`
+for 32 through 63, and two clocks for zero. Accurate stock mode retains
+T425 table 11.12: `n+5`, `n-26` and three clocks respectively. The completed
+serial count selects the additional stock overhead; the default path needs
+no combinational leading-zero detector. `NORMALIZER_CLZ_BARREL` (1) uses
+leading-zero detection and a barrel shift, committing in one execution clock
+with either timing setting and without reference padding.

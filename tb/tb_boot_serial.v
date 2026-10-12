@@ -20,6 +20,7 @@ module tb_boot_serial #(
     parameter integer OVERSAMPLE   = 4,
     parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -111,6 +112,7 @@ module tb_boot_serial #(
     t425_top #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
+        .NORM_ALGORITHM(NORM_ALGORITHM),
         .CRC_ALGORITHM(CRC_ALGORITHM),
         .MUL_ALGORITHM(MUL_ALGORITHM),
         .DIV_ALGORITHM(DIV_ALGORITHM),

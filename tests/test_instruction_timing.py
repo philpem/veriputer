@@ -57,7 +57,8 @@ add('testerr', 12, 23, 37, (1, 12, 23), 2)
 for n in (0, 1, 31, 32, 33, 63, 64):
     p = 0 if n == 64 else 1 << 63 - n
     r = p << n & (1 << 64) - 1 if n < 64 else 0
-    add('norm', p & M, p >> 32, 37, (r & M, r >> 32, n), 3 if n == 64 else n + 5 if n < 32 else n - 26)
+    add('norm', p & M, p >> 32, 37, (r & M, r >> 32, n), 3 if n == 64 else n + 5 if n < 32 else n - 26,
+        2 if n == 64 else n + 2 if n < 32 else n - 30)
 for a, b in [(1073741824, 1), (1073741824, 3), (1073741824, 5), (2147483648, 2147483648), (0x3fffffff, 1), (0x40000001, 1), (0xc0000000, 1), (0xc0000000, 3), (0xbfffffff, 1)]:
     p = S(a) * S(b)
     floor = p >> 31

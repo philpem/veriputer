@@ -80,6 +80,7 @@ module t425_core #(
     parameter integer INCLUDE_T800_OPS = 0,
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
+    parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -904,12 +905,6 @@ module t425_core #(
     wire        add_ovf = add_t[32] != add_t[31];
     wire [32:0] sub_t  = {breg[31], breg} - {areg[31], areg};
     wire        sub_ovf = sub_t[32] != sub_t[31];
-    // norm (0x19): left-shift the 64-bit (B:A) until the MSB is set;
-    // C := shift count, (B:A) := normalised value; (B:A)==0 -> C := 64
-    wire [63:0] norm_v = {breg, areg};
-    wire        norm_zero = (norm_v == 64'h0);
-    wire [5:0]  norm_shift = 6'd63 - msb64(norm_v);
-    wire [63:0] norm_r = norm_v << norm_shift;
 
     wire [32:0] ladd_t = {breg[31], breg} + {areg[31], areg} + {32'b0, creg[0]};
     wire        ladd_ovf = ladd_t[32] != ladd_t[31];
@@ -1240,14 +1235,10 @@ module t425_core #(
                 sec_known = 1'b1;
             end
             SEC_MOVE: sec_known = 1'b1;    // StMove byte loop
-            SEC_NORM: begin                // single cycle via norm_* wires
-                if (norm_zero) begin
-                    sec_c = 32'd64;        // A/B unchanged
-                end else begin
-                    sec_c = {26'h0, norm_shift};
-                    sec_a = norm_r[31:0];
-                    sec_b = norm_r[63:32];
-                end
+            SEC_NORM: begin
+                sec_a = norm_result[31:0];
+                sec_b = norm_result[63:32];
+                sec_c = {25'd0, norm_count};
                 sec_known = 1'b1;
             end
             SEC_POSTNORMSN: sec_known = 1'b1; // StRead workspace exponent
@@ -1638,8 +1629,6 @@ module t425_core #(
             SEC_LDIVX: timed_sec_target = 7'd35;
             SEC_LSHL, SEC_LSHR: if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) && (areg <= 32'd64))
                 timed_sec_target = areg[6:0] < 7'd32 ? areg[6:0] + 7'd3 : areg[6:0] - 7'd28;
-            SEC_NORM: timed_sec_target = norm_zero ? 7'd3 :
-                ((norm_shift < 6'd32) ? {1'b0, norm_shift} + 7'd5 : {1'b0, norm_shift} - 7'd26);
             SEC_BITREVWORD: if (INCLUDE_T800_OPS != 0) timed_sec_target = 7'd36;
             SEC_BITREVNBITS: if ((INCLUDE_T800_OPS != 0) && (areg <= 32'd32))
                 timed_sec_target = areg[6:0] + 7'd4;
@@ -1738,6 +1727,7 @@ module t425_core #(
     // simply skips the prefetch that cycle.
     wire sec_routes =
         ((ACCURATE_INSTRUCTION_TIMING != 0) && (timed_sec_target > 7'd1)) ||
+        ((NORM_ALGORITHM == NORMALIZER_SERIAL) && (op_now == SEC_NORM)) ||
         ((CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
          ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) ||
         ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
@@ -2441,11 +2431,28 @@ module t425_core #(
         .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
         .result_o(longshift_result), .done_o(longshift_done)
     );
+    wire norm_start = (NORM_ALGORITHM == NORMALIZER_SERIAL) && body_en &&
+        (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_NORM) &&
+        !decode_unit_blocked;
+    wire [63:0] norm_result;
+    wire [6:0] norm_count;
+    wire norm_done;
+    t425_norm #(.NORM_ALGORITHM(NORM_ALGORITHM)) normalizer (
+        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(norm_start),
+        .a_i(areg), .b_i(breg), .result_o(norm_result),
+        .count_o(norm_count), .done_o(norm_done)
+    );
+    wire norm_active = (NORM_ALGORITHM == NORMALIZER_SERIAL) && (exe_op == SEC_NORM);
+    // The serial unit discovers the count while shifting; no CLZ is needed
+    // on the default path merely to choose the reference completion budget.
+    wire [6:0] norm_reference_target = (norm_count == 7'd64) ? 7'd3 :
+        ((norm_count < 7'd32) ? norm_count + 7'd5 : norm_count - 7'd26);
+    wire [6:0] shift_reference_target = norm_active ? norm_reference_target : timing_target_r;
     wire longshift_active = (exe_op == SEC_LSHL) || (exe_op == SEC_LSHR);
-    wire shift_commit_done = longshift_active ? longshift_done : shift_done;
-    wire [31:0] shift_commit_a = longshift_active ? longshift_result[31:0] : shift_result;
-    wire [31:0] shift_commit_b = longshift_active ? longshift_result[63:32] : creg;
-    wire [31:0] shift_commit_c = longshift_active ? longshift_result[63:32] : creg;
+    wire shift_commit_done = norm_active ? norm_done : longshift_active ? longshift_done : shift_done;
+    wire [31:0] shift_commit_a = norm_active ? norm_result[31:0] : longshift_active ? longshift_result[31:0] : shift_result;
+    wire [31:0] shift_commit_b = norm_active ? norm_result[63:32] : longshift_active ? longshift_result[63:32] : creg;
+    wire [31:0] shift_commit_c = norm_active ? {25'd0, norm_count} : longshift_active ? longshift_result[63:32] : creg;
 
     wire crc_start = (CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
@@ -3471,6 +3478,13 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state <= StShift;
+                                    end else if ((NORM_ALGORITHM == NORMALIZER_SERIAL) &&
+                                                 (op_now == SEC_NORM)) begin
+                                        // A word-zero shortcut, then genuine one-bit shifts.
+                                        // The final count selects stock reference overhead.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state <= StShift;
                                     end else if ((op_now == SEC_DIVX) ||
                                                  (op_now == SEC_REMX) ||
                                                  (op_now == SEC_LDIVX)) begin
@@ -4374,8 +4388,9 @@ module t425_core #(
                 // dispatch remain at instruction boundaries, as for mul/div.
                 StShift: begin
                     if (shift_commit_done) begin
-                        if ((ACCURATE_INSTRUCTION_TIMING != 0) && longshift_active &&
-                            (timing_elapsed_r + 7'd1 < timing_target_r)) begin
+                        if ((ACCURATE_INSTRUCTION_TIMING != 0) && (longshift_active || norm_active) &&
+                            (timing_elapsed_r + 7'd1 < shift_reference_target)) begin
+                            timing_target_r <= shift_reference_target;
                             pad_a_r <= shift_commit_a; pad_b_r <= shift_commit_b; pad_c_r <= shift_commit_c;
                             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
                             state <= StPad;
