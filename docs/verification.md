@@ -981,3 +981,17 @@ repair and final source freeze.
 Earlier passing matrices identify their own revisions and cannot validate this
 repair. Recovered-ROM cycle inference and measured RTL occupancy must remain
 separate from independent silicon evidence, which is not available here.
+
+`tests/test_scheduler_resume_timing.py` checks 12 MOVE cases per mode,
+including aligned/unaligned internal cursors and external-source fallback.
+Its 16 genuine timer cases interrupt actual insertion/deletion walks with
+high timer/Event service, terminate through STOPP/ENDP, and keep or redirect
+the public saved successor. Two reset and two one-clock Analyse probes cover
+the continuation pad. They check original high/low trace identities, ordered
+writes, saved state, completion and inclusive checkpoints before timing.
+
+Required gates pass: 165 smoke tests, 401 regression tests, synthesis, strict
+docs and additional standard/accurate FPGA checks. Logs are under
+`sim/build/scheduler-resume-gates/`.
+Fresh full TVS1 and the 33-case ISPY matrix use frozen matching RTL under
+`sim/build/scheduler-final/`; final acceptance and provenance are pending.

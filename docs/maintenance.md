@@ -356,3 +356,12 @@ entry separate. Native mode stays accelerated, and asynchronous callers and
 resumable contexts require their own tests. Record new discrepancies in local
 FINDINGS and gate each repair independently. Do not add native external-bus
 waits to imitate the optional physical Phase 8 bus.
+
+
+For bounded continuation timing, keep checkpoint execution and first read
+request separate from next-byte acceptance. The resume pad must issue no
+RAM request and no virtual timer quantum. MOVE's entry flag blocks the
+unaligned source read until the following edge; reset clears it and the
+private resume selector. Preserve the deferred high opcode's trace fields
+while restoring the low timer frontend. Unsupported continuation flags
+retain the routed fallback rather than inheriting ordinary restore budgets.

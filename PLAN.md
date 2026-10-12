@@ -1854,3 +1854,37 @@ need independent occupancy evidence. Keep native external bus2, optional
 physical bus3 deferred. No universal scheduler padding, whole-ISA timing or
 physical Event bound claim. Preserve separately gated repairs and update the
 initiative memory only after the phase outcomes are known.
+
+### Bounded continuation checkpoint timing — done
+
+Clean scheduler repair `d2cf7bc` is committed with the root's 399-test
+regression. The next separate repair is reviewed as StSchedResumePad126 in
+sim/build/scheduler-resume-repair/proposed/rtl/t425/t425_core.v.
+Focused evidence passes12 MOVE cases per mode and16 genuine timer cases,
+including native parity, external-source fallback and saved-successor redirects.
+Two reset and two Analyse checkpoint probes are included; root strengthened
+Analyse to one-clock pulses in the integrated harness; all pass.
+
+Metric: inclusive checkpoint N executes on D(N-1) from accepted final opcode;
+clean next BYTE cost N ends on D(N). STOPP/ENDP nonlast MOVE entry20/21
+inclusive (D19/20), first source21/22; TimeIns first middle TLink21/22,
+TimeDel20/21 inclusive. Do not charge the full MOVE/timer operation budget.
+Only exact stock1DMove flag8 (Error/Halt allowed) with internal first accesses,
+and realtimer private savedbank/matchingdescriptor/internalcursor qualify.
+IO/2D/mixed/external fallbacks and native timing remain unchanged with no
+new timing claim. Deferred high opcode emits once before low cursor work;
+original low identity, public SaveBase.Iptr and ordered writes survive.
+
+Files: `rtl/t425/t425_core.v`, `tb/tb_scheduler_resume.sv`,
+`tb/tb_scheduler_move_resume.cpp`, `tests/test_scheduler_resume_timing.py`.
+Root continuation fixture methods pass24 MOVE,16 genuine timer and4 checkpoint
+reset/one-clock Analyse cases. Required gates pass: smoke165, full regression401
+in729.662seconds under shared external-validation load, synthesis and strictDocs.
+Standard FPGA profiles/geometries and accurate-stock FPGA (oneBRAM) pass.
+Evidence: sim/build/scheduler-resume-gates/.
+Fresh full TVS1 workers2 is active with matching frozen RTL; nine ISPY builds
+are ready, awaiting a runtime slot. Artifacts: sim/build/scheduler-final/.
+Preserve separate commits and distinguish recovered inference from silicon.
+Next asynchronous/IO/2D/external path audits need their own reference and
+semantic fixtures. Nativebus2 and optional physical Phase8bus3 remain separate;
+no universal full-cycle-accuracy or Event-bound claim is added.

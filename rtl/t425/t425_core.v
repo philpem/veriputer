@@ -442,6 +442,7 @@ module t425_core #(
                      StLendDone = 7'd122, // LEND timing and commit
                      StTimerYield = 7'd123, // completed unsuccessful timer test
                      StTimerRestore = 7'd124, // recover suspended instruction
+                     StSchedResumePad = 7'd126, // suspended-operation checkpoint
                      StSchedIdlePad = 7'd125, // terminal scheduler entry timing
                      StControlPad = 7'd127, // branch timing includes target refill
                      StPad     = 7'd120; // deferred architectural timing commit
@@ -1549,6 +1550,9 @@ module t425_core #(
     reg [5:0] sched_elapsed_r, sched_target_r;
     reg [6:0] sched_idle_next_r;
     reg endp_fast_r, snp_fast_r;
+    reg [1:0] sched_resume_r; // 1: MOVE, 2: TimeIns, 3: TimeDel
+    reg [6:0] sched_resume_next_r;
+    reg sched_move_entry_r;
     wire sched_hold_decode = sched_live_r && sched_done_r && sched_trace_r;
     function sched_internal(input [31:0] addr);
         sched_internal = (addr >= MEM_START) && (addr < INT_END);
@@ -2075,7 +2079,7 @@ module t425_core #(
     wire rd_act = use_rd_addr ||
                   fetch_rd_act ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
-                  (((state == StMove && !mv_word_ok) || (state == StChCopy)) &&
+                  (((state == StMove && !mv_word_ok && !sched_move_entry_r) || (state == StChCopy)) &&
                    (mv_len != 32'h0));
     wire wr_act = ram_wr_o;
 
@@ -2183,7 +2187,7 @@ module t425_core #(
         (event_pending && !event_pri_r));
     assign tmr_step_o = trace_valid_o |
                         (body_en && ((state == StMove) || (state == StChCopy)) && (mv_len   != 32'h0) &&
-                         !hi_move_wake && !pump_required) |
+                         !hi_move_wake && !pump_required && !sched_move_entry_r) |
                         (body_en && (state == StM2dCopy) && (m2d_rows != 32'h0) &&
                          !hi_move_wake && !pump_required) |
                         (body_en && (state == StIdle));
@@ -2560,6 +2564,8 @@ module t425_core #(
             sched_analyse_r <= 1'b0; sched_point_r <= 1'b0;
             sched_pri_r <= 1'b0; sched_iptr_r <= 32'd0; sched_wdesc_r <= 32'd0;
             sched_idle_next_r <= StHalt; endp_fast_r <= 1'b0; snp_fast_r <= 1'b0;
+            sched_resume_r <= 2'd0; sched_resume_next_r <= StFetch;
+            sched_move_entry_r <= 1'b0;
             exe_fn       <= 4'h0;
             exe_op       <= 32'h0;
             exe_next     <= 32'h0;
@@ -3006,6 +3012,7 @@ module t425_core #(
                             sched_point_r <= (op_now == SEC_STARTP || op_now == SEC_ENDP);
                             sched_analyse_r <= analyse_i && (op_now == SEC_STARTP || op_now == SEC_ENDP);
                             sched_pri_r <= pri; sched_iptr_r <= next_now; sched_wdesc_r <= wdesc;
+                            sched_resume_r <= 2'd0;
                             if (op_now == SEC_RUNP) begin
                                 if (!pri) sched_target_r <= (areg[0] ? fptr1 : fptr0) == NOT_PROCESS ? 6'd8 : 6'd9;
                                 else if (!areg[0]) sched_target_r <= wptr == NOT_PROCESS ? 6'd10 : 6'd18;
@@ -4562,7 +4569,10 @@ module t425_core #(
                 // journalled by SaveRegisters and the move resumes from
                 // StSnpRstN (mv_resume suppresses the second trace record).
                 StMove: begin
-                    if (mv_len == 32'h0) begin
+                    if (sched_move_entry_r) begin
+                        sched_move_entry_r <= 1'b0;
+                        if (mv_word_ok && mv_len != 32'h0) state <= StMoveRd;
+                    end else if (mv_len == 32'h0) begin
                         if (mv_resume && status_reg[2]) begin
                             status_reg[3] <= 1'b0;
                             status_reg[2] <= 1'b0;
@@ -5943,8 +5953,19 @@ module t425_core #(
                         default: ;
                     endcase
                     if (save_cnt == 4'd5 && sched_live_r) begin
-                        if ((body_rdata & 32'h7FFFFF7F) == 32'h0) sched_done_r <= 1'b1;
-                        else begin
+                        if ((body_rdata & 32'h7FFFFF7F) == 32'h0) begin
+                            sched_done_r <= 1'b1;
+                        end else if ((body_rdata & 32'h7FFFFF7F) == 32'h8) begin
+                            // Reference MOVE, excluding MOVE2D/IO/mixed flags.
+                            sched_resume_r <= 2'd1;
+                        end else if ((VIRTUAL_TICK == 0) && timer_saved_r &&
+                                     (wdesc == timer_wdesc_r) && sched_internal(creg - 32'd16) &&
+                                     (((body_rdata & 32'h7FFFFF7F) == 32'h20) ||
+                                      ((body_rdata & 32'h7FFFFF7F) == 32'h10))) begin
+                            sched_resume_r <= body_rdata[5] ? 2'd2 : 2'd3;
+                            sched_target_r <= (body_rdata[5] ? 6'd21 : 6'd20) +
+                                              (sched_end_r ? 6'd1 : 6'd0);
+                        end else begin
                             sched_emit_trace(sched_trace_r);
                         end
                     end
@@ -5963,6 +5984,14 @@ module t425_core #(
                         end else begin
                             mv_resume <= 1'b1;
                             state     <= StMove;    // resume the block move
+                            if (sched_live_r && sched_resume_r == 2'd1) begin
+                                if (sched_internal(mv_src) && sched_internal(mv_dst) &&
+                                    !body_rdata[31]) begin
+                                    sched_target_r <= 6'd20 + (sched_end_r ? 6'd1 : 6'd0);
+                                    sched_resume_next_r <= StMove;
+                                    state <= StSchedResumePad;
+                                end else sched_emit_trace(sched_trace_r);
+                            end
                         end
                     end else begin
                         save_cnt <= save_cnt + 4'd1;
@@ -6316,6 +6345,10 @@ module t425_core #(
                     iword_dirty_r <= 1'b1;
                     pf_valid <= 1'b0;
                     state <= StTimerYield;
+                    if (sched_live_r && sched_resume_r[1]) begin
+                        sched_resume_next_r <= StTimerYield;
+                        state <= StSchedResumePad;
+                    end
                 end
 
                 StTimerYield: begin
@@ -7102,6 +7135,23 @@ module t425_core #(
                 // wake-ups from links).
                 StHalt: begin
                     state <= StHalt;
+                end
+
+                // N inclusive microwords put the checkpoint execution on
+                // D(N-1). MOVE follows this exit by one edge; timer read by two.
+                StSchedResumePad: begin
+                    if ({1'b0, sched_elapsed_r} +
+                        (sched_resume_r == 2'd1 ? 7'd3 : 7'd4) >=
+                        {1'b0, sched_target_r}) begin
+                        sched_emit_trace(sched_trace_r);
+                        if (sched_point_r && (sched_analyse_r || analyse_i)) begin
+                            state <= StHalt;
+                        end else begin
+                            state <= sched_resume_next_r;
+                            sched_move_entry_r <= sched_resume_r == 2'd1;
+                        end
+                        sched_resume_r <= 2'd0;
+                    end
                 end
 
                 StSchedIdlePad: begin

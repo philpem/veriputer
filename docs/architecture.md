@@ -776,6 +776,35 @@ dispatch and preserves the initiating instruction context.
 Asynchronous Event/timer/link callers have separate activation/save entry
 paths; RUNP's 18 clocks is not a shared interrupt latency budget. MOVE/IO and
 resumable timer continuations require additional branch-specific cursor,
-memory and engine work. Bounded continuation checkpoints are the next audit.
+memory and engine work. Supported bounded checkpoints are described below.
 External waits and physical input synchronization remain separate; complete
 ISA cycle accuracy and a universal Event bound are not established.
+
+## Bounded scheduler continuation checkpoints
+
+Accurate mode times the initial continuation checkpoint separately
+from clean successor-byte occupancy. For an inclusive N-execution checkpoint,
+execution occurs at accepted-relative offset D(N-1); a clean N-clock successor
+budget instead ends at D(N). Do not combine these metrics.
+
+| Resumed path | STOPP inclusive execution | ENDP nonlast inclusive execution |
+|--------------|---------------------------|----------------------------------|
+| Stock 1D MOVE entry | 20 (D19) | 21 (D20) |
+| First MOVE source read | 21 (D20) | 22 (D21) |
+| TimeIns first middle TLink read | 21 (D20) | 22 (D21) |
+| TimeDel first middle TLink read | 20 (D19) | 21 (D20) |
+
+Eligibility is narrow: stock 1D MOVE has exactly the Move flag, allowing Error
+and HaltOnError, with internal first source/destination accesses. Real-time
+timer resume requires the private saved bank, matching workspace descriptor
+and internal cursor. IO, 2D, mixed flags and external fallbacks retain their
+existing sequencing without these timing claims. Native timing stays unchanged.
+
+`StSchedResumePad` emits the deferred high scheduler opcode
+record once before low cursor work. Original low trace identity, restored
+public SaveBase.Iptr and ordered writes remain authoritative. Padding covers
+only this initial checkpoint, not the whole MOVE or timer walk. Reset discards
+the continuation and pending opcode; an eligible Analyse request commits its
+original END record and halts before a resumed memory request. These inferred
+reference budgets do not establish a universal latency bound or whole-ISA
+cycle accuracy.
