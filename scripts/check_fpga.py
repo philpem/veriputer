@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (
-    "t425_div t425_mul t425_shift t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
+    "t425_div t425_mul t425_shift t425_longshift t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
     "link_boot link_port link_engine link_serial t425_core t425_top t425_hw"
 ).split()
 # Zero-RAM plus power-of-two hardware configurations through 16 KiB.

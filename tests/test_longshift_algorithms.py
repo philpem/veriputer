@@ -1,0 +1,119 @@
+"""Independent long-shift arithmetic, algorithm costs, and cancellation.
+
+The stock T425 table 11.12 and recovered ROM take n+3 clocks below 32,
+and n-28 for 32..64. BARREL retires in the ordinary decode edge. The
+measured silicon register contract is A=low and B=C=high in both directions,
+including all-zero output for unsigned counts above 64.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tpasm import assemble
+
+ROOT = Path(__file__).resolve().parents[1]
+MASK = (1 << 32) - 1
+VALUES = (0, 1, 1 << 31, 1 << 32, 1 << 63,
+          0xffffffffffffffff, 0x89abcdef12345679)
+COUNTS = (*range(66), 0x80000000, 0xffffffff)
+
+
+@unittest.skipUnless(shutil.which('verilator'), 'verilator required')
+class TestLongshiftAlgorithms(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory(prefix='longshift-algorithms-')
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.work = Path(cls.directory.name)
+        cls.executables = {}
+        for algorithm in (0, 1):
+            unit = cls.work / f'unit{algorithm}'
+            command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
+                       '-Wall', '-I' + str(ROOT / 'rtl/t425'),
+                       '--top-module', 't425_longshift',
+                       f'-GSHIFT_ALGORITHM={algorithm}', '--Mdir', str(unit),
+                       str(ROOT / 'rtl/t425/t425_longshift.v'),
+                       str(ROOT / 'tb/tb_t425_longshift.cpp'),
+                       '-CFLAGS', f'-std=c++17 -DSHIFT_SERIAL={1-algorithm}',
+                       '-o', 'longshift_unit']
+            cls.build(command)
+            cls.executables[('unit', algorithm)] = unit / 'longshift_unit'
+            for timing in (0, 1):
+                obj = cls.work / f'core{algorithm}_{timing}'
+                command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
+                           '-Wno-fatal', '--public-flat-rw',
+                           '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top',
+                           f'-GSHIFT_ALGORITHM={algorithm}',
+                           f'-GACCURATE_INSTRUCTION_TIMING={timing}', '-GSELF_TICK=0',
+                           '--Mdir', str(obj), '-o', 'longshift_core',
+                           '-CFLAGS', '-std=c++17',
+                           *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                           str(ROOT / 'tb/tb_t425_instruction_timing.cpp')]
+                cls.build(command)
+                cls.executables[(algorithm, timing)] = obj / 'longshift_core'
+
+    @staticmethod
+    def build(command):
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+
+    def test_unit_edges_and_cancellation(self):
+        for algorithm in (0, 1):
+            result = subprocess.run([str(self.executables['unit', algorithm])],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_core_values_timing_alignment_flags_ticks_and_reset(self):
+        for algorithm in (0, 1):
+            for timing in (0, 1):
+                exe = self.executables[algorithm, timing]
+                for name in ('lshl', 'lshr'):
+                    for count in COUNTS:
+                        for value in VALUES:
+                            # Every count covers all four opcode alignments and
+                            # combinations of sticky Error and HaltOnError. Extra
+                            # patterns rotate alignment to avoid a redundant matrix.
+                            alignments = range(4) if value == VALUES[-1] else (count % 4,)
+                            for alignment in alignments:
+                                old_error = bool(alignment & 1)
+                                halt = alignment >= 2
+                                b, c = value & MASK, value >> 32
+                                answer = 0 if count >= 64 else (
+                                    (value << count) & ((1 << 64) - 1)
+                                    if name == 'lshl' else value >> count)
+                                out = (answer & MASK, answer >> 32, answer >> 32)
+                                prefix = assemble(('seterr\n' if old_error else 'testerr\n') +
+                                                  ('sethalterr\n' if halt else '') +
+                                                  f'ldc {c}\nldc {b}\nldc {count}\n')[0]
+                                opcode = assemble(name + '\n')[0]
+                                padding = (alignment - (len(prefix) + len(opcode) - 1)) % 4
+                                path = self.work / 'program.bin'
+                                path.write_bytes(prefix + bytes([0x20] * padding) +
+                                                 opcode + assemble('stopp\n')[0])
+                                pc = 0x80000070 + len(prefix) + padding + len(opcode) - 1
+                                op = 0
+                                for byte in opcode:
+                                    op = (op << 4) | (byte & 15)
+                                cost = 1
+                                if algorithm == 0 and count <= 64:
+                                    if timing:
+                                        cost = count + 3 if count < 32 else count - 28
+                                    else:
+                                        cost = count + 2 if count < 32 else count - 30
+                                command = [str(exe), str(path), '15', str(op), str(pc),
+                                           str(count), str(b), str(c), *map(str, out),
+                                           str(int(old_error)), str(int(old_error)), str(cost)]
+                                if algorithm == 0 and count in (0, 1, 31, 32, 33, 63, 64) \
+                                        and value == VALUES[-1] and alignment == 3:
+                                    command.append('reset')
+                                elif halt:
+                                    command.append('keep')
+                                if halt:
+                                    command.append('halt')
+                                result = subprocess.run(command, capture_output=True, text=True)
+                                self.assertEqual(result.returncode, 0,
+                                    f'{algorithm=} {timing=} {name=} {count=} {value=:x} '
+                                    f'{alignment=}\n' + result.stdout + result.stderr)

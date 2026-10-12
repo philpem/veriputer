@@ -1168,3 +1168,29 @@ The DSP stage passes the required smoke gate (165 tests), full regression
 (424 tests), synthesis and strict documentation. The synthesis gate covers the
 DSP datapath separately, while core lint and tests cover its integration with
 both instruction timing settings.
+
+
+## Long-shift algorithm verification
+
+`tests/test_longshift_algorithms.py` checks both standalone algorithms and
+all four selector/timing core configurations. Its independent arithmetic
+covers counts 0 through 65, large unsigned counts, carry/word boundaries,
+byte alignments, sticky Error/HaltOnError, elapsed ticks, poisoned busy inputs
+and cancellation before retirement. T425 table 11.12 and recovered word-skip
+ROM paths establish the stock piecewise costs; the barrel option must commit
+in one execution clock even when accurate timing is enabled.
+
+Standalone mapping with Yosys 0.52 reports 150 LUT cells and 72 external
+flip-flops for serial long shifts on Xilinx 7-series, versus 675 LUT cells
+and no flip-flops for the combinational barrel. On ECP5 the corresponding
+counts are 279/72 and 1,541/0. These are isolated mapped resources, not whole
+device usage or routed timing. The barrel trades more logic for fewer
+instruction clocks.
+
+Long-shift acceptance passes smoke (165 tests), full regression (428 tests),
+synthesis and strict documentation. Complete external TVS1 LSHL/LSHR cases
+pass for both algorithms: 337,920 byte-exact packets without sampling or masks.
+A freshly built accurate-timing barrel ISPY network passes its full link map
+and both exit-code checks. ISPY's CPU-speed estimate assumes stock instruction
+costs and must not be used as the physical clock for faster selected algorithms.
+Artifacts and source fingerprints are retained under `sim/build/selector-next/`.

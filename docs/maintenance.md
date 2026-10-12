@@ -401,3 +401,13 @@ and Markdown/JSON resource tables. `--output` changes the artifact directory;
 `--jobs 1` limits synthesis concurrency. This is a full mapping comparison,
 separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not run
 placement or routing and does not report physical maximum clock frequency.
+
+
+`SHIFT_ALGORITHM` now also controls LSHL/LSHR. Their serial word-skip unit
+shares the core's serial completion state with SHL/SHR, using the saved opcode
+to select outputs. Counts above 64 stay on the direct compatibility path.
+Avoid computing both dynamic 64-bit barrel directions for the serial option: the
+barrel hardware belongs only in its generate branch. TVS accepts
+`--shift-algorithm serial|barrel`, checks it in replay provenance, and gives
+barrel models a separate `_barrel` cache. The FPGA comparison includes both
+long-shift choices.

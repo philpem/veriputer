@@ -349,7 +349,8 @@ clock settings and watchdog configuration.
 
 ## Selectable single-word shifter
 
-`SHIFT_ALGORITHM` selects the implementation of `shl` and `shr`.
+`SHIFT_ALGORITHM` selects SHL/SHR and LSHL/LSHR; their serial timing
+rules differ. For the single-word operations:
 The default, `SHIFTER_SERIAL` (`0`), uses `t425_shift` to shift one bit per
 processor clock. `SHIFTER_BARREL` (`1`) executes in one decode clock. The final
 opcode decode latches the operands, exactly `n` clocks shift the value, and
@@ -366,8 +367,8 @@ instruction list omits shifts; a resumable shift has not been implemented.
 The datasheet's 58-clock high-priority Event latency bound has not been
 established for unusually large shift counts.
 
-This selector affects neither `lshl`/`lshr` nor multiply/divide. Those operations
-have separate timing rules. It does not certify cycle accuracy for the whole
+LSHL/LSHR use the same selector with the word-skip implementation described
+below. Multiply and divide have separate algorithm selectors. It does not certify cycle accuracy for the whole
 processor. `SELF_TICK` remains an independent timer selection: virtual ticks
 advance on execution events, while `SELF_TICK=0` accepts a free-running
 microsecond tick derived from the processor clock.
@@ -449,7 +450,7 @@ at the reference clock count. Registers and Error remain unchanged during
 padding, reset cancels it, and external ticks continue. Costs count accepted
 final opcode through architectural commit, excluding prefixes and fetch waits.
 
-| Instruction | Basic execution clocks in accurate mode |
+| Instruction | Basic execution clocks in accurate mode, stock selectors |
 |---|---:|
 | EQC, GT, LADD, LSUB, CSUB0 | 2 |
 | LSUM, LDIFF, CCNT1 | 3 |
@@ -466,7 +467,8 @@ final opcode through architectural commit, excluding prefixes and fetch waits.
 
 Bit/CRC operations retain their INCLUDE_T800_OPS feature gate.
 Serial SHL/SHR and CRC already supply their reference counts. Selecting barrel
-SHL/SHR or parallel CRC still gives one-clock execution with accurate mode on.
+SHL/SHR, barrel LSHL/LSHR or parallel CRC still gives one-clock execution
+with accurate mode on.
 Aligned MOVE's independent `2*w+8` path requires `SELF_TICK=0`; virtual timer
 compatibility retains byte copying. Use external ticks to relate execution
 clocks to physical timer time.
@@ -873,3 +875,20 @@ operation finishes. Starts while busy, including the completion edge, remain
 ignored. This is one outstanding operation, not a stream accepting one request
 per clock. The core retains its instruction-specific overflow and FMUL rounding
 logic. The RTL instantiates no manufacturer-specific primitives.
+
+
+## Selectable long shifts
+
+`SHIFT_ALGORITHM=SHIFTER_SERIAL` (0) uses `t425_longshift` for LSHL/LSHR.
+For counts from 32 through 64, operand capture first transfers a whole word
+and supplies zeros; subsequent clocks shift one bit each. Smaller counts shift
+the complete double word one bit per clock. Native serial execution takes
+`n+2` clocks below 32 and `(n-32)+2` clocks otherwise. Accurate stock execution
+retains T425 table 11.12: `n+3` below 32 and `n-28` for 32 through 64.
+The additional stock overhead uses the existing deferred commit path.
+
+`SHIFTER_BARREL` (1) commits directly on decode in one execution clock in
+either timing mode. It skips reference padding. Both choices retain the
+measured low/high/high stack result, sticky Error and all-zero result for
+unsigned counts above 64. Those invalid counts commit directly in one clock.
+Reset cancels pending serial work or padding; ticks continue throughout.

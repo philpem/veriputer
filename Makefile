@@ -3,7 +3,7 @@ YOSYS  ?= yosys
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
 CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v \
-           rtl/t425/t425_shift.v rtl/t425/t425_crc.v rtl/t425/core_regs.v \
+           rtl/t425/t425_shift.v rtl/t425/t425_longshift.v rtl/t425/t425_crc.v rtl/t425/core_regs.v \
            rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_core.v \
            rtl/t425/mem_ext.v \
            rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \

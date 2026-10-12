@@ -16,7 +16,7 @@ class TvsTimingProvenance(unittest.TestCase):
     def stamp(self, root, mode):
         executable = root / 'fake-sim'
         executable.write_bytes(b'independent original simulator fixture')
-        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0,
+        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0,
                       'ACCURATE_INSTRUCTION_TIMING': mode}
         stamp = {'sources': {'fixture': 'original'},
                  'parameters': parameters,
@@ -39,7 +39,7 @@ class TvsTimingProvenance(unittest.TestCase):
                             tvs1.verify_executable(executable, 1 - built_mode)
                 executable = self.stamp(root, 0)
                 self.assertEqual(tvs1.verify_executable(executable)['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
     def test_missing_mode_is_rejected(self):
@@ -73,7 +73,7 @@ class TvsTimingProvenance(unittest.TestCase):
                 self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
                 stamp = json.loads((directory / 'build-manifest.json').read_text())
                 self.assertEqual(stamp['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': mode})
                 self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
 
@@ -93,7 +93,7 @@ class TvsTimingProvenance(unittest.TestCase):
                      mock.patch.object(tvs1, 'write_matrix'), \
                      mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                     self.assertEqual(tvs1.main(argv), 0)
-                verify.assert_called_once_with(executable.resolve(), mode, 'serial', 'serial')
+                verify.assert_called_once_with(executable.resolve(), mode, 'serial', 'serial', 'serial')
 
     def test_matrix_records_mode_in_json_and_readable_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +106,51 @@ class TvsTimingProvenance(unittest.TestCase):
                                  ['accurate_instruction_timing'], mode)
                 self.assertIn(f'ACCURATE_INSTRUCTION_TIMING={mode}',
                               (root / 'results.md').read_text())
+
+    def test_shift_selector_cache_build_and_cross_replay_rejection(self):
+        caches = set()
+        for mode in (0, 1):
+            for algorithm in ('serial', 'barrel'):
+                cache = tvs1.build_directory(mode, 'booth', 'two-bit', algorithm)
+                self.assertNotIn(cache, caches)
+                caches.add(cache)
+                self.assertEqual('_barrel' in cache.name, algorithm == 'barrel')
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    def compile_fixture(command, **kwargs):
+                        (root / 'tvs1_sim').write_bytes(b'shift-selector-fixture')
+                    with mock.patch.object(tvs1, 'model_sources', return_value={}), \
+                         mock.patch.object(tvs1.subprocess, 'run', side_effect=compile_fixture) as build_call, \
+                         mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
+                        exe = tvs1.build(root, mode, 'booth', 'two-bit', algorithm)
+                        parameter = int(algorithm == 'barrel')
+                        self.assertIn(f'-GSHIFT_ALGORITHM={parameter}', build_call.call_args.args[0])
+                        self.assertEqual(tvs1.verify_executable(exe, mode, 'booth', 'two-bit', algorithm)
+                                         ['parameters']['SHIFT_ALGORITHM'], parameter)
+                        other = 'barrel' if algorithm == 'serial' else 'serial'
+                        with self.assertRaisesRegex(ValueError, 'parameters'):
+                            tvs1.verify_executable(exe, mode, 'booth', 'two-bit', other)
+        with self.assertRaisesRegex(ValueError, 'shift algorithm'):
+            tvs1.model_parameters(shift_algorithm='invalid')
+
+    def test_cli_and_matrix_record_barrel_selector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executable = root / 'fake-sim'
+            executable.write_bytes(b'fixture')
+            argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
+                    '--executable', str(executable), '--shift-algorithm', 'barrel']
+            with mock.patch.object(tvs1, 'inventory', return_value=[]), \
+                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'digest', return_value='fixture'), \
+                 mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
+                self.assertEqual(tvs1.main(argv), 0)
+            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'barrel')
+            report = {'revision': 'fixture', 'clk_mhz': 20, 'accurate_instruction_timing': 0,
+                      'shift_algorithm': 'barrel', 'results': []}
+            tvs1.write_matrix(report, root)
+            self.assertEqual(json.loads((root / 'results.json').read_text())['shift_algorithm'], 'barrel')
+            self.assertIn('SHIFT_ALGORITHM=1', (root / 'results.md').read_text())
 
 
 if __name__ == '__main__':

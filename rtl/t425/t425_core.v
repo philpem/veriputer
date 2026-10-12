@@ -950,8 +950,7 @@ module t425_core #(
                                (op_now == SEC_DIVX && breg == 32'h80000000 &&
                                 areg == 32'hFFFFFFFF);
     wire        lshift_ok = (areg <= 32'd64);                // >64: silicon clears A/B/C
-    wire [63:0] lshl_r  = lshift_t << areg[6:0];
-    wire [63:0] lshr_r  = lshift_t >> areg[6:0];
+
     wire [32:0] lsum_t  = {1'b0, breg} + {1'b0, areg} + {32'b0, creg[0]};
     wire [32:0] ldiff_t = {1'b0, breg} - {1'b0, areg} - {32'b0, creg[0]};
 
@@ -1204,9 +1203,9 @@ module t425_core #(
             SEC_LMUL: sec_known = 1'b1;    // routed: StMul (iterative unit)
             SEC_LSHL: begin
                 if (lshift_ok) begin
-                    sec_a = lshl_r[31:0]; sec_b = lshl_r[63:32];
+                    sec_a = longshift_result[31:0]; sec_b = longshift_result[63:32];
                     // Formally undefined C: measured T425A duplicates B.
-                    sec_c = lshl_r[63:32];
+                    sec_c = longshift_result[63:32];
                 end else begin
                     // Out-of-domain counts: measured T425A clears the stack.
                     // Error remains unchanged through the shared commit.
@@ -1216,8 +1215,8 @@ module t425_core #(
             end
             SEC_LSHR: begin
                 if (lshift_ok) begin
-                    sec_a = lshr_r[31:0]; sec_b = lshr_r[63:32];
-                    sec_c = lshr_r[63:32];
+                    sec_a = longshift_result[31:0]; sec_b = longshift_result[63:32];
+                    sec_c = longshift_result[63:32];
                 end else begin
                     sec_a = 32'h0; sec_b = 32'h0; sec_c = 32'h0;
                 end
@@ -1637,7 +1636,7 @@ module t425_core #(
             SEC_DIVX: timed_sec_target = 7'd39;
             SEC_REMX: timed_sec_target = 7'd37;
             SEC_LDIVX: timed_sec_target = 7'd35;
-            SEC_LSHL, SEC_LSHR: if (areg <= 32'd64)
+            SEC_LSHL, SEC_LSHR: if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) && (areg <= 32'd64))
                 timed_sec_target = areg[6:0] < 7'd32 ? areg[6:0] + 7'd3 : areg[6:0] - 7'd28;
             SEC_NORM: timed_sec_target = norm_zero ? 7'd3 :
                 ((norm_shift < 6'd32) ? {1'b0, norm_shift} + 7'd5 : {1'b0, norm_shift} - 7'd26);
@@ -1742,7 +1741,8 @@ module t425_core #(
         ((CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
          ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE))) ||
         ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
-         ((op_now == SEC_SHL) || (op_now == SEC_SHR))) ||
+         ((op_now == SEC_SHL) || (op_now == SEC_SHR) ||
+          (lshift_ok && ((op_now == SEC_LSHL) || (op_now == SEC_LSHR))))) ||
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
         (op_now == SEC_POSTNORMSN) ||
@@ -2431,6 +2431,22 @@ module t425_core #(
         .result_o(shift_result), .done_o(shift_done)
     );
 
+    wire longshift_start = (SHIFT_ALGORITHM == SHIFTER_SERIAL) && lshift_ok &&
+        body_en && (state == StDecode) && (dfn == 4'hF) &&
+        ((op_now == SEC_LSHL) || (op_now == SEC_LSHR)) && !decode_unit_blocked;
+    wire [63:0] longshift_result;
+    wire longshift_done;
+    t425_longshift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) long_shifter (
+        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(longshift_start),
+        .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
+        .result_o(longshift_result), .done_o(longshift_done)
+    );
+    wire longshift_active = (exe_op == SEC_LSHL) || (exe_op == SEC_LSHR);
+    wire shift_commit_done = longshift_active ? longshift_done : shift_done;
+    wire [31:0] shift_commit_a = longshift_active ? longshift_result[31:0] : shift_result;
+    wire [31:0] shift_commit_b = longshift_active ? longshift_result[63:32] : creg;
+    wire [31:0] shift_commit_c = longshift_active ? longshift_result[63:32] : creg;
+
     wire crc_start = (CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
         ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE)) && !decode_unit_blocked;
@@ -2828,7 +2844,7 @@ module t425_core #(
             // Arithmetic units have no memory transaction and run every clock;
             // completion must not wait on speculative fetch bookkeeping.
             if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
-                ((state == StPad) || (state == StMul) || (state == StDiv)))
+                ((state == StPad) || (state == StMul) || (state == StDiv) || (state == StShift)))
                 timing_elapsed_r <= timing_elapsed_r + 7'd1;
             if (sched_live_r && sched_point_r && analyse_i)
                 sched_analyse_r <= 1'b1;
@@ -3445,6 +3461,13 @@ module t425_core #(
                                                  ((op_now == SEC_SHL) || (op_now == SEC_SHR))) begin
                                         // Decode/setup + n one-bit shifts + commit:
                                         // T425 table 11.11, n+2 execution clocks.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state <= StShift;
+                                    end else if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) && lshift_ok &&
+                                                 ((op_now == SEC_LSHL) || (op_now == SEC_LSHR))) begin
+                                        // Word transfer for n>=32, then one shift per clock.
+                                        // Stock accurate overhead is retained at completion.
                                         exe_fn <= 4'hF;
                                         exe_op <= op_now;
                                         state <= StShift;
@@ -4346,30 +4369,38 @@ module t425_core #(
                     end
                 end
 
-                // SHL/SHR keep A/B/C intact until completion. External timer
+                // Serial shifts keep A/B/C intact until completion. External timer
                 // ticks continue during the shift; engine pumping and scheduler
                 // dispatch remain at instruction boundaries, as for mul/div.
                 StShift: begin
-                    if (shift_done) begin
-                        areg <= shift_result;
-                        breg <= creg;
-                        oreg <= 32'h0;
-                        insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
-                        trace_pc_o <= insn_pc;
-                        trace_fn_o <= 4'hF;
-                        trace_op_o <= exe_op;
-                        trace_a_o <= shift_result;
-                        trace_b_o <= creg;
-                        trace_c_o <= creg;
-                        trace_wptr_o <= wptr;
-                        ibyte <= ibyte + 2'd1;
-                        if (ibyte == 2'd3) begin
-                            fetch_addr <= ibase + 32'd4;
-                            fetch_ibyte <= 2'd0;
-                            state <= StFetch;
+                    if (shift_commit_done) begin
+                        if ((ACCURATE_INSTRUCTION_TIMING != 0) && longshift_active &&
+                            (timing_elapsed_r + 7'd1 < timing_target_r)) begin
+                            pad_a_r <= shift_commit_a; pad_b_r <= shift_commit_b; pad_c_r <= shift_commit_c;
+                            pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
+                            state <= StPad;
                         end else begin
-                            state <= StDecode;
+                            areg <= shift_commit_a;
+                            breg <= shift_commit_b;
+                            creg <= shift_commit_c;
+                            oreg <= 32'h0;
+                            insn_first <= 1'b1;
+                            trace_valid_o <= 1'b1;
+                            trace_pc_o <= insn_pc;
+                            trace_fn_o <= 4'hF;
+                            trace_op_o <= exe_op;
+                            trace_a_o <= shift_commit_a;
+                            trace_b_o <= shift_commit_b;
+                            trace_c_o <= shift_commit_c;
+                            trace_wptr_o <= wptr;
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else begin
+                                state <= StDecode;
+                            end
                         end
                     end
                 end
