@@ -46,6 +46,7 @@ int main(int argc, char **argv) {
   m.eval();
   bool injected = false;
   unsigned branch = 0, other = 0;
+  int ready_hold = 0;
   std::vector<int> branch_cycles;
   for (int t = 0; t < 5000; t++) {
     m.eval();
@@ -54,9 +55,53 @@ int main(int argc, char **argv) {
                r->core__DOT__dec_op_ok &&
                (r->core__DOT__dfn == 0 || r->core__DOT__dfn == 10 ||
                 (r->core__DOT__dfn == 15 && r->core__DOT__op_now == 6));
+    if (kind == 10 && !injected && r->core__DOT__state == 0 &&
+        !r->core__DOT__mem_busy) {
+      // A sequential marker can outlive its discarded speculative word.
+      injected = true;
+      r->core__DOT__seq_pf_wait = 1;
+      m.eval();
+    }
+    if ((kind == 9 || kind == 11) && !injected &&
+        (r->core__DOT__state == 127 || (r->core__DOT__state == 0 && branch)) &&
+        r->core__DOT__mem_busy && r->core__DOT__mem_pf &&
+        r->core__DOT__ready_xfer) {
+      injected = true;
+      if (kind == 11)
+        ready_hold = 6;
+      else {
+        r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 1;
+        r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_rdy = 0;
+      }
+      m.eval();
+    }
+    if (ready_hold > 0) {
+      // Hold the memory backend's registered response, not the core's FSM.
+      r->bram->b_pend = 0;
+      m.eval();
+      ready_hold--;
+      CHECK(!r->core__DOT__ready_xfer);
+      CHECK(r->core__DOT__state != 1);
+    }
+    if ((kind == 9 || kind == 10 || kind == 11) && injected &&
+        r->core__DOT__state == 1 && r->core__DOT__body_en &&
+        r->core__DOT__dec_op_ok &&
+        r->core__DOT__pc_now == 0x80000070u + unsigned(left)) {
+      CHECK(unsigned(left) < b.size());
+      CHECK(r->core__DOT__dfn == (b[left] >> 4));
+      CHECK((r->core__DOT__op_now & 15) == (b[left] & 15));
+      unsigned base = unsigned(left) & ~3u;
+      uint32_t expected = 0;
+      for (unsigned n = 0; n < 4 && base + n < b.size(); n++)
+        expected |= uint32_t(b[base + n]) << (8 * n);
+      CHECK(r->core__DOT__ireg == expected);
+      printf("TARGET_OK pc=%08x word=%08x fn=%x op=%x\n", r->core__DOT__pc_now,
+             r->core__DOT__ireg, r->core__DOT__dfn, r->core__DOT__op_now);
+      return 0;
+    }
     bool pad = r->core__DOT__state == 127 &&
                (left == 0 || r->core__DOT__control_pad_r == left);
-    if (!injected && ((kind <= 2 || kind >= 7) ? pad : dec)) {
+    if (!injected && kind < 9 && ((kind <= 2 || kind >= 7) ? pad : dec)) {
       injected = true;
       other = 0;
       if (kind == 0) {

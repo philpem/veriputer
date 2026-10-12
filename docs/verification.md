@@ -901,3 +901,13 @@ the request edge and checks fresh response data afterward. The original arbiter
 fails all three cases; grant-qualified responses pass them and the existing
 priority/ownership checks. The FPGA gate's flattened detailed loop check remains
 enabled; simulation and generic synthesis alone did not detect this dependency.
+
+
+The branch fixture also checks engine activity on the speculative completion
+edge. It requires the accepted target instruction to match the loaded word
+for direct and conditional branches and GCALL, and checks demand refetch
+after a discarded sequential marker. A six-edge withheld backend response
+checks that the core waits even after an intent marker clears. The original
+accurate branch path
+could interpret stale architectural read data as the target instruction.
+This isolated reproduction does not establish the cause of every ISPY stall.

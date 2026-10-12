@@ -105,6 +105,73 @@ class BranchTimingTest(unittest.TestCase):
             self.assertEqual(record["latency"], expected_commit, record)
         return records
 
+    def test_invalidated_ready_prefetch_keeps_target_instruction(self):
+        # Busy arrives on the speculative completion edge. Padding must not
+        # leave a marker that consumes stale architectural read data.
+        for opcode in ("j", "cj_taken", "cj_not", "gcall"):
+            for align in range(4):
+                lead = "ldc 0\n" if opcode == "cj_taken" else ""
+                if opcode == "cj_not":
+                    lead = "ldc 1\npfix 0\npfix 0\n"
+                if opcode == "gcall":
+                    lead = f"ldc {0x80000070 + 32 + align}\n"
+                instruction = (
+                    "gcall" if opcode == "gcall"
+                    else "j target" if opcode == "j" else "cj target"
+                )
+                if opcode == "cj_not":
+                    blob, symbols = assemble(
+                        lead + instruction + "\ntarget:ldc 7\nstopp\n"
+                    )
+                else:
+                    for n in range(40):
+                        try:
+                            blob, symbols = assemble(
+                                lead + instruction + "\nstopp\n"
+                                + "ldc 0\n" * n + "target:ldc 7\nstopp\n"
+                            )
+                        except ValueError:
+                            continue
+                        if symbols["target"] == 32 + align:
+                            break
+                    else:
+                        self.fail("cannot align target")
+                binary = BUILD / f"invalidated_{opcode}_{align}.bin"
+                binary.write_bytes(blob)
+                for mode in range(3):
+                    result = subprocess.run(
+                        [str(self.exe[mode]["branch_probe"]), str(binary),
+                         "9", str(symbols["target"])],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("TARGET_OK", result.stdout)
+
+    def test_pending_prefetch_waits_for_response(self):
+        binary = BUILD / "held_prefetch.bin"
+        binary.write_bytes(bytes((
+            0x07, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40,
+            0x47, 0x21, 0xF5, 0,
+        )))
+        for mode in range(3):
+            result = subprocess.run(
+                [str(self.exe[mode]["branch_probe"]), str(binary), "11", "8"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("TARGET_OK", result.stdout)
+
+    def test_discarded_sequential_marker_refetches(self):
+        binary = BUILD / "discarded_seq_marker.bin"
+        binary.write_bytes(bytes((0x47, 0x21, 0xF5, 0)))
+        for mode in range(3):
+            result = subprocess.run(
+                [str(self.exe[mode]["branch_probe"]), str(binary), "10", "0"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("TARGET_OK", result.stdout)
+
     def test_all_opcode_and_target_alignments(self):
         for opcode in ("j", "cj_taken", "cj_not", "gcall"):
             seen = set()

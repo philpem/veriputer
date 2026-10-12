@@ -35,7 +35,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
 | Timing modes | Timer policy and instruction timing are independent. Virtual SELF_TICK preserves deterministic instruction-level golden trace grouping. SELF_TICK=0 uses external ticks; resumable timer walks and bounded transport interleaving use independent real-time semantic fixtures. ACCURATE_INSTRUCTION_TIMING selects audited reference costs for a partial instruction set; whole-ISA cycle accuracy remains in progress. Golden need not duplicate elapsed RTL clocks to retain the virtual trace contract |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
-| Sequenced memory response ownership | Request arbitration may select a combinational winner; completion-ready belongs only to the latched pending transfer and granted master. Native two-edge request/response timing remains unchanged |
+| Sequenced memory response ownership | Request arbitration may select a combinational winner; completion-ready belongs only to the latched pending transfer and granted master. Fetch suppression also requires a matching pending speculative transfer or marked valid buffer; an intent marker alone cannot own a response. Native two-edge request/response timing remains unchanged |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
 | ISPY timing investigation | Preserve direct parallel links as the baseline; vary byte latency and timer policy independently. Do not assume the user's approximate 10x speed ratio or change production defaults without evidence |
@@ -1676,3 +1676,44 @@ retain evidence sim/build/control-scheduler-final/candidate-1fde1e5.txt.
 Next separatelycommitstructuralrepair afterallgates, then fullaccurateTVS1
 newoutput tvs1-after-fpga-fix,33ISPY ispy-after-fpga-fix andFPGA fingerprints.
 Max3 aggregate runtimeharnesses; all externalTVS files remainunvendored.
+
+
+### Speculative fetch ownership — done; final validation in progress
+
+Final accurate-mode TVS1 at a601844 passed54/54 cases and3179360 packets
+with source hashes matching that revision. Final ISPY matrix passed32/33;
+fully connected external-timer delay0 stalled at root probe. A diagnostic
+rerun of the same binary passed; a second reached the node1 probe before a
+12M-cycle cap, with correct decoded firmware and byte streams matching the
+passing run. The original root-probe stall is not yet causally explained.
+Preserve original matrix and diagnostics under sim/build/control-scheduler-final/.
+
+Focused branch fixture proves a completing speculative fetch can be invalidated
+by engine activity while StControlPad retains br_pf. StFetch then suppressed
+demand fetch and decoded stale architectural read data (LDC7 becameJ0).
+rtl/t425/t425_core.v now derives speculative fetch ownership from matching
+pending transfer or marked valid buffer, independently of marker lifetime.
+Matching pending fetch is adopted at ready or explicitly waited for; discarded
+words require a demand read. No extra clean-path cycle or ready feedback added.
+
+Next: finish focused regression, smoke/test/synth/strictdocs andFPGA checks
+before separate repair commit. Then rebuild all final accurate models and
+repeat full externalTVS1 and33ISPY matrix; one isolated bug reproduction is
+not proof of final network closure. Root owns review/gates/commit. Max3 runtime
+harnesses, compilerjobs2. Complete final documentation/provenance afterpass;
+externalTVS files remain outside repository.
+
+Regression additions in tests/test_branch_timing.py and
+tb/tb_branch_timing.cpp cover ready-edge invalidation for J/CJ/GCALL, stale
+sequential markers and six-edge held responses in native, accurate and
+virtual profiles. Independent current-patch review found no outstanding
+defect; older review of marker-dependent ownership was superseded.
+
+Root gates passed for this repair: smoke165, regression392 in555.456s,
+generic synthesis and strict docs. StandardFPGA profiles/geometry and the
+separate accurate-stock profile pass with1BRAM for1024 words. Gate logs
+sim/build/prefetch-ownership/gates/. TVS1 freshfull replay running at
+sim/build/control-scheduler-final/tvs1-prefetch-ownership; nine fresh ISPY
+models built at ispy-prefetch-ownership with allsource/executable hashes.
+Previously failing all/external0 preflight is running, then full33-case
+matrix. Finaldocumentation andvalidation closure remain pending.

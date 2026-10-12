@@ -1982,7 +1982,15 @@ module t425_core #(
     // while copying (a 2D move reads while rows remain).
     // F54/S5: fetch_rd_act is the demand instruction-fetch read; together with
     // pf_any it selects the dedicated fetch port (x_fetch) instead of port A.
-    wire fetch_rd_act = (state == StFetch && !boot_hold_i && !analyse_rom_wait && !br_pf && !seq_pf_wait);
+    // A marker records intent, not ownership: a completed speculative word
+    // can be invalidated by engine activity before StFetch adopts it. Only
+    // suppress demand fetch while its matching transfer or buffer survives.
+    wire fetch_pf_pending = mem_busy && mem_pf && (mem_xaddr == fetch_addr);
+    wire fetch_pf_buffered = pf_valid && (pf_addr == fetch_addr);
+    wire fetch_pf_owned = fetch_pf_pending ||
+                          ((br_pf || seq_pf_wait) && fetch_pf_buffered);
+    wire fetch_rd_act = (state == StFetch && !boot_hold_i &&
+                         !analyse_rom_wait && !fetch_pf_owned);
     wire rd_act = use_rd_addr ||
                   fetch_rd_act ||
                   ((state == StM2dCopy) && (m2d_rows != 32'h0)) ||
@@ -2739,13 +2747,12 @@ module t425_core #(
                         state <= StFetch;
                     end else if (status_reg[1]) begin
                         state <= StSnp;
-                    end else if (br_pf && mem_pf && ready_xfer) begin
-                        // M3: adopt the prefetched branch target on its ready
-                        // cycle. The branch issued the read in StDecode, so this
-                        // is the only wait cycle; ibase <- the prefetch address
-                        // (br_word), ibyte <- the target's byte offset. pf_valid
-                        // is cleared here (after the sequencer's fill) so the
-                        // buffered word is not adopted twice.
+                    end else if (fetch_pf_pending && ready_xfer) begin
+                        // Adopt any matching branch/sequential prefetch on
+                        // its ready edge. Intent markers may already have
+                        // cleared during a longer wait; the latched matching
+                        // transaction owns this response. Clear the buffer
+                        // after the sequencer fill so it is not adopted twice.
                         ireg     <= rdata_xfer;
                         iword_dirty_r <= 1'b0;
                         ibase    <= mem_xaddr;
@@ -2762,17 +2769,6 @@ module t425_core #(
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
-                    end else if (seq_pf_wait && mem_pf && ready_xfer &&
-                                 (mem_xaddr == fetch_addr)) begin
-                        // S4: adopt the fast load's sequential boundary
-                        // prefetch on its ready cycle (issued on the load's
-                        // StRead cycle, so this is the single wait cycle).
-                        ireg     <= rdata_xfer;
-                        iword_dirty_r <= 1'b0;
-                        ibase    <= mem_xaddr;
-                        ibyte    <= fetch_ibyte;
-                        pf_valid <= 1'b0;
-                        state    <= StDecode;
                     end else if (seq_pf_wait && !mem_busy && pf_valid &&
                                  (pf_addr == fetch_addr)) begin
                         // defensive: the sequential prefetch completed but the
@@ -2783,6 +2779,11 @@ module t425_core #(
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
+                    end else if (fetch_pf_pending) begin
+                        // Speculation does not stall the instruction body, but
+                        // StFetch must wait for its word rather than consume
+                        // stale architectural read data before the ready edge.
+                        state <= StFetch;
                     end else begin
                         ireg  <= body_rdata;
                         iword_dirty_r <= 1'b0;

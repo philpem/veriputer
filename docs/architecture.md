@@ -708,3 +708,12 @@ cannot acknowledge a fresh ungranted request. These changes separate request
 selection from completion and remove the virtual-timer/prefetch dependency
 cycle found by the flattened FPGA check. They add no state or transfer cycle;
 the native backend retains its two-edge request/response protocol.
+
+
+Fetch suppression requires a matching outstanding speculative transfer or a
+valid buffered word. Branch and sequential wait markers can survive the
+invalidation of their word during engine activity; a marker alone cannot
+suppress the demand read. Fetch waits for a matching outstanding transfer
+through additional memory wait states, even after its original marker clears.
+If the speculative word was discarded, the core reads the target again before
+decoding it. Clean branch timing remains unchanged.
