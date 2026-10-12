@@ -467,4 +467,111 @@ channels, scheduler paths and unaligned MOVE retain their current timing.
 The two-byte NFIX/J loop remains three clocks; reference J3 plus its prefix
 requires four. BITCNT zero and out-of-domain long-shift/bit-reverse counts
 retain native timing without a published timing claim. Whole-stream throughput,
-external-memory timing and complete T425 cycle accuracy remain future work.
+complete T425 cycle accuracy remains future work. The native external-memory
+backend may complete in two clocks; matching the T425 external bus belongs to
+the optional phase 8 memory interface. Accurate instruction timing does not
+force that backend to add a clock. Internal-RAM reference costs and actual
+external-memory wait states are separate parts of the timing contract.
+
+
+## Control-flow and scheduler timing assessment
+
+A fresh internal-RAM assessment at revision `4cc22cc` measured both timing
+modes. The table below counts clocks from acceptance of the final opcode byte
+until acceptance of the first successor byte, excluding the successor's
+execution edge. Prefixes are measured separately and cost one accepted decode
+edge each. This includes target refill, whereas the architectural trace may
+commit before refill finishes. Datasheet section 11.1.3 defines basic operation
+costs plus one clock per prefix; it does not define our trace commit point.
+
+| Control operation | Current clocks to successor byte | T425 basic clocks |
+|---|---:|---:|
+| J | 2 | 3 |
+| CJ taken | 2 | 4 |
+| CJ not taken | 1; 3 at instruction-word end | 2 |
+| CALL | 11 | 7 |
+| RET | 5 | 5 |
+| GCALL | 2 | 4 |
+| LEND continuing | 13 | 10 |
+| LEND exiting | 8 | 5 |
+
+The measurements cover all final-opcode byte alignments and all direct-transfer
+target byte alignments. Accurate mode currently leaves these paths unchanged.
+Raw fixtures, commands and observations are under
+`sim/build/control-timing-review/`; they are local validation artifacts.
+
+J, CJ and GCALL need accurate-mode overhead with explicit successor-fetch
+accounting. RET already matches the basic cost when its target fetch is counted;
+padding its three-clock trace latency to five would add unnecessary delay.
+CALL needs an actual optimization: four routed stack writes consume two edges
+each, then demand target fetch consumes another two. Fast internal-RAM writes
+and overlapping target fetch are candidates. The physical fetch port is
+separate, but the shared `mem_busy` sequencer still serializes routed accesses;
+adding CALL to branch prefetch alone does not solve this. Stack/code aliasing,
+fetch invalidation and engine ownership must remain correct.
+
+LEND has avoidable routed-memory overhead and refetches even a sequential
+same-word successor on exit. Optimize its count/index accesses and successor
+handling before adding accurate-mode overhead. Prefix word-boundary refill
+also needs its own throughput checks: accepted prefix cost alone does not
+account for refill bubbles.
+
+
+The scheduler assessment uses controlled initial queue/save registers, internal
+code and workspaces, no transport traffic, and external-timer mode. These are
+deterministic isolated measurements, rather than end-to-end workload timings.
+Both accurate-mode settings give the same scheduling costs. Using the same
+final-opcode-to-next-byte metric:
+
+| Scheduler path | Current clocks | T425 basic instruction clocks |
+|---|---:|---:|
+| STOPP, one / two queued low processes | 9 / 11 | 11 |
+| STOPP, high process restoring saved low context | 18 | 11 |
+| RUNP, low process starting high process | 18 | 10 |
+| RUNP, enqueue at current priority, empty / nonempty queue | 1 / 2 | 10 |
+| STARTP, enqueue child | 3 | 12 |
+| ENDP, count greater than one, one queued successor | 11 | 13 |
+| ENDP, last process continuing parent | 7 | 13 |
+
+The reference column is the basic instruction table, not a separately published
+cost for every queue/save subcase. Prefixes remain additional clocks. Queue
+length and priority make blanket padding inappropriate: some paths already
+exceed the reference while enqueue paths finish much earlier.
+
+An already armed high-priority Event waiter reaches its first handler byte
+23 elapsed clocks after a synchronous request at a clean instruction boundary.
+A request immediately after accurate DIV starts takes 61 clocks; SHL by 32
+takes 56. Datasheet section 6 specifies typical Event latency of 19 and maximum
+58 processor clocks with internal accesses. The isolated DIV result therefore
+identifies a timing gap worth repairing. The harness bypasses physical pin
+synchronization and does not certify pin-level timing or bound engine traffic.
+It records first accepted handler byte, separately from the earlier EventAck.
+
+Prioritize reducing save/restore and activation overhead in StSaveW,
+StSnpRstN and StActR. Saved registers currently use routed low-page transfers;
+queue links and saved Iptr use routed memory. Faster register-bank sequencing
+and safe internal-RAM reads can reduce dispatch cost without changing the
+external bus. Preserve atomic instruction completion, MOVE checkpoints,
+Error/HaltOnError state, queue order and invisible scheduler trace switches.
+Only then assign reference overhead to the faster enqueue/stop/end paths and
+add reproducible event-latency regression coverage.
+
+External timer clocks already advance through instruction and scheduler waits.
+Existing tests confirm timer rate, workload-independent low-priority time slices,
+and correct instruction-prefix adoption when an Event diverts decode. The
+assessment found timing improvements to make, without demonstrating a new
+functional scheduling failure. Long serial shifts still execute the full count;
+these isolated Event samples do not establish a universal interrupt bound.
+Scheduler harness, hashes and raw cycle indices are in
+`sim/build/control-scheduler-assessment/scheduler/`.
+
+
+Two further scheduler paths need investigation before a latency bound is
+claimed. StEngPump runs transport work to quiescence before timer/Event
+arbitration; sustained traffic was excluded from these measurements. Timer
+insertion (StInsT/StInsC) and deletion (StDistD1) walk linked lists without
+high-priority service checkpoints. The t414b.occ main loop services high
+requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing
+that behavior needs a resumable timer-walk context, not just a priority check
+that loses the cursor. Queue-length-sensitive latency tests should distinguish
+this reference difference from unavoidable memory wait states.

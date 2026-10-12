@@ -44,7 +44,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
-| Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. |
+| Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. Native external-memory latency may remain two clocks; optional phase 8 supplies T425 external-bus timing. Do not pad the native backend merely to reproduce the T425 three-clock external transfer. |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -1442,3 +1442,63 @@ at retirement. Reference-check BITCNT zero, scheduler/channel timing and
 unaligned MOVE interruption semantics. Do not override virtual MOVE byte
 quanta or infer physical link timing from parallel-lane ISPY pacing. CI-minute
 measurement still needs a durable external TVS download/checksum and a GH run.
+
+
+### Control-flow and scheduler timing assessment — done; repairs pending
+
+User scope clarification: retain native external-memory two-clock transfers.
+The T425 external bus (minimum three processor clocks, configurable slower)
+is phase 8 work. Audit internal-RAM instruction/control overhead separately;
+do not add native bus wait states merely to emulate it.
+
+Read-only current-source measurements in both accurate modes found basic
+final-opcode-to-next-byte occupancy J2/CJ taken2/CJ not1 (word-end3), CALL11,
+RET5, GCALL2, LEND continue13/exit8. Compare T425 basic J3/CJ4/2/CALL7/RET5/
+GCALL4/LEND10/5 plus one per prefix. RET therefore needs no extra padding.
+All final-opcode alignments and direct-transfer target alignments are covered.
+Raw sources/commands/results: sim/build/control-timing-review/. The table and
+accounting are in docs/architecture.md; do not use decode-to-trace alone.
+
+Controlled scheduler fixtures (both accurate modes, internal RAM, no engine
+traffic) found STOPP occupancy9 with queue1,11 with queue2,18 restoring low;
+RUNP preempt18, enqueue1/2; STARTP3; ENDP>1 queue1=11, last=7. T425 table11.18
+basic STOPP11/RUNP10/STARTP12/ENDP13 does not specify each queue subcase.
+Synchronous already-armed high Event latency to first handler byte is23 at a
+clean boundary,61 when requested just after accurate DIV begins,56 for SHL32.
+Datasheet section6 typical19/max58 internal-memory latency makes DIV61 a
+concrete timing gap. This harness excludes physical input synchronization and
+transport load. Sources, hashes and raw indices: sim/build/control-scheduler-
+assessment/scheduler/. Existing timer/event/scheduler focused suite passed11.
+
+Repair order:
+1. rtl/t425/t425_core.v StSaveW/StSnpRstN/StActR and scheduler queue reads:
+   reduce routed low-page save/restore and internal-RAM activation overhead.
+   Add Event request-to-handler tests with DIV/MUL/shift/MOVE residue, both
+   priorities, queue sizes, fetch alignments and engine traffic. Preserve
+   scheduling semantics, flags and exact write/commit traces; do not shorten
+   long instructions by preempting them without reference support.
+2. CALL/StCallw: direct safe internal stack writes and independently managed
+   target prefetch. dec_br's old collision comment predates separate fetch
+   hardware, but single mem_busy still serializes routed transfers. Test code/
+   stack aliasing, pending engine work and self-modifying fetch invalidation.
+3. LEND/StRead: optimize count/index access, avoid exit's needless same-word
+   refetch, then target10/5 in accurate mode. Preserve timeslice resume target.
+4. Add J/CJ/GCALL overhead with explicit prefix/refill/next-byte accounting;
+   cover taken/untaken/word-end, target alignment, j0 breakpoint, Analyse and
+   timer/Event diversion. Recheck prefix-crossing refill bubbles separately.
+5. Once scheduler native overhead is reduced, time enqueue/STOPP/ENDP paths
+   by reference subcase rather than padding every commit to one fixed number.
+
+This assessment changes documentation and priorities only. No RTL repair is
+claimed; full TVS1/ISPY need rerunning after the subsequent RTL changes. Each
+repair retains its own smoke/test/synthesis-gated commit.
+
+
+Additional scheduler audit priorities: StEngPump (core.v5104) waits for transport
+quiescence before high requests; bound/test sustained engine work. Timer list
+walks StInsT/StInsC and StDistD1 are atomic in RTL, while t414b.occ2157–2197
+services high requests between InsertMiddleStep/DeleteMiddleStep iterations.
+Investigate resumable timer-walk context and queue-length response tests before
+changing priority checks; cursor state must survive high-priority execution.
+Assessment documentation gates passed: smoke165, full regression374, generic
+synthesis and strict MkDocs. Logs: sim/build/control-scheduler-assessment/.
