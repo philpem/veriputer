@@ -575,3 +575,21 @@ requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing
 that behavior needs a resumable timer-walk context, not just a priority check
 that loses the cursor. Queue-length-sensitive latency tests should distinguish
 this reference difference from unavoidable memory wait states.
+
+
+Scheduler register transfers now use the existing core-bank CPU port directly
+when no routed transaction or armed write owns it. StSaveW writes one saved
+slot per processor clock; StSnpRst/StSnpRstN consume combinational bank reads.
+Other transactions retain their routed sequencing. The sim-only load port
+still has highest priority, and an engine write still wins a same-slot CPU
+collision as defined by core_regs. Each save retains its architectural write
+metadata; scheduler switches emit no instruction record.
+
+This reduces the isolated accurate-mode Event response after DIV from 61 to
+54 clocks, after MUL from 60 to 53, after SHL32 from 56 to 49, and during the
+aligned MOVE16 sample from 35 to 24. Low-to-high RUNP occupancy falls from 18
+to 11 and interrupted-low restore from 18 to 12. These measurements exclude
+physical Event synchronization and transport traffic. Independent tests check
+arithmetic results before preemption, saved continuation/registers/flags,
+MOVE cursors, queue sizes 0/1/2, restore with zero registers, and reset during
+save. A universal Event response bound is still not claimed.

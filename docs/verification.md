@@ -833,3 +833,13 @@ The local matrices are `sim/build/timing-work/final-tvs1/results.md` and
 `sim/build/timing-work/final-ispy/run-20261012-022042/results.md`.
 These results establish functional compatibility for those cases; timing
 coverage remains limited to the instruction table in architecture.md.
+
+
+`tests/test_scheduler_timing.py` drives a synchronous high-priority Event into
+an already armed waiter while a low process executes DIV, MUL, serial SHL32
+or aligned MOVE. It checks architectural results and saved state before timing
+bounds, and exercises both instruction-timing modes and low runnable queue
+sizes 0/1/2. It also restores zero-valued registers/flags and resets during
+save. The reference 58-clock maximum is a comparison for these isolated
+internal-memory cases; the harness does not model physical pad synchronization
+or establish a bound under arbitrary transport traffic.

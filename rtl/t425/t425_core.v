@@ -816,7 +816,7 @@ module t425_core #(
     // value comes straight from the coupled port (a fire-and-forget read has
     // no sequencer transfer, so rdata_xfer would select the wrong source).
     wire        fast_ld_wait = (state == StRead) && fast_ld_r;
-    wire [31:0] body_rdata = fast_ld_wait ? cpu_ram_rdata_i :
+    wire [31:0] body_rdata = sched_bank_read ? core_rdata : fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : rdata_xfer);
 
     // ------------------------------------------------------------------
@@ -1853,12 +1853,40 @@ module t425_core #(
     // current priority's clock
     wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
 
+    // Scheduler save/restore uses the existing combinational CPU bank port.
+    // Drain all routed traffic first; never steal the port from a transfer or
+    // an armed write. Other addresses retain the ordinary sequencer path.
+    wire [31:0] sched_save_addr = SAVE_BASE + {26'b0, save_cnt, 2'b00};
+    wire sched_bank_free = !rst_i && !mem_busy && !ram_wr_o && ecmd_can_step;
+    wire sched_bank_read = sched_bank_free &&
+        ((state == StSnpRst) || (state == StSnpRstN)) && is_core_adr(rd_addr);
+    wire sched_bank_save = sched_bank_free && (state == StSaveW) &&
+        is_core_adr(sched_save_addr);
+    wire sched_bank_write = sched_bank_save &&
+        ((save_cnt == 4'd0) || (wdesc != (NOT_PROCESS | 32'h1)));
+    reg [31:0] sched_save_data;
+    always @* begin
+        case (save_cnt)
+            4'd0: sched_save_data = wdesc;
+            4'd1: sched_save_data = (mv_resume || m2d_resume) ?
+                (fetch_addr | {30'b0, fetch_ibyte}) : (save_fire ? pc_now : exe_next);
+            4'd2: sched_save_data = areg;
+            4'd3: sched_save_data = breg;
+            4'd4: sched_save_data = creg;
+            4'd5: sched_save_data = status_reg;
+            4'd6: sched_save_data = status_reg[9] ? m2d_col : ereg_r;
+            4'd7: sched_save_data = status_reg[9] ? m2d_src : mv_src;
+            4'd8: sched_save_data = status_reg[9] ? m2d_dst : mv_dst;
+            default: sched_save_data = status_reg[9] ? m2d_rows : mv_len;
+        endcase
+    end
+
     // states that drive a RAM read through rd_addr (scheduler and timer
     // states use it for queue-link / save-area / new-Iptr reads). The fast
     // direct load's StRead cycle is excluded: its read already issued on port A
     // in decode, so it must present no rd_act (which would start a second,
     // spurious sequencer transfer and freeze the body that must commit it).
-    wire use_rd_addr = ((state == StRead) && !fast_ld_r) ||
+    wire use_rd_addr = !sched_bank_read && (((state == StRead) && !fast_ld_r) ||
                        (state == StSnpRst) ||
                        (state == StSnpRstN) || (state == StSnpDeq) ||
                        (state == StActR)   || (state == StFireB) ||
@@ -1886,7 +1914,7 @@ module t425_core #(
                        (state == StDistD5) ||
                        (state == StM2dL0)  || (state == StM2dL1) ||
                        (state == StM2dL2)  || (state == StM2dRes0) ||
-                       (state == StM2dRes1);
+                       (state == StM2dRes1));
     // read-address mux (was ram_raddr_o): the registered address the current
     // state consumes
     wire [31:0] rd_addr_mux = use_rd_addr ? rd_addr :
@@ -2119,10 +2147,11 @@ module t425_core #(
     // core register bank (#20..#6F): CPU port + engine boot peek/poke port
     core_regs core_bank (
         .clk_i      (clk_i),
-        .cpu_addr_i (x_addr),
-        .cpu_we_i   (reg_we && is_core_adr(x_addr)),
-        .cpu_wbe_i  (x_wbe),
-        .cpu_wdata_i(x_wdata),
+        .cpu_addr_i (sched_bank_read ? rd_addr :
+                     (sched_bank_save ? sched_save_addr : x_addr)),
+        .cpu_we_i   (sched_bank_write || (reg_we && is_core_adr(x_addr))),
+        .cpu_wbe_i  (sched_bank_save ? 4'hF : x_wbe),
+        .cpu_wdata_i(sched_bank_save ? sched_save_data : x_wdata),
         .cpu_rdata_o(core_rdata),
         .eng_addr_i (eng_reg_addr_i),
         .eng_we_i   (eng_reg_we_i),
@@ -5463,49 +5492,13 @@ module t425_core #(
                     if ((save_cnt == 4'd0) ||
                         (wdesc != (NOT_PROCESS | 32'h1))) begin
                         wr_valid_o  <= 1'b1;
-                        ram_wr_o    <= 1'b1;
+                        ram_wr_o    <= !sched_bank_save;
                         ram_waddr_o <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
                         wr_addr_o   <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
-                        case (save_cnt)
-                            4'd0: begin ram_wdata_o <= wdesc;    wr_data_o <= wdesc; end
-                            // fire saves re-execute the interrupted
-                            // instruction: its pc, not the next one
-                            4'd1: begin
-                                ram_wdata_o <= (mv_resume || m2d_resume) ?
-                                    (fetch_addr | {30'b0, fetch_ibyte}) :
-                                    (save_fire ? pc_now : exe_next);
-                                wr_data_o   <= (mv_resume || m2d_resume) ?
-                                    (fetch_addr | {30'b0, fetch_ibyte}) :
-                                    (save_fire ? pc_now : exe_next);
-                            end
-                            4'd2: begin ram_wdata_o <= areg;     wr_data_o <= areg; end
-                            4'd3: begin ram_wdata_o <= breg;     wr_data_o <= breg; end
-                            4'd4: begin ram_wdata_o <= creg;     wr_data_o <= creg; end
-                            4'd5: begin ram_wdata_o <= status_reg;
-                                       wr_data_o   <= status_reg; end
-                            // interrupted block move: Ereg + cursor, or the
-                            // 2D cursor (col/src/dst/rows) when MOVE2D_BIT set
-                            4'd6: if (status_reg[9]) begin
-                                     ram_wdata_o <= m2d_col;  wr_data_o <= m2d_col;
-                                  end else begin
-                                     ram_wdata_o <= ereg_r;   wr_data_o <= ereg_r;
-                                  end
-                            4'd7: if (status_reg[9]) begin
-                                     ram_wdata_o <= m2d_src;  wr_data_o <= m2d_src;
-                                  end else begin
-                                     ram_wdata_o <= mv_src;   wr_data_o <= mv_src;
-                                  end
-                            4'd8: if (status_reg[9]) begin
-                                     ram_wdata_o <= m2d_dst;  wr_data_o <= m2d_dst;
-                                  end else begin
-                                     ram_wdata_o <= mv_dst;   wr_data_o <= mv_dst;
-                                  end
-                            default: if (status_reg[9]) begin
-                                     ram_wdata_o <= m2d_rows; wr_data_o <= m2d_rows;
-                                  end else begin
-                                     ram_wdata_o <= mv_len;   wr_data_o <= mv_len;
-                                  end
-                        endcase
+                        // Share the payload between the direct bank write,
+                        // routed fallback and architectural write metadata.
+                        ram_wdata_o <= sched_save_data;
+                        wr_data_o   <= sched_save_data;
                     end
                     if ((save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
                         ((save_cnt == 4'd0) &&

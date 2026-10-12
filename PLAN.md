@@ -1502,3 +1502,19 @@ Investigate resumable timer-walk context and queue-length response tests before
 changing priority checks; cursor state must survive high-priority execution.
 Assessment documentation gates passed: smoke165, full regression374, generic
 synthesis and strict MkDocs. Logs: sim/build/control-scheduler-assessment/.
+
+
+### Scheduler save/restore repair — done
+
+Direct scheduler access reuses core_regs CPU port only with no outstanding
+mem_busy, armed ram_wr_o or engine command stall. StSaveW payload is shared
+between bank writes and trace/routed fallback; restore reads suppress routed
+rd_act only when direct access is eligible. Reset gating and load/engine bank
+collision priorities are preserved. No native memory bus timing changed.
+Accurate isolated Event DIV61→54, MUL60→53, SHL32 56→49, MOVE16 35→24;
+RUNPpreempt18→11, highSTOPP restore18→12. New independent semantic-first
+scheduler timing test and existing MOVE/virtual trace suites check flags,
+zero-register restore, cursor state and reset. Main focused suite passed12.
+Gates passed: smoke165, full regression375, synthesis and strict docs; logs
+under sim/build/scheduler-repair/gates/. Next proposals remain isolated: resumable
+real-time timer walks, transport fairness, CALL/LEND and control-flow overhead.
