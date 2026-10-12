@@ -386,3 +386,18 @@ The two-bit build suffix is `_div2bit`, independent of the multiplier suffix.
 TVS provenance verifies both selections. The divider preserves its existing
 restart-on-start behavior even while busy; the core issues one start pulse
 per operation. This differs from the multiplier's ignore-while-busy protocol.
+
+
+The inferred DSP multiplier is selected with `MUL_ALGORITHM=2` or
+`--mul-algorithm dsp`; simulation and TVS builds use a separate `_dsp` cache.
+The selector uses the same no-padding policy as Booth. Preserve the distinction
+between resettable validity/result state and unreset private datapath registers
+when modifying it: resetting every pipeline register can prevent DSP packing.
+
+Run `python3 scripts/check_arithmetic_fpga.py` to compare standalone multiplier
+and divider mappings for Xilinx 7-series and Lattice ECP5. The script retains
+source snapshots, source/tool hashes, synthesis scripts, logs, mapped netlists
+and Markdown/JSON resource tables. `--output` changes the artifact directory;
+`--jobs 1` limits synthesis concurrency. This is a full mapping comparison,
+separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not run
+placement or routing and does not report physical maximum clock frequency.

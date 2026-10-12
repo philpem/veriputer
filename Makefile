@@ -58,6 +58,8 @@ lint:
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GACCURATE_INSTRUCTION_TIMING=1 -GSHIFT_ALGORITHM=1 -GCRC_ALGORITHM=1 -GMUL_ALGORITHM=1 -GDIV_ALGORITHM=1 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1, ACCURATE_INSTRUCTION_TIMING=1, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1)"; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GMUL_ALGORITHM=2 -GACCURATE_INSTRUCTION_TIMING=1 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, MUL_ALGORITHM=2, ACCURATE_INSTRUCTION_TIMING=1)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v; \
@@ -75,6 +77,7 @@ lint:
 #   * t425_top (default: T800 off, TEST_OPS on) - the core and all its children;
 #   * t425_top with T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1 - optional
 #     decode branches, accurate padding, real-time MOVE and accelerated units;
+#   * t425_mul MUL_ALGORITHM=2                 - portable DSP pipeline;
 #   * c011_serial MODE=1                        - the Mode 1 front end;
 #   * t425_crc (serial)                      - retained serial CRC datapath;
 #   * c012 (Mode 2)                             - the Mode 2 front end + link_serial.
@@ -93,6 +96,9 @@ synth-check:
 	@echo "yosys c012 (MODE 2) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/t425_crc.v; hierarchy -check -top t425_crc; proc; opt; synth -top t425_crc; stat"
 	@echo "yosys t425_crc (serial) synth-check OK"
+
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/t425_mul.v; chparam -set MUL_ALGORITHM 2 t425_mul; hierarchy -check -top t425_mul; proc; opt; synth -top t425_mul; stat"
+	@echo "yosys t425_mul (inferred DSP pipeline) synth-check OK"
 
 # Bounded hardware gate: Xilinx BRAM mapping, before expensive ABC.
 # Kept separate from the generic synthesis/regression gate.

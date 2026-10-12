@@ -854,3 +854,22 @@ algorithms skip artificial padding; operand capture, arithmetic completion
 and architectural retirement still require their actual clocks.
 The two arithmetic stages lengthen the combinational path; reduced instruction
 clock counts do not establish a higher maximum operating frequency.
+
+
+## Inferred DSP multiplication
+
+`MUL_ALGORITHM=MULTIPLIER_INFERRED_DSP` (2) selects a portable pipeline using
+four unsigned 16-by-16 Verilog multiplies. The pipeline captures operands,
+registers the four partial products, registers their 64-bit reconstruction,
+and commits the addend and optional sign correction. MUL, PROD, LMUL and FMUL
+take four execution clocks in either instruction timing mode; PROD uses fixed
+latency for this option. Tiny PROD operands can finish sooner on an iterative
+option because of early exit. Prefix and fetch stalls remain separate.
+
+Private operand and partial-product registers have no reset, allowing FPGA
+synthesis to pack them into DSP blocks. Reset clears the phase state and public
+result, cancelling pending work and masking stale datapath values until a new
+operation finishes. Starts while busy, including the completion edge, remain
+ignored. This is one outstanding operation, not a stream accepting one request
+per clock. The core retains its instruction-specific overflow and FMUL rounding
+logic. The RTL instantiates no manufacturer-specific primitives.

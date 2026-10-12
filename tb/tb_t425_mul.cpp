@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <vector>
 static Vt425_mul d;
 static unsigned cases;
 static void check(bool p,const char* s)  {
@@ -43,7 +44,7 @@ static void run(uint32_t a,uint32_t b,uint32_t c,bool sh) {
     uint32_t mag= sh && (b>>31) ? uint32_t(0-b):b;
     uint64_t expected=uint64_t(a)*mag+c;
     if(sh&&(b>>31)) expected=uint64_t(0)-expected;
-    unsigned iterations = MUL_ALGORITHM == 1 ? (sh ? bits(mag) / 2 + 1 : 17) :
+    unsigned iterations = MUL_ALGORITHM == 2 ? 3 : MUL_ALGORITHM == 1 ? (sh ? bits(mag) / 2 + 1 : 17) :
                                                 (sh ? bits(mag) : 32);
     uint64_t old=d.product_o;
     d.a_i=a;
@@ -93,28 +94,43 @@ int main(int argc,char**argv) {
             run(0xffffffff, uint32_t(0) - b, 0xffffffff, true);
         }
     }
+    // Limb boundaries discriminate unsigned 16-bit partial products and
+    // carries from cross-product combination through the final add.
+    for (uint32_t a : {0xffffu, 0x10000u, 0x1ffffu, 0xffff0001u, 0xffffffffu}) {
+        for (uint32_t b : {0xffffu, 0x10000u, 0x1ffffu, 0xffff0001u, 0xffffffffu}) {
+            for (uint32_t c : {0u, 1u, 0xffffffffu}) {
+                run(a, b, c, false);
+                run(a, b, c, true);
+            }
+        }
+    }
     std::mt19937 rng(0x425531);
     for(unsigned i=0;i<10000;++i) {
         uint32_t a=rng(),b=rng(),c=rng();
         run(a,b,c,false);
         run(a,b,c,true);
     }
-    // Cancel a long operation before its result can escape, then use the unit anew.
+    // Cancel each DSP phase, including the combinational done phase before
+    // its completion edge. Stock and radix-4 retain a mid-operation reset.
     for (bool sh : {false, true}) {
-        d.a_i=0xffffffff;
-        d.b_i=0x80000000;
-        d.add_i=123;
-        d.short_i=sh;
-        d.start_i=1;
-        edge();
-        d.start_i=0;
-        for(int i=0;i<7;++i)edge();
-        reset();
-        for(int i=0;i<40;++i) {
+        for (unsigned cancel_after : (MUL_ALGORITHM == 2 ?
+                std::vector<unsigned>{0, 1, 2} : std::vector<unsigned>{7})) {
+            d.a_i=0xffffffff;
+            d.b_i=0x80000000;
+            d.add_i=123;
+            d.short_i=sh;
+            d.start_i=1;
             edge();
-            check(!d.done_o,"cancelled operation completed");
+            d.start_i=0;
+            for(unsigned i=0;i<cancel_after;++i)edge();
+            reset();
+            for(int i=0;i<40;++i) {
+                edge();
+                check(!d.done_o,"cancelled operation completed");
+                check(d.product_o==0,"cancelled result escaped reset");
+            }
+            run(0x12345678,3,0,sh);
         }
-        run(0x12345678,3,0,sh);
     }
     std::printf("PASS algorithm %d: %u multiply operations, exact native edges, busy isolation and reset\n",
                 MUL_ALGORITHM, cases);

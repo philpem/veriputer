@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestMulBlock(unittest.TestCase):
 
     def test_values_native_edges_busy_and_reset(self):
-        for algorithm in (0, 1):
+        for algorithm in (0, 1, 2):
             with self.subTest(algorithm=algorithm):
                 self.check_algorithm(algorithm)
 

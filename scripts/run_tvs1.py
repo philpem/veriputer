@@ -66,19 +66,19 @@ def model_sources():
 def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial'):
     if div_algorithm not in ('serial', 'two-bit'):
         raise ValueError(f'unknown divide algorithm {div_algorithm!r}')
-    if mul_algorithm not in ('serial', 'booth'):
+    if mul_algorithm not in ('serial', 'booth', 'dsp'):
         raise ValueError(f'unknown multiply algorithm {mul_algorithm!r}')
     if accurate_instruction_timing not in (0, 1):
         raise ValueError('accurate instruction timing must be 0 or 1')
     return {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0,
-            'MUL_ALGORITHM': int(mul_algorithm == 'booth'),
+            'MUL_ALGORITHM': {'serial': 0, 'booth': 1, 'dsp': 2}[mul_algorithm],
             'DIV_ALGORITHM': int(div_algorithm == 'two-bit'),
             'ACCURATE_INSTRUCTION_TIMING': accurate_instruction_timing}
 
 
 def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial'):
     model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm)
-    suffix = '_booth' if mul_algorithm == 'booth' else ''
+    suffix = '_' + mul_algorithm if mul_algorithm != 'serial' else ''
     if div_algorithm == 'two-bit':
         suffix += '_div2bit'
     if accurate_instruction_timing:
@@ -232,7 +232,7 @@ def write_matrix(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines = ['# TVS1 T425A results', '',
-             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={int(report.get('mul_algorithm', 'serial') == 'booth')}, DIV_ALGORITHM={int(report.get('div_algorithm', 'serial') == 'two-bit')}, tick every {report['clk_mhz']} clocks.",
+             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={int(report.get('div_algorithm', 'serial') == 'two-bit')}, tick every {report['clk_mhz']} clocks.",
              '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
              '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
              '|---|---|---:|---:|---|---:|---:|']
@@ -254,7 +254,7 @@ def main(argv=None):
     parser.add_argument('--timeout',type=float,default=1200,help='wall seconds per case')
     parser.add_argument('--clk-mhz',type=int,default=20,help='processor clocks per external microsecond tick')
     parser.add_argument('--executable',type=Path,help='reuse an already built TVS1 simulator')
-    parser.add_argument('--mul-algorithm', choices=('serial', 'booth'), default='serial',
+    parser.add_argument('--mul-algorithm', choices=('serial', 'booth', 'dsp'), default='serial',
                         help='multiply datapath selector; default serial')
     parser.add_argument('--div-algorithm', choices=('serial', 'two-bit'), default='serial',
                         help='divide datapath selector; default serial')

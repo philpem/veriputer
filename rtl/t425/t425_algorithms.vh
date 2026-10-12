@@ -6,6 +6,7 @@ localparam integer SHIFTER_SERIAL = 0;
 localparam integer SHIFTER_BARREL = 1;
 localparam integer MULTIPLIER_SHIFT_ADD = 0;
 localparam integer MULTIPLIER_BOOTH_RADIX4 = 1;
+localparam integer MULTIPLIER_INFERRED_DSP = 2;
 localparam integer DIVIDER_NONRESTORING = 0;
 localparam integer DIVIDER_NONRESTORING_2BIT = 1;
 localparam integer CRC_SERIAL = 0;

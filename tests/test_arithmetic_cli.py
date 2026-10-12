@@ -28,7 +28,7 @@ class ArithmeticCli(unittest.TestCase):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             paths = []
-            for algorithm, value in (('serial', 0), ('booth', 1)):
+            for algorithm, value in (('serial', 0), ('booth', 1), ('dsp', 2)):
                 with self.subTest(top=top, algorithm=algorithm), \
                      mock.patch.object(sim.subprocess, 'run') as compile_call, \
                      contextlib.redirect_stdout(io.StringIO()):
@@ -37,7 +37,8 @@ class ArithmeticCli(unittest.TestCase):
                                   compile_call.call_args.args[0])
             self.assertNotIn('_booth', paths[0])
             self.assertIn('_booth', paths[1])
-            self.assertNotEqual(paths[0], paths[1])
+            self.assertIn('_dsp', paths[2])
+            self.assertEqual(len(set(paths)), 3)
 
     def test_sim_cli_selects_booth(self):
         argv = ['run_sim.py', '--top', 'ispy_net', '--build-only',
@@ -47,6 +48,15 @@ class ArithmeticCli(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             sim.main()
         self.assertEqual(build.call_args.kwargs['mul_algorithm'], 'booth')
+
+    def test_sim_cli_selects_dsp(self):
+        argv = ['run_sim.py', '--top', 'ispy_net', '--build-only',
+                '--mul-algorithm', 'dsp']
+        with mock.patch.object(sys, 'argv', argv), \
+             mock.patch.object(sim, 'build', return_value='/fixture/simulator') as build, \
+             contextlib.redirect_stdout(io.StringIO()):
+            sim.main()
+        self.assertEqual(build.call_args.kwargs['mul_algorithm'], 'dsp')
 
     def test_invalid_selectors_fail_before_compilation(self):
         with mock.patch.object(sim.subprocess, 'run') as compile_call:
@@ -69,8 +79,12 @@ class ArithmeticCli(unittest.TestCase):
         self.assertEqual(tvs.build_directory(), ROOT / 'obj_dir_tvs1')
         self.assertEqual(tvs.build_directory(1, 'booth'),
                          ROOT / 'obj_dir_tvs1_booth_accurate')
+        self.assertEqual(tvs.build_directory(1, 'dsp', 'two-bit'),
+                         ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate')
+        self.assertEqual(len({tvs.build_directory(mul_algorithm=a)
+                              for a in ('serial', 'booth', 'dsp')}), 3)
         with tempfile.TemporaryDirectory() as tmp:
-            for algorithm, value in (('serial', 0), ('booth', 1)):
+            for algorithm, value in (('serial', 0), ('booth', 1), ('dsp', 2)):
                 directory = Path(tmp) / algorithm
 
                 def compile_fixture(command, **kwargs):
@@ -83,8 +97,10 @@ class ArithmeticCli(unittest.TestCase):
                     self.assertIn(f'-GMUL_ALGORITHM={value}', compile_call.call_args.args[0])
                     stamp = tvs.verify_executable(exe, mul_algorithm=algorithm)
                     self.assertEqual(stamp['parameters']['MUL_ALGORITHM'], value)
-                    with self.assertRaisesRegex(ValueError, 'parameters'):
-                        tvs.verify_executable(exe, mul_algorithm=('booth' if value == 0 else 'serial'))
+                    for other in ('serial', 'booth', 'dsp'):
+                        if other != algorithm:
+                            with self.assertRaisesRegex(ValueError, 'parameters'):
+                                tvs.verify_executable(exe, mul_algorithm=other)
 
     def test_tvs_cli_records_and_verifies_selected_algorithm(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,6 +121,44 @@ class ArithmeticCli(unittest.TestCase):
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'booth')
             self.assertIn('MUL_ALGORITHM=1', (root / 'out/results.md').read_text())
+
+    def test_tvs_cli_records_and_verifies_dsp_algorithm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / 'simulator'
+            exe.write_bytes(b'fixture')
+            argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'out'),
+                    '--executable', str(exe), '--mul-algorithm', 'dsp']
+            with mock.patch.object(tvs, 'inventory', return_value=[{'name': 'fixture'}]), \
+                 mock.patch.object(tvs, 'run_case', return_value={
+                     'case': 'fixture', 'coverage': 'full', 'status': 'pass',
+                     'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
+                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'digest', return_value='fixture'), \
+                 mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
+                self.assertEqual(tvs.main(argv), 0)
+            verify.assert_called_once_with(exe.resolve(), 0, 'dsp', 'serial')
+            report = json.loads((root / 'out/results.json').read_text())
+            self.assertEqual(report['mul_algorithm'], 'dsp')
+            self.assertIn('MUL_ALGORITHM=2', (root / 'out/results.md').read_text())
+
+    def test_tvs_cli_builds_dsp_with_other_selected_parameters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / 'simulator'
+            exe.write_bytes(b'fixture')
+            argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'out'),
+                    '--mul-algorithm', 'dsp', '--div-algorithm', 'two-bit',
+                    '--accurate-instruction-timing', '1']
+            with mock.patch.object(tvs, 'inventory', return_value=[]), \
+                 mock.patch.object(tvs, 'build', return_value=exe) as build, \
+                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'digest', return_value='fixture'), \
+                 mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
+                self.assertEqual(tvs.main(argv), 0)
+            build.assert_called_once_with(ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate',
+                                          1, 'dsp', 'two-bit')
+            verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit')
 
     def test_divide_build_propagation_and_default_cache_preservation(self):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',

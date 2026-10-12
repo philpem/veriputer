@@ -142,6 +142,60 @@ module t425_mul #(
                     multiplier_q <= {1'b0, magnitude, 1'b0};
                 end
             end
+        end else if (MUL_ALGORITHM == MULTIPLIER_INFERRED_DSP) begin : g_inferred_dsp
+            reg [1:0] phase_q;
+            reg [31:0] a_q, b_q, add_q;
+            reg negate_q;
+            reg [31:0] low_low_q, low_high_q, high_low_q, high_high_q;
+            reg [63:0] raw_q;
+            reg [63:0] result_q;
+            wire [31:0] magnitude = (short_i && b_i[31]) ? (~b_i + 32'd1) : b_i;
+            // The two cross products need 33 bits before shifting by 16.
+            wire [32:0] cross_sum = {1'b0, low_high_q} + {1'b0, high_low_q};
+            wire [63:0] sum = raw_q + {32'd0, add_q};
+            wire [63:0] signed_sum = negate_q ? (~sum + 64'd1) : sum;
+
+            // Four portable 16x16 expressions fit common FPGA DSP multipliers.
+            // Register each partial product before the wide reconstruction;
+            // registering a single 32x32 expression can leave the DSP outputs
+            // unregistered after synthesis splits it into smaller multipliers.
+            // Datapath registers intentionally have no reset. The phase valid
+            // state cancels requests, and result_q supplies the reset/idle value.
+            // This lets synthesis absorb operand/product registers into DSPs.
+            always @(posedge clk_i) begin
+                low_low_q <= a_q[15:0] * b_q[15:0];
+                low_high_q <= a_q[15:0] * b_q[31:16];
+                high_low_q <= a_q[31:16] * b_q[15:0];
+                high_high_q <= a_q[31:16] * b_q[31:16];
+                raw_q <= {high_high_q, low_low_q} + {15'd0, cross_sum, 16'd0};
+                if (!rst_i && (phase_q == 2'd0) && start_i) begin
+                    a_q <= a_i;
+                    b_q <= magnitude;
+                    add_q <= add_i;
+                    negate_q <= short_i && b_i[31];
+                end
+            end
+
+            // Capture, partial products, reconstruction, then commit. New
+            // requests during all three busy phases, including commit, are
+            // ignored. PROD uses the same fixed pipeline as the full operations.
+            assign done_o = (phase_q == 2'd3);
+            assign product_o = done_o ? signed_sum : result_q;
+            always @(posedge clk_i) begin
+                if (rst_i) begin
+                    phase_q <= 2'd0;
+                    result_q <= 64'd0;
+                end else if (phase_q != 2'd0) begin
+                    if (done_o) begin
+                        result_q <= signed_sum;
+                        phase_q <= 2'd0;
+                    end else begin
+                        phase_q <= phase_q + 2'd1;
+                    end
+                end else if (start_i) begin
+                    phase_q <= 2'd1;
+                end
+            end
         end else begin : g_invalid_algorithm
             invalid_mul_algorithm invalid_configuration();
         end

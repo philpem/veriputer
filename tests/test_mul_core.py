@@ -30,7 +30,7 @@ class TestMulCore(unittest.TestCase):
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.work = Path(cls.tmp.name)
         cls.executables = {}
-        for algorithm, mode in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        for algorithm, mode in ((0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)):
             cls.build_model(algorithm, mode)
 
     @classmethod
@@ -56,7 +56,7 @@ class TestMulCore(unittest.TestCase):
             '-o',
             'check',
             '-CFLAGS',
-            f'-std=c++17 -DMUL_CORE_STEPS={17 if algorithm else 32}',
+            f'-std=c++17 -DMUL_CORE_STEPS={(32, 17, 3)[algorithm]}',
             *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
             str(ROOT / 'tb/tb_t425_mul_core.cpp'),
         ]
@@ -100,8 +100,8 @@ class TestMulCore(unittest.TestCase):
             restart.write_bytes(image('lmul', 1, 2, 3))
             cmd.append(str(restart))
         for (algorithm, mode), exe in self.executables.items():
-            steps = 17 if algorithm else 32
-            if op == 'prod':
+            steps = (32, 17, 3)[algorithm]
+            if op == 'prod' and algorithm != 2:
                 bits = abs(signed(a)).bit_length()
                 steps = bits // 2 + 1 if algorithm else max(1, bits)
             latency = steps + 1
@@ -117,8 +117,14 @@ class TestMulCore(unittest.TestCase):
             cmd[0] = str(exe)
             cmd[9] = str(latency)
             with self.subTest(algorithm=algorithm, mode=mode):
-                r = subprocess.run(cmd, capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, str((op, a, b, c, align, error)) + r.stdout + r.stderr)
+                # Cancel after acceptance and each DSP pipeline phase,
+                # including immediately before architectural completion.
+                # Stock and radix-4 retain their mid-operation reset test.
+                offsets = (0, 1, 2) if reset and algorithm == 2 else (7,)
+                for offset in offsets:
+                    invocation = cmd + [str(offset)] if reset else cmd
+                    r = subprocess.run(invocation, capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, str((op, a, b, c, align, error, offset)) + r.stdout + r.stderr)
 
     def test_values_timing_alignments_flags(self):
         vectors = [
@@ -129,6 +135,8 @@ class TestMulCore(unittest.TestCase):
             (0x80000000, 2, 0),
             (0xffffffff, 0xffffffff, 0xffffffff),
             (0x12345678, 0x9abcdef0, 0x13579bdf),
+            (0xffff0001, 0xffff0001, 0xffffffff),
+            (0x0001ffff, 0xffff0001, 0xffffffff),
             (0x80000000, 0x80000000, 0),
             (3, 0x40000000, 7),
             (5, 0xc0000000, 7),

@@ -48,7 +48,7 @@ struct Sim  {
         d.eval();
         CHECK(!d.rootp->t425_top->core__DOT__mul_done);
     }
-    bool run(uint32_t op,uint32_t a,uint32_t b,uint32_t c,uint32_t ea,uint32_t eb,uint32_t ec,unsigned latency,unsigned alignment,bool before,bool after,bool interrupt=false,bool halt_expected=false)  {
+    bool run(uint32_t op,uint32_t a,uint32_t b,uint32_t c,uint32_t ea,uint32_t eb,uint32_t ec,unsigned latency,unsigned alignment,bool before,bool after,int interrupt_after=-1,bool halt_expected=false)  {
         bool accepted=false,committed=false,checked=false;
         uint64_t begin=0;
         unsigned commits=0;
@@ -78,7 +78,7 @@ struct Sim  {
             if(accepted&&!committed) {
                 CHECK(r->core__DOT__areg==a&&r->core__DOT__breg==b&&r->core__DOT__creg==c);
                 CHECK(!d.trace_valid_o);
-                if(interrupt&&cycle-begin==7)return false;
+                if(interrupt_after>=0&&cycle-begin==unsigned(interrupt_after))return false;
             }
             if(committed&&d.trace_valid_o&&d.trace_fn_o==15&&d.trace_op_o==0x29) {
                 CHECK(d.trace_a_o==(after?0u:1u));
@@ -101,15 +101,15 @@ struct Sim  {
 ;
 int main(int argc,char**argv) {
     Verilated::commandArgs(argc,argv);
-    CHECK(argc==14||argc==15);
+    CHECK(argc==14||argc==16);
     uint32_t v[12];
     for(int i=0;i<12;i++)v[i]=std::strtoull(argv[i+2],nullptr,0);
     Sim s;
     s.load(argv[1]);
-    if(argc==15) {
-        CHECK(!s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],true));
+    if(argc==16) {
+        CHECK(!s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],std::strtoul(argv[15],nullptr,0)));
         s.load(argv[14]);
         CHECK(s.run(0x31,1,2,3,5,0,0,MUL_CORE_STEPS+1,0,false,false));
     }
-    else CHECK(s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],false,v[11]));
+    else CHECK(s.run(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],-1,v[11]));
 }

@@ -1114,3 +1114,57 @@ The divider stage passes the required smoke gate (165 tests), full regression
 selects Booth multiplication and two-bit division together; the default profile
 covers both stock implementations. Results and source fingerprints are retained
 in `sim/build/arithmetic-algorithms/`.
+
+
+## DSP pipeline verification and mapping
+
+The multiplier block test covers all three algorithms. Unsigned 16-bit limb
+boundaries and cross-product/addend carries supplement the existing signed
+short, high-bit, random and busy-input cases. The DSP option checks cancellation
+after operand capture, partial products and reconstruction, including reset on
+the completion edge; no cancelled result may escape. Core tests cover all six
+algorithm/timing combinations, four byte alignments, overflow/ErrorHalt,
+FMUL rounding, external timer ticks and reset/restart at every DSP phase.
+All four multiply instructions must take four execution clocks with the DSP
+option, including fixed-latency PROD.
+
+The standalone full mapping comparison with Yosys 0.52 gives:
+
+| Family | Multiplier | LUT cells | External flip-flops | DSP blocks |
+|---|---|---:|---:|---:|
+| Xilinx 7-series | Shift-add | 372 | 233 | 0 |
+| Xilinx 7-series | Booth | 458 | 233 | 0 |
+| Xilinx 7-series | Inferred DSP | 167 | 163 | 4 |
+| Lattice ECP5 | Shift-add | 501 | 233 | 0 |
+| Lattice ECP5 | Booth | 728 | 233 | 0 |
+| Lattice ECP5 | Inferred DSP | 262 | 355 | 4 |
+
+The Xilinx mapping packs input and multiply registers into all four DSP48E1
+blocks (`AREG=BREG=MREG=1`). A flattened `t425_hw` probe through DSP mapping
+and memory normalization retains the same four packed DSPs and passes its
+connectivity check. This Yosys ECP5 mapping retains the registers in
+fabric around its four MULT18X18D blocks. External flip-flop counts exclude DSP
+internal registers; LUT cells are not occupied slices. These isolated results
+exclude the rest of the processor and do not establish device fit or routed
+maximum clock frequency. A placed-and-routed device build remains needed to
+compare achievable clock rates and wall-clock instruction times.
+
+Reproduce the comparison with `python3 scripts/check_arithmetic_fpga.py`.
+The Markdown/JSON report also includes both divider algorithms and preserves
+source/tool fingerprints. Synthesis without FPGA DSP mapping can implement the
+portable multiplication expressions in logic; selector 2 does not guarantee
+hard multipliers on every backend.
+
+
+The DSP selector passes the complete external TVS1 MUL, PROD, LMUL and FMUL
+cases: 281,600 packets compared byte for byte without sampling or masks.
+A fresh fully connected ISPY network with DSP multiplication, two-bit division,
+accurate instruction timing and elapsed processor timers produces the complete
+expected map and zero exit codes for both processes. These are selected
+arithmetic/network checks; the full 54-case TVS1 suite was not rerun for this
+stage. Evidence is retained in `sim/build/arithmetic-dsp/`.
+
+The DSP stage passes the required smoke gate (165 tests), full regression
+(424 tests), synthesis and strict documentation. The synthesis gate covers the
+DSP datapath separately, while core lint and tests cover its integration with
+both instruction timing settings.
