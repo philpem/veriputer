@@ -442,6 +442,7 @@ module t425_core #(
                      StLendDone = 7'd122, // LEND timing and commit
                      StTimerYield = 7'd123, // completed unsuccessful timer test
                      StTimerRestore = 7'd124, // recover suspended instruction
+                     StSchedIdlePad = 7'd125, // terminal scheduler entry timing
                      StControlPad = 7'd127, // branch timing includes target refill
                      StPad     = 7'd120; // deferred architectural timing commit
 
@@ -859,7 +860,9 @@ module t425_core #(
     // value comes straight from the coupled port (a fire-and-forget read has
     // no sequencer transfer, so rdata_xfer would select the wrong source).
     wire        fast_ld_wait = (state == StRead) && fast_ld_r;
-    wire [31:0] body_rdata = ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
+    wire [31:0] body_rdata = (((state == StRead) && endp_fast_r) ||
+                             ((state == StSnpDeq) && snp_fast_r)) ? cpu_ram_rdata_i :
+                             ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
                              sched_bank_read ? core_rdata :
                              fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : rdata_xfer);
@@ -1535,6 +1538,82 @@ module t425_core #(
     // the timing commit. Elapsed is inclusive from accepted final decode.
     reg [31:0] pad_a_r, pad_b_r, pad_c_r;
     reg pad_set_error_r, pad_clear_error_r;
+    // Scheduler opcode occupancy uses accepted final byte -> successor BYTE,
+    // including refill. Recovered Rev C paths are documented in verification.
+    // Asynchronous Run callers never arm this helper. Architectural trace
+    // metadata stays in the existing output registers until the single delayed
+    // commit; scheduler switches themselves still produce no trace record.
+    reg sched_live_r, sched_done_r, sched_trace_r, sched_end_r;
+    reg sched_analyse_r, sched_point_r, sched_pri_r;
+    reg [31:0] sched_iptr_r, sched_wdesc_r;
+    reg [5:0] sched_elapsed_r, sched_target_r;
+    reg [6:0] sched_idle_next_r;
+    reg endp_fast_r, snp_fast_r;
+    wire sched_hold_decode = sched_live_r && sched_done_r && sched_trace_r;
+    function sched_internal(input [31:0] addr);
+        sched_internal = (addr >= MEM_START) && (addr < INT_END);
+    endfunction
+    wire sched_clean = (status_reg & 32'h7FFFFF7F) == 32'h0;
+    wire sched_opcode = (dfn == 4'hF) &&
+        ((op_now == SEC_RUNP) || (op_now == SEC_STARTP) ||
+         (op_now == SEC_STOPP) || (op_now == SEC_ENDP));
+    wire sched_enqueue = (op_now == SEC_STARTP && (!pri || wptr != NOT_PROCESS)) ||
+        (op_now == SEC_RUNP && (!pri || (areg[0] && wptr != NOT_PROCESS)));
+    wire sched_queue_level = op_now == SEC_STARTP ? pri : areg[0];
+    wire [31:0] sched_queue_front = sched_queue_level ? fptr1 : fptr0;
+    wire [31:0] sched_queue_back = sched_queue_level ? bptr1 : bptr0;
+    wire [31:0] sched_own_front = pri ? fptr1 : fptr0;
+    wire sched_arm = (ACCURATE_INSTRUCTION_TIMING != 0) && sched_opcode &&
+        sched_clean && sched_internal(pc_now) && sched_internal(next_now) &&
+        eng_idle && !portA_busy &&
+        ((op_now != SEC_ENDP) || (sched_internal(areg) && sched_internal(areg + 32'd4))) &&
+        ((op_now != SEC_STOPP) || sched_internal(wptr - 32'd4)) &&
+        (!(op_now == SEC_STARTP || op_now == SEC_RUNP) ||
+         (sched_enqueue && (op_now != SEC_STARTP || sched_internal(areg - 32'd4))) ||
+         sched_internal((areg & 32'hFFFFFFFE) - 32'd4)) &&
+        (!sched_enqueue || sched_queue_front == NOT_PROCESS ||
+         sched_internal(sched_queue_back - 32'd8)) &&
+        (!(op_now == SEC_STOPP || op_now == SEC_ENDP) ||
+         sched_own_front == NOT_PROCESS ||
+         (sched_internal(sched_own_front - 32'd4) && sched_internal(sched_own_front - 32'd8)));
+    task sched_defer_trace;
+        input finished;
+        begin
+            if (sched_live_r || ((state == StDecode) && sched_arm)) begin
+                trace_valid_o <= 1'b0;
+                sched_trace_r <= 1'b1;
+                sched_done_r <= finished;
+            end
+        end
+    endtask
+    // Preserve an Analyse pulse at the original descheduling instruction,
+    // even when its commit is deferred until after the dispatcher finishes.
+    task sched_emit_trace;
+        input emit;
+        begin
+            trace_valid_o <= emit;
+            sched_live_r <= 1'b0; sched_trace_r <= 1'b0; sched_done_r <= 1'b0;
+            if (emit && sched_point_r && (sched_analyse_r || analyse_i)) begin
+                analyse_halt_r <= 1'b1;
+                sched_analyse_r <= 1'b1;
+                analysed_r <= 1'b1;
+                analyse_iptr_r <= ((state == StRead) && endp_phase) ? body_rdata :
+                    ((state == StActR) && act_from_op) ? body_rdata : sched_iptr_r;
+                analyse_wdesc_r <= ((state == StRead) && endp_phase) ?
+                    (areg | {31'b0, sched_pri_r}) :
+                    ((state == StActR) && act_from_op) ? wdesc : sched_wdesc_r;
+            end
+        end
+    endtask
+    task sched_enter_idle;
+        input [6:0] destination;
+        begin
+            if (sched_live_r) begin
+                sched_idle_next_r <= destination;
+                state <= StSchedIdlePad;
+            end else state <= destination;
+        end
+    endtask
     reg [6:0] timing_elapsed_r, timing_target_r;
     reg [6:0] timed_sec_target;
     wire [31:0] prod_magnitude = areg[31] ? -areg : areg;
@@ -1940,7 +2019,9 @@ module t425_core #(
     // direct load's StRead cycle is excluded: its read already issued on port A
     // in decode, so it must present no rd_act (which would start a second,
     // spurious sequencer transfer and freeze the body that must commit it).
-    wire use_rd_addr = !sched_bank_read && (((state == StRead) && !fast_ld_r) ||
+    wire use_rd_addr = !sched_bank_read &&
+                       !((state == StRead) && endp_fast_r) &&
+                       !((state == StSnpDeq) && snp_fast_r) && (((state == StRead) && !fast_ld_r) ||
                        (state == StSnpRst) ||
                        (state == StSnpRstN) || (state == StSnpDeq) ||
                        ((state == StActR) && !act_fast_r) || (state == StFireB) ||
@@ -2120,7 +2201,7 @@ module t425_core #(
     // body (stnl, for the datasheet's 2-cycle count). dec_op_ok mirrors the
     // StDecode priority chain so a diverted decode (halt, scheduler, timer,
     // engine event) never commits the store.
-    wire dec_op_ok = ecmd_can_step && (state == StDecode) &&
+    wire dec_op_ok = ecmd_can_step && (state == StDecode) && !sched_hold_decode &&
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
         !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
@@ -2167,6 +2248,25 @@ module t425_core #(
     wire act_fast_read = sched_bank_save && save_last && body_en &&
         (act_read_addr >= MEM_START) && (act_read_addr < INT_END) &&
         !portA_busy && eng_idle;
+    // Registered internal record data arrives on the next edge, exactly
+    // like direct LDL. Flags suppress the routed read while consuming it.
+    wire endp_decode_read = !rst_i && !start_rst_r && dec_op_ok && body_en && sched_arm &&
+        (op_now == SEC_ENDP);
+    wire endp_index_read = !rst_i && !start_rst_r && (state == StRead) && endp_fast_r && !endp_phase &&
+        (cpu_ram_rdata_i == 32'd1) && body_en;
+    wire endp_count_write = !rst_i && !start_rst_r && (state == StRead) && endp_fast_r && !endp_phase &&
+        (cpu_ram_rdata_i != 32'd1) && body_en;
+    wire [31:0] snp_front = deq_level ? fptr1 : fptr0;
+    wire [31:0] snp_back = deq_level ? bptr1 : bptr0;
+    wire [31:0] snp_read_addr = (state == StSnpD) ?
+        ((snp_front & 32'hFFFFFFFE) - (snp_front == snp_back ? 32'd4 : 32'd8)) :
+        wptr - 32'd4;
+    wire snp_record_read = !rst_i && !start_rst_r && sched_live_r &&
+        ((state == StSnpD) || (state == StSnpDeq)) &&
+        sched_internal(snp_read_addr) && !portA_busy && eng_idle && body_en;
+    wire scheduler_fast_read = endp_decode_read || endp_index_read || snp_record_read;
+    wire [31:0] scheduler_fast_addr = snp_record_read ? snp_read_addr :
+        endp_decode_read || endp_count_write ? areg + 32'd4 : areg;
     // STOPP's workspace save is one synchronous internal store in decode.
     // Retain the routed path for reserved/external addresses or busy ports.
     wire [31:0] stop_write_addr = wptr - 32'd4;
@@ -2206,6 +2306,7 @@ module t425_core #(
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (mv_word_write ? mv_dst :
                               control_fast_write ? control_fast_addr :
+                              endp_count_write ? areg + 32'd4 :
                               stop_fast_write ? stop_write_addr :
                               dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
     // The reference model fetches each byte from memory (t414b.occ
@@ -2215,10 +2316,10 @@ module t425_core #(
     // re-execute the store or any prefix bytes that have already been read.
     reg         iword_dirty_r;
     wire        wr_hits_iword = (wr_act || dec_fast_we || stop_fast_write ||
-                                 mv_word_write || control_fast_write) &&
+                                 mv_word_write || control_fast_write || endp_count_write) &&
                                  (st_word_addr == ibase);
     wire        wr_hits_pf   = (wr_act || dec_fast_we || stop_fast_write ||
-                                 mv_word_write || control_fast_write) &&
+                                 mv_word_write || control_fast_write || endp_count_write) &&
                                  (st_word_addr == pf_addr);
     // F54/S5: a fast store that reaches its word's last byte adopts the
     // prefetched successor word (skipping StFetch) exactly like a register op,
@@ -2240,21 +2341,23 @@ module t425_core #(
     // address; the fast load drives the fire-and-forget read strobe.
     assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr && !x_fetch;
     assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
-    assign cpu_ram_fwe_o   = dec_fast_we || stop_fast_write || mv_word_write ||
+    assign cpu_ram_fwe_o   = endp_count_write || dec_fast_we || stop_fast_write || mv_word_write ||
                              control_fast_write;
-    assign cpu_ram_fre_o   = dec_fast_ld || act_fast_read || mv_word_read ||
+    assign cpu_ram_fre_o   = scheduler_fast_read || dec_fast_ld || act_fast_read || mv_word_read ||
                              control_fast_read;
-    assign cpu_ram_addr_o  = (control_fast_write || control_fast_read) ? control_fast_addr :
+    assign cpu_ram_addr_o  = (scheduler_fast_read || endp_count_write) ? scheduler_fast_addr :
+                             (control_fast_write || control_fast_read) ? control_fast_addr :
                              act_fast_read ? act_read_addr :
                              stop_fast_write ? stop_write_addr :
                              mv_word_read ? mv_src :
                              (mv_word_write ? mv_dst :
                              (dec_fast_ld ? dec_ld_addr :
                              (dec_fast_we ? dec_fwaddr : x_addr)));
-    assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we || act_fast_read ||
+    assign cpu_ram_be_o    = (scheduler_fast_read || endp_count_write || dec_fast_ld || dec_fast_we || act_fast_read ||
                               stop_fast_write || mv_word_read || mv_word_write ||
                               control_fast_read || control_fast_write) ? 4'hF : x_wbe;
-    assign cpu_ram_wdata_o = control_fast_write ? control_fast_data :
+    assign cpu_ram_wdata_o = endp_count_write ? cpu_ram_rdata_i - 32'd1 :
+                             control_fast_write ? control_fast_data :
                              stop_fast_write ? next_now :
                              mv_word_write ? cpu_ram_rdata_i :
                              (dec_fast_we ? dec_fwdata : x_wdata);
@@ -2302,7 +2405,7 @@ module t425_core #(
     // Start on the final opcode's decode edge, rather than registering a
     // start pulse and adding an extra clock. These guards mirror StDecode's
     // boundary dispatch: a discarded decode must never start the unit.
-    wire decode_unit_blocked = error_halt_r || analyse_halt_r ||
+    wire decode_unit_blocked = sched_hold_decode || error_halt_r || analyse_halt_r ||
         (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
         status_reg[1] || status_reg[3] ||
         (insn_first && (pump_required ||
@@ -2452,6 +2555,11 @@ module t425_core #(
             pad_a_r <= 32'd0; pad_b_r <= 32'd0; pad_c_r <= 32'd0;
             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
             timing_elapsed_r <= 7'd0; timing_target_r <= 7'd1;
+            sched_live_r <= 1'b0; sched_done_r <= 1'b0; sched_trace_r <= 1'b0;
+            sched_end_r <= 1'b0; sched_elapsed_r <= 6'd0; sched_target_r <= 6'd0;
+            sched_analyse_r <= 1'b0; sched_point_r <= 1'b0;
+            sched_pri_r <= 1'b0; sched_iptr_r <= 32'd0; sched_wdesc_r <= 32'd0;
+            sched_idle_next_r <= StHalt; endp_fast_r <= 1'b0; snp_fast_r <= 1'b0;
             exe_fn       <= 4'h0;
             exe_op       <= 32'h0;
             exe_next     <= 32'h0;
@@ -2714,6 +2822,10 @@ module t425_core #(
             if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
                 ((state == StPad) || (state == StMul) || (state == StDiv)))
                 timing_elapsed_r <= timing_elapsed_r + 7'd1;
+            if (sched_live_r && sched_point_r && analyse_i)
+                sched_analyse_r <= 1'b1;
+            if (sched_live_r && sched_elapsed_r != 6'd63)
+                sched_elapsed_r <= sched_elapsed_r + 6'd1;
             if (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||
                 (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv))) begin
             case (state)
@@ -2733,7 +2845,8 @@ module t425_core #(
                         // The desched_trace term catches the immediate commit;
                         // the registered latches catch a memory-sequencer-
                         // delayed StFetch.
-                        if (analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) begin
+                        if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
+                            !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
                             analyse_wdesc_r <= wdesc;
@@ -2801,7 +2914,8 @@ module t425_core #(
                         // instruction may loop back through StDecode (not
                         // StFetch) when ibyte != 3, so the halt is checked at
                         // both instruction-boundary states.
-                        if (analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) begin
+                        if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
+                            !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             analyse_iptr_r <= pc_now;
                             analyse_wdesc_r <= wdesc;
@@ -2809,6 +2923,9 @@ module t425_core #(
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
+                    end else if (sched_hold_decode) begin
+                        if ({1'b0, sched_elapsed_r} + 7'd2 >= {1'b0, sched_target_r})
+                            sched_emit_trace(1'b1);
                     end else if (iword_dirty_r) begin
                         // Sequential decode must see the completed store.
                         // Preserve oreg/insn_first if the next byte is part
@@ -2881,6 +2998,30 @@ module t425_core #(
                         if (insn_first) begin
                             insn_pc    <= pc_now;
                             insn_first <= 1'b0;
+                        end
+                        if (sched_arm) begin
+                            sched_live_r <= 1'b1; sched_done_r <= 1'b0;
+                            sched_trace_r <= 1'b0; sched_elapsed_r <= 6'd0;
+                            sched_end_r <= (op_now == SEC_ENDP);
+                            sched_point_r <= (op_now == SEC_STARTP || op_now == SEC_ENDP);
+                            sched_analyse_r <= analyse_i && (op_now == SEC_STARTP || op_now == SEC_ENDP);
+                            sched_pri_r <= pri; sched_iptr_r <= next_now; sched_wdesc_r <= wdesc;
+                            if (op_now == SEC_RUNP) begin
+                                if (!pri) sched_target_r <= (areg[0] ? fptr1 : fptr0) == NOT_PROCESS ? 6'd8 : 6'd9;
+                                else if (!areg[0]) sched_target_r <= wptr == NOT_PROCESS ? 6'd10 : 6'd18;
+                                else if (wptr == NOT_PROCESS) sched_target_r <= 6'd8;
+                                else sched_target_r <= fptr1 == NOT_PROCESS ? 6'd9 : 6'd10;
+                            end else if (op_now == SEC_STARTP) begin
+                                if (!pri) sched_target_r <= fptr0 == NOT_PROCESS ? 6'd10 : 6'd11;
+                                else if (wptr == NOT_PROCESS) sched_target_r <= 6'd10;
+                                else sched_target_r <= fptr1 == NOT_PROCESS ? 6'd11 : 6'd12;
+                            end else if (pri) begin
+                                if (fptr1 == NOT_PROCESS) sched_target_r <= op_now == SEC_ENDP ? 6'd4 : 6'd3;
+                                else sched_target_r <= (fptr1 == bptr1 ? 6'd10 : 6'd11) + (op_now == SEC_ENDP ? 6'd1 : 6'd0);
+                            end else begin
+                                if (fptr0 == NOT_PROCESS) sched_target_r <= op_now == SEC_ENDP ? 6'd19 : 6'd18;
+                                else sched_target_r <= (fptr0 == bptr0 ? 6'd10 : 6'd11) + (op_now == SEC_ENDP ? 6'd1 : 6'd0);
+                            end
                         end
                         exe_next <= next_now;
 
@@ -3434,6 +3575,7 @@ module t425_core #(
                                         begin
                                             rd_addr    <= areg + 32'd4;
                                             endp_phase <= 1'b0;
+                                            endp_fast_r <= endp_decode_read;
                                             state      <= StRead;
                                         end
                                     end else if (op_now == SEC_LEND) begin
@@ -3508,6 +3650,7 @@ module t425_core #(
                                             oreg <= 32'h0;
                                             insn_first <= 1'b1;
                                             trace_valid_o <= 1'b1;
+                                            sched_defer_trace(1'b1);
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
                                             trace_fn_o  <= 4'hF; trace_op_o <= op_now;
                                             trace_a_o   <= areg; trace_b_o <= breg;
@@ -3537,12 +3680,15 @@ module t425_core #(
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
                                         trace_valid_o <= 1'b1;
+                                        if (op_now == SEC_STOPP) sched_defer_trace(1'b0);
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
                                         trace_fn_o  <= 4'hF; trace_op_o <= op_now;
                                         trace_a_o   <= areg; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                                         ibyte <= ibyte + 2'd1;
-                                        if (ibyte == 2'd3) begin
+                                        if (sched_arm && op_now == SEC_STOPP) begin
+                                            state <= StSnp;
+                                        end else if (ibyte == 2'd3) begin
                                             fetch_addr  <= ibase + 32'd4;
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
@@ -3901,7 +4047,8 @@ module t425_core #(
                                 rd_addr    <= areg;
                             end else begin
                                 // count > 1: decrement it and deschedule
-                                ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
+                                ram_wr_o    <= !endp_fast_r;
+                                endp_fast_r <= 1'b0;  wr_valid_o <= 1'b1;
                                 ram_waddr_o <= areg + 32'd4;
                                 wr_addr_o   <= areg + 32'd4;
                                 ram_wdata_o <= body_rdata - 32'd1;
@@ -3910,13 +4057,19 @@ module t425_core #(
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
                                 trace_valid_o <= 1'b1;
+                                sched_defer_trace(1'b0);
                                 trace_pc_o  <= insn_pc;
                                 trace_fn_o  <= exe_fn;
                                 trace_op_o  <= exe_op;
                                 trace_a_o   <= areg; trace_b_o <= breg;
                                 trace_c_o   <= creg; trace_wptr_o <= wptr;
                                 ibyte <= ibyte + 2'd1;
-                                if (ibyte == 2'd3) begin
+                                if (sched_live_r && (sched_analyse_r || analyse_i)) begin
+                                    sched_emit_trace(1'b1);
+                                    state <= StDecode;
+                                end else if (sched_live_r) begin
+                                    state <= StSnp;
+                                end else if (ibyte == 2'd3) begin
                                     fetch_addr  <= ibase + 32'd4;
                                     fetch_ibyte <= 2'd0;
                                     state       <= StFetch;
@@ -3925,6 +4078,7 @@ module t425_core #(
                                 end
                             end
                         end else begin
+                            endp_fast_r <= 1'b0;
                             // last iteration continues the loop body:
                             // Wdesc := A | priority, Iptr := record Iptr
                             wdesc       <= areg | {31'b0, pri};
@@ -3933,11 +4087,22 @@ module t425_core #(
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
                             trace_valid_o <= 1'b1;
+                            sched_defer_trace(1'b1);
+                            if (sched_live_r) begin
+                                sched_target_r <= 6'd7;
+                                sched_iptr_r <= body_rdata;
+                                sched_wdesc_r <= areg | {31'b0, pri};
+                                if (!sched_internal(body_rdata)) begin
+                                    sched_emit_trace(1'b1);
+                                end
+                            end
                             trace_pc_o  <= insn_pc;
                             trace_fn_o  <= exe_fn;
                             trace_op_o  <= exe_op;
                             trace_a_o   <= areg; trace_b_o <= breg;
                             trace_c_o   <= creg; trace_wptr_o <= areg & 32'hFFFFFFFE;
+                            if (sched_live_r && (sched_analyse_r || analyse_i))
+                                sched_emit_trace(1'b1);
                             state <= StFetch;
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_LEND)) begin
@@ -5647,25 +5812,31 @@ module t425_core #(
                 // machine's own queue, or restore the interrupted low
                 // -priority process (high-priority machines only).
                 StSnp: begin
-                    status_reg[1] <= 1'b0;          // GotoSNP serviced
-                    if (wdesc[0] == 1'b0) begin
-                        if (fptr0 != NOT_PROCESS) begin
-                            deq_level <= 1'b0;
-                            state     <= StSnpD;
-                        end else begin
-                            rd_addr <= SAVE_BASE;
-                            state   <= StSnpRst;
-                        end
+                    if (sched_live_r && sched_point_r &&
+                        (sched_analyse_r || analyse_i)) begin
+                        sched_emit_trace(sched_trace_r);
+                        state <= StDecode;
                     end else begin
-                        if (fptr1 != NOT_PROCESS) begin
-                            deq_level <= 1'b1;
-                            state     <= StSnpD;
+                        status_reg[1] <= 1'b0;          // GotoSNP serviced
+                        if (wdesc[0] == 1'b0) begin
+                            if (fptr0 != NOT_PROCESS) begin
+                                deq_level <= 1'b0;
+                                state     <= StSnpD;
+                            end else begin
+                                rd_addr <= SAVE_BASE;
+                                state   <= StSnpRst;
+                            end
                         end else begin
-                            wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
-                            // idle: wait for timers/transport if pending
-                            state <= (ten0_r | ten1_r | eng_busy_i |
-                                      (event_waiting_r | event_enabled_r)) ?
-                                     StIdlePump : StHalt;
+                            if (fptr1 != NOT_PROCESS) begin
+                                deq_level <= 1'b1;
+                                state     <= StSnpD;
+                            end else begin
+                                wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
+                                // idle: wait for timers/transport if pending
+                                sched_enter_idle((ten0_r | ten1_r | eng_busy_i |
+                                          (event_waiting_r | event_enabled_r)) ?
+                                         StIdlePump : StHalt);
+                            end
                         end
                     end
                 end
@@ -5673,6 +5844,8 @@ module t425_core #(
                 // Dequeue: install the front descriptor, then read its Iptr.s
                 // (single-element queue) or the next front link.
                 StSnpD: begin
+                    snp_fast_r <= snp_record_read;
+                    if (snp_front == snp_back) act_fast_r <= snp_record_read;
                     if (deq_level == 1'b0) begin
                         wdesc <= fptr0;                     // descriptor | 0
                         if (fptr0 == bptr0) begin
@@ -5701,6 +5874,8 @@ module t425_core #(
                 // Dequeue continued: next front link arrives; now read the
                 // new process's Iptr.s (wdesc already updated).
                 StSnpDeq: begin
+                    snp_fast_r <= 1'b0;
+                    act_fast_r <= snp_record_read;
                     if (deq_level == 1'b0) fptr0 <= body_rdata;
                     else                   fptr1 <= body_rdata;
                     rd_addr     <= wptr - 32'd4;
@@ -5713,15 +5888,18 @@ module t425_core #(
                 StSnpRst: begin
                     wdesc <= body_rdata;
                     if (body_rdata == (NOT_PROCESS | 32'h1)) begin
+                        if (sched_live_r) sched_target_r <=
+                            (fptr1 == NOT_PROCESS ? 6'd7 : (fptr1 == bptr1 ? 6'd14 : 6'd15)) +
+                            (sched_end_r ? 6'd1 : 6'd0);
                         if (fptr1 != NOT_PROCESS) begin
                             deq_level <= 1'b1;
                             state     <= StSnpD;
                         end else begin
                             // nothing was saved: idle (wait for timers/transport
                             // if any are pending)
-                            state <= (ten0_r | ten1_r | eng_busy_i |
+                            sched_enter_idle((ten0_r | ten1_r | eng_busy_i |
                                       (event_waiting_r | event_enabled_r)) ?
-                                     StIdlePump : StHalt;
+                                     StIdlePump : StHalt);
                         end
                     end else begin
                         save_cnt <= 4'd1;
@@ -5737,6 +5915,9 @@ module t425_core #(
                 // instruction was the `move`, and its remaining bytes belong to
                 // the next instruction's record.
                 StSnpRstN: begin
+                    if (save_cnt == 4'd1 && sched_live_r && !sched_internal(body_rdata)) begin
+                        sched_emit_trace(sched_trace_r);
+                    end
                     case (save_cnt)
                         4'd1: begin
                             fetch_addr  <= body_rdata & 32'hFFFFFFFC;
@@ -5761,6 +5942,12 @@ module t425_core #(
                               else           mv_len   <= body_rdata;
                         default: ;
                     endcase
+                    if (save_cnt == 4'd5 && sched_live_r) begin
+                        if ((body_rdata & 32'h7FFFFF7F) == 32'h0) sched_done_r <= 1'b1;
+                        else begin
+                            sched_emit_trace(sched_trace_r);
+                        end
+                    end
                     if (save_cnt == 4'd5 && (VIRTUAL_TICK == 0) &&
                         (body_rdata[5] || body_rdata[4]) && timer_saved_r &&
                         (wdesc == timer_wdesc_r)) begin
@@ -5788,17 +5975,27 @@ module t425_core #(
                 // (A/B/C = the old process's, Wptr = the newcomer's).
                 StActR: begin
                     act_fast_r <= 1'b0;
+                    if (sched_live_r && sched_point_r && act_from_op) begin
+                        sched_iptr_r <= body_rdata; sched_wdesc_r <= wdesc;
+                    end
                     fetch_addr  <= body_rdata & 32'hFFFFFFFC;
                     fetch_ibyte <= body_rdata[1:0];
                     oreg        <= 32'h0;
                     insn_first  <= 1'b1;
                     if (act_from_op) begin
                         trace_valid_o <= 1'b1;
+                        sched_defer_trace(1'b1);
                         trace_pc_o  <= insn_pc;
                         trace_fn_o  <= exe_fn;
                         trace_op_o  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
+                    end
+                    if (sched_live_r) begin
+                        if (sched_internal(body_rdata)) sched_done_r <= 1'b1;
+                        else begin
+                            sched_emit_trace(act_from_op || sched_trace_r);
+                        end
                     end
                     state <= StFetch;
                 end
@@ -5886,6 +6083,7 @@ module t425_core #(
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
                         trace_valid_o <= 1'b1;
+                        sched_defer_trace(1'b1);
                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
                         trace_fn_o  <= exe_fn;
                         trace_op_o  <= exe_op;
@@ -6904,6 +7102,13 @@ module t425_core #(
                 // wake-ups from links).
                 StHalt: begin
                     state <= StHalt;
+                end
+
+                StSchedIdlePad: begin
+                    if ({1'b0, sched_elapsed_r} + 7'd1 >= {1'b0, sched_target_r}) begin
+                        sched_emit_trace(sched_trace_r);
+                        state <= sched_idle_next_r;
+                    end
                 end
 
                 // start (0x1FF): the soft-reset hold. This state is only

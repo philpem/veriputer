@@ -345,3 +345,14 @@ units already meet their counts, and accelerated choices must bypass padding.
 Keep virtual MOVE timer policy intact; its word path remains real-time only.
 Default synthesis covers native timing, while the optional accurate mode,
 real-time MOVE and accelerated unit configuration retains the new logic.
+
+## Maintaining scheduler timing
+
+Accurate scheduler budgets are priority/queue/path dependent. Use the clean
+internal-memory contract in Architecture and preserve the published ENDP13
+versus recovered Rev C11/12 discrepancy; recovered control paths are reference
+inference, not a silicon timing capture. Keep prefixes, refill, commit and idle
+entry separate. Native mode stays accelerated, and asynchronous callers and
+resumable contexts require their own tests. Record new discrepancies in local
+FINDINGS and gate each repair independently. Do not add native external-bus
+waits to imitate the optional physical Phase 8 bus.

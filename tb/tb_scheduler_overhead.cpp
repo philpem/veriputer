@@ -108,7 +108,9 @@ int semantic_main() {
       std::map<unsigned, unsigned> saved;
       for (int tick = 0; tick < 250; tick++) {
         d.eval();
-        bool dec = r->core__DOT__body_en && r->core__DOT__state == 1;
+        // A fetched byte held for timing is not yet accepted by decode.
+        bool dec = r->core__DOT__body_en && r->core__DOT__state == 1 &&
+                   r->core__DOT__dec_op_ok;
         if (dec && r->core__DOT__pc_now == 0x80000071 && decode < 0)
           decode = tick;
         if (decode >= 0 && req < 0 && tick > decode) {
@@ -281,7 +283,9 @@ int measured_cases(int accurate) {
         d.eventreq_i = 1;
         d.eval();
       }
-      bool dec = r->core__DOT__body_en && r->core__DOT__state == 1;
+      // A fetched byte held for timing is not yet accepted by decode.
+      bool dec = r->core__DOT__body_en && r->core__DOT__state == 1 &&
+                 r->core__DOT__dec_op_ok;
       if (dec &&
           r->core__DOT__pc_now ==
               (k >= 8 || k == 3 || k < 3 ? 0x80000071 : 0x80000070) &&
@@ -299,10 +303,11 @@ int measured_cases(int accurate) {
       if (d.trace_valid_o && commit < 0)
         commit = c;
     }
-    // These two isolated internal cases now meet table 11.18 without padding.
+    // Recovered Rev-C paths: active preemption and ordinary low restore
+    // are both 18 periods; native mode retains accelerated 10/11 costs.
     if (k == 2 || k == 3) {
-      require(target - begin == (k == 2 ? 11 : 10),
-              "restored STOPP / preempting RUNP have no extra port bubble");
+      require(target - begin == (accurate ? 18 : (k == 2 ? 11 : 10)),
+              "STOPP restore / RUNP preemption match their selected path budgets");
     }
     if (k == 2)
       require(r->core__DOT__wdesc == 0x80000601 && r->core__DOT__areg == 1 &&

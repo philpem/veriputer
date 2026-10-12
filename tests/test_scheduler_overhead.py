@@ -42,7 +42,7 @@ class TestSchedulerOverhead(unittest.TestCase):
                 result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                         text=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                result = subprocess.run([str(obj / 'scheduler-overhead')],
+                result = subprocess.run([str(obj / 'scheduler-overhead'), str(accurate)],
                                         cwd=ROOT, capture_output=True, text=True,
                                         timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -79,6 +79,6 @@ class TestSchedulerOverhead(unittest.TestCase):
                     result.stdout)
                 self.assertEqual(len(occupancy), 14, result.stdout)
                 costs = {int(case): int(cost) for case, _, cost in occupancy}
-                self.assertEqual(costs[2], 11)  # high STOPP restores low
-                self.assertEqual(costs[3], 10)  # low RUNP preempts with high
+                self.assertEqual(costs[2], 18 if accurate else 11)  # high STOPP restores low
+                self.assertEqual(costs[3], 18 if accurate else 10)  # low RUNP preempts with high
 

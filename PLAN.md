@@ -45,7 +45,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | Real-time timer walks and pumping | SELF_TICK=0 permits high-priority service at failed timer-list comparisons and yields at most four transport issue pulses after full DMA retirement. Final queue updates remain atomic. SELF_TICK=1 retains atomic walks and drain-to-quiescence golden trace ordering; real-time interleaving has independent semantic tests |
-| Scheduler timing limits | Preserve priority/queue variation. Defer blanket padding until recovered control-word and common-tail timing is reconciled for each subcase; basic table entries alone do not establish uniform occupancy |
+| Scheduler timing limits | Accurate clean internal scheduler opcodes use recovered Rev C priority/queue path budgets, calibrated for refill and checked against raw ROM branches. Basic table entries are not universal occupancy; preserve ENDP13 versus recovered11/12 as an unresolved reference-context discrepancy. Native and asynchronous caller timing remain separate; bounded MOVE/timer restoration is measured at resume checkpoints |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
 | Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. Native external-memory latency may remain two clocks; optional phase 8 supplies T425 external-bus timing. Do not pad the native backend merely to reproduce the T425 three-clock external transfer. |
@@ -1795,9 +1795,9 @@ requires runtime --clk-mhz20, legacy ispy2 is virtual-only; network single/line
 provide elapsed-clock equivalents. Pure CLI tests cover default/explicit/
 legacy choices, separate caches and invalid configurations.
 
-Next: root run required gates and actual firmware timebase evidence before
-the separate ISPY configuration commit, then integrate scheduler timing
-proposal after independent reference review and full priority/queue matrix.
+The ISPY configuration is committed below. Next: integrate scheduler timing
+after independent reference review and the full priority/queue matrix, then
+finish bounded continuation checkpoints and fresh external validation.
 Keep native external bus at2 clocks; no blanket table padding or shared
 RUNP budget for asynchronous Event/link/timer entry. Keep each repair
 separately gated, maximum3 RTL runtime processes, compilerjobs2 for newbuilds.
@@ -1811,3 +1811,46 @@ rejected before opening the socket. Evidence: `sim/build/ispy-timer-cli/`
 (firmware/default-cli-evidence.json, gates/firmware-verification.log).
 No RTL or third-party firmware changed. Scheduler timing remains in progress;
 review isolated proposal and reference matrix before integration.
+
+### Scheduler priority/queue timing repair — done
+
+Reference contract: sim/build/scheduler-reference/contract-notes.txt and
+path-counts.txt, 39 paths/362 raw-ROM transitions. One recovered microword
+per processor period, internal memory actions overlap that word, Next is a
+flag, and target refill is calibrated against published control costs.
+This is recovered Rev C inference, not independent silicon measurement.
+No ROM/microwords are embedded in clean-room RTL.
+
+Accurate clean opcode occupancy includes accepted final opcode through first
+accepted successor BYTE. Enqueue varies by priority and queue: RUNP high8/9,
+low9/10; STARTP high10/11, low11/12. Active low→high RUNP18, high STOPP restoring
+low18, ENDP restoringlow19. STOPP own-queue singleton10/multiple11; ENDP
+nonlast own-queue11/12 and last7. Preserve published unqualified ENDP13 as an
+explicit unresolved table/revision discrepancy, not a measured silicon error.
+Idle paths use bounded idle-entry accounting, not an invented finite successor.
+Native timing remains accelerated; asynchronous callers are separate.
+
+Files: `rtl/t425/t425_core.v`, `tb/tb_scheduler_matrix.cpp`,
+`tests/test_scheduler_matrix.py`, `tb/tb_scheduler_safety.cpp`,
+`tests/test_scheduler_safety.py`, `tb/tb_scheduler_alias.cpp`,
+`tests/test_scheduler_alias.py`, and updated scheduler-overhead expectations.
+Independent matrix passes1,728 fixtures (864 per mode), golden semantics before
+path timing; native baseline unchanged. Safety passes29 Analyse pulse offsets,
+hard/soft reset at fast END count-write, and80-clock elapsed saturation.
+Alias36-case comparison passes both modes with real prefetch overlap.
+The older overhead probe now measures dec_op_ok acceptance and receives the
+selected accurate/native mode explicitly; held decode is not acceptance.
+Required root gates pass: smoke165, full regression399 in289.796seconds,
+synthesis and strictDocs. Standard FPGA profiles/geometries and accurate-stock
+FPGA (oneBRAM) also pass. Logs: sim/build/scheduler-clean-gates/; test-final.log
+is authoritative, the earlier398-case run records the corrected old probe failure.
+Fresh external TVS1/ISPY acceptance follows the bounded continuation repair.
+Do not mark complete before actual integrated evidence. Public elapsed-timer
+ISPY configuration already shipped in81da740; no further CLI change is needed.
+
+Next: MOVE/IO and timer-walk bounded continuation checkpoints with saved
+cursor and exact write/commit behavior; asynchronous activation/restore callers
+need independent occupancy evidence. Keep native external bus2, optional
+physical bus3 deferred. No universal scheduler padding, whole-ISA timing or
+physical Event bound claim. Preserve separately gated repairs and update the
+initiative memory only after the phase outcomes are known.

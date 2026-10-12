@@ -954,3 +954,30 @@ checks that the core waits even after an intent marker clears. The original
 accurate branch path
 could interpret stale architectural read data as the target instruction.
 This isolated reproduction does not establish the cause of every ISPY stall.
+
+## Scheduler priority/queue validation
+
+The clean scheduler contract separates accepted final opcode, architectural
+commit, first successor-byte acceptance and terminal idle entry. `tests/test_scheduler_matrix.py` compares 864 fixtures per mode with the
+Python golden model: complete trace identity, ordered writes, queue links,
+registers, save descriptors and successor PCs before exact timing. It covers
+both priorities, empty/singleton/multiple queues and prefix/fetch alignments. Idle paths have no finite
+successor deadline. Synthetic NotProcess cases exercise idle dispatch branches.
+Do not reuse synchronous RUNP budgets for asynchronous service or resumable
+MOVE/IO/timer contexts.
+
+The independent focused matrix passes all 1,728 fixtures.
+`tests/test_scheduler_safety.py` checks 29 one-clock Analyse requests, hard and
+soft reset on an ENDP count-write edge and an 80-clock stall beyond the timing
+counter saturation point. `tests/test_scheduler_alias.py` compares 36
+ENDP record/code alias cases with golden writes and context, including
+actual overlap with a live prefetched successor.
+Required gates pass: 165 smoke tests, 399 regression tests, synthesis and
+strict documentation. Standard FPGA profiles/RAM geometries and the accurate
+stock profile pass. Evidence is under `sim/build/scheduler-clean-gates/`;
+`test-final.log` records the full pass after correcting the old overhead probe.
+Fresh accurate-mode TVS1 and ISPY acceptance remain pending the continuation
+repair and final source freeze.
+Earlier passing matrices identify their own revisions and cannot validate this
+repair. Recovered-ROM cycle inference and measured RTL occupancy must remain
+separate from independent silicon evidence, which is not available here.

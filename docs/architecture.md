@@ -648,12 +648,13 @@ addresses and external addresses retain routed access. Reset discards the
 activation response and blocks the fast store; stores still invalidate cached
 instruction words and report their architectural writes.
 
-These changes reduce low-to-high RUNP occupancy to 10 clocks and high STOPP
-restoring low context to 11. The isolated accurate Event responses become
+Before the queue-path timing repair, these changes reduced low-to-high RUNP
+occupancy to 10 clocks and high STOPP restoring low context to 11. Native
+mode retains those accelerated paths. The earlier isolated Event responses were
 53 clocks after DIV, 52 after MUL, 48 after SHL32 and 23 during MOVE16.
-Other priority and queue paths still differ from the unqualified instruction
-table. Uniform scheduler padding remains deferred until recovered control-word
-and common fetch timing can be reconciled for those subcases.
+The priority/queue contract below replaces those selected-path accurate costs
+with recovered branch-specific budgets. Asynchronous Event service retains its
+separate caller path.
 
 
 Internal-RAM CALL now writes C, B, A and return Iptr on consecutive port-A
@@ -719,3 +720,62 @@ suppress the demand read. Fetch waits for a matching outstanding transfer
 through additional memory wait states, even after its original marker clears.
 If the speculative word was discarded, the core reads the target again before
 decoding it. Clean branch timing remains unchanged.
+
+## Scheduler priority and queue timing contract
+
+Accurate mode uses the following path-specific timing contract for clean
+internal-RAM
+scheduler opcodes without due timer/link requests or suspended MOVE/IO/timer
+walk context. Prefixes are excluded. Occupancy starts at accepted final opcode
+and ends at the first accepted successor **byte**, including target refill.
+Native mode retains its accelerated sequencing.
+
+| Clean path | Accurate contract clocks |
+|------------|--------------------------|
+| RUNP high caller enqueueing high, empty / nonempty | 8 / 9 |
+| RUNP low caller enqueueing low, empty / nonempty | 9 / 10 |
+| RUNP high caller enqueueing low, empty / nonempty | 8 / 9 |
+| STARTP high-priority enqueue, empty / nonempty | 10 / 11 |
+| STARTP low-priority enqueue, empty / nonempty | 11 / 12 |
+| RUNP low to high, active / idle context | 18 / 10 |
+| RUNP low to low idle / STARTP low idle | 8 / 10 |
+| STOPP own queue, singleton / multiple | 10 / 11 |
+| ENDP nonlast own queue, singleton / multiple | 11 / 12 |
+| STOPP high restoring low / ENDP nonlast high restoring low | 18 / 19 |
+| ENDP last, either priority | 7 |
+| STOPP high with saved NotProcess, low queue singleton / multiple | 14 / 15 |
+| ENDP nonlast with saved NotProcess, low queue singleton / multiple | 15 / 16 |
+
+These budgets are inferred from recovered T425 Rev C control paths, checked
+against raw ROM branches and calibrated with published internal-memory control
+costs. They are not silicon timing captures. The RTL contains no ROM words.
+An internal read/write is an action within its microword, not another clock;
+the final Next flag is not a separate clock. A late Iptr change needs one
+refill clock, while an early change can overlap the remaining restore tail.
+
+Published Table 11.18 lists ENDP as 13 without queue-subcase detail. Recovered
+Rev C clean nonlast own-queue paths instead give 11/12, and last gives 7.
+The implementation follows the stated recovered-path contract; it does not
+claim an independently measured correction to the published table. Preserve
+both readings and the calibration discrepancy in local FINDINGS.
+
+Empty-queue STOPP/ENDP enters idle, so there is no finite successor-byte
+budget. Count entry into the first idle state separately: low STOPP 3, low
+nonlast ENDP 4, high saved-NotProcess STOPP 7 and nonlast ENDP 8 clocks.
+Including the first executed idle iteration adds one. NotProcess execution
+fixtures are synthetic branch coverage, not ordinary running programs.
+
+The core defers each opcode commit until the selected budget and successor
+refill are ready. The coupled internal RAM port reads queue links and ENDP
+records on consecutive edges; native and unsupported addresses retain routed
+access. Reset clears pending timing and suppresses new direct memory strobes.
+STARTP/ENDP retain their existing Analyse eligibility: an early request commits
+and halts before dispatch; a later request completes an already-started atomic
+dispatch and preserves the initiating instruction context.
+
+Asynchronous Event/timer/link callers have separate activation/save entry
+paths; RUNP's 18 clocks is not a shared interrupt latency budget. MOVE/IO and
+resumable timer continuations require additional branch-specific cursor,
+memory and engine work. Bounded continuation checkpoints are the next audit.
+External waits and physical input synchronization remain separate; complete
+ISA cycle accuracy and a universal Event bound are not established.
