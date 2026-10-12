@@ -462,19 +462,15 @@ Aligned MOVE's independent `2*w+8` path requires `SELF_TICK=0`; virtual timer
 compatibility retains byte copying. Use external ticks to relate execution
 clocks to physical timer time.
 
-This is partial timing coverage. CALL, RET, J/CJ, LB/SB, other memory operations,
-channels, scheduler paths and unaligned MOVE retain their current timing.
-The two-byte NFIX/J loop remains three clocks; reference J3 plus its prefix
-requires four. BITCNT zero and out-of-domain long-shift/bit-reverse counts
-retain native timing without a published timing claim. Whole-stream throughput,
-complete T425 cycle accuracy remains future work. The native external-memory
-backend may complete in two clocks; matching the T425 external bus belongs to
-the optional phase 8 memory interface. Accurate instruction timing does not
-force that backend to add a clock. Internal-RAM reference costs and actual
-external-memory wait states are separate parts of the timing contract.
+Timing coverage remains partial. The audited internal-RAM control paths are
+summarized below; LB/SB, other memory operations, channel/queue subcases and
+unaligned MOVE still require separate timing evidence. BITCNT zero and
+out-of-domain counts have no published timing claim. Functional TVS1/ISPY
+passes do not prove whole-ISA timing accuracy. Native external transfers may
+take two clocks; the T425 external bus, with a minimum three-clock transfer
+and configurable waits, remains optional Phase 8 work.
 
-
-## Control-flow and scheduler timing assessment
+## Historical control-flow and scheduler timing assessment
 
 A fresh internal-RAM assessment at revision `4cc22cc` measured both timing
 modes. The table below counts clocks from acceptance of the final opcode byte
@@ -484,7 +480,7 @@ edge each. This includes target refill, whereas the architectural trace may
 commit before refill finishes. Datasheet section 11.1.3 defines basic operation
 costs plus one clock per prefix; it does not define our trace commit point.
 
-| Control operation | Current clocks to successor byte | T425 basic clocks |
+| Control operation | Baseline clocks to successor byte | T425 basic clocks |
 |---|---:|---:|
 | J | 2 | 3 |
 | CJ taken | 2 | 4 |
@@ -496,7 +492,7 @@ costs plus one clock per prefix; it does not define our trace commit point.
 | LEND exiting | 8 | 5 |
 
 The measurements cover all final-opcode byte alignments and all direct-transfer
-target byte alignments. Accurate mode currently leaves these paths unchanged.
+target byte alignments. At that revision, accurate mode left these paths unchanged.
 Raw fixtures, commands and observations are under
 `sim/build/control-timing-review/`; they are local validation artifacts.
 
@@ -523,7 +519,7 @@ deterministic isolated measurements, rather than end-to-end workload timings.
 Both accurate-mode settings give the same scheduling costs. Using the same
 final-opcode-to-next-byte metric:
 
-| Scheduler path | Current clocks | T425 basic instruction clocks |
+| Scheduler path | Baseline clocks | T425 basic instruction clocks |
 |---|---:|---:|
 | STOPP, one / two queued low processes | 9 / 11 | 11 |
 | STOPP, high process restoring saved low context | 18 | 11 |
@@ -566,10 +562,10 @@ Scheduler harness, hashes and raw cycle indices are in
 `sim/build/control-scheduler-assessment/scheduler/`.
 
 
-Two further scheduler paths need investigation before a latency bound is
-claimed. StEngPump runs transport work to quiescence before timer/Event
+The assessment identified two further paths addressed by subsequent repairs.
+At that revision, StEngPump ran transport work to quiescence before timer/Event
 arbitration; sustained traffic was excluded from these measurements. Timer
-insertion (StInsT/StInsC) and deletion (StDistD1) walk linked lists without
+insertion (StInsT/StInsC) and deletion (StDistD1) walked linked lists without
 high-priority service checkpoints. The t414b.occ main loop services high
 requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing
 that behavior needs a resumable timer-walk context, not just a priority check
@@ -668,3 +664,38 @@ execution. The entire record must be user RAM; reserved or external records
 use routed access. After selecting a fast path, its memory update finishes
 atomically before boundary service. All fast control stores invalidate cached
 instruction words and prefetches on an address match.
+
+
+Accurate direct-control timing now includes target refill: J takes three basic
+clocks, CJ takes four when taken and two when not taken, and GCALL takes four.
+RET remains five. Delayed branch commit keeps its register result and trace
+record together. A completed prefix prefetch can be adopted on its ready edge;
+the two-byte NFIX/J loop takes four clocks in accurate mode, including its
+word-crossing placement. Native mode retains faster branch execution. These
+are isolated internal-RAM costs; externally stalled fetches add latency.
+
+## Current audited timing coverage
+
+The following summary covers the implemented control paths. Final external
+validation remains pending. Costs use final-opcode acceptance to
+first successor-byte acceptance, including refill and excluding prefixes.
+
+| Internal-RAM operation | Accurate basic clocks |
+|------------------------|-----------------------|
+| J | 3 |
+| CJ taken / not taken | 4 / 2 |
+| CALL / RET / GCALL | 7 / 5 / 4 |
+| LEND continuing / exiting | 10 / 5 |
+
+Final-opcode and direct-target byte alignments are covered. The accurate
+NFIX/J loop takes four clocks per iteration, including a prefix crossing a
+word boundary. Cold instruction-fetch waits are separate. CALL/LEND and safe
+activation mechanisms are described above; this table does not broaden their
+internal-memory timing claim to routed external accesses.
+
+Priority/queue/common-tail timing still needs reference reconciliation before
+uniform scheduler padding. Additional targeted coverage for records crossing
+an internal/reserved or internal/external boundary and later CALL reset edges
+would strengthen the audit; these coverage gaps are not observed defects.
+Whole-processor cycle accuracy and a universal physical Event bound remain
+unvalidated.

@@ -33,7 +33,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
 | Arithmetic hardware | Small iterative units now (t425_div 32-cycle non-restoring per M5, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
-| Timing modes | **Fast** (default): one quantum/instruction — the core drives `tmr_step_o` on each quantum event (commit, per-byte move/2D step, process-running idle) and the corpus ties `tick_i` to it, so the tick schedule is model-independent. **Cycle-accurate (deferred target)**: each instruction would take its datasheet cycle count from internal RAM, so `tick_i` can follow a true clk:tick ratio; needs the same counts in golden + RTL, not a copy of the Inmos microarchitecture. Both must keep the trace-diff invariant |
+| Timing modes | Timer policy and instruction timing are independent. Virtual SELF_TICK preserves deterministic instruction-level golden trace grouping. SELF_TICK=0 uses external ticks; resumable timer walks and bounded transport interleaving use independent real-time semantic fixtures. ACCURATE_INSTRUCTION_TIMING selects audited reference costs for a partial instruction set; whole-ISA cycle accuracy remains in progress. Golden need not duplicate elapsed RTL clocks to retain the virtual trace contract |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
 | TVS1 repair validation | Separate repair commits with smoke and full regression before each; user authorizes synthesis deferred to the end of this batch |
@@ -42,6 +42,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Shift counts outside the specified word range | Counts at least 32 return zero as a project convention; ordinary shifts fill vacated positions with zeros (ACWG 5.3.7) |
 | Timer ordering | Queue insertion and expiry use modulo-2^32 order; supported deadline intervals are less than half a timer period |
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
+| Real-time timer walks and pumping | SELF_TICK=0 permits high-priority service at failed timer-list comparisons and yields at most four transport issue pulses after full DMA retirement. Final queue updates remain atomic. SELF_TICK=1 retains atomic walks and drain-to-quiescence golden trace ordering; real-time interleaving has independent semantic tests |
+| Scheduler timing limits | Preserve priority/queue variation. Defer blanket padding until recovered control-word and common-tail timing is reconciled for each subcase; basic table entries alone do not establish uniform occupancy |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
 | Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. Native external-memory latency may remain two clocks; optional phase 8 supplies T425 external-bus timing. Do not pad the native backend merely to reproduce the T425 three-clock external transfer. |
@@ -1444,14 +1446,14 @@ quanta or infer physical link timing from parallel-lane ISPY pacing. CI-minute
 measurement still needs a durable external TVS download/checksum and a GH run.
 
 
-### Control-flow and scheduler timing assessment — done; repairs pending
+### Historical control-flow and scheduler assessment at 4cc22cc
 
 User scope clarification: retain native external-memory two-clock transfers.
 The T425 external bus (minimum three processor clocks, configurable slower)
 is phase 8 work. Audit internal-RAM instruction/control overhead separately;
 do not add native bus wait states merely to emulate it.
 
-Read-only current-source measurements in both accurate modes found basic
+Read-only baseline measurements at 4cc22cc in both accurate modes found basic
 final-opcode-to-next-byte occupancy J2/CJ taken2/CJ not1 (word-end3), CALL11,
 RET5, GCALL2, LEND continue13/exit8. Compare T425 basic J3/CJ4/2/CALL7/RET5/
 GCALL4/LEND10/5 plus one per prefix. RET therefore needs no extra padding.
@@ -1621,3 +1623,27 @@ Next accurate J/CJ/GCALL and prefix refill; RET already5 with fetch. Final full
 TVS1/ISPY/FPGA BRAM replay remains after last RTL.
 
 Independent review found no concrete defect. Coverage does not exhaust partial records crossing RAM limits or reset after every later CALL store; range/reset guards reviewed directly. See sim/build/control-rebase/independent-audit.txt.
+
+
+### Branch and prefix timing — done; external validation in progress
+
+rtl/t425/t425_core.v StControlPad127 accounts for target refill: accurateJ3,
+CJtaken4/not2 includingbyte3, GCALL4; RETunchanged5. Decode prefetch is gated
+by accepted opcode so diverted/j0/slice paths do not claim branch timing.
+Ready-edge prefix adoption and byte3 branch-tail successor prefetch make
+NFIX/J loop4 across both tested placements. Native mode remains faster.
+
+Tests tests/test_branch_timing.py and tb/tb_branch_timing.cpp reuse control
+records fixture configurations, compare all opcode/target alignments and
+full golden write traces, repeated loops, reset bothpadedges, Analyse, engine
+arrival, highEvent/timer/j0/slice decode diversion, and virtual timer parity.
+Required gates passed: smoke165, regression389, synthesis and strict docs;
+independent review found no concrete defect. Logs sim/build/branch-rebase/gates/.
+
+Next: full accurate1 TVS1 from /workspace/brustle-tvs with no masks/sampling,
+new output sim/build/control-scheduler-final/tvs1; fresh9-model33-case ISPY
+via sim/build/timing-work/run_final_ispy.py with new output final/ispy.
+Run make synth-fpga BRAM mappings; preserve actual source/tool/executable hashes.
+Aggregate max3 runtime harnesses, compilerjobs2 newbuilds. Fill final docs
+summary and gate evidence; historical4cc matrices are not finalbatch proof.
+No native externalbus timing change or uniform scheduler padding.

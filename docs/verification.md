@@ -824,7 +824,7 @@ TVS compares silicon-reference outputs, not instruction-cycle measurements.
 An accurate-mode TVS pass therefore complements the independent timing tests;
 it does not establish timing coverage for the rest of the ISA.
 
-The final reference-timing validation passed all 54 full TVS1 cases
+The earlier reference-timing validation passed all 54 full TVS1 cases
 (3,179,360 input packets) with accurate instruction timing enabled. It also
 passed 374 regression tests and 33 ISPY topology/timer/pacing cases: one
 single-node external-timer case, plus line, ring, ring3 and all topologies
@@ -878,3 +878,18 @@ nested calls, nonzero registers, stack/code aliases, reset in new states, engine
 arrival and slice resumption. Timing observations separate commit from accepted
 successor byte. The external-memory read-zero stub is not a RAM-backed golden
 comparison target; routed behavior remains covered independently.
+
+
+`tests/test_branch_timing.py` checks accepted final byte, commit and accepted
+successor byte separately across all direct-target and opcode alignments. It
+compares complete golden records, repeated prefix-crossing loops and virtual
+ticks, and checks reset during padding, Analyse, engine arrival, slice/j0
+diversion and Event/timer diversion of decode.
+
+
+Final integrated validation is pending. Fresh accurate-mode full TVS1 and
+33-case ISPY matrices will be generated under `sim/build/control-scheduler-final/`.
+ISPY covers the single-node external-timer control and four network topologies
+under both timer policies at delays 0/14/28/56. Earlier matrices above belong
+to older revisions. Functional acceptance and isolated timing evidence remain
+separate validation claims.

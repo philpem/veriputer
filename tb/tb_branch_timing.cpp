@@ -1,0 +1,145 @@
+#include "Vt425_top.h"
+#include "Vt425_top__Syms.h"
+#include "Vt425_top___024root.h"
+#include "verilated.h"
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <vector>
+#define CHECK(x)                                                               \
+  do {                                                                         \
+    if (!(x)) {                                                                \
+      fprintf(stderr, "FAIL line%d %s\n", __LINE__, #x);                       \
+      return 2;                                                                \
+    }                                                                          \
+  } while (0)
+int main(int argc, char **argv) {
+  Verilated::commandArgs(argc, argv);
+  CHECK(argc == 4);
+  int kind = atoi(argv[2]), left = atoi(argv[3]);
+  std::ifstream f(argv[1], std::ios::binary);
+  std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
+  Vt425_top m;
+  auto edge = [&]() {
+    m.clk_i = 1;
+    m.eval();
+    m.clk_i = 0;
+    m.eval();
+  };
+  m.rst_i = 1;
+  m.boot_iptr_i = 0x80000070;
+  m.eval();
+  edge();
+  for (unsigned i = 0; i < b.size(); i += 4) {
+    uint32_t w = 0;
+    for (unsigned j = 0; j < 4 && i + j < b.size(); j++)
+      w |= uint32_t(b[i + j]) << (8 * j);
+    m.load_en_i = 1;
+    m.load_widx_i = (0x80000070 + i) / 4;
+    m.load_data_i = w;
+    edge();
+  }
+  m.load_en_i = 0;
+  m.rst_i = 0;
+  m.eval();
+  bool injected = false;
+  unsigned branch = 0, other = 0;
+  std::vector<int> branch_cycles;
+  for (int t = 0; t < 5000; t++) {
+    m.eval();
+    auto *r = m.rootp->t425_top;
+    bool dec = r->core__DOT__state == 1 && r->core__DOT__body_en &&
+               r->core__DOT__dec_op_ok &&
+               (r->core__DOT__dfn == 0 || r->core__DOT__dfn == 10 ||
+                (r->core__DOT__dfn == 15 && r->core__DOT__op_now == 6));
+    bool pad = r->core__DOT__state == 127 &&
+               (left == 0 || r->core__DOT__control_pad_r == left);
+    if (!injected && ((kind <= 2 || kind >= 7) ? pad : dec)) {
+      injected = true;
+      other = 0;
+      if (kind == 0) {
+        m.rst_i = 1;
+        m.eval();
+        edge();
+        CHECK(!m.trace_valid_o);
+        CHECK(!m.wr_valid_o);
+        for (int n = 0; n < 4; n++) {
+          edge();
+          CHECK(!m.trace_valid_o);
+          CHECK(!m.wr_valid_o);
+        }
+        puts("RESET_OK");
+        return 0;
+      }
+      if (kind == 1)
+        m.analyse_i = 1;
+      if (kind == 3 || kind == 7) {
+        r->core__DOT__event_waiting_r = 1;
+        r->core__DOT__event_pri_r = 0;
+        m.eventreq_i = 1;
+      }
+      if (kind == 4) {
+        r->core__DOT__ten0_r = 1;
+        r->core__DOT__tint_en0_r = 1;
+        r->core__DOT__tnext0_r = r->core__DOT__clk0_r;
+      }
+      if (kind == 5)
+        r->core__DOT__j0break_r = 1;
+      if (kind == 6)
+        r->core__DOT__slice_count_r = 2;
+      if (kind == 2) {
+        r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 1;
+        r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_rdy = 0;
+      }
+      m.eval();
+      if (kind >= 3 && kind <= 6) {
+        CHECK(!r->core__DOT__dec_br);
+        CHECK(!r->core__DOT__pf_issue);
+        edge();
+        CHECK(!m.trace_valid_o);
+        CHECK(r->core__DOT__state == (kind == 3   ? 69
+                                      : kind == 4 ? 19
+                                      : kind == 5 ? 85
+                                                  : 107));
+        puts("DIVERSION_OK");
+        return 0;
+      }
+    }
+    edge();
+    if (m.trace_valid_o) {
+      if (m.trace_fn_o == 0 || m.trace_fn_o == 10 ||
+          (m.trace_fn_o == 15 && m.trace_op_o == 6)) {
+        branch++;
+        branch_cycles.push_back(t);
+      } else
+        other++;
+      if (kind == 2 && injected && branch) {
+        CHECK(branch == 1);
+        r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 0;
+        m.eval();
+        puts("BUSY_PAD_OK");
+        return 0;
+      }
+    }
+    if (kind == 8 && branch == 100) {
+      printf("LOOP_CLOCKS %d\n", branch_cycles[99] - branch_cycles[49]);
+      return 0;
+    }
+    if (injected && kind == 7 && r->core__DOT__state == 69) {
+      CHECK(branch == 1);
+      CHECK(other == 0);
+      puts("EVENT_PAD_OK");
+      return 0;
+    }
+    if (injected && m.halted_o) {
+      CHECK(kind == 1);
+      CHECK(branch == 1);
+      CHECK(other == 0);
+      puts("ANALYSE_OK");
+      return 0;
+    }
+  }
+  return 3;
+}

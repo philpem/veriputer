@@ -442,6 +442,7 @@ module t425_core #(
                      StLendDone = 7'd122, // LEND timing and commit
                      StTimerYield = 7'd123, // completed unsuccessful timer test
                      StTimerRestore = 7'd124, // recover suspended instruction
+                     StControlPad = 7'd127, // branch timing includes target refill
                      StPad     = 7'd120; // deferred architectural timing commit
 
     // architectural registers
@@ -843,6 +844,7 @@ module t425_core #(
     reg        fast_ld_r;
     reg [2:0]  lend_pad_r;
     reg        lend_continue_r;
+    reg [1:0] control_pad_r;
     // S4/F52: the fast load's boundary prefetch is issued on its StRead cycle
     // (the port-A read was fire-and-forget, so the port is free). seq_pf_wait
     // marks the following StFetch as waiting for that sequential prefetch, so
@@ -1599,12 +1601,11 @@ module t425_core #(
     // j/cj; A for gcall): no re-derivation. `j` is excluded when the j0-break
     // or the low-priority timeslice sub-case takes over (they do not redirect
     // to the target); `cj` only when taken (A == 0); gcall (opr 0x06) targets
-    // A. `call` is not handled here: its decode arms the first of four pushes,
-    // so a prefetch issued then would collide with the write (the F48 hazard),
-    // and its redirect cycle is always the last push's write-completion cycle,
-    // leaving no free port cycle to issue a target read (see FINDINGS F50).
+    // A. CALL has separate fast/routed stack-store states and keeps ordinary
+    // demand target fetch. Its basic internal cost includes that refill; this
+    // decode prefetch is reserved for the direct branches above.
     wire [31:0] br_target = (dfn == 4'hF) ? areg : tgt_now;
-    wire        dec_br    = (state == StDecode) &&
+    wire        dec_br    = (state == StDecode) && dec_op_ok &&
         ( ((dfn == 4'h0) && !((op_now == 32'h0) && j0break_r) &&
              !(pri && (slice_count_r >= 2'd2)))             ||  // direct j
           ((dfn == 4'hA) && (areg == 32'h0))                ||  // taken cj
@@ -1635,7 +1636,13 @@ module t425_core #(
         ((ibyte == 2'd2) && xb3);
     // The address this cycle's background prefetch would read: the branch
     // target when this is a taken transfer, else the sequential successor.
-    wire [31:0] pf_issue_addr = dec_br ? br_word : pf_next_addr;
+    // A delayed branch adopting a completed target frees port B. If its
+    // first byte is a prefix at byte3, fetch the successor on that same edge.
+    wire branch_tail_pf = (state == StFetch) && br_pf && !mem_busy &&
+        pf_valid && (pf_addr == fetch_addr) && (fetch_ibyte == 2'd3) &&
+        ((pf_word[31:28] == 4'h2) || (pf_word[31:28] == 4'h6));
+    wire [31:0] pf_issue_addr = branch_tail_pf ? pf_addr + 32'd4 :
+                               (dec_br ? br_word : pf_next_addr);
     // never prefetch the reserved low page (#80000000..#8000006F, the
     // register banks, which answer with no ready handshake)
     wire        pf_addr_ok   = (pf_issue_addr >= MEM_START);
@@ -1746,9 +1753,12 @@ module t425_core #(
         ((dec_sw_pf_addr & 32'hFFFFFFFC) != pf_next_addr) &&
         !portA_busy && eng_idle;
 
+    wire cj_not_boundary = !rst_i && dec_op_ok && (dfn == 4'hA) &&
+                           (areg != 32'd0) && (ibyte == 2'd3);
     wire pf_issue = !iword_dirty_r &&
-                    (((dec_reg_only || dec_load_any) && !seq_pf_suppress) ||
-                     dec_store_fast_pf || dec_br) && !pf_valid &&
+                    (((((dec_reg_only || dec_load_any) && !seq_pf_suppress) ||
+                       dec_store_fast_pf || dec_br || cj_not_boundary) && !pf_valid) ||
+                     branch_tail_pf) &&
                     pf_addr_ok && !rd_act && !wr_act && eng_idle;
 
     // S4/F52, retained as a fallback after F54/S5: normally the successor-word
@@ -2487,6 +2497,7 @@ module t425_core #(
             fast_ld_r    <= 1'b0;
             lend_pad_r <= 3'd0;
             lend_continue_r <= 1'b0;
+            control_pad_r <= 2'd0;
             seq_pf_wait  <= 1'b0;
             // link engine interface
             ecmd_wait_r     <= 1'b0;
@@ -2646,7 +2657,9 @@ module t425_core #(
                     // read; the StFetch that follows waits for it (seq_pf_wait)
                     // instead of fetching afresh. Cleared by the default every
                     // other cycle, exactly like br_pf.
-                    seq_pf_wait <= pf_issue_ld;
+                    seq_pf_wait <= pf_issue_ld || cj_not_boundary ||
+                        ((state == StDecode) && (ibyte == 2'd3) &&
+                         ((dfn == 4'h2) || (dfn == 4'h6)));
                  end
              end else if (mem_gap) begin
                 // one idle cycle between the read and its write so the memif
@@ -2867,6 +2880,8 @@ module t425_core #(
                             if (ibyte == 2'd3) begin
                                 fetch_addr  <= ibase + 32'd4;
                                 fetch_ibyte <= 2'd0;
+                                seq_pf_wait <= (mem_busy && mem_pf && (mem_xaddr == pf_next_addr)) ||
+                                    (mem_start && pf_any && (pf_issue_addr == pf_next_addr));
                                 state       <= StFetch;
                             end
                         end else if (dfn == 4'h6) begin            // nfix
@@ -2875,6 +2890,8 @@ module t425_core #(
                             if (ibyte == 2'd3) begin
                                 fetch_addr  <= ibase + 32'd4;
                                 fetch_ibyte <= 2'd0;
+                                seq_pf_wait <= (mem_busy && mem_pf && (mem_xaddr == pf_next_addr)) ||
+                                    (mem_start && pf_any && (pf_issue_addr == pf_next_addr));
                                 state       <= StFetch;
                             end
 
@@ -2901,6 +2918,9 @@ module t425_core #(
                                         // requeue (github:pahihu/t4 D_check).
                                         ts_lend <= 1'b0;
                                         state   <= StTsIptr;
+                                    end else if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                        control_pad_r <= 2'd1;
+                                        state <= StControlPad;
                                     end else begin
                                         trace_valid_o <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
@@ -3041,27 +3061,32 @@ module t425_core #(
 
                                 // cj: jump if A == 0, else pop
                                 4'hA: begin
-                                    oreg <= 32'h0;
-                                    insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
-                                    trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
-                                    trace_wptr_o<= wptr;
-                                    ibyte <= ibyte + 2'd1;
-                                    if (areg == 32'h0) begin
-                                        trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
-                                        fetch_addr  <= tgt_now & 32'hFFFFFFFC;
-                                        fetch_ibyte <= tgt_now[1:0];
-                                        insn_first  <= 1'b1;
-                                        state       <= StFetch;
+                                    if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                        control_pad_r <= (areg == 32'd0) ? 2'd2 : 2'd1;
+                                        state <= StControlPad;
                                     end else begin
-                                        areg <= breg; breg <= creg;    // pop
-                                        trace_a_o   <= breg; trace_b_o <= creg; trace_c_o <= creg;
+                                        oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        if (ibyte == 2'd3) begin
-                                            fetch_addr  <= ibase + 32'd4;
-                                            fetch_ibyte <= 2'd0;
+                                        trace_valid_o <= 1'b1;
+                                        trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                        trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                        trace_wptr_o<= wptr;
+                                        ibyte <= ibyte + 2'd1;
+                                        if (areg == 32'h0) begin
+                                            trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                                            fetch_addr  <= tgt_now & 32'hFFFFFFFC;
+                                            fetch_ibyte <= tgt_now[1:0];
+                                            insn_first  <= 1'b1;
                                             state       <= StFetch;
+                                        end else begin
+                                            areg <= breg; breg <= creg;    // pop
+                                            trace_a_o   <= breg; trace_b_o <= creg; trace_c_o <= creg;
+                                            insn_first <= 1'b1;
+                                            if (ibyte == 2'd3) begin
+                                                fetch_addr  <= ibase + 32'd4;
+                                                fetch_ibyte <= 2'd0;
+                                                state       <= StFetch;
+                                            end
                                         end
                                     end
                                 end
@@ -3364,17 +3389,22 @@ module t425_core #(
                                         end
                                     end else if (op_now == SEC_GCALL) begin
                                         // gcall: Iptr := A, A := return address
-                                        fetch_addr  <= areg & 32'hFFFFFFFC;
-                                        fetch_ibyte <= areg[1:0];
-                                        areg        <= next_now;
-                                        oreg        <= 32'h0;
-                                        insn_first  <= 1'b1;
-                                        trace_valid_o <= 1'b1;
-                                        trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF; trace_op_o <= op_now;
-                                        trace_a_o   <= next_now; trace_b_o <= breg;
-                                        trace_c_o   <= creg; trace_wptr_o <= wptr;
-                                        state     <= StFetch;
+                                        if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                            control_pad_r <= 2'd2;
+                                            state <= StControlPad;
+                                        end else begin
+                                            fetch_addr  <= areg & 32'hFFFFFFFC;
+                                            fetch_ibyte <= areg[1:0];
+                                            areg        <= next_now;
+                                            oreg        <= 32'h0;
+                                            insn_first  <= 1'b1;
+                                            trace_valid_o <= 1'b1;
+                                            trace_pc_o  <= insn_first ? pc_now : insn_pc;
+                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            trace_a_o   <= next_now; trace_b_o <= breg;
+                                            trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                            state     <= StFetch;
+                                        end
                                     end else if (op_now == SEC_STARTP) begin
                                         // start process: A = workspace, B = byte
                                         // offset from the next instruction.
@@ -4077,6 +4107,57 @@ module t425_core #(
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
+                        end
+                    end
+                end
+
+                // Tables11.9/11.17 count basic control execution plus target
+                // refill. A decode-issued target prefetch costs one adoption
+                // edge; padding before commit makes J3, taken CJ4 and GCALL4.
+                // Untaken CJ commits on its second edge and can adopt the
+                // successor on the prefetch's ready edge at a word boundary.
+                StControlPad: begin
+                    if (control_pad_r > 2'd1) control_pad_r <= control_pad_r - 2'd1;
+                    else begin
+                        oreg <= 32'd0; insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc;
+                        trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        trace_a_o <= areg; trace_b_o <= breg;
+                        trace_c_o <= creg; trace_wptr_o <= wptr;
+                        if ((exe_fn != 4'hA) || (areg == 32'd0)) begin
+                            if (exe_fn == 4'hF) begin
+                                fetch_addr <= areg & 32'hFFFFFFFC;
+                                fetch_ibyte <= areg[1:0];
+                                areg <= exe_next; trace_a_o <= exe_next;
+                                br_pf <= (pf_valid && (pf_addr == (areg & 32'hFFFFFFFC))) ||
+                                    (mem_busy && mem_pf && (mem_xaddr == (areg & 32'hFFFFFFFC)));
+                            end else begin
+                                fetch_addr <= tgt_latch & 32'hFFFFFFFC;
+                                fetch_ibyte <= tgt_latch[1:0];
+                                br_pf <= (pf_valid && (pf_addr == (tgt_latch & 32'hFFFFFFFC))) ||
+                                    (mem_busy && mem_pf && (mem_xaddr == (tgt_latch & 32'hFFFFFFFC)));
+                            end
+                            state <= StFetch;
+                        end else begin
+                            areg <= breg; breg <= creg;
+                            trace_a_o <= breg; trace_b_o <= creg;
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte != 2'd3) state <= StDecode;
+                            else if (pf_valid && (pf_addr == pf_next_addr)) begin
+                                ireg <= pf_word; ibase <= pf_addr; ibyte <= 2'd0;
+                                iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
+                                state <= StDecode;
+                            end else if (mem_busy && mem_pf && ready_xfer &&
+                                         (mem_xaddr == pf_next_addr)) begin
+                                ireg <= rdata_xfer; ibase <= mem_xaddr; ibyte <= 2'd0;
+                                iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
+                                state <= StDecode;
+                            end else begin
+                                fetch_addr <= pf_next_addr; fetch_ibyte <= 2'd0;
+                                seq_pf_wait <= mem_busy && mem_pf && (mem_xaddr == pf_next_addr);
+                                state <= StFetch;
+                            end
                         end
                     end
                 end
@@ -6846,12 +6927,14 @@ module t425_core #(
             // the next cycle.
             if ( (((state == StDecode) && dec_op_ok && dec_reg_only && !dec_store) ||
                   dec_mem_seq || store_bd_adopt) &&
-                (ibyte == 2'd3) && pf_valid && (pf_addr == pf_next_addr) &&
+                (ibyte == 2'd3) &&
+                ((pf_valid && (pf_addr == pf_next_addr)) ||
+                 (mem_busy && mem_pf && ready_xfer && (mem_xaddr == pf_next_addr))) &&
                 !eng_pump_active_i && !eng_busy_i &&
                 !eng_pend0_valid_i && !eng_pend1_valid_i) begin
-                ireg     <= pf_word;
+                ireg     <= (pf_valid && (pf_addr == pf_next_addr)) ? pf_word : rdata_xfer;
                 iword_dirty_r <= 1'b0;
-                ibase    <= pf_addr;
+                ibase    <= pf_next_addr;
                 ibyte    <= 2'd0;
                 pf_valid <= 1'b0;
                 state    <= StDecode;
