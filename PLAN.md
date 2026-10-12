@@ -1626,7 +1626,7 @@ TVS1/ISPY/FPGA BRAM replay remains after last RTL.
 Independent review found no concrete defect. Coverage does not exhaust partial records crossing RAM limits or reset after every later CALL store; range/reset guards reviewed directly. See sim/build/control-rebase/independent-audit.txt.
 
 
-### Branch and prefix timing — done; external validation in progress
+### Branch and prefix timing — done
 
 rtl/t425/t425_core.v StControlPad127 accounts for target refill: accurateJ3,
 CJtaken4/not2 includingbyte3, GCALL4; RETunchanged5. Decode prefetch is gated
@@ -1641,16 +1641,11 @@ arrival, highEvent/timer/j0/slice decode diversion, and virtual timer parity.
 Required gates passed: smoke165, regression389, synthesis and strict docs;
 independent review found no concrete defect. Logs sim/build/branch-rebase/gates/.
 
-Next: full accurate1 TVS1 from /workspace/brustle-tvs with no masks/sampling,
-new output sim/build/control-scheduler-final/tvs1; fresh9-model33-case ISPY
-via sim/build/timing-work/run_final_ispy.py with new output final/ispy.
-Run make synth-fpga BRAM mappings; preserve actual source/tool/executable hashes.
-Aggregate max3 runtime harnesses, compilerjobs2 newbuilds. Fill final docs
-summary and gate evidence; historical4cc matrices are not finalbatch proof.
-No native externalbus timing change or uniform scheduler padding.
+Final replay and the subsequent memory/fetch ownership repairs are recorded
+below. The earlier branch candidate is retained as historical evidence.
 
 
-### Pending-transfer response ownership — done; final validation in progress
+### Pending-transfer response ownership — done
 
 Final FPGA validation of1fde1e5 found3 combinational dependencycycles in
 optionalSELF_TICK1 profile (defaultSELF0 andaccurate-stockSELF0 passed).
@@ -1673,12 +1668,12 @@ plus accurate1 stockalgorithms profileBRAM1. Agent9focused branch/control
 methods pass in3profiles; old/fixed held-ready discrimination proved independently.
 Candidate1fde1e5 fullTVS stoppedincomplete and9ISPYmodels builtbutnotrun;
 retain evidence sim/build/control-scheduler-final/candidate-1fde1e5.txt.
-Next separatelycommitstructuralrepair afterallgates, then fullaccurateTVS1
-newoutput tvs1-after-fpga-fix,33ISPY ispy-after-fpga-fix andFPGA fingerprints.
-Max3 aggregate runtimeharnesses; all externalTVS files remainunvendored.
+The structural repair was committed as `a601844`. Its external replay exposed
+a separate speculative-fetch defect; `3f1c13d` and final validation below
+supersede that candidate. External TVS remains outside the repository.
 
 
-### Speculative fetch ownership — done; final validation in progress
+### Speculative fetch ownership — done
 
 Final accurate-mode TVS1 at a601844 passed54/54 cases and3179360 packets
 with source hashes matching that revision. Final ISPY matrix passed32/33;
@@ -1696,12 +1691,9 @@ pending transfer or marked valid buffer, independently of marker lifetime.
 Matching pending fetch is adopted at ready or explicitly waited for; discarded
 words require a demand read. No extra clean-path cycle or ready feedback added.
 
-Next: finish focused regression, smoke/test/synth/strictdocs andFPGA checks
-before separate repair commit. Then rebuild all final accurate models and
-repeat full externalTVS1 and33ISPY matrix; one isolated bug reproduction is
-not proof of final network closure. Root owns review/gates/commit. Max3 runtime
-harnesses, compilerjobs2. Complete final documentation/provenance afterpass;
-externalTVS files remain outside repository.
+Repair and final validation are complete. Keep the original failure and
+isolated old-versus-new discriminator; passing replay does not supply the
+missing causal trace of the original network stall.
 
 Regression additions in tests/test_branch_timing.py and
 tb/tb_branch_timing.cpp cover ready-edge invalidation for J/CJ/GCALL, stale
@@ -1709,11 +1701,67 @@ sequential markers and six-edge held responses in native, accurate and
 virtual profiles. Independent current-patch review found no outstanding
 defect; older review of marker-dependent ownership was superseded.
 
-Root gates passed for this repair: smoke165, regression392 in555.456s,
-generic synthesis and strict docs. StandardFPGA profiles/geometry and the
-separate accurate-stock profile pass with1BRAM for1024 words. Gate logs
-sim/build/prefetch-ownership/gates/. TVS1 freshfull replay running at
-sim/build/control-scheduler-final/tvs1-prefetch-ownership; nine fresh ISPY
-models built at ispy-prefetch-ownership with allsource/executable hashes.
-Previously failing all/external0 preflight is running, then full33-case
-matrix. Finaldocumentation andvalidation closure remain pending.
+Root gates passed for this repair: 165 smoke tests, 392 regression tests in
+555.456 seconds, generic synthesis and strict documentation. Standard FPGA
+profiles/RAM sizes and the accurate-stock profile pass; the latter maps one
+BRAM for 1024 words. Logs: `sim/build/prefetch-ownership/gates/`.
+
+
+### Final control/scheduler validation — done
+
+| Commit | Repair |
+|--------|--------|
+| `935af42` | Scheduler register save/restore |
+| `5bd6709` | Resumable real-time timer walks |
+| `c4bc794` | Bounded real-time transport pumping |
+| `cdc4397` | Internal activation and STOPP port bubbles |
+| `e03ab89` | Internal CALL/LEND records |
+| `1fde1e5` | Branch timing and prefix refill |
+| `a601844` | Latched memory-completion ownership |
+| `3f1c13d` | Live speculative-fetch ownership |
+
+Each repair passed smoke/test/synth before its own commit. Final RTL is
+`3f1c13d`. Fresh accurate-mode TVS1 passes all 54 cases and 3,179,360 input
+packets, with no sampling or masks. Its raw revision `a601844` and dirty flag
+reflect a precommit start; recorded source hashes match `3f1c13d`. The final
+ISPY matrix passes all 33 exact maps with both process exit codes zero. Two
+additional fully connected external-timer zero-delay runs also pass. Preserve
+the original 32/33 matrix and its failure; the isolated stale-fetch defect is
+proven, but the original network stall has no causal instruction trace.
+
+Final artifacts under `sim/build/control-scheduler-final/`:
+
+- TVS1: `tvs1-prefetch-ownership/results.md` and `.json`.
+- ISPY: `ispy-prefetch-ownership/run-20261012-052641/results.md` and `.json`.
+- Full output for all five topologies: `topology-output.md`.
+- Source, executable, tool, reference and parameter evidence:
+  `validation-provenance.json`, with raw metadata preserved.
+- Standard FPGA profiles/RAM geometry: `fpga-prefetch-ownership/`; separate
+  accurate-stock mapping: `fpga-accurate-prefetch-ownership/`. These are
+  pre-ABC BRAM checks, not place/route or board validation.
+- Documentation commit gates: `documentation-gates/`; 165 smoke tests,
+  392 regression tests in 277.193 seconds, synthesis and strict docs pass.
+
+Next work:
+
+1. Reconcile priority/queue/common-tail scheduler costs against T425
+   tables 11.17/11.18 and recovered scheduler paths. Keep uniform scheduler
+   padding deferred until subcase clocks have discriminating tests. Start
+   with `rtl/t425/t425_core.v` save/restore, run and queue states and
+   `tests/test_scheduler_timing.py` / `tests/test_scheduler_overhead.py`.
+2. Audit remaining LB/SB, channel/memory and unaligned-MOVE timing. Add
+   record-boundary and later CALL-reset coverage in
+   `tests/test_control_records.py`; preserve semantics, context/cursors,
+   ordered writes and transport fairness.
+3. Select durable external TVS provenance and run a GitHub Actions pilot
+   using `scripts/run_tvs1.py` and uploaded matrices/logs. Measure actual
+   setup/build/execution and total job minutes. Local aggregate case wall
+   time was 1346.920 seconds under shared validation load; it is not GitHub
+   usage. No GitHub run is claimed.
+
+Native external memory remains two clocks; the physical T425 minimum of
+three clocks belongs to optional Phase 8. TVS2 and board work remain deferred.
+Whole-ISA cycle accuracy and a universal physical Event latency bound remain
+unvalidated. Runtime validation used at most three harnesses in aggregate;
+new builds used two compiler jobs. Never stage ignored artifacts,
+`FINDINGS.md`, `docs/external/` or the user's `.opencode/`.

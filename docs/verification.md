@@ -887,12 +887,39 @@ ticks, and checks reset during padding, Analyse, engine arrival, slice/j0
 diversion and Event/timer diversion of decode.
 
 
-Final integrated validation is pending. Fresh accurate-mode full TVS1 and
-33-case ISPY matrices will be generated under `sim/build/control-scheduler-final/`.
-ISPY covers the single-node external-timer control and four network topologies
-under both timer policies at delays 0/14/28/56. Earlier matrices above belong
-to older revisions. Functional acceptance and isolated timing evidence remain
-separate validation claims.
+Final validation of the speculative-fetch ownership repair is complete.
+At revision `a601844`, accurate-mode TVS1 passed all 54 cases and 3,179,360
+input packets. Its ISPY matrix passed 32 of 33 cases: the fully connected
+external-timer, zero-delay case stalled at the root probe during the
+600-second run. A diagnostic rerun of the same binary passed. A bounded
+traced run reached the second node probe before its cycle cap; its decoding
+and byte streams were correct. Preserve the original matrix as failure
+evidence.
+
+The branch fixture independently exposes stale decode after an invalidated
+speculative fetch (an intended LDC 7 became J 0). Fixing that defect does not
+by itself establish the cause of the original network stall. The fresh
+full accurate-mode TVS1 and 33-case ISPY results use matching repaired
+sources and executables. The ISPY matrix includes the single-node external
+control and four topologies under both timer policies at delays 0/14/28/56.
+
+| Final evidence | Result and artifact |
+|----------------|---------------------|
+| Frozen revision and source/executable fingerprints | `3f1c13d`; `validation-provenance.json` |
+| Smoke, full regression, generic synthesis and strict docs | 165 smoke, 392 regression; synthesis passed; strict docs checked before commit |
+| FPGA profiles, RAM geometries and accurate-stock profile | Standard profiles and RAM sizes 0/256/512/1024/2048/4096 pass; accurate-stock profile maps one BRAM at 1024 words |
+| Full accurate-mode TVS1 | 54/54 cases, 3,179,360 packets, full byte-exact comparison; `tvs1-prefetch-ownership/results.md` |
+| 33-case ISPY | 33/33 exact maps, both process exit codes zero; `ispy-prefetch-ownership/run-20261012-052641/results.md` |
+
+The formerly failing fully connected, external-timer, zero-delay case also
+passed two separate runs with the repaired sources. The original failure
+remains archived; its causal instruction trace was not captured. Raw output
+for all five topologies is collected in `topology-output.md`.
+
+Artifacts remain under `sim/build/control-scheduler-final/`. Earlier matrices
+belong to their recorded revisions. Functional acceptance, isolated timing
+coverage, pre-ABC BRAM mapping and physical board validation are distinct
+claims. No result here establishes whole-ISA timing or serial-link equivalence.
 
 
 The memory-arbiter harness also holds an old backend ready high while offering

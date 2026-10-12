@@ -395,9 +395,10 @@ unchanged.
 is exhausted. MININT has magnitude 2,147,483,648; magnitude is not truncated
 to a signed 32-bit value. Its low-word result wraps without setting Error. Native execution
 takes `max(1, bit_length(abs(A))) + 1` clocks. With `ACCURATE_INSTRUCTION_TIMING=1`, instruction overhead matches
-T425's positive `b+4` and negative `m+5`. Here b and m are zero-based highest
-set-bit indices in A and abs(A), respectively. A positive A=3 therefore has a
-published five-clock cost; that is not a fixed PROD cost.
+T425's positive `b+4` and negative `m+5`. For nonzero operands, b and m
+are zero-based highest-set-bit indices in positive A and abs(signed A),
+respectively. A positive A=3 therefore has a published five-clock cost;
+that is not a fixed PROD cost.
 
 `mul` and `fmul` use all 32 iterations and take 33 native execution clocks.
 Accurate timing mode adds instruction overhead: MUL38 and FMUL35/40, depending
@@ -676,9 +677,10 @@ are isolated internal-RAM costs; externally stalled fetches add latency.
 
 ## Current audited timing coverage
 
-The following summary covers the implemented control paths. Final external
-validation remains pending. Costs use final-opcode acceptance to
-first successor-byte acceptance, including refill and excluding prefixes.
+The following summary covers implemented control paths. Final external
+validation passes full TVS1 and the 33-case ISPY matrix. Costs run from
+final-opcode acceptance to first successor-byte acceptance, including refill
+and excluding prefixes.
 
 | Internal-RAM operation | Accurate basic clocks |
 |------------------------|-----------------------|
