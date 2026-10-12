@@ -435,6 +435,11 @@ module t425_core #(
                      StMoveRd  = 7'd114,
                      StMoveWr  = 7'd115,
                      StMovePost= 7'd116,
+                     StCallFast = 7'd117, // internal CALL stack stores, one per edge
+                     StLendCount =7'd118, // fast LEND count write
+                     StLendIndex =7'd119, // fast LEND index read
+                     StLendWrite =7'd121, // fast LEND index write
+                     StLendDone = 7'd122, // LEND timing and commit
                      StTimerYield = 7'd123, // completed unsuccessful timer test
                      StTimerRestore = 7'd124, // recover suspended instruction
                      StPad     = 7'd120; // deferred architectural timing commit
@@ -836,6 +841,8 @@ module t425_core #(
     // StRead presents no rd_act and no sequencer transfer, so the body runs and
     // reads cpu_ram_rdata_i directly (see body_rdata / fast_ld_wait).
     reg        fast_ld_r;
+    reg [2:0]  lend_pad_r;
+    reg        lend_continue_r;
     // S4/F52: the fast load's boundary prefetch is issued on its StRead cycle
     // (the port-A read was fire-and-forget, so the port is free). seq_pf_wait
     // marks the following StFetch as waiting for that sequential prefetch, so
@@ -2140,20 +2147,51 @@ module t425_core #(
         ((op_now == SEC_STOPP) || ((op_now == SEC_STOPERR) && status_reg[31])) &&
         (stop_write_addr >= MEM_START) && (stop_write_addr < INT_END) &&
         !portA_busy && eng_idle;
+    // Internal control-record accesses use the same one-edge port-A path
+    // as direct loads/stores. The complete record must be user RAM; otherwise
+    // retain the routed low-page/external transaction ordering.
+    wire call_internal = (wptr >= MEM_START + 32'd16) && (wptr <= INT_END);
+    wire lend_internal = (breg >= MEM_START) && (breg < INT_END - 32'd4);
+    wire call_fast_decode = !rst_i && !start_rst_r && dec_op_ok && body_en && (dfn == 4'h9) &&
+                            call_internal && !portA_busy && eng_idle;
+    wire lend_fast_decode = !rst_i && !start_rst_r && dec_op_ok && body_en && (dfn == 4'hF) &&
+                            (op_now == SEC_LEND) && lend_internal &&
+                            !portA_busy && eng_idle;
+    // Once selected, finish atomically even if an engine event arrives;
+    // boundary service must not strand an instruction behind eng_busy.
+    wire control_port_ok = !rst_i && !start_rst_r && body_en && !portA_busy;
+    wire call_fast_write = call_fast_decode ||
+        ((state == StCallFast) && (call_idx != 2'd3) && control_port_ok);
+    wire lend_fast_write = ((state == StLendCount) ||
+                           (state == StLendWrite)) && control_port_ok;
+    wire control_fast_write = call_fast_write || lend_fast_write;
+    wire control_fast_read = lend_fast_decode ||
+        ((state == StLendIndex) && control_port_ok);
+    wire [31:0] control_fast_addr = call_fast_decode ? wptr - 32'd4 :
+        (state == StCallFast) ? wptr - (32'd8 + {28'd0, call_idx, 2'b00}) :
+        (lend_fast_decode || (state == StLendCount)) ? breg + 32'd4 : breg;
+    wire [31:0] control_fast_data = call_fast_decode ? creg :
+        (state == StCallFast) ? ((call_idx == 2'd0) ? breg :
+                                (call_idx == 2'd1) ? areg : exe_next) :
+        (state == StLendCount) ? cpu_ram_rdata_i - 32'd1 :
+                                cpu_ram_rdata_i + 32'd1;
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (mv_word_write ? mv_dst :
-                              (stop_fast_write ? stop_write_addr :
-                              (dec_fast_we ? dec_fwaddr : ram_waddr_o))) & 32'hFFFFFFFC;
+                              control_fast_write ? control_fast_addr :
+                              stop_fast_write ? stop_write_addr :
+                              dec_fast_we ? dec_fwaddr : ram_waddr_o) & 32'hFFFFFFFC;
     // The reference model fetches each byte from memory (t414b.occ
     // BuildNextInstruction). A committed CPU store can also change bytes
     // still held in ireg, independently of the successor prefetch buffer.
     // Reload at the current byte offset after the store has drained; never
     // re-execute the store or any prefix bytes that have already been read.
     reg         iword_dirty_r;
-    wire        wr_hits_iword = (wr_act || dec_fast_we || stop_fast_write || mv_word_write) &&
+    wire        wr_hits_iword = (wr_act || dec_fast_we || stop_fast_write ||
+                                 mv_word_write || control_fast_write) &&
                                  (st_word_addr == ibase);
-    wire        wr_hits_pf   = (wr_act || dec_fast_we || stop_fast_write || mv_word_write) &&
+    wire        wr_hits_pf   = (wr_act || dec_fast_we || stop_fast_write ||
+                                 mv_word_write || control_fast_write) &&
                                  (st_word_addr == pf_addr);
     // F54/S5: a fast store that reaches its word's last byte adopts the
     // prefetched successor word (skipping StFetch) exactly like a register op,
@@ -2175,17 +2213,22 @@ module t425_core #(
     // address; the fast load drives the fire-and-forget read strobe.
     assign cpu_ram_re_o    = x_req && !x_low && x_int && !x_wr && !x_fetch;
     assign cpu_ram_we_o    = x_req && !x_low && x_int &&  x_wr;
-    assign cpu_ram_fwe_o   = dec_fast_we || stop_fast_write || mv_word_write;
-    assign cpu_ram_fre_o   = dec_fast_ld || act_fast_read || mv_word_read;
-    assign cpu_ram_addr_o  = act_fast_read ? act_read_addr :
+    assign cpu_ram_fwe_o   = dec_fast_we || stop_fast_write || mv_word_write ||
+                             control_fast_write;
+    assign cpu_ram_fre_o   = dec_fast_ld || act_fast_read || mv_word_read ||
+                             control_fast_read;
+    assign cpu_ram_addr_o  = (control_fast_write || control_fast_read) ? control_fast_addr :
+                             act_fast_read ? act_read_addr :
                              stop_fast_write ? stop_write_addr :
                              mv_word_read ? mv_src :
                              (mv_word_write ? mv_dst :
                              (dec_fast_ld ? dec_ld_addr :
                              (dec_fast_we ? dec_fwaddr : x_addr)));
     assign cpu_ram_be_o    = (dec_fast_ld || dec_fast_we || act_fast_read ||
-                              stop_fast_write || mv_word_read || mv_word_write) ? 4'hF : x_wbe;
-    assign cpu_ram_wdata_o = stop_fast_write ? next_now :
+                              stop_fast_write || mv_word_read || mv_word_write ||
+                              control_fast_read || control_fast_write) ? 4'hF : x_wbe;
+    assign cpu_ram_wdata_o = control_fast_write ? control_fast_data :
+                             stop_fast_write ? next_now :
                              mv_word_write ? cpu_ram_rdata_i :
                              (dec_fast_we ? dec_fwdata : x_wdata);
 
@@ -2442,6 +2485,8 @@ module t425_core #(
             mem_pf       <= 1'b0;
             mem_xpf      <= 1'b0;
             fast_ld_r    <= 1'b0;
+            lend_pad_r <= 3'd0;
+            lend_continue_r <= 1'b0;
             seq_pf_wait  <= 1'b0;
             // link engine interface
             ecmd_wait_r     <= 1'b0;
@@ -3108,11 +3153,17 @@ module t425_core #(
                                 // call: push C,B,A,ret; Wptr -= 16; A := ret; jump
                                 4'h9: begin
                                     begin
-                                        ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                                        ram_waddr_o <= wptr - 32'd4;  wr_addr_o <= wptr - 32'd4;
-                                        ram_wdata_o <= creg;          wr_data_o <= creg;
-                                        call_idx  <= 2'd0;
-                                        state     <= StCallw;
+                                        wr_valid_o <= 1'b1;
+                                        wr_addr_o <= wptr - 32'd4;
+                                        wr_data_o <= creg;
+                                        call_idx <= 2'd0;
+                                        if (call_fast_decode) state <= StCallFast;
+                                        else begin
+                                            ram_wr_o <= 1'b1;
+                                            ram_waddr_o <= wptr - 32'd4;
+                                            ram_wdata_o <= creg;
+                                            state <= StCallw;
+                                        end
                                     end
                                 end
 
@@ -3348,9 +3399,10 @@ module t425_core #(
                                     end else if (op_now == SEC_LEND) begin
                                         // loop end: B = {loop-Iptr, count}, A = stride
                                         begin
-                                            rd_addr    <= breg + 32'd4;
+                                            rd_addr <= breg + 32'd4;
                                             lend_phase <= 1'b0;
-                                            state      <= StRead;
+                                            if (lend_fast_decode) state <= StLendCount;
+                                            else state <= StRead;
                                         end
                                     end else if (op_now == SEC_RUNP) begin
                                         // run process: A = full descriptor (bit 0 =
@@ -3965,6 +4017,70 @@ module t425_core #(
                 end
 
                 // ------------------------------------------------------
+                // Fast internal LEND: count read in decode, then count
+                // write, index read and index write on separate port-A edges.
+                // A/B/C stay unchanged. Accurate timing includes the following
+                // two demand-fetch edges on the continuing branch (table11.17).
+                StLendCount: begin
+                    if (control_port_ok) begin
+                        wr_valid_o <= 1'b1;
+                        wr_addr_o <= breg + 32'd4;
+                        wr_data_o <= cpu_ram_rdata_i - 32'd1;
+                        lend_continue_r <= (cpu_ram_rdata_i != 32'd1) &&
+                            ((cpu_ram_rdata_i - 32'd1) < 32'h80000000);
+                        if ((cpu_ram_rdata_i != 32'd1) &&
+                            ((cpu_ram_rdata_i - 32'd1) < 32'h80000000)) begin
+                            state <= StLendIndex;
+                        end else begin
+                            // Midword exit needs no fetch. Boundary exit has
+                            // two demand-fetch edges, reducing padding by two.
+                            lend_pad_r <= (ACCURATE_INSTRUCTION_TIMING != 0) ?
+                                ((ibyte == 2'd3) ? 3'd1 : 3'd3) : 3'd1;
+                            state <= StLendDone;
+                        end
+                    end
+                end
+                StLendIndex: begin
+                    if (control_port_ok) state <= StLendWrite;
+                end
+                StLendWrite: begin
+                    if (control_port_ok) begin
+                        wr_valid_o <= 1'b1;
+                        wr_addr_o <= breg;
+                        wr_data_o <= cpu_ram_rdata_i + 32'd1;
+                        if (pri && (slice_count_r >= 2'd2)) begin
+                            ts_lend <= 1'b1;
+                            state <= StTsIptr;
+                        end else begin
+                            lend_pad_r <= (ACCURATE_INSTRUCTION_TIMING != 0) ? 3'd4 : 3'd1;
+                            state <= StLendDone;
+                        end
+                    end
+                end
+                StLendDone: begin
+                    if (lend_pad_r > 3'd1) lend_pad_r <= lend_pad_r - 3'd1;
+                    else begin
+                        oreg <= 32'd0; insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc;
+                        trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        trace_a_o <= areg; trace_b_o <= breg;
+                        trace_c_o <= creg; trace_wptr_o <= wptr;
+                        if (lend_continue_r) begin
+                            fetch_addr <= lend_target & 32'hFFFFFFFC;
+                            fetch_ibyte <= lend_target[1:0];
+                            state <= StFetch;
+                        end else begin
+                            ibyte <= ibyte + 2'd1;
+                            if (ibyte == 2'd3) begin
+                                fetch_addr <= ibase + 32'd4;
+                                fetch_ibyte <= 2'd0;
+                                state <= StFetch;
+                            end else state <= StDecode;
+                        end
+                    end
+                end
+
                 // SHL/SHR keep A/B/C intact until completion. External timer
                 // ticks continue during the shift; engine pumping and scheduler
                 // dispatch remain at instruction boundaries, as for mul/div.
@@ -5399,6 +5515,35 @@ module t425_core #(
                                 ram_wdata_o <= exe_next;       wr_data_o <= exe_next;
                             end
                         endcase
+                    end
+                end
+
+                // CALL's four writes remain ordered and individually visible
+                // on the write trace. Internal RAM accepts one store per edge;
+                // the fifth edge commits and the ordinary target fetch follows,
+                // giving the documented seven basic clocks (table11.9).
+                StCallFast: begin
+                    if (control_port_ok) begin
+                        if (call_idx == 2'd3) begin
+                            wdesc <= (wptr - 32'd16) | {31'b0, pri};
+                            areg <= exe_next;
+                            oreg <= 32'd0;
+                            insn_first <= 1'b1;
+                            trace_valid_o <= 1'b1;
+                            trace_pc_o <= insn_pc;
+                            trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                            trace_a_o <= exe_next;
+                            trace_b_o <= breg; trace_c_o <= creg;
+                            trace_wptr_o <= wptr - 32'd16;
+                            fetch_addr <= tgt_latch & 32'hFFFFFFFC;
+                            fetch_ibyte <= tgt_latch[1:0];
+                            state <= StFetch;
+                        end else begin
+                            call_idx <= call_idx + 2'd1;
+                            wr_valid_o <= 1'b1;
+                            wr_addr_o <= control_fast_addr;
+                            wr_data_o <= control_fast_data;
+                        end
                     end
                 end
 

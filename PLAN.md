@@ -1595,3 +1595,29 @@ Locked decision proposal: preserve reference-supported scheduler variation;
 unqualified table entries do not justify uniform padding across all paths.
 
 Required integrated gates passed: smoke165, regression380, synthesis and strict docs. Logs: sim/build/scheduler-overhead/gates/. Next CALL/LEND then branch/prefix overhead; final full TVS1/ISPY replay after all RTL.
+
+
+### Internal CALL/LEND control records — done
+
+rtl/t425/t425_core.v states117/118/119/121/122 use existing port-A strobes.
+CALL emits four ordered stores and commits on fifth edge; demand refill gives7
+basic clocks. Accurate LEND continuing10/exiting5 includes successor refill;
+native continues faster. Fast selection requires full internal user record,
+free port and idle engine; once selected, completes atomically despite engine
+arrival. Reserved/external fallbacks unchanged. New control writes participate
+in both iword and prefetch invalidation. mem_core comments now describe bounded
+pumping and engine/fetch arbitration accurately.
+
+Tests: tests/test_control_records.py, tb/tb_control_records.cpp and
+tb/tb_control_record_probe.cpp. Full golden/write-order comparison, allaligns,
+nonzero/nested calls, code aliases, count0/1/2/sign cases, reset everynewstate,
+engine guards/arrival, slice continuation and virtual timer quanta. External
+read-zero stub cannot be compared with RAM-backed golden external records;
+that is existing backend behavior, not a new instruction mismatch.
+
+Required gates passed: smoke165, regression385, synthesis and strict docs;
+external TVS1 ALT/TALT byte-exact spot checks passed. Logs sim/build/control-rebase/gates/.
+Next accurate J/CJ/GCALL and prefix refill; RET already5 with fetch. Final full
+TVS1/ISPY/FPGA BRAM replay remains after last RTL.
+
+Independent review found no concrete defect. Coverage does not exhaust partial records crossing RAM limits or reset after every later CALL store; range/reset guards reviewed directly. See sim/build/control-rebase/independent-audit.txt.

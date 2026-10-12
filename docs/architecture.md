@@ -657,3 +657,14 @@ restoring low context to 11. The isolated accurate Event responses become
 Other priority and queue paths still differ from the unqualified instruction
 table. Uniform scheduler padding remains deferred until recovered control-word
 and common fetch timing can be reconciled for those subcases.
+
+
+Internal-RAM CALL now writes C, B, A and return Iptr on consecutive port-A
+edges, preserving their write-trace order. Commit and ordinary target refill
+bring basic occupancy to seven clocks. LEND uses synchronous count/index
+accesses through the same port; accurate mode gives ten clocks on continuation
+and five on exit, including successor fetch. Native mode retains its faster
+execution. The entire record must be user RAM; reserved or external records
+use routed access. After selecting a fast path, its memory update finishes
+atomically before boundary service. All fast control stores invalidate cached
+instruction words and prefetches on an address match.

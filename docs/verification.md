@@ -869,3 +869,12 @@ commit and first successor-byte acceptance separately. It covers RUNP/STOPP
 occupancy, both timing modes, queue links, save slots, zero/flag restoration,
 reset after an activation read, boot hold and reserved-bank routed fallbacks.
 The event samples use internal memory and synchronous core requests.
+
+
+`tests/test_control_records.py` compares complete CALL/LEND instruction and
+ordered byte-write records against the golden model in native, accurate and
+virtual modes. It checks all final-opcode/target alignments, loop count cases,
+nested calls, nonzero registers, stack/code aliases, reset in new states, engine
+arrival and slice resumption. Timing observations separate commit from accepted
+successor byte. The external-memory read-zero stub is not a RAM-backed golden
+comparison target; routed behavior remains covered independently.

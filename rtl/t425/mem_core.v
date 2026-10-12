@@ -11,9 +11,9 @@
 //     hard-channel in). Keeps the same 2-cycle req->ready shape as mem_bram
 //     so the engine FSM, the boot receiver and the mem_ready_i-based cursor
 //     advance are untouched. F54/S5 time-multiplexes this physical port with
-//     the dedicated instruction-fetch read (fetch_*): the core freezes during
-//     engine activity, so the engine and the fetch never assert together; the
-//     engine has priority if they ever do.
+//     the dedicated instruction-fetch read (fetch_*). Bounded engine pumping
+//     lets the core execute while transport remains active. Engine requests
+//     have priority; a simultaneous instruction fetch waits for port B.
 //
 // S0 extracted this as a timing-neutral refactor (port A reproduced
 // mem_bram's 2-cycle handshake); S2 added the fast write strobe
@@ -82,9 +82,9 @@ module mem_core #(
     output wire [31:0] eng_mem_rdata_o,
 
     // Port B2: dedicated instruction-fetch read (F54/S5). Shares the second
-    // physical RAM port with the engine memif: the core is frozen during engine
-    // activity (StEngPump / boot) so the two never assert in the same cycle;
-    // the engine wins if they ever do. Read-only; same 1-cycle shape as the
+    // physical RAM port with the engine memif. The core waits for an in-flight
+    // DMA pass before executing; engine requests have priority if a background
+    // fetch overlaps. Read-only; same 1-cycle shape as the
     // routed CPU read (strobe in T, ready/rdata in T+1).
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire [31:0] fetch_addr_i,
