@@ -30,7 +30,13 @@ TOPO_NET = {
 }
 
 
-def build(top, genvars=None, tag=''):
+def build(top, genvars=None, tag='', cycle_accurate_shift=False):
+    if cycle_accurate_shift:
+        if top not in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+                       'timer', 'soc2', 'soc2_boot'):
+            raise SystemExit(f'cycle-accurate shifts are unavailable for {top}')
+        genvars = list(genvars or []) + ['-GCYCLE_ACCURATE_SHIFT=1']
+        tag += '_accurate_shift'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
@@ -45,7 +51,7 @@ def build(top, genvars=None, tag=''):
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_ispy.cpp')
         modname = 't425_top'
-        obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy')
+        obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy' + tag)
         exe_name = 'ispy_sim'
         # The harness drives tick_i (an N-MHz real-time tick, or the core's own
         # tmr_step_o fed back for the fast mode), so disable the top's self-tick.
@@ -57,7 +63,7 @@ def build(top, genvars=None, tag=''):
         rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
         main = os.path.join(ROOT, 'tb', 'tb_ispy2.cpp')
         modname = 'ispy2'
-        obj = os.path.join(ROOT, 'obj_dir_ispy2')
+        obj = os.path.join(ROOT, 'obj_dir_ispy2' + tag)
         exe_name = 'ispy2_sim'
     elif top == 'ispy_net':
         # Parameterised 1..3-node network. rtl/t425/ispy_net.v selects the
@@ -266,7 +272,13 @@ def main():
                     help='ispy_net network topology (ispy_net build)')
     ap.add_argument('--ispy-external-tick', action='store_true',
                     help='ispy_net: use external timer ticks in a separate build cache')
+    ap.add_argument('--cycle-accurate-shift', action='store_true',
+                    help='use iterative SHL/SHR timing in a separate build cache')
     args = ap.parse_args()
+
+    def build_model(top, genvars=None, tag=''):
+        return build(top, genvars=genvars, tag=tag,
+                     cycle_accurate_shift=args.cycle_accurate_shift)
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
@@ -278,13 +290,13 @@ def main():
         genvars = [f'-GTOPOLOGY={code}', f'-GNODES={nodes}']
         if args.ispy_external_tick:
             genvars.append('-GSELF_TICK=0')
-        exe = build('ispy_net', genvars=genvars,
+        exe = build_model('ispy_net', genvars=genvars,
                     tag='_' + args.topology + ('_external_tick' if args.ispy_external_tick else ''))
         print(exe)
         return
 
     if args.build_only:
-        exe = build(args.top,
+        exe = build_model(args.top,
                     genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
                     tag=('_t800' if args.t800 else ''))
         print(exe)
@@ -296,7 +308,7 @@ def main():
         if not args.prog:
             raise SystemExit('timer mode needs --prog')
         gv = ['-GSYNC_TICK=1'] if args.sync_tick else None
-        exe = build('timer', genvars=gv, tag=('_sync' if args.sync_tick else ''))
+        exe = build_model('timer', genvars=gv, tag=('_sync' if args.sync_tick else ''))
         extra = ['--prog', os.path.abspath(args.prog),
                  '--mem-base', args.entry, '--entry', args.entry,
                  '--cycles', str(args.cycles),
@@ -325,7 +337,7 @@ def main():
                  '--mem-load2', args.prog2, '--mem-base2', args.entry2,
                  '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 4000)]
-        exe = build(args.top)
+        exe = build_model(args.top)
         r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
         with open(g0) as f:
             e0 = [json.loads(line) for line in f if line.strip()]
@@ -364,7 +376,7 @@ def main():
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--boot-core1', '--max-instructions', str(args.steps),
                  '--max-cycles', str(args.steps * 40 + 200000)]
-        exe = build(args.top)
+        exe = build_model(args.top)
         r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
         with open(g0) as f:
             e0 = [json.loads(line) for line in f if line.strip()]
@@ -415,7 +427,7 @@ def main():
             else:
                 gtrace += ['--bin', args.prog]
             subprocess.run(gtrace, check=True, cwd=ROOT)
-        exe = build(args.top)
+        exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
         if not args.golden:
             print(f'PASS: serial boot host sequence ({len(records)} trace records)')
@@ -459,7 +471,7 @@ def main():
                       '--entry', args.entry, '--link', args.link,
                       '--out', expect_path]
             subprocess.run(gtrace, check=True, cwd=ROOT)
-        exe = build(args.top)
+        exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
         if not args.golden:
             print(f'PASS: boot host sequence ({len(records)} trace records)')
@@ -506,13 +518,13 @@ def main():
             extra.append('--eventreq')
         if args.eventreq_delay is not None:
             extra += ['--eventreq-delay', str(args.eventreq_delay)]
-        exe = build(args.top,
+        exe = build_model(args.top,
                     genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
                     tag=('_t800' if args.t800 else ''))
         records, mem = run(args.top, exe, wd, extra)
     else:
         expect_path = args.expect
-        exe = build(args.top)
+        exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, [])
 
     with open(expect_path) as f:

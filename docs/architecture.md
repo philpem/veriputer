@@ -336,3 +336,28 @@ Wall-clock execution speed does not set semantic expiry. The C host adapter
 uses a separate monotonic wall watchdog for a stalled or broken socket
 exchange. See [Verification](verification.md) for protocol fields, nominal
 clock settings and watchdog configuration.
+
+## Selectable single-word shifter
+
+`CYCLE_ACCURATE_SHIFT` selects the implementation of `shl` and `shr`.
+The default, `0`, retains their existing combinational execution. Setting it
+to `1` uses `t425_shift` to shift one bit per processor clock. The final
+opcode decode latches the operands, exactly `n` clocks shift the value, and
+one completion clock commits the instruction. These `n + 2` execution clocks
+follow T425 table 11.11; prefix decoding and instruction-fetch waits are
+additional. Counts are unsigned 32-bit values. Counts of 32 or more produce
+zero, but the iterative implementation continues for the full count.
+
+A and B update together at completion; C and Error remain unchanged. Reset
+cancels an unfinished shift. External timer ticks continue while it runs.
+Engine pumping and scheduler dispatch retain the existing instruction-boundary
+policy used by multiply and divide. The reference appendix's interruptible
+instruction list omits shifts; a resumable shift has not been implemented.
+The datasheet's 58-clock high-priority Event latency bound has not been
+established for unusually large shift counts.
+
+This selector affects neither `lshl`/`lshr` nor multiply/divide. Those operations
+have separate timing rules. It does not certify cycle accuracy for the whole
+processor. `SELF_TICK` remains an independent timer selection: virtual ticks
+advance on execution events, while `SELF_TICK=0` accepts a free-running
+microsecond tick derived from the processor clock.

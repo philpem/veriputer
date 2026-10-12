@@ -20,7 +20,9 @@
 
 `default_nettype none
 
-module ispy2 (
+module ispy2 #(
+    parameter integer CYCLE_ACCURATE_SHIFT = 0
+)(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
 
@@ -104,7 +106,9 @@ module ispy2 (
     // ---------------------------------------------------------------
     // node 0: Link0 -> host socket; Link1 -> node1.Link1; 2/3 tied off.
     // ---------------------------------------------------------------
-    t425_top u_node0 (
+    t425_top #(
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+    ) u_node0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .tick_i           (1'b0),
@@ -175,7 +179,9 @@ module ispy2 (
     // ---------------------------------------------------------------
     // node 1: link-booted from node0 over Link1; links 0/2/3 tied off.
     // ---------------------------------------------------------------
-    t425_top u_node1 (
+    t425_top #(
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+    ) u_node1 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .tick_i           (1'b0),

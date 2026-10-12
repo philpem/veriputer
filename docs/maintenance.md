@@ -284,3 +284,18 @@ separate and terminate each demand-read reply even after partial expiry.
 Never restart a read deadline when a byte or frame arrives. Test exact-cycle
 boundaries, queued excess bytes and execution-speed independence alongside
 legacy socket clients and complete ISPY maps.
+
+## Functional-block timing choices
+
+Timing selectors are specific to the implemented block. `CYCLE_ACCURATE_SHIFT`
+currently selects single-word `shl`/`shr` only, defaults to `0`, and is passed
+through `t425_top`, `t425_hw`, `soc2`, `ispy2` and every `ispy_net` node.
+The unit's own parameter is `CYCLE_ACCURATE`. Keep timer-source selection
+independent of the execution implementation.
+
+When extending these choices to multiply or divide, give each block its own
+selector and reference-derived timing tests. Algorithm choices such as an
+iterative, Booth or combinational multiplier are future work. Do not describe
+the processor as fully cycle accurate merely because one block is selected.
+The existing optional lint and synthesis configuration enables the iterative
+shifter; the default configuration covers fast execution.

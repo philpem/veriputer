@@ -725,3 +725,39 @@ measure setup, compilation, suite execution and whole-job time on its runner.
 Publish the Markdown matrix in the job summary and retain JSON and failure
 diagnostics as artifacts, including when the suite fails. Select a durable
 external TVS download and checksum before enabling that workflow.
+
+## Shifter timing selection
+
+Build with `--cycle-accurate-shift` to select iterative `shl`/`shr` execution:
+
+```sh
+python3 scripts/run_sim.py --top ispy_net --topology line \
+  --ispy-external-tick --cycle-accurate-shift --build-only
+```
+
+The executable uses a separate cache, for example
+`obj_dir_ispy_net_line_external_tick_accurate_shift/ispy_net_sim`. Run the
+network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20 MHz
+processor. The build flag is also available for the single-core, timer,
+boot and two-core harnesses. Without it, the default fast shifter is retained.
+
+`tests/test_shift.py` checks both block implementations, intermediate one-bit
+results, completion edges, operand latching and reset cancellation.
+`tests/test_shift_core.py` independently checks architectural results and
+`n + 2` execution clocks from final opcode acceptance through commit, including
+word alignment, counts above 32, and external ticks during a long shift.
+
+ISPY's CPU estimate times a shift by 1,000 places. Virtual `SELF_TICK` values
+cannot measure its processor-clock latency; use external ticks for that
+experiment. ISPY's link-rate column is bytes per second, calculated from a
+256-byte transfer. Parallel-interface rates do not establish physical serial
+link throughput. Correct shifter timing alone does not validate every
+instruction's latency or the complete CPU calibration interval.
+
+With iterative SHL/SHR and external ticks every 20 processor clocks, all five
+ISPY topologies (single, line, ring, ring3 and all) passed their exact maps.
+Every node reported `T425a-20`. Root link rates were 4.7 MB/s and forwarded
+rates 2.0 MB/s with zero added byte delay. These observations validate this
+calibration workload, rather than every instruction or physical serial link.
+The per-topology output and build evidence are in
+`sim/build/shift-validation/ispy/results.md` and `results.json`.

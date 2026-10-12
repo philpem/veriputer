@@ -26,7 +26,9 @@ module t425_top #(
     parameter integer SELF_TICK = 1,
     // SYNC_TICK: passed to t425_core; set 1 when an external tick_i
     // (SELF_TICK=0) comes from another clock domain. Default 0.
-    parameter integer SYNC_TICK = 0
+    parameter integer SYNC_TICK = 0,
+    // Select iterative SHL/SHR execution with count-dependent latency.
+    parameter integer CYCLE_ACCURATE_SHIFT = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -288,7 +290,8 @@ module t425_top #(
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
         .SYNC_TICK  (SYNC_TICK),
-        .INT_RAM_WORDS (INT_RAM_WORDS)
+        .INT_RAM_WORDS (INT_RAM_WORDS),
+        .CYCLE_ACCURATE_SHIFT (CYCLE_ACCURATE_SHIFT)
     ) core (
         .clk_i      (clk_i),
         .rst_i      (rst_i),

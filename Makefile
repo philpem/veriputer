@@ -2,7 +2,7 @@ PYTHON ?= python3
 YOSYS  ?= yosys
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
-CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/core_regs.v \
+CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v rtl/t425/t425_shift.v rtl/t425/core_regs.v \
            rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_core.v \
            rtl/t425/mem_ext.v \
            rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \
@@ -55,8 +55,8 @@ lint:
 	    echo "verilator lint OK (t425_hw, -Wall)"; \
 	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
-	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 --top-module t425_top $(CORE_RTL); \
-	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1)"; \
+	    verilator --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GCYCLE_ACCURATE_SHIFT=1 --top-module t425_top $(CORE_RTL); \
+	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1, CYCLE_ACCURATE_SHIFT=1)"; \
 	    verilator --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
 	    verilator --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v; \
@@ -72,8 +72,8 @@ lint:
 # Minimal covering synthesis set. Every RTL module and every parameter branch
 # that matters is elaborated exactly once:
 #   * t425_top (default: T800 off, TEST_OPS on) - the core and all its children;
-#   * t425_top with T800=1 AND TEST_OPS=0     - the other branch of each decode
-#     gate, in a single pass (the two gates are independent);
+#   * t425_top with T800=1, TEST_OPS=0, CYCLE_ACCURATE_SHIFT=1 - optional
+#     decode branches and the iterative shifter in one pass;
 #   * c011_serial MODE=1                        - the Mode 1 front end;
 #   * c012 (Mode 2)                             - the Mode 2 front end + link_serial.
 # soc2/ispy2 are wire-only wrappers of the already-synthesised t425_top, so they
@@ -83,8 +83,8 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
-	@echo "yosys t425_top (T800=1, TEST_OPS=0) synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set CYCLE_ACCURATE_SHIFT 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
+	@echo "yosys t425_top (T800=1, TEST_OPS=0, CYCLE_ACCURATE_SHIFT=1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"

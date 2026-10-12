@@ -11,7 +11,9 @@ module t425_hw #(
     parameter integer INCLUDE_TEST_OPS = 1,
     parameter integer INCLUDE_T800_OPS = 0,
     parameter integer SELF_TICK = 0,
-    parameter integer SYNC_TICK = 0
+    parameter integer SYNC_TICK = 0,
+    // Select iterative SHL/SHR execution with count-dependent latency.
+    parameter integer CYCLE_ACCURATE_SHIFT = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
@@ -63,7 +65,8 @@ module t425_hw #(
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .SELF_TICK(SELF_TICK),
-        .SYNC_TICK(SYNC_TICK)
+        .SYNC_TICK(SYNC_TICK),
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
     ) u_top (
         .clk_i(clk_i),
         .rst_i(rst_i),

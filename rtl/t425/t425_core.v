@@ -78,6 +78,9 @@ module t425_core #(
     // opcodes fall through to the ordinary unimplemented-secondary path
     // (StError), never a silent mis-execute.
     parameter integer INCLUDE_T800_OPS = 0,
+    // Select only SHL/SHR timing; other instruction latencies are independent.
+    // 0 retains the combinational shifter, 1 shifts one bit per processor clock.
+    parameter integer CYCLE_ACCURATE_SHIFT = 0,
     // SYNC_TICK: synchronise the external tick_i into clk_i before it drives
     // the timer clocks. Set to 1 when tick_i comes from a *different* clock
     // domain (a separate 1us source). Leave 0 when tick_i is same-domain -
@@ -417,7 +420,8 @@ module t425_core #(
                      // start (0x1FF): one-cycle soft-reset hold. The reset
                      // branch (start_rst_r) fires on the next edge, so this
                      // state never executes a body while start_rst_r is high.
-                     StStart   = 7'd110;
+                     StStart   = 7'd110,
+                     StShift   = 7'd111; // SHL/SHR: iterative shift + commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -1521,6 +1525,8 @@ module t425_core #(
     // single-outstanding memory port. Conservative: an opcode listed here
     // simply skips the prefetch that cycle.
     wire sec_routes =
+        ((CYCLE_ACCURATE_SHIFT != 0) &&
+         ((op_now == SEC_SHL) || (op_now == SEC_SHR))) ||
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
         (op_now == SEC_POSTNORMSN) ||
@@ -2069,6 +2075,29 @@ module t425_core #(
 
     assign wr_be_o   = wr_be_r;
 
+    // Start on the final opcode's decode edge, rather than registering a
+    // start pulse and adding an extra clock. These guards mirror StDecode's
+    // boundary dispatch: a discarded decode must never start the unit.
+    wire shift_decode_blocked = error_halt_r || analyse_halt_r ||
+        (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
+        status_reg[1] || status_reg[3] ||
+        (insn_first && (eng_pump_active_i ||
+         (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
+         (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
+         (event_pending && !event_pri_r) ||
+         (pri && ((ten1_r && tint_en1_r && deadline_reached(clk1_eff, tnext1_r)) ||
+                  eng_pend1_valid_i || (event_pending && event_pri_r)))));
+    wire shift_start = (CYCLE_ACCURATE_SHIFT != 0) && body_en &&
+        (state == StDecode) && (dfn == 4'hF) &&
+        ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && !shift_decode_blocked;
+    wire [31:0] shift_result;
+    wire shift_done;
+    t425_shift #(.CYCLE_ACCURATE(CYCLE_ACCURATE_SHIFT)) shifter (
+        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(shift_start),
+        .count_i(areg), .value_i(breg), .right_i(op_now == SEC_SHR),
+        .result_o(shift_result), .done_o(shift_done)
+    );
+
     t425_div divider (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
@@ -2414,7 +2443,9 @@ module t425_core #(
                     mem_busy <= 1'b0;
             end
 
-            if (body_en) begin
+            // The shifter has no memory transaction and runs every clock;
+            // its completion must not wait on speculative fetch bookkeeping.
+            if (body_en || (state == StShift)) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -2962,6 +2993,13 @@ module t425_core #(
                                                 state       <= StFetch;
                                             end
                                         end
+                                    end else if ((CYCLE_ACCURATE_SHIFT != 0) &&
+                                                 ((op_now == SEC_SHL) || (op_now == SEC_SHR))) begin
+                                        // Decode/setup + n one-bit shifts + commit:
+                                        // T425 table 11.11, n+2 execution clocks.
+                                        exe_fn <= 4'hF;
+                                        exe_op <= op_now;
+                                        state <= StShift;
                                     end else if ((op_now == SEC_DIVX) ||
                                                  (op_now == SEC_REMX) ||
                                                  (op_now == SEC_LDIVX)) begin
@@ -3704,6 +3742,35 @@ module t425_core #(
                             state <= StDecode;
                         end
                     end
+                    end
+                end
+
+                // ------------------------------------------------------
+                // SHL/SHR keep A/B/C intact until completion. External timer
+                // ticks continue during the shift; engine pumping and scheduler
+                // dispatch remain at instruction boundaries, as for mul/div.
+                StShift: begin
+                    if (shift_done) begin
+                        areg <= shift_result;
+                        breg <= creg;
+                        oreg <= 32'h0;
+                        insn_first <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc;
+                        trace_fn_o <= 4'hF;
+                        trace_op_o <= exe_op;
+                        trace_a_o <= shift_result;
+                        trace_b_o <= creg;
+                        trace_c_o <= creg;
+                        trace_wptr_o <= wptr;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state <= StFetch;
+                        end else begin
+                            state <= StDecode;
+                        end
                     end
                 end
 

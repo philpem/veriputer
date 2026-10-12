@@ -36,7 +36,9 @@ module ispy_net #(
     // 0=single 1=line 2=ring 3=ring3 4=all (see header)
     parameter integer TOPOLOGY = 1,
     parameter integer NODES    = 2,
-    parameter integer SELF_TICK = 1
+    parameter integer SELF_TICK = 1,
+    // Select iterative SHL/SHR execution with count-dependent latency.
+    parameter integer CYCLE_ACCURATE_SHIFT = 0
 )(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
@@ -267,7 +269,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     // node 0: Link0 -> host socket; Links 1..3 -> crossbar. Always present.
     // ---------------------------------------------------------------
-    t425_top #(.SELF_TICK(SELF_TICK)) u_node0 (
+    t425_top #(
+        .SELF_TICK(SELF_TICK),
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+    ) u_node0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .tick_i           (tick_i),
@@ -340,7 +345,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     generate
         if (NODES > 1) begin : g_node1
-            t425_top #(.SELF_TICK(SELF_TICK)) u_node1 (
+            t425_top #(
+                .SELF_TICK(SELF_TICK),
+                .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+            ) u_node1 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
                 .tick_i           (tick_i),
@@ -436,7 +444,10 @@ module ispy_net #(
     // ---------------------------------------------------------------
     generate
         if (NODES > 2) begin : g_node2
-            t425_top #(.SELF_TICK(SELF_TICK)) u_node2 (
+            t425_top #(
+                .SELF_TICK(SELF_TICK),
+                .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+            ) u_node2 (
                 .clk_i            (clk_i),
                 .rst_i            (rst_i),
                 .tick_i           (tick_i),

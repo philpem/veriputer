@@ -44,6 +44,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Real-time slices | SliceCount advances from tick_i when SELF_TICK=0; virtual SELF_TICK quanta remain available for deterministic trace comparison |
 | ISPY cyclic discovery | All five topologies require exact full maps with correct ALT State.s, soft-input wake and START polling; earlier ring3 completion used an incorrect offset |
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
+| Functional-block timing selection | User approved independent timing/algorithm choices for shift, multiply and divide. `CYCLE_ACCURATE_SHIFT=0` retains fast SHL/SHR; `1` selects one-bit-per-clock execution with full unsigned count and n+2 execution clocks. Multiply/divide algorithm selection and full processor cycle accuracy remain future work. Timer source stays independent. |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
@@ -1257,3 +1258,41 @@ logs and failure traces even on failure. Measure setup, build, execution and
 whole-job elapsed time on the actual runner; compare 1 and 3 workers within
 one job before selecting PR samples and full-run frequency. Keep the suite
 external and cache builds only with complete source/tool/parameter keys.
+
+### Selectable single-word shifter — done
+
+User requested independent functional-block timing and algorithm choices,
+starting with the shifter. `rtl/t425/t425_shift.v` implements logical SHL/SHR
+with `CYCLE_ACCURATE`; the core, hardware and network wrappers expose
+`CYCLE_ACCURATE_SHIFT`, default `0`. Accurate execution latches at final-opcode
+decode, shifts one bit for every unsigned-count clock, then commits once:
+`n + 2` clocks excluding prefixes and fetch waits (T425 table 11.11).
+Do not truncate counts above 32 or stop after zero. Long shifts remain atomic
+under the existing instruction-boundary scheduler and engine pumping policy.
+Appendix section 4 omits shifts from its interruptible list; the datasheet
+58-clock Event response bound for oversized counts remains unestablished.
+LSHL/LSHR have separate piecewise timing (table 11.12) and are outside this step.
+
+`tests/test_shift.py` covers both block modes; `tests/test_shift_core.py` checks
+144 accepted-decode-to-commit timing/value/alignment scenarios and two huge-count
+reset cancellations. `run_sim.py --cycle-accurate-shift` isolates build caches.
+All five ISPY topologies pass exact maps with external ticks every 20 clocks:
+every node reports `T425a-20`, root rates 4.7 MB/s and forwarded rates 2.0 MB/s.
+At most three harnesses ran concurrently. Evidence:
+`sim/build/shift-validation/ispy/results.md` and `results.json`, with complete
+per-topology output and build fingerprints. These are parallel-interface rates,
+not physical serial throughput. Passed: 165 smoke tests, 357 full regression
+tests, generic synthesis covering both shifter modes, and strict MkDocs.
+Gate logs: `sim/build/shift-smoke.log`, `shift-test-final.log`, `shift-synth.log`
+and `shift-docs-final.log`. The first full run exposed missing module entries
+in two explicit test source lists; both lists were corrected before the clean
+full regression rerun.
+
+Next timing work: extract separate multiply/divide reference latency tables,
+choose independent implementation selectors (iterative/Booth/combinational
+where applicable), and add independent execution-clock tests before claiming
+accuracy. Preserve the fast default and separate timer source selection.
+Full processor timing, physical serial timing, external TVS CI feasibility
+pilot and TVS2 remain future/deferred work. The previous complete TVS1 result
+predates this shifter feature; this step uses the full repository regression
+and independent shifter tests rather than claiming a new complete TVS replay.

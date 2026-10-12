@@ -20,7 +20,9 @@
 
 `default_nettype none
 
-module soc2 (
+module soc2 #(
+    parameter integer CYCLE_ACCURATE_SHIFT = 0
+)(
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
 
@@ -98,7 +100,9 @@ module soc2 (
     // core 0: Link1 drives core1's Link2 in-lane, and its own in-lane is
     // fed by core1's Link2 out-lane. Links 0/2/3 are unused -> tied off.
     // ---------------------------------------------------------------
-    t425_top u_core0 (
+    t425_top #(
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+    ) u_core0 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         // Phase 7 timer tick: SELF_TICK default (1) uses the core's own
@@ -173,7 +177,9 @@ module soc2 (
     // ---------------------------------------------------------------
     // core 1: mirror wiring on Link2; links 0/1/3 tied off.
     // ---------------------------------------------------------------
-    t425_top u_core1 (
+    t425_top #(
+        .CYCLE_ACCURATE_SHIFT(CYCLE_ACCURATE_SHIFT)
+    ) u_core1 (
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         // Phase 7 timer tick: see u_core0 (SELF_TICK default).
