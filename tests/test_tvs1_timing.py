@@ -16,7 +16,7 @@ class TvsTimingProvenance(unittest.TestCase):
     def stamp(self, root, mode):
         executable = root / 'fake-sim'
         executable.write_bytes(b'independent original simulator fixture')
-        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0,
+        parameters = {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                       'ACCURATE_INSTRUCTION_TIMING': mode}
         stamp = {'sources': {'fixture': 'original'},
                  'parameters': parameters,
@@ -39,7 +39,7 @@ class TvsTimingProvenance(unittest.TestCase):
                             tvs1.verify_executable(executable, 1 - built_mode)
                 executable = self.stamp(root, 0)
                 self.assertEqual(tvs1.verify_executable(executable)['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
     def test_four_bit_replay_distinguishes_all_dividers_and_timing_modes(self):
@@ -100,7 +100,7 @@ class TvsTimingProvenance(unittest.TestCase):
                 self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
                 stamp = json.loads((directory / 'build-manifest.json').read_text())
                 self.assertEqual(stamp['parameters'],
-                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0,
+                                 {'INCLUDE_T800_OPS': 1, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': mode})
                 self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
 
@@ -120,7 +120,7 @@ class TvsTimingProvenance(unittest.TestCase):
                      mock.patch.object(tvs1, 'write_matrix'), \
                      mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                     self.assertEqual(tvs1.main(argv), 0)
-                verify.assert_called_once_with(executable.resolve(), mode, 'serial', 'serial', 'serial', 'serial', 'serial')
+                verify.assert_called_once_with(executable.resolve(), mode, 'serial', 'serial', 'serial', 'serial', 'serial', 't425')
 
     def test_matrix_records_mode_in_json_and_readable_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -172,7 +172,7 @@ class TvsTimingProvenance(unittest.TestCase):
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
-            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'barrel', 'serial', 'serial')
+            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'barrel', 'serial', 'serial', 't425')
             report = {'revision': 'fixture', 'clk_mhz': 20, 'accurate_instruction_timing': 0,
                       'shift_algorithm': 'barrel', 'results': []}
             tvs1.write_matrix(report, root)
@@ -217,7 +217,7 @@ class TvsTimingProvenance(unittest.TestCase):
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
-            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'serial', 'parallel', 'serial')
+            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'serial', 'parallel', 'serial', 't425')
             report = {'revision': 'fixture', 'clk_mhz': 20, 'accurate_instruction_timing': 0,
                       'norm_algorithm': 'parallel', 'results': []}
             tvs1.write_matrix(report, root)
@@ -274,7 +274,7 @@ class TvsTimingProvenance(unittest.TestCase):
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
-            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'serial', 'serial', 'parallel')
+            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'serial', 'serial', 'parallel', 't425')
             report = {'revision': 'fixture', 'clk_mhz': 20, 'accurate_instruction_timing': 0,
                       'bitcnt_algorithm': 'parallel', 'results': []}
             tvs1.write_matrix(report, root)
@@ -288,6 +288,63 @@ class TvsTimingProvenance(unittest.TestCase):
             stamp_path = root / 'build-manifest.json'
             stamp = json.loads(stamp_path.read_text())
             del stamp['parameters']['BITCNT_ALGORITHM']
+            stamp_path.write_text(json.dumps(stamp))
+            with mock.patch.object(tvs1, 'model_sources', return_value={'fixture': 'original'}):
+                with self.assertRaisesRegex(ValueError, 'parameters'):
+                    tvs1.verify_executable(executable)
+
+    def test_move2d_selector_cache_build_and_cross_replay_rejection(self):
+        caches = set()
+        for mode in (0, 1):
+            for algorithm in ('t425', 'fast'):
+                cache = tvs1.build_directory(mode, 'booth', 'two-bit', 'serial', 'serial', 'serial', algorithm)
+                self.assertNotIn(cache, caches)
+                caches.add(cache)
+                self.assertEqual('_move2d_fast' in cache.name, algorithm == 'fast')
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    def compile_fixture(command, **kwargs):
+                        (root / 'tvs1_sim').write_bytes(b'shift-selector-fixture')
+                    with mock.patch.object(tvs1, 'model_sources', return_value={}), \
+                         mock.patch.object(tvs1.subprocess, 'run', side_effect=compile_fixture) as build_call, \
+                         mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
+                        exe = tvs1.build(root, mode, 'booth', 'two-bit', 'serial', 'serial', 'serial', algorithm)
+                        parameter = int(algorithm == 'fast')
+                        self.assertIn(f'-GMOVE2D_ALGORITHM={parameter}', build_call.call_args.args[0])
+                        self.assertEqual(tvs1.verify_executable(exe, mode, 'booth', 'two-bit', 'serial', 'serial', 'serial', algorithm)
+                                         ['parameters']['MOVE2D_ALGORITHM'], parameter)
+                        other = 'fast' if algorithm == 't425' else 't425'
+                        with self.assertRaisesRegex(ValueError, 'parameters'):
+                            tvs1.verify_executable(exe, mode, 'booth', 'two-bit', 'serial', 'serial', 'serial', other)
+        with self.assertRaisesRegex(ValueError, 'MOVE2D algorithm'):
+            tvs1.model_parameters(move2d_algorithm='invalid')
+
+    def test_cli_and_matrix_record_fast_move2d_selector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executable = root / 'fake-sim'
+            executable.write_bytes(b'fixture')
+            argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
+                    '--executable', str(executable), '--move2d-algorithm', 'fast']
+            with mock.patch.object(tvs1, 'inventory', return_value=[]), \
+                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'digest', return_value='fixture'), \
+                 mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
+                self.assertEqual(tvs1.main(argv), 0)
+            verify.assert_called_once_with(executable.resolve(), 0, 'serial', 'serial', 'serial', 'serial', 'serial', 'fast')
+            report = {'revision': 'fixture', 'clk_mhz': 20, 'accurate_instruction_timing': 0,
+                      'move2d_algorithm': 'fast', 'results': []}
+            tvs1.write_matrix(report, root)
+            self.assertEqual(json.loads((root / 'results.json').read_text())['move2d_algorithm'], 'fast')
+            self.assertIn('MOVE2D_ALGORITHM=1', (root / 'results.md').read_text())
+
+    def test_missing_move2d_selector_rejects_legacy_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executable = self.stamp(root, 0)
+            stamp_path = root / 'build-manifest.json'
+            stamp = json.loads(stamp_path.read_text())
+            del stamp['parameters']['MOVE2D_ALGORITHM']
             stamp_path.write_text(json.dumps(stamp))
             with mock.patch.object(tvs1, 'model_sources', return_value={'fixture': 'original'}):
                 with self.assertRaisesRegex(ValueError, 'parameters'):

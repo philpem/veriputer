@@ -455,10 +455,19 @@ the next instruction's record. Instruction-buffer invalidation follows actual
 stores, including partial masks; skipped words do not invalidate code.
 
 Keep accurate row padding separate from native transfer state. Its uninterrupted
-aligned-row contract is T425 table 11.21's `(2*p+23)*r`; native timing is
+aligned-row contract with `MOVE2D_ALGORITHM=MOVE2D_T425` is T425 table
+11.21's `(2*p+23)*r`; native timing is
 `2*P+r+9`. MOVE2DINIT keeps three ordered parameter stores and delays its final
 store/commit only for the accurate eight-clock count. Reset must suppress direct
 word strobes, trace outputs and stale padding. A high-priority MOVE2D may change
 the live filter, so restore it from the suspended process's status before the
 next low-priority word. Preserve the existing byte fallback and saved-cursor
 layout when changing shared copy states.
+
+`MOVE2D_ALGORITHM` uses `MOVE2D_T425=0` and `MOVE2D_FAST=1` from
+`t425_algorithms.vh`. Gate both initialization and row padding on the T425
+selector and accurate timing together. FAST omits this padding in either
+global timing mode. Forward the selector through every core, network, hardware
+and serial-boot wrapper. Simulation and TVS expose
+`--move2d-algorithm t425|fast`; FAST uses a separate build cache and TVS
+replay provenance records the selection.

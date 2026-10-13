@@ -1,6 +1,7 @@
-"""Independent byte-level MOVE2D results and aligned T425 row timing.
+"""Independent byte-level MOVE2D results and selector/timing cross-product.
 
 The timing claim covers complete aligned internal rows only (T425 table 11.21).
+FAST removes MOVE2D padding even with accurate instruction timing enabled.
 Partial, overlapping and external rows retain the existing forward byte semantics.
 """
 from pathlib import Path
@@ -26,13 +27,14 @@ class Move2DWordTest(unittest.TestCase):
         cls.work = ROOT / "sim/build/test_move2d_word"
         cls.work.mkdir(parents=True, exist_ok=True)
         cls.executables = {}
-        for mode in (0, 1):
-            obj = cls.work / f"obj{mode}"
+        for mode, algorithm in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            obj = cls.work / f"obj{mode}_algorithm{algorithm}"
             command = ["verilator", "--cc", "--exe", "--build", "-j", "2",
                        "-Wno-fatal", "--public-flat-rw",
                        "-I" + str(ROOT / "rtl/t425"), "--top-module", "t425_top",
                        "-GINCLUDE_T800_OPS=1", "-GSELF_TICK=0",
                        f"-GACCURATE_INSTRUCTION_TIMING={mode}",
+                       f"-GMOVE2D_ALGORITHM={algorithm}",
                        "--Mdir", str(obj), "-o", "move2d_word_sim",
                        "-CFLAGS", "-std=c++17",
                        *map(str, sorted((ROOT / "rtl/t425").glob("*.v"))),
@@ -40,7 +42,7 @@ class Move2DWordTest(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode:
                 raise RuntimeError(result.stdout + result.stderr)
-            cls.executables[mode] = obj / "move2d_word_sim"
+            cls.executables[mode, algorithm] = obj / "move2d_word_sim"
 
     def run_case(self, width, rows, variant, src=BASE+0x600, dst=BASE+0xa00,
                  sstride=None, dstride=None, zero_mask=5, old_error=False,
@@ -86,10 +88,12 @@ class Move2DWordTest(unittest.TestCase):
                             expected[destination-BASE] = value
         path = self.work / "program.bin"
         path.write_bytes(image)
-        for mode, exe in self.executables.items():
-            if reset_kind == 3 and mode == 0:
+        for (mode, algorithm), exe in self.executables.items():
+            reference_timing = mode == 1 and algorithm == 0
+            if reset_kind == 3 and not reference_timing:
                 continue
-            with self.subTest(width=width, rows=rows, variant=variant, mode=mode,
+            with self.subTest(width=width, rows=rows, variant=variant,
+                              mode=mode, algorithm=algorithm,
                               src=hex(src), dst=hex(dst), strides=(sstride, dstride), mask=zero_mask):
                 command = [str(exe), str(path)]
                 if reset_kind:
@@ -102,14 +106,18 @@ class Move2DWordTest(unittest.TestCase):
                 self.assertEqual(result["memory"][0x70:], list(expected[0x70:]))
                 self.assertEqual(result["regs"], [width & MASK, dst, src])
                 self.assertEqual(result["error"], int(old_error))
-                self.assertEqual(result["init_latency"], 8 if mode else 6)
+                self.assertEqual(result["init_latency"], 8 if reference_timing else 6)
                 if timed:
                     target = (2*(width//4)+23)*rows
-                    if mode:
+                    if reference_timing:
                         self.assertEqual(result["latency"], target)
                     else:
-                        self.assertLessEqual(result["latency"], target)
-                        self.assertLessEqual(result["latency"], 5*width*rows+7)
+                        # Every aligned word takes one read and one mask/write
+                        # state, even if the filter skips every lane. Each row
+                        # adds a cursor state, plus fixed setup/commit work.
+                        native = 2*(width//4)*rows + rows + 9
+                        self.assertEqual(result["latency"], native)
+                        self.assertLessEqual(native, target)
                     if width >= 16 and variant == "all":
                         self.assertGreater(result["words"], 0)
 

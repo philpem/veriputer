@@ -967,11 +967,23 @@ the high-priority process. Reset cancels pending word transfers and row padding.
 Actual stores invalidate matching instruction and prefetch words, preserving
 coherence when source or destination aliases code.
 
+`MOVE2D_ALGORITHM=MOVE2D_T425` (`0`, the default) follows the global
+`ACCURATE_INSTRUCTION_TIMING` setting. `MOVE2D_FAST` (`1`) removes MOVE2D
+row and initialization padding even when accurate instruction timing is enabled.
+Both selections use the same masked word-transfer implementation.
+
+| MOVE2D_ALGORITHM | Global accurate timing | Eligible row timing | MOVE2DINIT |
+| --- | --- | --- | --- |
+| `0` (T425) | `1` | `(2*p+23)*r` | 8 clocks |
+| `0` (T425) | `0` | `2*P+r+9` | 6 clocks |
+| `1` (FAST) | either | `2*P+r+9` | 6 clocks |
+
 For an uninterrupted eligible copy, let `p` be words per row, `r` be rows, and
 `P=p*r` be total words. Native execution takes `2*P+r+9` clocks from accepted
-final decode to retirement. With `ACCURATE_INSTRUCTION_TIMING=1`, row padding
+final decode to retirement. With the T425 selector and
+`ACCURATE_INSTRUCTION_TIMING=1`, row padding
 gives `(2*p+23)*r` clocks, matching T425 table 11.21. MOVE2DINIT takes six native
-clocks and eight accurate clocks. Prefixes, instruction fetch, contention and
+clocks and eight T425 accurate clocks. Prefixes, instruction fetch, contention and
 interrupt service add time outside these basic execution counts.
 
 | Width | Rows | Previous byte path | Native word path | Accurate word path | T425 table 11.21 |

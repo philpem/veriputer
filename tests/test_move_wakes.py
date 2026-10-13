@@ -247,11 +247,12 @@ class TestMove2DRealTimeWakes(unittest.TestCase):
     def test_filtered_words_resume_after_event_and_link(self):
         # Real processor clocks exercise copy checkpoints and any coupled
         # fast path. Mixed lanes discriminate the filter and saved cursor.
-        for mode in (0, 1):
+        for mode, algorithm in ((0, 0), (0, 1), (1, 0), (1, 1)):
             exe = build_harness('event_move',
                                 ('-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',
-                                 f'-GACCURATE_INSTRUCTION_TIMING={mode}'),
-                                f'_m2d_word_{mode}')
+                                 f'-GACCURATE_INSTRUCTION_TIMING={mode}',
+                                 f'-GMOVE2D_ALGORITHM={algorithm}'),
+                                f'_m2d_word_{mode}_algorithm{algorithm}')
             for variant in ('all', 'nonzero', 'zero'):
                 for link in (False, True):
                     source = '''
@@ -290,7 +291,7 @@ class TestMove2DRealTimeWakes(unittest.TestCase):
                         stopp
                     '''.replace('VARIANT', variant).replace(
                         'CHANNEL', '0x80000010' if link else '0x80000020')
-                    with self.subTest(mode=mode, variant=variant, link=link):
+                    with self.subTest(mode=mode, algorithm=algorithm, variant=variant, link=link):
                         records = run_harness(exe, source, -1, -1, -1, 8,
                                               int(link), -1, -1, 5)
                         writes = [r for r in records if r[0] == 'W' and
@@ -310,6 +311,20 @@ class TestMove2DRealTimeWakes(unittest.TestCase):
                             actual.append((int(w[1], 16)+lane,
                                            (int(w[2], 16) >> (8*lane)) & 255))
                         self.assertEqual(actual, expected)
+                        # Verify the interrupting transfer itself as well as
+                        # restoration of the low-priority geometry and filter.
+                        nested = []
+                        for w in records:
+                            if w[0] != 'W' or not 0x80000900 <= int(w[1], 16) < 0x80000904:
+                                continue
+                            for lane in range(4):
+                                if int(w[3], 16) & (1 << lane):
+                                    nested.append((int(w[1], 16)+lane,
+                                                   (int(w[2], 16) >> (8*lane)) & 255))
+                        self.assertEqual(nested, [(0x80000900, 0), (0x80000901, 1),
+                                                  (0x80000902, 0), (0x80000903, 3)])
+                        self.assertEqual(sum(r[0] == 'T' and r[2:4] == ['f', '5c'] and
+                                             int(r[4], 16) == 4 for r in records), 1)
                         high = next(i for i, r in enumerate(records)
                                     if r[0] == 'T' and r[4] == '0000004d')
                         self.assertLess(sum(r in writes for r in records[:high]),

@@ -117,7 +117,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'booth', 'serial', 'serial', 'serial', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'booth', 'serial', 'serial', 'serial', 'serial', 't425')
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'booth')
             self.assertIn('MUL_ALGORITHM=1', (root / 'out/results.md').read_text())
@@ -137,7 +137,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'dsp', 'serial', 'serial', 'serial', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'dsp', 'serial', 'serial', 'serial', 'serial', 't425')
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'dsp')
             self.assertIn('MUL_ALGORITHM=2', (root / 'out/results.md').read_text())
@@ -157,8 +157,8 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
             build.assert_called_once_with(ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate',
-                                          1, 'dsp', 'two-bit', 'serial', 'serial', 'serial')
-            verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial')
+                                          1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425')
+            verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425')
 
     def test_divide_build_propagation_and_default_cache_preservation(self):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
@@ -247,7 +247,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'two-bit', 'serial', 'serial', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'two-bit', 'serial', 'serial', 'serial', 't425')
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['div_algorithm'], 'two-bit')
             self.assertIn('DIV_ALGORITHM=1', (root / 'out/results.md').read_text())
@@ -268,7 +268,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'four-bit', 'serial', 'serial', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'four-bit', 'serial', 'serial', 'serial', 't425')
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['div_algorithm'], 'four-bit')
             self.assertIn('DIV_ALGORITHM=2', (root / 'out/results.md').read_text())
@@ -342,6 +342,43 @@ class BitcntCli(unittest.TestCase):
             compile_call.assert_not_called()
         for module, argv in ((sim, ['run_sim.py', '--bitcnt-algorithm', 'unknown']),
                              (tvs, ['run_tvs1.py', '--bitcnt-algorithm', 'unknown'])):
+            with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stderr(io.StringIO()), \
+                 self.assertRaises(SystemExit) as caught:
+                module.main()
+            self.assertEqual(caught.exception.code, 2)
+
+
+class Move2dCli(unittest.TestCase):
+    def test_forwarding_and_cache_for_every_processor_harness_and_timing_mode(self):
+        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+                    'timer', 'soc2', 'soc2_boot', 'boot_serial'):
+            caches = set()
+            for mode in (0, 1):
+                for algorithm in ('t425', 'fast'):
+                    with mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                         contextlib.redirect_stdout(io.StringIO()):
+                        exe = sim.build(top, accurate_instruction_timing=mode, move2d_algorithm=algorithm)
+                    self.assertNotIn(exe, caches)
+                    caches.add(exe)
+                    self.assertEqual('_move2d_fast' in exe, algorithm == 'fast')
+                    self.assertIn(f'-GMOVE2D_ALGORITHM={int(algorithm == "fast")}', compile_call.call_args.args[0])
+                    self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', compile_call.call_args.args[0])
+
+    def test_cli_forwarding_and_invalid_choice(self):
+        with mock.patch.object(sys, 'argv', ['run_sim.py', '--top', 'ispy_net', '--build-only',
+                                             '--move2d-algorithm', 'fast']), \
+             mock.patch.object(sim, 'build', return_value='/fixture/simulator') as build, \
+             contextlib.redirect_stdout(io.StringIO()):
+            sim.main()
+        self.assertEqual(build.call_args.kwargs['move2d_algorithm'], 'fast')
+        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+            with self.assertRaises(ValueError):
+                sim.build('t425_top', move2d_algorithm='unknown')
+            with self.assertRaises(SystemExit):
+                sim.build('tb_stub', move2d_algorithm='fast')
+            compile_call.assert_not_called()
+        for module, argv in ((sim, ['run_sim.py', '--move2d-algorithm', 'unknown']),
+                             (tvs, ['run_tvs1.py', '--move2d-algorithm', 'unknown'])):
             with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stderr(io.StringIO()), \
                  self.assertRaises(SystemExit) as caught:
                 module.main()

@@ -1296,7 +1296,7 @@ saving comes with greater area and arithmetic depth.
 The MOVE2D wake regression runs an independent MOVE2DALL in the
 high-priority handler. Event and link wakes cover each interrupted filter in
 both native and accurate instruction timing modes, checking the resumed
-destination bytes.
+destination bytes. Both algorithm selections run with both global timing modes.
 
 ## Aligned MOVE2D verification
 
@@ -1306,8 +1306,11 @@ It covers all three copy variants, every four-lane zero mask, aligned row
 counts and widths, partial and unaligned rows, positive/zero/negative strides,
 aligned overlap, executed-code aliases, nonpositive dimensions and internal
 boundary/external-stub fallbacks. A/B/C, Error, external timer progression and
-MOVE2DINIT's six/eight-clock counts are checked alongside the results. Eligible
-accurate copies must take `(2*p+23)*r` clocks; eligible native copies must meet
+MOVE2DINIT's six/eight-clock counts are checked alongside the results. Both
+`MOVE2D_ALGORITHM` selections run with both global instruction-timing settings.
+T425 with accurate timing retains the reference counts; FAST must keep the
+exact native counts even with global accurate timing enabled. Eligible
+T425 accurate copies must take `(2*p+23)*r` clocks; eligible native copies must meet
 or beat the T425 budget and the previous byte-path cost.
 
 Reset tests cancel the read, write and accurate row-overhead phases and rerun
@@ -1316,8 +1319,9 @@ the program with fresh RAM. The filtered-word event/link test in
 resumed bytes. Together these eight focused tests pass. A separate 108-case
 assessment covers widths 4/16/64, one/four rows, all three filters and
 zero/nonzero/mixed source patterns in both timing modes. Its timing and ordered
-writes agree with the independent oracle. The full regression passes 455 tests; 165 smoke tests and synthesis
-also pass. Strict documentation builds pass.
+writes agree with the independent oracle. The selector regression passes 460 tests, including 939 independent word-copy
+cases and 24 nested event/link cases across the four parameter combinations.
+All 165 smoke tests and synthesis of both selectors also pass. Strict documentation builds pass.
 
 The unaligned ZERO-copy `destination=source+1` fixture also disagrees with the
 mutable-byte oracle on parent revision `8e60e57`. ACWG defines overlap as

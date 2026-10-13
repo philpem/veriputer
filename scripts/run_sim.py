@@ -34,7 +34,9 @@ DIV_ALGORITHMS = {'serial': 0, 'two-bit': 1, 'four-bit': 2}
 
 
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
-          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial'):
+          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425'):
+    if move2d_algorithm not in ('t425', 'fast'):
+        raise ValueError(f'unknown MOVE2D algorithm {move2d_algorithm!r}')
     if bitcnt_algorithm not in ('serial', 'parallel'):
         raise ValueError(f'unknown bit count algorithm {bitcnt_algorithm!r}')
     if norm_algorithm not in ('serial', 'parallel'):
@@ -53,6 +55,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
                       'timer', 'soc2', 'soc2_boot', 'boot_serial')
     if top in algorithm_tops:
         genvars = list(genvars or []) + [
+            f'-GMOVE2D_ALGORITHM={int(move2d_algorithm == "fast")}',
             f'-GBITCNT_ALGORITHM={int(bitcnt_algorithm == "parallel")}',
             f'-GNORM_ALGORITHM={int(norm_algorithm == "parallel")}',
             f'-GSHIFT_ALGORITHM={int(shift_algorithm == "barrel")}',
@@ -62,7 +65,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
             f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
     elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
           mul_algorithm != 'serial' or div_algorithm != 'serial' or norm_algorithm != 'serial' or bitcnt_algorithm != 'serial' or
-          accurate_instruction_timing != 0):
+          move2d_algorithm != 't425' or accurate_instruction_timing != 0):
         raise SystemExit(f'processor algorithm/timing selectors are unavailable for {top}')
     if shift_algorithm == 'barrel':
         tag += '_barrel'
@@ -78,6 +81,8 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         tag += '_norm_parallel'
     if bitcnt_algorithm == 'parallel':
         tag += '_bitcnt_parallel'
+    if move2d_algorithm == 'fast':
+        tag += '_move2d_fast'
     if accurate_instruction_timing:
         tag += '_accurate'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
@@ -320,6 +325,8 @@ def main():
     timer_group.add_argument('--ispy-external-tick', dest='ispy_timer',
                              action='store_const', const='external',
                              help='legacy alias for --ispy-timer external')
+    ap.add_argument('--move2d-algorithm', choices=('t425', 'fast'), default='t425',
+                    help='MOVE2D transfer algorithm; default t425')
     ap.add_argument('--bitcnt-algorithm', choices=('serial', 'parallel'), default='serial',
                         help='bit count datapath selector; default serial')
     ap.add_argument('--norm-algorithm', choices=('serial', 'parallel'), default='serial',
@@ -345,6 +352,7 @@ def main():
                      shift_algorithm=args.shift_algorithm,
                      norm_algorithm=args.norm_algorithm,
                      bitcnt_algorithm=args.bitcnt_algorithm,
+                     move2d_algorithm=args.move2d_algorithm,
                      crc_algorithm=args.crc_algorithm,
                      mul_algorithm=args.mul_algorithm,
                      div_algorithm=args.div_algorithm,

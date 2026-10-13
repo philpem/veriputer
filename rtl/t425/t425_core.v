@@ -82,6 +82,8 @@ module t425_core #(
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
     parameter integer BITCNT_ALGORITHM = BITCOUNTER_SERIAL,
+    // FAST omits MOVE2D timing padding even in accurate instruction mode.
+    parameter integer MOVE2D_ALGORITHM = MOVE2D_T425,
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
@@ -3565,7 +3567,8 @@ module t425_core #(
                                         exe_op <= op_now;
                                         // Native initialization is six clocks;
                                         // stock instruction timing requires eight.
-                                        m2d_row_pad <= (ACCURATE_INSTRUCTION_TIMING != 0) ?
+                                        m2d_row_pad <= ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                                                       (MOVE2D_ALGORITHM == MOVE2D_T425)) ?
                                                        5'd2 : 5'd0;
                                         state  <= StM2Di0;
                                     end else if ((op_now == SEC_MOVE2DALL) ||
@@ -4806,7 +4809,8 @@ module t425_core #(
                             // supply ten clocks of the first row, including its
                             // transition into the shared read/write states.
                             // Native timing keeps only the transfer machinery.
-                            m2d_row_pad <= (ACCURATE_INSTRUCTION_TIMING != 0) ?
+                            m2d_row_pad <= ((ACCURATE_INSTRUCTION_TIMING != 0) &&
+                                            (MOVE2D_ALGORITHM == MOVE2D_T425)) ?
                                 (m2d_first_row ? 5'd13 : 5'd22) : 5'd0;
                             m2d_first_row <= 1'b0;
                             state <= StM2dCopy;
