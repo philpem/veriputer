@@ -939,3 +939,48 @@ Reset cancels serial work; timer ticks continue while it executes.
 On resuming an interrupted MOVE2D, the core restores the filter variant from
 saved architectural status. A high-priority handler can run its own MOVE2D
 without changing the interrupted process's filter.
+
+## Aligned internal-RAM MOVE2D
+
+With `INCLUDE_T800_OPS=1` and external ticks (`SELF_TICK=0`), MOVE2DALL,
+MOVE2DNONZERO and MOVE2DZERO transfer aligned internal rows a word at a time.
+Each eligible row has a positive width divisible by four, aligned source and
+destination addresses, and complete source and destination ranges inside
+internal user RAM. Eligibility is checked for each row, so a stride that changes
+alignment or crosses the internal boundary selects the existing byte path for
+that row. Reserved-register-page accesses, partial words, unaligned rows and
+external ranges retain the byte path. Nonpositive dimensions retain their
+existing no-copy behaviour.
+
+Each word takes one read clock and one write clock. MOVE2DALL enables all four
+byte lanes. MOVE2DNONZERO enables lanes containing nonzero source bytes;
+MOVE2DZERO enables lanes containing zero bytes. A word with no enabled lanes
+advances the cursor without writing RAM or emitting a write tuple. A/B/C and
+Error retain their existing values.
+
+The read/write pair is atomic. High-priority timer, link and event wakes are
+checked before the next read, and an active engine pump can claim the shared
+port at that checkpoint. Row and column cursors advance after the transfer.
+Suspension and resume retain the existing single-record trace convention and
+restore the copy's filter independently of any MOVE2D operation performed by
+the high-priority process. Reset cancels pending word transfers and row padding.
+Actual stores invalidate matching instruction and prefetch words, preserving
+coherence when source or destination aliases code.
+
+For an uninterrupted eligible copy, let `p` be words per row, `r` be rows, and
+`P=p*r` be total words. Native execution takes `2*P+r+9` clocks from accepted
+final decode to retirement. With `ACCURATE_INSTRUCTION_TIMING=1`, row padding
+gives `(2*p+23)*r` clocks, matching T425 table 11.21. MOVE2DINIT takes six native
+clocks and eight accurate clocks. Prefixes, instruction fetch, contention and
+interrupt service add time outside these basic execution counts.
+
+| Width | Rows | Previous byte path | Native word path | Accurate word path | T425 table 11.21 |
+| --- | --- | --- | --- | --- | --- |
+| 64 bytes | 1 | 327 clocks | 42 clocks | 55 clocks | 55 clocks |
+| 64 bytes | 4 | 1287 clocks | 141 clocks | 220 clocks | 220 clocks |
+
+`SELF_TICK=1` keeps virtual per-byte timer quanta and the byte path. The timing
+claim covers complete aligned internal rows; partial, unaligned and external
+rows have no new fixed timing guarantee. ACWG leaves overlap undefined. Aligned
+overlap retains the repository's forward-copy convention; the pre-existing
+unaligned overlap behaviour remains unchanged.

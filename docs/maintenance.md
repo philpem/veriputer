@@ -438,3 +438,27 @@ generate branch.
 MOVE2D resume must restore the private filter latch from status bits 11:10.
 High-priority handlers may execute MOVE2D and replace that latch before the
 interrupted process resumes.
+
+## Aligned MOVE2D maintenance
+
+MOVE2D shares the aligned MOVE read/write states. `SELF_TICK=0` selects the
+core's `VIRTUAL_TICK=0` path; keep virtual-tick copies on the byte loop. Check
+whole-row eligibility before issuing word reads. Filter masks come from the
+latched source word, and a zero mask must suppress both the physical write and
+`wr_valid_o`. Advance the MOVE2D cursor even when its filter skips every lane.
+Keep read/write pairs atomic and update row state only after the transfer.
+
+`wr_copy_word_o` also marks filtered MOVE2D stores. Harnesses must expand only
+the enabled `wr_be_o` lanes, in ascending address order, updating their mirrors
+per lane. Preserve the metadata for resumed writes even when they attach to
+the next instruction's record. Instruction-buffer invalidation follows actual
+stores, including partial masks; skipped words do not invalidate code.
+
+Keep accurate row padding separate from native transfer state. Its uninterrupted
+aligned-row contract is T425 table 11.21's `(2*p+23)*r`; native timing is
+`2*P+r+9`. MOVE2DINIT keeps three ordered parameter stores and delays its final
+store/commit only for the accurate eight-clock count. Reset must suppress direct
+word strobes, trace outputs and stale padding. A high-priority MOVE2D may change
+the live filter, so restore it from the suspended process's status before the
+next low-priority word. Preserve the existing byte fallback and saved-cursor
+layout when changing shared copy states.
