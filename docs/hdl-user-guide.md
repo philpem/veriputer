@@ -288,7 +288,9 @@ using the same serial link rate and sampling constraints described above.
 ## Select a boot path
 
 Keep boot controls stable through reset. `boot_en_i` enables link boot;
-`bootfromrom_i` selects ROM entry. `boot_iptr_i` supplies the ordinary initial
+`bootfromrom_i` selects instruction byte `0x7FFFFFFE`; the first bus read is
+the aligned word at `0x7FFFFFFC`, starting at byte offset 2. The ROM workspace
+is `MemStart`, at low priority. `boot_iptr_i` supplies the ordinary initial
 instruction address when ROM entry is not selected. Link boot loads code at
 `0x80000070` through the engine and releases the core after the count-load
 sequence. `boot_done_o` reports completion of that load.

@@ -131,8 +131,8 @@ halt, a different signal from the datasheet `Error` pin.
 `BootFromROM` is sampled once, before the first instruction after `Reset` goes
 low (`t425.txt` 3.5). With it high the processor starts at the ROM entry:
 
-- the first fetch is the word at `#7FFFFFFC`, whose top two bytes
-  (`#7FFFFFFE`) hold a backward jump into ROM;
+- execution starts at byte `#7FFFFFFE`; the first word fetch is at
+  `#7FFFFFFC`, and its upper two bytes contain a backward jump into ROM;
 - `W` (workspace) points to `MemStart`;
 - the process is low priority.
 

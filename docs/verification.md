@@ -603,6 +603,27 @@ suspended. That record contains the writes completed before interruption;
 resumed writes accompany the next committed instruction. Tests therefore check
 the saved cursor and final data separately from the record count.
 
+## ROM instruction-byte entry
+
+`tests/test_bootfromrom.py` checks the ROM entry state through the ordinary
+simulation wrapper. The first trace PC is `0x7FFFFFFE`, while the memory bus
+fetches the containing word at `0x7FFFFFFC`.
+
+`tests/test_rom_entry_bytes.py` supplies a functional two-cycle external ROM
+model through the existing memory interface. The entry word contains different
+instructions in its lower half and `nfix 15; j 0` in its upper half. Correct
+execution skips the lower bytes, commits the jump with trace PC `0x7FFFFFFE`,
+then executes the target at `0x7FFFFF00`. This distinguishes the instruction
+entry byte from the aligned fetch address.
+
+The fixture covers ordinary entry, external reset, `start`, ROM Analyse hold
+and release, and a genuine parallel-link bootstrap. It checks the link image's
+workspace and channel register before an `ldc` pops that register. These cases
+run with stock and fast algorithm profiles, each with accurate timing disabled
+and enabled. Golden tests independently check the jump and reset lifecycle.
+The ROM model verifies core entry and fetch behaviour; it does not implement
+or validate the physical T425 memory controller or ROM configuration scan.
+
 ## Analyse lifecycle tests
 
 `tests/test_analyse_bootstrap.py` drives Analyse and reset on an already running core, checks the retained

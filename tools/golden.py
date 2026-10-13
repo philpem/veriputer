@@ -22,7 +22,7 @@ MACHINE_TRUE, MACHINE_FALSE = 1, 0
 MEM_START = 0x80000070
 # BootFromROM entry (t425.pdf 3.5): the first fetch address when BootFromROM
 # is selected; the top two bytes hold a backward jump into ROM.
-ROM_ENTRY = 0x7FFFFFFC
+ROM_ENTRY = 0x7FFFFFFE
 # Product identity returned by lddevid (tn61 "Other instructions" / t425.pdf
 # table 11.3): the T425 is allocated identities 0..9 inclusive. 0 is the
 # "product with a device identifier" answer to the T800 probe sequence;
@@ -1571,7 +1571,7 @@ class Machine:
         Timer alarms off, timeslice cleared, the scheduler queues emptied, and
         the link-boot receiver re-armed. RAM and the low-page register banks
         are preserved. The post-start machine re-fetches from the boot entry
-        (ROM entry #7FFFFFFC with W = MemStart when bootfromrom, else the
+        (ROM entry #7FFFFFFE with W = MemStart when bootfromrom, else the
         construction entry/workspace) at low priority. The RTL mirrors this by
         ORing a one-cycle pulse into its single reset block; here the same
         state is restored in one step.

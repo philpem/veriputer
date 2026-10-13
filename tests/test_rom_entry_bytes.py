@@ -1,0 +1,72 @@
+"""ROM starts at byte FE; aligned word FC must not imply execution at FC."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from golden import Machine, MEM_START, ROM_ENTRY
+
+
+class TestRomEntryGolden(unittest.TestCase):
+    def machine(self):
+        machine = Machine(iptr=0x80000070, wptr=0x80001000)
+        machine.mem.w32(0x7FFFFFFC, 0x006F4E4D)
+        machine.mem.w32(0x7FFFFF00, 0x0E604A22)
+        return machine
+
+    def check_rom_jump(self, machine):
+        record = machine.step()
+        self.assertEqual((record['pc'], record['fn'], record['op']),
+                         (0x7FFFFFFE, 0, 0xFFFFFF00))
+        self.assertEqual(machine.Iptr, 0x7FFFFF00)
+        self.assertEqual(record['Wptr'], MEM_START)
+
+    def test_byte_entry_and_backward_jump(self):
+        self.assertEqual(ROM_ENTRY, 0x7FFFFFFE)
+        machine = self.machine()
+        machine.reset(bootfromrom=True)
+        self.check_rom_jump(machine)
+        record = machine.step()
+        self.assertEqual((record['pc'], record['A']), (0x7FFFFF00, 42))
+
+    def test_reset_start_analyse_and_link_entries(self):
+        machine = self.machine()
+        machine.reset(bootfromrom=True, analyse=True)
+        self.assertIsNone(machine.step())
+        self.assertEqual(machine.Iptr, 0x7FFFFFFE)
+        machine.analyse = False
+        self.check_rom_jump(machine)
+        machine.mem.w32(0x7FFFFF00, 0x00FF2F21)
+        record = machine.step()
+        self.assertEqual((record['fn'], record['op']), (15, 0x1FF))
+        self.assertEqual(machine.Iptr, 0x7FFFFFFE)
+        self.check_rom_jump(machine)
+        machine.reset(bootfromrom=False, boot_iptr=0x80000070,
+                      boot_wptr=0x80000074, boot_c=0x80000010)
+        self.assertEqual((machine.Iptr, machine.Wptr, machine.C),
+                         (0x80000070, 0x80000074, 0x80000010))
+
+
+@unittest.skipUnless(shutil.which("verilator"), "Verilator required")
+class TestRomEntryRtl(unittest.TestCase):
+    def test_reset_start_analyse_link_and_algorithm_profiles(self):
+        with tempfile.TemporaryDirectory(prefix="rom_entry_") as directory:
+            sources = [p for p in sorted((ROOT / "rtl/t425").glob("*.v"))
+                       if p.name != "mem_ext.v"]
+            result = subprocess.run([
+                "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
+                "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
+                "--top-module", "tb_rom_entry", "--Mdir", directory,
+                str(ROOT / "tb/tb_rom_entry.sv"), *map(str, sources),
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = subprocess.run([str(Path(directory) / "Vtb_rom_entry")],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for fast in (0, 1):
+                for accurate in (0, 1):
+                    self.assertIn(f"ROM entry fast{fast} accurate{accurate}", result.stdout)

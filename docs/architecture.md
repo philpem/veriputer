@@ -198,8 +198,11 @@ an already recorded move does not emit another instruction record.
 Normal corpus and link-boot code begins at MemStart (`0x80000070`);
 simulation entry and workspace addresses are configurable. Link count-load sets
 the workspace above the rounded loaded image and C to the boot link's
-input-channel word. BootFromROM entry selection exists, but the external ROM
-backend is still a placeholder.
+input-channel word. BootFromROM starts the instruction stream at byte
+`0x7FFFFFFE`, with workspace `MemStart` and low priority (T425 datasheet §3.5).
+The first bus read fetches the aligned word at `0x7FFFFFFC`; execution starts
+at its byte offset 2. The two entry bytes normally contain a backward jump
+into ROM. The external ROM backend is still a placeholder.
 
 ## Hardware event guards
 

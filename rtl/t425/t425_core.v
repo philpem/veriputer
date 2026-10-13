@@ -143,8 +143,8 @@ module t425_core #(
     // with the workspace descriptor when the engine releases the hold.
     input  wire [31:0] boot_c_i,
     // BootFromROM (t425.pdf 3.5): sampled once, before the first instruction.
-    // High: the first fetch is the ROM entry 0x7FFFFFFC (whose top two bytes
-    // hold a backward jump into ROM) and the workspace is MemStart, low
+    // High: execution starts at byte 0x7FFFFFFE, in the upper half of the
+    // aligned fetch word at 0x7FFFFFFC; the workspace is MemStart, low
     // priority. Low: wait for a link bootstrap. Mutually exclusive with
     // boot_en_i at the SoC. The execute-in-place ROM and configuration scan
     // are the memory controller's job (Phase 8); the core only selects the
@@ -478,9 +478,9 @@ module t425_core #(
     // bit 1 = GotoSNP request)
     localparam [31:0] NOT_PROCESS = 32'h80000000;
     localparam [31:0] SAVE_BASE   = 32'h8000002C;
-    // BootFromROM entry: the word the core first fetches after reset; its top
-    // two bytes (0x7FFFFFFE) hold a backward jump into the external ROM.
-    localparam [31:0] ROM_ENTRY    = 32'h7FFFFFFC;
+    // First instruction byte, not the containing fetch word (t425.pdf 3.5).
+    // Bytes 0x7FFFFFFE/0x7FFFFFFF hold the backward jump into external ROM.
+    localparam [31:0] ROM_ENTRY    = 32'h7FFFFFFE;
     // 2D block-move parameter words in the reserved low page (ACWG 9.5.1;
     // offsets chosen to clear the scheduler save slots, see golden.py):
     // +0 length(rows), +4 dest stride, +8 source stride. LOW priority uses
@@ -2533,9 +2533,9 @@ module t425_core #(
         if (rst_i || start_rst_r) begin
             act_fast_r <= 1'b0;
             state       <= StFetch;
-            fetch_addr  <= bootfromrom_i ? ROM_ENTRY :
+            fetch_addr  <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :
                            (boot_iptr_i & 32'hFFFFFFFC);
-            fetch_ibyte <= bootfromrom_i ? 2'b00 : boot_iptr_i[1:0];
+            fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];
             insn_first  <= 1'b1;
             areg <= analyse_i ? analyse_iptr_r : 32'h0;
             breg <= analyse_i ? analyse_wdesc_r : 32'h0;

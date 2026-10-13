@@ -1,7 +1,7 @@
 """Phase 7b gate: BootFromROM entry selection.
 
 With BootFromROM asserted the T425 fetches its first instruction from the ROM
-entry 0x7FFFFFFC and starts with its workspace at MemStart (0x80000070), low
+entry byte 0x7FFFFFFE and starts with its workspace at MemStart (0x80000070), low
 priority (t425.pdf 3.5/table 3.3). The external ROM contents and the
 configuration scan are the memory controller's job (Phase 8), so this test
 checks only the entry state: the first committed instruction's address and
@@ -46,7 +46,7 @@ class TestBootFromRom(unittest.TestCase):
             't425_top', self._exe, wd,
             ['--bootfromrom', '--max-instructions', '1', '--max-cycles', '200'])
         self.assertTrue(records, 'no trace records emitted')
-        self.assertEqual(records[0]['pc'], 0x7FFFFFFC,
+        self.assertEqual(records[0]['pc'], 0x7FFFFFFE,
                          'first fetch should be the ROM entry')
         self.assertEqual(records[0]['Wptr'], 0x80000070,
                          'BootFromROM workspace is MemStart, low priority')

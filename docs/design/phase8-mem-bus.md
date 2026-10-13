@@ -35,9 +35,9 @@ toolchain.
   zero for reads. Nothing in the corpus reaches it (F52): internal RAM is
   core-coupled.
 - The core already accepts `analyse_i`, `errorin_i`, `eventreq_i`, and
-  `bootfromrom_i`; `bootfromrom_i` selects the reset fetch address
-  `ROM_ENTRY = 32'h7FFFFFFC` and workspace `MEM_START = 32'h80000070`, low
-  priority (`t425_core.v:438`, `:451`, `:1950`).
+  `bootfromrom_i`; `bootfromrom_i` selects the first instruction byte
+  `ROM_ENTRY = 32'h7FFFFFFE`, fetched from aligned word `#7FFFFFFC`, and
+  workspace `MEM_START = 32'h80000070`, low priority (`t425_core.v`).
 - `docs/design/phase7-pins.md` §2.3–2.4 records the pin inventory and defers
   the EMI to Phase 8.
 
