@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Integration fixture: native public top ports, bundled bridge, and pin bus.
 // Functional ROM drives only the controller read-data phase.
-module rom_bus_case #(parameter integer TM = 4)(output reg done = 0);
+module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(output reg done = 0);
     reg cpu_clk = 0, ctrl_clk = 1, rst = 1;
     time last_cpu_rise = 0;
     time last_ctrl_rise = 0;
@@ -53,7 +53,7 @@ module rom_bus_case #(parameter integer TM = 4)(output reg done = 0);
     );
     mem_t425bus #(.T1_TM(TM), .T2_TM(TM), .T3_TM(TM),
                   .T4_TM(TM), .T5_TM(TM), .T6_TM(TM)) controller (
-        .clk_i(ctrl_clk), .rst_i(rst), .req_i(ctrl_req), .wr_i(ctrl_wr),
+        .clk_i(ctrl_clk), .rst_i(rst), .mem_wait_i(busy && pin_ticks < WAIT_TM),.req_i(ctrl_req), .wr_i(ctrl_wr),
         .addr_i(ctrl_addr), .wbe_i(ctrl_be), .wdata_i(ctrl_wdata),
         .ready_o(ctrl_ready), .rdata_o(ctrl_rdata), .pad_data_i(pad_in),
         .pad_data_o(pad_out), .pad_oe_o(pad_oe), .not_mem_rd_o(not_rd),
@@ -90,7 +90,8 @@ module rom_bus_case #(parameter integer TM = 4)(output reg done = 0);
                 $fatal(1, "T1 start did not align with processor rising edge");
             if (busy) pin_ticks = pin_ticks + 1;
             if (previous_busy && !busy) begin
-                if (pin_ticks != 6 * TM)
+                if ((WAIT_TM == 0 && pin_ticks != 6 * TM) ||
+                    (WAIT_TM != 0 && (pin_ticks <= WAIT_TM || pin_ticks % 2 != 0)))
                     $fatal(1, "pin cycle %0d Tm expected %0d", pin_ticks, 6 * TM);
                 pin_cycles = pin_cycles + 1;
                 pin_ticks = 0;
@@ -100,14 +101,24 @@ module rom_bus_case #(parameter integer TM = 4)(output reg done = 0);
         end
     end
 
+    reg native_pending = 0;
+    reg [68:0] native_payload;
     always @(negedge cpu_clk) begin
+        if (rst || !req) native_pending = 0;
+        else if (!native_pending) begin
+            native_pending = 1;
+            native_payload = {addr, wr, be, wdata};
+        end else if ({addr, wr, be, wdata} !== native_payload)
+            $fatal(1, "native payload changed while waiting");
+        if (!rst && ready && busy)
+            $fatal(1, "native response preceded pin-cycle completion");
         if (!rst && trace && !done) begin
             if (traces == 0 && (pc !== 32'h7ffffffe || a !== 0 || fn !== 0 || op !== 32'hffffff00))
                 $fatal(1, "ROM entry trace %h A%h", pc, a);
             if (traces == 1) begin
                 if (pc !== 32'h7fffff00 || a !== 42 || fn !== 4 || op !== 42 || pin_cycles < 2)
                     $fatal(1, "ROM jump/program trace %h A%h cycles%0d", pc, a, pin_cycles);
-                $display("integrated ROM native/bridge/controller %0dTm PASS", 6 * TM);
+                $display("integrated ROM native/bridge/controller %0dTm wait%0d PASS", 6 * TM, WAIT_TM);
                 done = 1;
             end
             traces = traces + 1;
@@ -124,11 +135,12 @@ module rom_bus_case #(parameter integer TM = 4)(output reg done = 0);
 endmodule
 
 module tb_t425_memory_integration;
-    wire done_default, done_fast;
+    wire done_default, done_fast, done_wait;
     rom_bus_case #(4) default_timing(done_default);
     rom_bus_case #(1) fast_timing(done_fast);
+    rom_bus_case #(1, 40) waited_timing(done_wait);
     initial begin
-        wait (done_default && done_fast);
+        wait (done_default && done_fast && done_wait);
         $finish;
     end
     initial begin

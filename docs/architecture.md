@@ -1068,8 +1068,27 @@ three-clock access claim. Bundled payload paths still need board timing
 constraints and physical clock-domain review.
 
 The production wrappers do not instantiate these standalone modules and still
-reject `MEMORY_T425=0`. MemWait/EW, refresh, DMA, configuration scanning and
+reject `MEMORY_T425=0`. Refresh, DMA, configuration scanning and
 authentic reset initialization remain unimplemented. S1=0 is inactive;
 S2–S4=0 are rejected because datasheet §5.2 contradicts table 5.3 note 7 and
 figure 5.19 about their special waveform. See the
 [Phase 8 design input](design/phase8-mem-bus.md) for the remaining work.
+
+
+### External wait sampling
+
+`mem_t425bus.mem_wait_i` extends the attached memory cycle without changing
+the CPU's native bus handshake. The controller uses the last processor-falling
+sample strictly before nominal end-T4 to decide initial wait insertion. A high
+sample inserts at least one W period, even if the pin is low at nominal end-T4.
+During waiting, each falling sample controls whether the next processor rising
+edge starts T5; a high sample during EW continues the wait. Without an inserted
+wait, T5 may start on either processor edge. This digital interpretation follows
+section 5.4 and reproduces all three timelines in datasheet figure 5.9.
+
+The nominal position pauses in T4 while actual strobe age advances and saturates.
+S1 therefore expires after its configured duration, while S0, read/write strobes
+and delayed S2–S4 follow the extended end of T5. Reads capture at that final T5
+edge. T6/E completion uses actual processor phase, including inserted waits.
+No finite counter limits wait length. The native response is delivered once
+through the existing bridge after the pin cycle completes.

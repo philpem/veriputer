@@ -579,7 +579,7 @@ sentence in §5.7.2 on page 35.
 Preserve controller reset phase and both domains' common-reset contract.
 Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
 or remove the controller's low rearm gap. Before enabling backend 0, add
-phase-aware MemWait/EW, refresh with its two R periods, DMA, configuration
+refresh with its two R periods, DMA, configuration
 and reset/link readiness. Resolve the configuration-dependent post-scan delay
 from reference evidence. Pin waveform tests and synthesis remain separate
 from board setup/hold and clock validation.
@@ -591,3 +591,20 @@ The topology regression explicitly selects the external-timer profile and uses
 its `_external_tick` build directory. It must run the model just produced by
 `run_sim.py`, including in a clean checkout. An older untagged simulator must
 not mask a missing build or test a different timer profile.
+
+
+### Maintaining external waits
+
+Keep the last falling sample before nominal end-T4 distinct from a sample on
+that end edge. The latter cannot cancel an already required W or introduce a
+wait after the decision. While waiting, sample each falling boundary and allow
+T5 only at the following rising boundary after low. Preserve legal falling-edge
+T5 starts when no wait was inserted. Section 5.4 and figure 5.9 are the reference
+witnesses; undocumented silicon sampling circuitry is not inferred from them.
+
+Strobe age must saturate after every programmable threshold, rather than wrap
+or stall with the nominal T4 position. Calculate E from actual phase after
+waiting. Keep read capture at final end-T5 and emit one response at actual cycle
+completion. Run `tests.test_mem_t425_wait` and the waited native-port ROM case
+when changing this logic. Core memory timing and arbitration are outside this
+controller's responsibility.

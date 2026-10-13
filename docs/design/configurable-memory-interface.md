@@ -4,7 +4,7 @@ The native request/ready interface is implemented in `t425_top` and exposed by
 `t425_hw`. The hardware wrapper selects it by default; the simulation top
 retains its legacy zero-read placeholder unless you select `MEMORY_NATIVE`.
 A standalone normal-cycle T425 pin sequencer and clock bridge are implemented;
-the production wrappers still reject `MEMORY_T425=0`. Configuration, waits,
+the production wrappers still reject `MEMORY_T425=0`. Configuration,
 refresh, DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
 describes the native handshake.
 
@@ -22,29 +22,34 @@ The first released controller edge must align with a processor rising edge;
 common reset requires both bridge clocks running for at least two edges per
 domain. Board adapters own clock generation, pads and timing constraints.
 Zero S2–S4 is rejected: table 5.3 note 7 and figure 5.19 describe a special
-waveform contrary to §5.2. S1=0 is supported. MemWait/EW, refresh, DMA,
+waveform contrary to §5.2. S1=0 is supported. MemWait/EW is implemented; refresh, DMA,
 named presets and pin-source configuration remain next milestones. Resolve
 the quantitative post-config delay before claiming authentic reset timing.
 
 ## Next controller integration
 
-The next timing target is a six-Tm access consumed by the CPU after three
-processor clocks. The authentic path must capture the arbiter winner on the
-same processor edge as its grant and the core's `mem_start`; routing it through
-the native capture stage and toggle bridge adds latency. Plan a related-clock
-adapter with an explicit launch event and held ownership. It must provide a low
-controller-request sample before a new launch and preserve CPU priority on ties.
+Keep the CPU core and native/internal request/ready bus timing unchanged.
+The core remains reusable in an SoC with its own memory adapters. Attach the
+optional T425 memory block through that bus to provide ROM configuration and
+boot sequencing, plus SRAM/DRAM pin timing. It owns the external T-state
+sequencer and returns a response through the existing handshake when the
+attached memory cycle completes.
 
-The current registered `ready_o` changes after the last coincident processor
-edge, so a direct connection would still consume the response one clock late.
-Add a terminal completion indication valid during the final Tm, before that
-edge. Read data is already captured at the end of T5. Once waits are added,
-completion must follow a registered, irrevocable exit decision. Verify six-Tm
-launch-to-CPU consumption separately from pin duration, all byte masks, pending
-engine requests, reset at every Tm and the low rearm gap. This remains proposed
-integration work, rather than a supported backend setting.
+A six-Tm external pin cycle lasts three processor periods. CPU-visible access
+latency also includes request capture, clock bridging and response delivery;
+these are separate measurements. There is no requirement to force the entire
+native transaction into three clocks. The earlier direct-arbiter bypass and
+terminal-lookahead proposal is withdrawn. Adapter overhead may be reduced
+within the existing bus contract, preserving stable payloads, latched ownership,
+exactly-once completion and reset behaviour.
 
-For MemWait/EW, reproduce all three timelines in datasheet figure 5.9: wait
+Verify pin duration and native request-to-response latency separately, including
+all byte masks, pending CPU/engine requests, reset cancellation and rearm gaps.
+Configuration/reset sequencing may control CPU boot readiness through the
+integration wrapper, while retaining the required early link-receive readiness.
+It must not redefine the core's runtime memory interface.
+
+The implemented MemWait/EW path reproduces all three timelines in datasheet figure 5.9: wait
 sampling can begin before T4, waiting/alignment can continue after reassertion,
 and the waiting cycle's T5 starts on a processor rising edge. S1 retains its
 configured duration while S0 and the positive delayed strobes follow the

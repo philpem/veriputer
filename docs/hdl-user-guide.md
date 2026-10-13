@@ -428,7 +428,21 @@ cycles, supply valid `pad_data_i` by the trailing edge of T5. Address output
 uses all four byte lanes in T1/T2; write data uses only the lanes selected by
 `wbe_i`, and read data releases every output lane from T3.
 
-MemWait/EW, refresh, DMA, authentic configuration and post-reset initialization
+Refresh, DMA, authentic configuration and post-reset initialisation
 remain planned. S1=0 is supported; S2–S4=0 are rejected pending resolution of
 the datasheet's special zero waveform. Named preset and strap/ROM selectors
 are not yet implemented.
+
+
+Connect `mem_wait_i` to the external wait signal, or tie it low for memory that
+never requests waits. High at the eligible processor falling sample extends T4.
+After a wait is inserted, low at a falling sample permits T5 on the next rising
+edge; reassertion during EW continues waiting. S1 keeps its configured duration,
+while the other active cycle strobes extend to the final T5 edge.
+
+The controller samples the declared processor-falling boundary directly on its
+2× clock. Board logic must meet the wait pin's setup/hold requirements; an extra
+synchronizer changes that sampling contract. Simulation tests establish the
+digital waveform, rather than electrical timing margins. CPU-visible latency
+includes the existing native adapter and bridge as well as the extended pin
+cycle. The CPU core and native bus retain their existing timing and interface.

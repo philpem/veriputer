@@ -3,11 +3,13 @@
 // clk_i is one Tm (twice the processor frequency). Reset establishes phase;
 // T1 begins only at a local processor rising boundary. A board/bridge must
 // align this phase with its processor clock. No clocks are generated here.
-// Direct timing only: configuration scan, MemWait/EW, refresh and DMA are
+// Direct timing only: configuration scan, refresh and DMA are
 // intentionally absent. S2/S3/S4 coefficient zero is deferred: table5.3
 // note7/figure5.19 specify a special waveform contradicting section5.2.
 // This milestone rejects zero until idle/ownership behavior is qualified.
-// E rounds an odd T1..T6 sum to an even cycle (section5).
+// MemWait is sampled at processor falling boundaries before the T4 exit.
+// W/EW retain the T4 strobes until a sampled low permits rising-edge T5.
+// E rounds an odd actual T1..T6 sum to an even cycle (section5).
 // Request payload is captured once. Hold req through ready, then deassert it
 // before another request. This four-phase engine contract prevents replay of
 // a completed high req; native arbiter integration requires a token bridge.
@@ -27,6 +29,7 @@ module mem_t425bus #(
 )(
     input wire clk_i,
     input wire rst_i,
+    input wire mem_wait_i,
     input wire req_i,
     input wire wr_i,
     input wire [31:0] addr_i,
@@ -48,11 +51,17 @@ module mem_t425bus #(
     localparam integer B5 = B4 + T4_TM;
     localparam integer B6 = B5 + T5_TM;
     localparam integer TOTAL_TM = B6 + T6_TM;
-    localparam integer CYCLE_TM = TOTAL_TM + (TOTAL_TM % 2);
     reg phase;
     reg active;
     reg armed;
+    // Nominal position pauses at the end of T4 during W/EW. Actual age
+    // saturates after all programmable strobe thresholds, so an unbounded
+    // wait cannot wrap around and reactivate S1 or delay S2/S3/S4 again.
     reg [5:0] elapsed;
+    reg [5:0] age;
+    wire [31:0] age_count = {26'd0, age};
+    reg wait_sample;
+    reg waiting;
     wire [31:0] elapsed_count = {26'd0, elapsed};
     reg wr;
     reg [29:0] addr_word;
@@ -80,6 +89,9 @@ module mem_t425bus #(
             active <= 1'b0;
             armed <= 1'b1;
             elapsed <= 6'd0;
+            age <= 6'd0;
+            wait_sample <= 1'b0;
+            waiting <= 1'b0;
             wr <= 1'b0;
             addr_word <= 30'd0;
             wbe <= 4'd0;
@@ -94,17 +106,38 @@ module mem_t425bus #(
                 active <= 1'b1;
                 armed <= 1'b0;
                 elapsed <= 6'd0;
+                age <= 6'd0;
+                wait_sample <= 1'b0;
+                waiting <= 1'b0;
                 wr <= wr_i;
                 addr_word <= addr_i[31:2];
                 wbe <= wbe_i;
                 wdata <= wdata_i;
             end else if (active) begin
-                // Read capture is the trailing edge of T5, not completion
-                // at the end of T6/E: section5.2 and figure5.4.
+                if (age != 6'd63) age <= age + 6'd1;
+                // phase=1 identifies the processor falling boundary. At
+                // nominal T4 exit the old sample determines insertion;
+                // a new sample on that same edge cannot cancel the first W.
+                // While waiting, each falling sample controls the next rise.
+                if (phase && elapsed_count < B5) wait_sample <= mem_wait_i;
+                // Capture only at the actual trailing edge of T5.
                 if (!wr && elapsed_count == B6 - 1) rdata_o <= pad_data_i;
-                if (elapsed_count == CYCLE_TM - 1) begin
-                    active <= 1'b0;
-                    ready_o <= 1'b1;
+                if (elapsed_count == B5 - 1) begin
+                    if (!waiting) begin
+                        if (wait_sample) waiting <= 1'b1;
+                        else elapsed <= elapsed + 6'd1;
+                    end else if (!phase && !wait_sample) begin
+                        waiting <= 1'b0;
+                        elapsed <= elapsed + 6'd1;
+                    end
+                end else if (elapsed_count == TOTAL_TM - 1) begin
+                    // Finish on a processor rise. A falling terminal edge
+                    // inserts E, accounting for actual W/EW length as well
+                    // as odd configured totals; the T6 outputs remain held.
+                    if (!phase) begin
+                        active <= 1'b0;
+                        ready_o <= 1'b1;
+                    end
                 end else elapsed <= elapsed + 6'd1;
             end
         end
@@ -117,7 +150,7 @@ module mem_t425bus #(
             // D0 conveys not-write, D1 conveys not-refresh in address phase.
             pad_data_o = {addr_word, 1'b1, ~wr};
             pad_oe_o = 4'hf;
-        end else if (active && wr && elapsed_count < CYCLE_TM) begin
+        end else if (active && wr) begin
             pad_data_o = wdata;
             pad_oe_o = wbe;
         end
@@ -130,14 +163,14 @@ module mem_t425bus #(
     assign not_mem_s_o[0] = !strobe_window;
     // E extends the T6 hold (table5.5 allows T6 up to five Tm).
     // S1 expires by configured duration or end T6/E, whichever occurs first.
-    assign not_mem_s_o[1] = !(active && elapsed_count >= B2 && elapsed_count < CYCLE_TM &&
-                                            elapsed_count < B2 + S1_TM && S1_TM != 0);
+    assign not_mem_s_o[1] = !(active && elapsed_count >= B2 &&
+                                            age_count < B2 + S1_TM && S1_TM != 0);
     assign not_mem_s_o[2] = !(strobe_window && S2_DELAY_TM != 0 &&
-                                            elapsed_count >= B2 + S2_DELAY_TM);
+                                            age_count >= B2 + S2_DELAY_TM);
     assign not_mem_s_o[3] = !(strobe_window && S3_DELAY_TM != 0 &&
-                                            elapsed_count >= B2 + S3_DELAY_TM);
+                                            age_count >= B2 + S3_DELAY_TM);
     assign not_mem_s_o[4] = !(strobe_window && S4_DELAY_TM != 0 &&
-                                            elapsed_count >= B2 + S4_DELAY_TM);
+                                            age_count >= B2 + S4_DELAY_TM);
     assign busy_o = active;
 endmodule
 `default_nettype wire

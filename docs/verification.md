@@ -1470,5 +1470,22 @@ ports to the bridge and controller in a testbench. A pin ROM runs code entered
 at byte `0x7ffffffe`, fetched from word `0x7ffffffc`, with both 6Tm and 24Tm
 cycles. It checks instruction traces, read turnaround and T1 alignment with
 processor rising edges. This demonstrates the normal-cycle composition;
-it does not enable backend 0 or qualify configuration, waits, refresh, DMA,
+it does not enable backend 0 or qualify configuration, refresh, DMA,
 authentic post-reset sequencing or physical board timing.
+
+
+### MemWait and EW verification
+
+`make test-one T=tests.test_mem_t425_wait` checks independent pin timelines for
+all three figure 5.9 cases, early/late writes with all sixteen byte masks, longer
+T4/T5/T6 settings and waits exceeding the strobe counter's range. It verifies
+fixed-duration S1, stretched S0 and delayed S2–S4, final T5 read capture, actual
+E alignment, held-high request replay prevention and reset during an indefinite
+wait. A high first presented at nominal T4 end must not replace the preceding
+eligible sample; a low there must not cancel an already required W.
+
+The public-native ROM composition also inserts long waits into external reads.
+Correct entry/jump/LDC traces must still arrive through the unchanged core bus,
+with no early response while the pin cycle is active. Separate no-wait cases
+retain the existing six-Tm and 24-Tm pin-cycle checks. These tests do not qualify
+electrical setup/hold or the future configuration-read duration limit.

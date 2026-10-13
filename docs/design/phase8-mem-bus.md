@@ -38,7 +38,7 @@ toolchain.
   `mem_ext` zero-read placeholder by default. Internal RAM is core-coupled.
 - `mem_t425bus` implements direct normal-cycle timing, byte enables and E;
   `mem_t425_bridge` provides clock-domain transaction ownership. Production
-  backend 0 is still rejected. Wait/EW, refresh, DMA and configuration remain
+  backend 0 is still rejected. MemWait/EW is implemented; refresh, DMA and configuration remain
   outside this milestone.
 - The core already accepts `analyse_i`, `errorin_i`, `eventreq_i`, and
   `bootfromrom_i`; `bootfromrom_i` selects the first instruction byte
@@ -532,7 +532,7 @@ Each stage keeps the corpus byte-identical and passes `make smoke`,
 
 Current progress is narrower than the complete stages above: native backend
 packaging and normal-cycle T1–T6/byte-enable/E sequencing are implemented,
-with a standalone bridge and pin-ROM composition fixture. S2–S4 zero, waits,
+with a standalone bridge and waited pin-ROM composition fixture. S2–S4 zero,
 refresh and the reset sequencer remain deferred; backend 0 is not enabled.
 The measured bridge latency is a documented difference from authentic
 processor-visible timing.

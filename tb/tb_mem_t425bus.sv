@@ -17,7 +17,7 @@ module bus_case #(
     mem_t425bus #(.T1_TM(T1),.T2_TM(T2),.T3_TM(T3),.T4_TM(T4),
         .T5_TM(T5),.T6_TM(T6),.EARLY_WRITE(EARLY),.S1_TM(S1),
         .S2_DELAY_TM(D2),.S3_DELAY_TM(D3),.S4_DELAY_TM(D4)) dut(
-        .clk_i(clk),.rst_i(rst),.req_i(req),.wr_i(wr),.addr_i(addr),
+        .clk_i(clk),.rst_i(rst),.mem_wait_i(1'b0),.req_i(req),.wr_i(wr),.addr_i(addr),
         .wbe_i(mask),.wdata_i(wdata),.ready_o(ready),.rdata_o(rdata),
         .pad_data_i(din),.pad_data_o(dout),.pad_oe_o(oe),
         .not_mem_rd_o(rd),.not_mem_wrb_o(wb),.not_mem_s_o(s),.busy_o(busy));

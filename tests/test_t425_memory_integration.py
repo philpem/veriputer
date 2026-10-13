@@ -23,7 +23,8 @@ class ControllerIntegration(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for timing in (6, 24):
-                self.assertIn(f'{timing}Tm PASS', result.stdout)
+                self.assertIn(f'{timing}Tm wait0 PASS', result.stdout)
+            self.assertIn('6Tm wait40 PASS', result.stdout)
 
 
 if __name__ == '__main__':
