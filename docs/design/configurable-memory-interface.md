@@ -1,6 +1,11 @@
 # Configurable T425 external memory
 
-This is a planning proposal. It does not implement the controller or claim board validation. The current `t425_top` connects the external-only `mem_arb` to `mem_ext`, which acknowledges transfers and returns zero for reads. `t425_hw` exposes no external backend port. A real backend must be accessible before ROM boot can work.
+The native request/ready interface is implemented in `t425_top` and exposed by
+`t425_hw`. The hardware wrapper selects it by default; the simulation top
+retains its legacy zero-read placeholder unless you select `MEMORY_NATIVE`.
+The T425 pin controller, configuration sequencer and board validation remain
+planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
+describes the native handshake.
 
 ## Keep protocol and configuration separate
 
@@ -16,13 +21,13 @@ Use two independent selectors. A timing source describes how the T425 controller
 
 `MEMORY_CONFIG_PINS=0` includes both authentic preset straps and authentic external-ROM configuration. In this mode the strap result has priority: all 36 external reads still happen, but their contents are ignored when a preset was selected. A direct ROM-only source may be useful for an FPGA with no strap pins; defer adding another enum until there is an actual integration need.
 
-Recommend keeping the current portable wrapper's default unchanged during development. Introduce a separate pin-facing T425 wrapper whose default is `MEMORY_T425` plus `MEMORY_CONFIG_PINS`. Make the placeholder explicit in simulation instead of presenting its zero reads as an implemented hardware backend. A production wrapper should select a real backend or expose one.
+The simulation top retains `MEMORY_LEGACY_STUB` for existing harnesses, while `t425_hw` defaults to `MEMORY_NATIVE` and exposes its ports. Introduce a separate pin-facing T425 wrapper whose default is `MEMORY_T425` plus `MEMORY_CONFIG_PINS` once the controller is implemented. The legacy placeholder is a simulation compatibility choice, not a hardware memory backend.
 
 For direct presets and parameters, recommend retaining the initial refresh block when refresh is enabled, but skipping the unused strap and 36-read configuration scans. This is a documented reset-latency difference. Do not call it authentic reset behaviour. An optional exact-reset-delay policy can be added if software or attached logic actually needs it; avoid creating multiple speculative knobs initially.
 
 ## Integration scenarios
 
-Backend numeric values are not locked yet. Select a scheme consistent with the existing convention that zero selects the nearest Inmos behaviour before implementing the public interface. Timing-source values are proposed as `MEMORY_CONFIG_PINS=0`, `MEMORY_CONFIG_PRESET=1` and `MEMORY_CONFIG_PARAMETERS=2`.
+Backend values are `MEMORY_T425=0`, `MEMORY_NATIVE=1` and `MEMORY_LEGACY_STUB=2`. The T425 selection is reserved and rejected until its controller is implemented. Timing-source values are proposed as `MEMORY_CONFIG_PINS=0`, `MEMORY_CONFIG_PRESET=1` and `MEMORY_CONFIG_PARAMETERS=2`.
 
 | Scenario | Backend and timing source | Contract |
 |---|---|---|

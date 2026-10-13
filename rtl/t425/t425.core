@@ -56,6 +56,11 @@ parameters:
     paramtype: vlogparam
     default: 0
     description: "Synchronise external timer ticks"
+  MEMORY_BACKEND:
+    datatype: int
+    paramtype: vlogparam
+    default: 2
+    description: "0=reserved T425 controller, 1=native request/ready, 2=legacy zero-read stub"
   ACCURATE_INSTRUCTION_TIMING:
     datatype: int
     paramtype: vlogparam
@@ -107,6 +112,7 @@ targets:
       - INCLUDE_T800_OPS
       - SELF_TICK=1
       - SYNC_TICK
+      - MEMORY_BACKEND
       - ACCURATE_INSTRUCTION_TIMING
       - SHIFT_ALGORITHM
       - NORM_ALGORITHM
@@ -138,6 +144,7 @@ targets:
       - INCLUDE_T800_OPS
       - SELF_TICK
       - SYNC_TICK
+      - MEMORY_BACKEND=1
       - ACCURATE_INSTRUCTION_TIMING
       - SHIFT_ALGORITHM
       - NORM_ALGORITHM

@@ -35,8 +35,20 @@ module t425_top #(
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
+    // MEMORY_T425 is reserved; select native ports or the explicit legacy stub.
+    parameter integer MEMORY_BACKEND = MEMORY_LEGACY_STUB,
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
+    // Native external memory: synchronous to clk_i. A backend samples a
+    // request and completes it on an edge with ready_i high; payload stays
+    // stable until that edge. Reset cancels any outstanding request.
+    output wire        ext_mem_req_o,
+    output wire [31:0] ext_mem_addr_o,
+    output wire        ext_mem_wr_o,
+    output wire [3:0]  ext_mem_wbe_o,
+    output wire [31:0] ext_mem_wdata_o,
+    input  wire        ext_mem_ready_i,
+    input  wire [31:0] ext_mem_rdata_i,
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
     // Phase 7 timer tick: used only when SELF_TICK == 0 (see above).
@@ -200,7 +212,7 @@ module t425_top #(
     assign      eng_mem_ready = eng_int_sel ? eng_bram_ready : arb_eng_ready;
     assign      eng_mem_rdata = eng_int_sel ? eng_bram_rdata : arb_eng_rdata;
 
-    // external-bus backend (arbiter -> mem_ext). The arbiter carries only the
+    // External-bus backend (arbiter -> selected memory interface). The arbiter carries only the
     // CPU-external and engine-external masters now, so its backend bus is
     // always external; the internal branches are the coupled port A / port B.
     wire        bus_req, bus_wr;
@@ -534,20 +546,76 @@ module t425_top #(
         .fetch_rdata_o  (fetch_ram_rdata)
     );
 
-    // external-memory stub: answers out-of-range transfers (stage A
-    // placeholder; see mem_ext.v). After S1 the arbiter backend is always
-    // external, so it feeds the stub directly.
-    mem_ext ext (
-        .clk_i      (clk_i),
-        .rst_i      (rst_i),
-        .mem_req_i  (bus_req),
-        .mem_wr_i   (bus_wr),
-        .mem_addr_i (bus_addr),
-        .mem_wbe_i  (bus_wbe),
-        .mem_wdata_i(bus_wdata),
-        .mem_ready_o(ext_ready),
-        .mem_rdata_o(ext_rdata)
-    );
+    generate
+        if (MEMORY_BACKEND == MEMORY_NATIVE) begin : gen_native_memory
+            reg pending;
+            reg [31:0] addr;
+            reg wr;
+            reg [3:0] wbe;
+            reg [31:0] wdata;
+
+            // Capture together with the arbiter's grant. Do not pass ready
+            // through in the ungranted request cycle: response ownership is
+            // valid only after this capture. The completing edge clears both
+            // pending and the arbiter grant, preventing replay of a still-high
+            // master's request on the completion edge.
+            always @(posedge clk_i) begin
+                if (rst_i) begin
+                    pending <= 1'b0;
+                    addr <= 32'b0;
+                    wr <= 1'b0;
+                    wbe <= 4'b0;
+                    wdata <= 32'b0;
+                end else if (pending) begin
+                    if (ext_mem_ready_i) pending <= 1'b0;
+                end else if (bus_req) begin
+                    pending <= 1'b1;
+                    addr <= bus_addr;
+                    wr <= bus_wr;
+                    wbe <= bus_wbe;
+                    wdata <= bus_wdata;
+                end
+            end
+
+            assign ext_mem_req_o = pending & ~rst_i;
+            assign ext_mem_addr_o = addr;
+            assign ext_mem_wr_o = wr;
+            assign ext_mem_wbe_o = wbe;
+            assign ext_mem_wdata_o = wdata;
+            assign ext_ready = ext_mem_req_o & ext_mem_ready_i;
+            assign ext_rdata = ext_mem_rdata_i;
+        end else begin : gen_non_native_memory
+            assign ext_mem_req_o = 1'b0;
+            assign ext_mem_addr_o = 32'b0;
+            assign ext_mem_wr_o = 1'b0;
+            assign ext_mem_wbe_o = 4'b0;
+            assign ext_mem_wdata_o = 32'b0;
+            if (MEMORY_BACKEND == MEMORY_LEGACY_STUB) begin : gen_legacy_stub
+                // Preserve historical harness behaviour only when explicitly
+                // selected. This acknowledges writes and returns zero reads.
+                mem_ext ext (
+                    .clk_i      (clk_i),
+                    .rst_i      (rst_i),
+                    .mem_req_i  (bus_req),
+                    .mem_wr_i   (bus_wr),
+                    .mem_addr_i (bus_addr),
+                    .mem_wbe_i  (bus_wbe),
+                    .mem_wdata_i(bus_wdata),
+                    .mem_ready_o(ext_ready),
+                    .mem_rdata_o(ext_rdata)
+                );
+            end else begin : gen_invalid_backend
+                // The authentic T425 controller is reserved, not implemented.
+                // Fail closed rather than silently substituting zero memory.
+                assign ext_ready = 1'b0;
+                assign ext_rdata = 32'b0;
+                initial begin
+                    $error("MEMORY_BACKEND must select MEMORY_NATIVE or MEMORY_LEGACY_STUB");
+                    $finish;
+                end
+            end
+        end
+    endgenerate
 
 endmodule
 

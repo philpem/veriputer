@@ -23,11 +23,12 @@ Start with `t425_hw` for a hardware design. Its link ports carry parallel bytes
 and acknowledgements. Connect a `link_serial` adaptor to each lane when you
 need a serial wire interface.
 
-`t425_hw` still contains the external-memory placeholder from `t425_top`.
-Reads outside the internal memory return zero and writes do not store data.
-The placeholder completes transfers instead of hanging the processor. It is
-not an external RAM or ROM interface. The physical T425 memory interface is
-described in the [Phase 8 design](design/phase8-mem-bus.md).
+`t425_hw` exposes the native external-memory interface by default. Connect a
+memory backend before executing external code or accessing external data.
+`t425_top` retains the legacy zero-read placeholder by default for existing
+simulation harnesses; select `MEMORY_NATIVE` to use its external ports.
+The physical T425 memory controller remains planned in the
+[configurable-memory design](design/configurable-memory-interface.md).
 
 ## Common configuration parameters
 
@@ -42,6 +43,7 @@ described in the [Phase 8 design](design/phase8-mem-bus.md).
 | `SELF_TICK` | `0` in `t425_hw`, `1` in `t425_top` | Selects an external timer pulse or the simulation's virtual execution ticks |
 | `SYNC_TICK` | `0` | Synchronises an external tick input from another clock domain |
 | `ACCURATE_INSTRUCTION_TIMING` | `0` | Adds reference overhead on supported stock paths; `1` enables it |
+| `MEMORY_BACKEND` | `MEMORY_NATIVE=1` in `t425_hw`, `MEMORY_LEGACY_STUB=2` in `t425_top` | Selects the external-memory interface; `MEMORY_T425=0` is reserved and currently rejected |
 | Algorithm selectors | `0` | Choose the implementations described below |
 
 An omitted instruction group takes the unimplemented-opcode error path. It
@@ -52,6 +54,46 @@ The raw `t425_core` also exposes `DEVICE_ID`, default zero, for `lddevid` and
 `VIRTUAL_TICK`, default one, for the timer policy. The public wrappers keep the
 device identity at its core default and set `VIRTUAL_TICK` from `SELF_TICK`.
 They do not expose `DEVICE_ID` as a wrapper parameter.
+
+### Native external memory
+
+Set `MEMORY_BACKEND=MEMORY_NATIVE` and connect these ports in the processor
+clock domain:
+
+| Port | Direction | Meaning |
+| --- | --- | --- |
+| `ext_mem_req_o` | Output | A captured external transfer is pending |
+| `ext_mem_addr_o` | Output | 32-bit byte address |
+| `ext_mem_wr_o` | Output | One for a write, zero for a read |
+| `ext_mem_wbe_o` | Output | Write byte enables; bit zero selects the least-significant byte |
+| `ext_mem_wdata_o` | Output | Write data |
+| `ext_mem_ready_i` | Input | Complete the pending transfer at the rising clock edge |
+| `ext_mem_rdata_i` | Input | Read data valid at the completion edge |
+
+The wrapper captures each request before exposing it. Address, operation,
+byte enables and write data remain stable until completion. The backend may
+complete at the first rising edge with request asserted, or hold completion
+low for any number of clocks. Apply a write once at its completion edge.
+Ignore completion when request is low. The request drops after completion;
+a new transfer is captured on a later edge. No combinational response in the
+original CPU arbitration cycle is required.
+
+Return the 32-bit word containing `ext_mem_addr_o`; use address bits 31 to 2
+for a word array. Requests may carry a byte offset, including ROM entry at
+`0x7ffffffe`. Write data and byte enables refer to the lanes of that containing
+word, rather than a word starting at the unaligned byte address.
+
+Only one external transfer is outstanding. CPU requests win ties, but cannot
+steal an external transfer already owned by the link engine. Internal-RAM
+work uses separate ports and can proceed while external memory waits.
+Reset cancels the pending handshake; reset the backend's transaction state
+with the same reset, while preserving memory contents as your system requires.
+
+An adapter to another clock domain must provide its own request/response
+bridge. These ports provide memory transactions, without T425 pin timing,
+configuration scans or refresh. A backend that never responds leaves the
+request pending. Accurate instruction timing adds no artificial T425 bus
+waits to this interface.
 
 ### Internal memory
 

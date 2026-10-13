@@ -188,6 +188,28 @@ int main(int argc, char **argv) {
         stale_backend_ready(requester);
     }
 
+    // Every byte mask survives arbitration for both owners, including a
+    // zero-mask transaction. Hold the selected master's payload through ready.
+    for (int owner = 0; owner < 2; owner++) {
+        for (int mask = 0; mask < 16; mask++) {
+            reset_dut();
+            m->cpu_req_i = !owner;
+            m->eng_req_i = owner;
+            m->cpu_wr_i = m->eng_wr_i = 1;
+            m->cpu_addr_i = m->eng_addr_i = 0x80001000;
+            m->cpu_wbe_i = m->eng_wbe_i = mask;
+            m->cpu_wdata_i = m->eng_wdata_i = 0xA1B2C3D4;
+            settle();
+            CHECK(m->mem_wbe_o == mask);
+            CHECK(m->mem_wdata_o == 0xA1B2C3D4);
+            edge();
+            CHECK(owner ? m->eng_ready_o : m->cpu_ready_o);
+            CHECK(m->mem_wbe_o == mask);
+            m->cpu_req_i = m->eng_req_i = 0;
+            edge();
+        }
+    }
+
     delete m;
     if (failures) {
         fprintf(stderr, "mem_arb: %d check(s) FAILED\n", failures);

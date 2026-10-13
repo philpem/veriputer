@@ -19,7 +19,7 @@ guide](hdl-user-guide.md).
  parallel links <-> | link_engine / reserved register ports         |
                     |                                               |
                     | CPU/engine external requests                  |
-                    |    +----> mem_arb ----> mem_ext (stub)         |
+                    |    +----> mem_arb ----> selected backend         |
                     |                                               |
                     | CPU commit trace + write channel              |
                     +-----------------------------------------------+
@@ -34,11 +34,12 @@ guide](hdl-user-guide.md).
   its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
   user RAM array. The simulation load port has priority over control reset.
-- `mem_ext` is the external-memory placeholder. Requests outside the
-  configured internal window, after reserved-register decoding, pass through
-  the external-only `mem_arb`. The stub acknowledges transfers, returns zero
-  for reads and stores no data. Physical memory and ROM backends remain
-  Phase 8 work.
+- Requests outside the configured internal window, after reserved-register
+  decoding, pass through the external-only `mem_arb`. `MEMORY_NATIVE` captures
+  its payload and exposes a stable external request until completion.
+  `t425_hw` selects this interface by default. `t425_top` defaults to
+  `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
+  and stores no data. The physical T425 controller remains Phase 8 work.
 
 - The reserved low page (`0x80000000..#6F`) is **not** RAM and never appears
   on the memory bus: the eight link channel words live in `link_engine` and
@@ -202,7 +203,8 @@ input-channel word. BootFromROM starts the instruction stream at byte
 `0x7FFFFFFE`, with workspace `MemStart` and low priority (T425 datasheet §3.5).
 The first bus read fetches the aligned word at `0x7FFFFFFC`; execution starts
 at its byte offset 2. The two entry bytes normally contain a backward jump
-into ROM. The external ROM backend is still a placeholder.
+into ROM. A native backend can supply ROM contents through the public external
+ports; the physical T425 configuration and bus controller remain planned.
 
 ## Hardware event guards
 

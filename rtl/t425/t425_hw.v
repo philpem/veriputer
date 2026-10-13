@@ -1,7 +1,7 @@
 // Hardware integration boundary: no simulation loader or trace fanout.
 // Parallel link lanes connect to board-specific serial adaptors. Reset is
 // synchronous active-high; tick_i defaults to an external timer clock pulse.
-// External memory/ROM remain the t425_top stub, pending a real bus backend.
+// External memory defaults to the synchronous native request/ready boundary.
 
 `default_nettype none
 
@@ -20,8 +20,20 @@ module t425_hw #(
     parameter integer CRC_ALGORITHM = CRC_SERIAL,
     parameter integer MUL_ALGORITHM = MULTIPLIER_SHIFT_ADD,
     parameter integer DIV_ALGORITHM = DIVIDER_NONRESTORING,
+    // MEMORY_T425 is reserved; select native ports or the explicit legacy stub.
+    parameter integer MEMORY_BACKEND = MEMORY_NATIVE,
     parameter integer ACCURATE_INSTRUCTION_TIMING = 0
 )(
+    // Native external memory: synchronous to clk_i. A backend samples a
+    // request and completes it on an edge with ready_i high; payload stays
+    // stable until that edge. Reset cancels any outstanding request.
+    output wire        ext_mem_req_o,
+    output wire [31:0] ext_mem_addr_o,
+    output wire        ext_mem_wr_o,
+    output wire [3:0]  ext_mem_wbe_o,
+    output wire [31:0] ext_mem_wdata_o,
+    input  wire        ext_mem_ready_i,
+    input  wire [31:0] ext_mem_rdata_i,
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high (see header note)
     input  wire        tick_i,
@@ -69,6 +81,7 @@ module t425_hw #(
     `include "t425_algorithms.vh"
 
     t425_top #(
+        .MEMORY_BACKEND(MEMORY_BACKEND),
         .ENTRY_WPTR(ENTRY_WPTR),
         .INT_RAM_WORDS(INT_RAM_WORDS),
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
@@ -84,6 +97,13 @@ module t425_hw #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_top (
+        .ext_mem_req_o(ext_mem_req_o),
+        .ext_mem_addr_o(ext_mem_addr_o),
+        .ext_mem_wr_o(ext_mem_wr_o),
+        .ext_mem_wbe_o(ext_mem_wbe_o),
+        .ext_mem_wdata_o(ext_mem_wdata_o),
+        .ext_mem_ready_i(ext_mem_ready_i),
+        .ext_mem_rdata_i(ext_mem_rdata_i),
         .clk_i(clk_i),
         .rst_i(rst_i),
         .tick_i(tick_i),

@@ -96,6 +96,8 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
+	@echo "yosys t425_hw native memory synth-check OK"
 	@for move2d_algorithm in 0 1; do \
 	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat" || exit $$?; \
 	echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"; \

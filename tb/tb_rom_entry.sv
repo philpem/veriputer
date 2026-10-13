@@ -138,11 +138,11 @@ module rom_entry_case #(
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 
         // START must re-enter byte FE, as must a subsequent external reset.
-        dut.ext.start_program = 1;
+        dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 1;
         reset_cpu();
         rom_jump();
         next_trace(32'h7fffff00, 32'h1ff, 0, 32'h80000070, 4'hf);
-        dut.ext.start_program = 0;
+        dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 0;
         rom_jump();
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 

@@ -1434,3 +1434,11 @@ The October 2026 full regression took approximately 11–19 minutes locally and
 represent the expanded suite. PR timing must be measured separately from these
 complete gates. The short job installs Yosys for selected fast elaboration
 checks; it does not run full synthesis automatically.
+
+## Native external-memory checks
+
+Run `make test-one T=tests.test_native_memory` to exercise real memory through
+the public external ports. The functional model supplies ROM and byte-writable
+RAM with variable completion delays. Checks cover ROM entry, external link
+bootstrap and CPU accesses without substituting an internal backend. These
+checks establish transaction behaviour, not electrical T425 bus timing.

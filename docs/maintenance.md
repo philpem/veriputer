@@ -123,7 +123,7 @@ undocumented test instructions follow their elaboration parameters.
 
 | Limitation | Remaining work |
 |------------|----------------|
-| Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
+| Native external-memory ports are available; the physical T425 controller is pending | Phase 8 bus timing, configuration and board memory integration |
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |

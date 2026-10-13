@@ -18,4 +18,9 @@ localparam integer BITCOUNTER_SERIAL = 0;
 localparam integer BITCOUNTER_PARALLEL = 1;
 localparam integer MOVE2D_T425 = 0;
 localparam integer MOVE2D_FAST = 1;
+// Zero is reserved for the future authentic T425 pin controller.
+// Native ports and the historical zero-read placeholder are explicit choices.
+localparam integer MEMORY_T425 = 0;
+localparam integer MEMORY_NATIVE = 1;
+localparam integer MEMORY_LEGACY_STUB = 2;
 /* verilator lint_on UNUSEDPARAM */
