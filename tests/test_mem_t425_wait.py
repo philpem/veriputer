@@ -14,6 +14,7 @@ class MemoryWait(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="mem_t425_wait_") as directory:
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
+                "-I" + str(ROOT / "rtl/t425"),
                 "--top-module", "tb_mem_t425_wait", "--Mdir", directory,
                 str(ROOT / "tb/tb_mem_t425_wait.sv"),
                 str(ROOT / "rtl/t425/mem_t425bus.v"),

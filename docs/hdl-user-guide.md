@@ -419,19 +419,19 @@ not change processor instruction-algorithm settings.
 | `T1_TM` through `T6_TM` | 4 each | 1–4 Tm per state. Shorter cycles require faster memory and adequate board setup/hold margins. An odd sum adds one Tm of E. |
 | `EARLY_WRITE` | 0 | 0 starts byte write strobes in T4; 1 starts them in T3. Both end at the trailing edge of T5. |
 | `S1_TM` | 31 | 0–31 Tm from T2, clipped at the end of T6/E. Zero keeps S1 inactive. |
-| `S2_DELAY_TM`, `S3_DELAY_TM` | 30 each | 1–31 Tm delay from T2. A delay beyond T5 keeps the strobe inactive. |
-| `S4_DELAY_TM` | 18 | Same 1–31 Tm delay range. |
+| `S2_DELAY_TM`, `S3_DELAY_TM` | 30 each | 0–31 Tm: positive values delay assertion from T2; zero uses the special waveform described below. A delay beyond T5 keeps the strobe inactive. |
+| `S4_DELAY_TM` | 18 | Same 0–31 Tm range and zero waveform. |
 
 The defaults emit the normal-cycle timings from datasheet table 5.9's
-MemAD31 row; they do not select its refresh or reset configuration. For read
+MemAD31 row. Refresh fields are metadata here; these defaults do not
+perform refresh or reset configuration. For read
 cycles, supply valid `pad_data_i` by the trailing edge of T5. Address output
 uses all four byte lanes in T1/T2; write data uses only the lanes selected by
 `wbe_i`, and read data releases every output lane from T3.
 
 Refresh, DMA, authentic configuration and post-reset initialisation
-remain planned. S1=0 is supported; S2–S4=0 are rejected pending resolution of
-the datasheet's special zero waveform. Named preset and strap/ROM selectors
-are not yet implemented.
+remain planned. Static custom fields and named presets are supported; the
+strap/ROM configuration source remains reserved.
 
 
 Connect `mem_wait_i` to the external wait signal, or tie it low for memory that
@@ -446,3 +446,32 @@ synchronizer changes that sampling contract. Simulation tests establish the
 digital waveform, rather than electrical timing margins. CPU-visible latency
 includes the existing native adapter and bridge as well as the extended pin
 cycle. The CPU core and native bus retain their existing timing and interface.
+
+
+### Static timing presets and zero strobes
+
+The standalone `mem_t425bus` accepts `MEMORY_CONFIG_SOURCE=2` for custom
+parameters and `=1` for a named preset. Source `=0` remains reserved for the
+pin/ROM startup scan. These selectors do not enable the production T425 backend.
+
+Include `t425_memory_presets.vh` inside the instantiating module to use the
+named constants. For example, `MEMORY_CONFIG_SOURCE=MEMORY_CONFIG_PRESET` and
+`MEMORY_PRESET=MEMORY_PRESET_MEMAD8` select the fast SRAM preset. The table 5.9
+presets are physical IDs 0–15 and 31; direct IDs 16–30 are rejected. Preset
+selection overrides all custom T-state, strobe, write-mode and refresh fields.
+The default custom parameters match preset 31. Static selection skips the
+authentic pin/ROM scan and its reset delays.
+
+Each T-state duration is 1–4 Tm. S1 is a 0–31 Tm low duration from T2; zero
+leaves it inactive. S2–S4 accept 0–31: positive values delay assertion from T2
+and release at final end-T5. Zero selects the special waveform in table 5.3
+note 7 and figure 5.19: low through T1–T5, high for the first actual T6 Tm,
+then low for any remaining T6/E. Idle and reset are high by this implementation's
+portable ownership convention. That idle level is not a measured silicon claim.
+
+`REFRESH_ENABLED` and `REFRESH_CLOCKIN_PERIODS` are configuration metadata at
+this milestone; the controller does not yet perform refresh. Enabled intervals
+are 18, 36, 54 or 72 periods of the 5 MHz ClockIn reference. A disabled interval
+is ignored. Presets 8 and 9 mark refresh disabled. A shorter pin cycle increases the
+attached memory's setup/hold demands; choose it from the board's memory timing
+budget. The CPU's native bus handshake remains unchanged.

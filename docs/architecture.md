@@ -1070,8 +1070,9 @@ constraints and physical clock-domain review.
 The production wrappers do not instantiate these standalone modules and still
 reject `MEMORY_T425=0`. Refresh, DMA, configuration scanning and
 authentic reset initialization remain unimplemented. S1=0 is inactive;
-S2–S4=0 are rejected because datasheet §5.2 contradicts table 5.3 note 7 and
-figure 5.19 about their special waveform. See the
+S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
+the first actual T6 Tm, then low through remaining T6/E. This corrects the
+contradictory §5.2 prose. Idle/reset high is a portable ownership convention. See the
 [Phase 8 design input](design/phase8-mem-bus.md) for the remaining work.
 
 

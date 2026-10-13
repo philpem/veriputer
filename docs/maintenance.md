@@ -568,10 +568,10 @@ instantiated by `t425_top`; synthesis of the main core alone would remove
 them and leave their implementation unchecked.
 
 Direct controller bounds are T1–T6=1..4Tm, EARLY_WRITE=0..1, S1=0..31 and
-S2–S4=1..31. Constant invalid-configuration branches must fail elaboration
-and Yosys hierarchy checking. Zero S2–S4 is deferred: table 5.3 note 7 and
-figure 5.19 show a special waveform that contradicts §5.2. Do not silently
-implement zero as an inactive strobe. For future ROM configuration, table
+S2–S4=0..31. Constant invalid-configuration branches must fail elaboration
+and Yosys hierarchy checking. Zero S2–S4 follows the special waveform in
+table 5.3 note 7 and figure 5.19, correcting the contradictory §5.2 prose.
+Keep its first actual T6 period distinct from the rest of T6/E. For future ROM configuration, table
 5.10 contains ROM bits; MemConfig receives their inverse. Late write is the
 ROM bit, while high MemConfig means early write, despite the contradictory
 sentence in §5.7.2 on page 35.
@@ -580,8 +580,9 @@ Preserve controller reset phase and both domains' common-reset contract.
 Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
 or remove the controller's low rearm gap. Before enabling backend 0, add
 refresh with its two R periods, DMA, configuration
-and reset/link readiness. Resolve the configuration-dependent post-scan delay
-from reference evidence. Pin waveform tests and synthesis remain separate
+and reset/link readiness. The post-scan delay is not quantified by the current reference corpus.
+Expose any chosen delay as a documented model convention until further
+evidence establishes its authentic duration. Pin waveform tests and synthesis remain separate
 from board setup/hold and clock validation.
 
 
@@ -608,3 +609,21 @@ waiting. Keep read capture at final end-T5 and emit one response at actual cycle
 completion. Run `tests.test_mem_t425_wait` and the waited native-port ROM case
 when changing this logic. Core memory timing and arbitration are outside this
 controller's responsibility.
+
+### Static memory timing profiles
+
+`rtl/t425/t425_memory_presets.vh` defines module-local source/preset constants
+and table 5.9 fields. Custom fields remain the default source; a selected preset
+overrides all fields. Do not forward these parameters into the CPU or hardware
+wrapper while the T425 backend remains unavailable. The dedicated FuseSoC
+memory timing targets expose the standalone module.
+
+For S2–S4 zero, keep the first-T6 marker separate from nominal state position.
+One-Tm T6 followed by E must produce one high Tm, then low E. Idle/reset high
+is an implementation convention, rather than a recovered idle silicon trace.
+Compare table 5.3 note 7 and figure 5.19 when changing this rule. Positive
+coefficients and wait strobe ages retain their existing meanings.
+
+Run the preset and zero-strobe waveform matrices, including byte masks, waits
+and odd E. Cover both preset selection and custom early-write/zero configurations
+in synthesis. Refresh fields remain metadata until the refresh sequencer lands.

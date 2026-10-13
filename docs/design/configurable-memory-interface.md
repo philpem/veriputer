@@ -21,9 +21,11 @@ of bridge overhead beyond the three-clock pin cycle.
 The first released controller edge must align with a processor rising edge;
 common reset requires both bridge clocks running for at least two edges per
 domain. Board adapters own clock generation, pads and timing constraints.
-Zero S2–S4 is rejected: table 5.3 note 7 and figure 5.19 describe a special
-waveform contrary to §5.2. S1=0 is supported. MemWait/EW is implemented; refresh, DMA,
-named presets and pin-source configuration remain next milestones. Resolve
+Zero S2–S4 follows table 5.3 note 7 and figure 5.19, correcting §5.2: low
+through T1–T5, high for the first actual T6 Tm, then low through remaining
+T6/E. Idle/reset high is a documented portable convention. S1=0 is inactive.
+MemWait/EW, static custom fields and named presets are implemented; refresh,
+DMA and pin-source configuration remain next milestones. Resolve
 the quantitative post-config delay before claiming authentic reset timing.
 
 ## Next controller integration
@@ -78,13 +80,20 @@ Use two independent selectors. A timing source describes how the T425 controller
 
 `MEMORY_CONFIG_PINS=0` includes both authentic preset straps and authentic external-ROM configuration. In this mode the strap result has priority: all 36 external reads still happen, but their contents are ignored when a preset was selected. A direct ROM-only source may be useful for an FPGA with no strap pins; defer adding another enum until there is an actual integration need.
 
-The simulation top retains `MEMORY_LEGACY_STUB` for existing harnesses, while `t425_hw` defaults to `MEMORY_NATIVE` and exposes its ports. Introduce a separate pin-facing T425 wrapper whose default is `MEMORY_T425` plus `MEMORY_CONFIG_PINS` once the controller is implemented. The legacy placeholder is a simulation compatibility choice, not a hardware memory backend.
+The simulation top retains `MEMORY_LEGACY_STUB` for existing harnesses, while `t425_hw` defaults to `MEMORY_NATIVE` and exposes its ports. The proposed pin-facing wrapper composes `t425_top(MEMORY_NATIVE)` with an
+attachable `t425_memory` block using `MEMORY_CONFIG_PINS`. This keeps the
+existing native interface available to other adapters. Backend0 remains
+reserved until a complete production interface is separately enabled. The legacy placeholder is a simulation compatibility choice, not a hardware memory backend.
 
-For direct presets and parameters, recommend retaining the initial refresh block when refresh is enabled, but skipping the unused strap and 36-read configuration scans. This is a documented reset-latency difference. Do not call it authentic reset behaviour. An optional exact-reset-delay policy can be added if software or attached logic actually needs it; avoid creating multiple speculative knobs initially.
+The proposed attached controller retains eight initialization cycles in
+direct preset/parameter modes, using quiet dummy cycles when refresh is
+disabled. It skips unused strap and ROM scans. This is a documented reset
+convention, rather than an authentic elapsed-time claim. The current standalone
+static selector performs no initialization block.
 
 ## Integration scenarios
 
-Backend values are `MEMORY_T425=0`, `MEMORY_NATIVE=1` and `MEMORY_LEGACY_STUB=2`. The T425 selection is reserved and rejected until its controller is implemented. Timing-source values are proposed as `MEMORY_CONFIG_PINS=0`, `MEMORY_CONFIG_PRESET=1` and `MEMORY_CONFIG_PARAMETERS=2`.
+Backend values are `MEMORY_T425=0`, `MEMORY_NATIVE=1` and `MEMORY_LEGACY_STUB=2`. The T425 selection is reserved and rejected until its controller is implemented. Standalone timing-source values are `MEMORY_CONFIG_PINS=0`, `MEMORY_CONFIG_PRESET=1` and `MEMORY_CONFIG_PARAMETERS=2`.
 
 | Scenario | Backend and timing source | Contract |
 |---|---|---|
@@ -98,14 +107,18 @@ Backend values are `MEMORY_T425=0`, `MEMORY_NATIVE=1` and `MEMORY_LEGACY_STUB=2`
 | Zero or tiny core-coupled RAM | Any real external backend | Counts at or below 28 words provide no user RAM; retain the existing reserved-state interfaces unless a separately verified disable mode changes their address semantics. Workspaces and code can be external. |
 | Larger or non-power-of-two core-coupled RAM | Any backend | Use exact count-based decode and derived index widths; route the first address beyond the configured end externally without aliasing. |
 
-The existing project decision permits the portable native backend to retain its two-clock service shape. Authentic T425 memory timing is a separate controller choice: its fastest preset takes three processor clocks, with slower presets and waits increasing that cost. Do not pad every native access to three clocks merely because accurate instruction timing is enabled.
+Native requests complete at the attached adapter's actual latency; the
+interface does not require a fixed two-clock response. T425 pin timing is a
+separate controller choice: its fastest preset drives the pins for three processor periods, with slower
+presets and waits increasing pin duration. CPU-visible latency additionally
+includes the adapter and clock bridge. Do not pad every native access to three clocks merely because accurate instruction timing is enabled.
 
 ## Reference contract
 
 The source is the [*IMS T425 datasheet*](https://transputer.net/ibooks/dsheets/t425.pdf). The source PDF is fetched outside version control. The following citations use datasheet sections and printed pages.
 
-- Section 3.7, page 8: 144 `ClockIn` periods before the scan, another 144-period scan window, then 36 external configuration reads regardless of the strap result, configuration-dependent delay and eight refresh cycles or equivalent quiet delay.
-- Section 3.8, page 8: Analyse-reset retains the previous memory configuration, skips configuration and the initial eight-refresh block; ordinary reset and power-on must be distinct from this retention path.
+- Section 3.7, page 9: 144 `ClockIn` periods before the scan, another 144-period scan window, then 36 external configuration reads regardless of the strap result, configuration-dependent delay and eight refresh cycles or equivalent quiet delay.
+- Section 3.8, page 9: Analyse-reset retains the previous memory configuration, skips configuration and the initial eight-refresh block; ordinary reset and power-on must be distinct from this retention path.
 - Section 5.7.1, page 32, table 5.9: 17 valid presets. The fastest has six 1Tm states, totalling 3 processor clocks. The default has six 4Tm states, totalling 12 processor clocks. Invalid strap selections fall back to the default. Two presets are specifically for static RAM and have refresh disabled.
 - Section 5.7.2, pages 34–38, table 5.10: 36 bits, least significant bit first within each field, addresses `0x7fffff6c` through `0x7ffffff8` in steps of 4. The table gives **ROM bits**; the value arriving on `MemConfig` is their inverse. Model the inverter or decode pin-level data explicitly, rather than treating ROM bit 0 and `MemConfig` as interchangeable.
 - Section 5.4, page 24: waits extend T4 in normal, configuration and refresh cycles. EW aligns T5 to the rising processor-clock edge only when waits were added.
@@ -133,7 +146,13 @@ Derive the 5MHz reference tick and 1µs timer tick from a declared clock configu
 
 The *IMS T425 datasheet*, section 3.5, says links can receive the first bootstrap byte within two processor cycles after Reset goes low. Section 3.7 delays bootstrap execution until memory configuration and the initial eight refresh cycles or equivalent quiet delay have finished. Receive readiness and CPU execution readiness therefore need separate controls.
 
-The existing Phase 8 proposal's `core_rst_o = reset_i | ~seq_done` must not reset the entire `t425_top` hierarchy until configuration finishes: that would hold the link receive frontend in reset and miss its early-receive contract. Plan a raw-pin reset for the receive frontend, with separate CPU execution and boot/configuration holds. Audit which link-engine state may start early, which state must wait and which buffered byte is owned by each stage. Preserve single-byte ownership, acknowledgment ordering and payload ordering; determine exact ACK timing from the reference instead of inventing a rule.
+The proposed wrapper keeps the engine and link front ends on raw reset and
+uses an independent `memory_init_hold_i` for initial CPU execution. Existing
+link boot hold retains its W/C adoption contract. A control byte can be
+accepted before configuration finishes; an external payload write waits for
+its native completion. Internal loading and reserved-register accesses remain
+available while CPU execution stays held. Preserve byte ownership and
+acknowledgement ordering across controller readiness.
 
 Verify bootstrap traffic sent during configuration, a payload targeting internal RAM, and a payload crossing the internal/external boundary. Configuration owns the external bus while scanning, so pending external bootstrap writes must wait without losing buffered bytes. ACK must respect retained byte ownership; its relationship to memory commitment needs the reference audit. Ordinary runtime refresh must not stall unrelated internal-RAM execution or transfers. Tests should distinguish initialisation holds from normal external-bus ownership.
 

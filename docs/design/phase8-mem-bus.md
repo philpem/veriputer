@@ -38,8 +38,9 @@ toolchain.
   `mem_ext` zero-read placeholder by default. Internal RAM is core-coupled.
 - `mem_t425bus` implements direct normal-cycle timing, byte enables and E;
   `mem_t425_bridge` provides clock-domain transaction ownership. Production
-  backend 0 is still rejected. MemWait/EW is implemented; refresh, DMA and configuration remain
-  outside this milestone.
+  backend0 is still rejected. MemWait/EW, static timing presets and the
+  corrected zero-strobe waveform are implemented. Refresh, DMA and
+  configuration remain outside this milestone.
 - The core already accepts `analyse_i`, `errorin_i`, `eventreq_i`, and
   `bootfromrom_i`; `bootfromrom_i` selects the first instruction byte
   `ROM_ENTRY = 32'h7FFFFFFE`, fetched from aligned word `#7FFFFFFC`, and
@@ -72,11 +73,12 @@ processor-domain hierarchy. Its tested fastest transaction takes nine
 processor clocks, including a three-clock pin cycle and six clocks of bridge
 overhead. It does not claim authentic processor-visible access latency.
 
-S2–S4 coefficient zero is deferred and rejected at elaboration. Table 5.3
+S2–S4 coefficient zero implements the corrected reference waveform. Table 5.3
 note 7 applies to all three strobes and describes low T1–T5, high only for
 first Tm of T6. Figure 5.19 example 3 directly shows this for S2, including
 low again in the remaining T6/E and next T1. This contradicts §5.2's
-zero-inactive sentence; idle/reset/ownership boundaries need qualification.
+zero-inactive sentence. Idle/reset high is a documented portable convention;
+future DMA/internal ownership must release these strobes.
 S1=0 remains inactive and supported. For future configuration decoding, late
 write equals the ROM bit and early write equals MemConfig after inversion;
 figure 5.20 and table 5.10 contradict §5.7.2's isolated high-pin-for-late
@@ -126,7 +128,7 @@ slow default exists so the initialisation cycles can read slow ROM.
 | `notMemWrB0–3` | out | high | low T4/T5 (late) and T3 (early); B0 = least-significant byte |
 | `notMemS0` | out | leads at start of T2 | trails at end of T5 (fixed format, chip-enable) |
 | `notMemS1` | out | leads at start of T2 | duration 0–31 Tm, never past end of T6 (ALE) |
-| `notMemS2–4` | out | — | terminate at end of T5; start delayed 1–31 Tm beyond T2 (0 = special waveform; rejected in first milestone) |
+| `notMemS2–4` | out | — | terminate at end of T5; start delayed 1–31 Tm beyond T2 (0 = special waveform) |
 | `notMemRf` | out | high | low through the refresh cycle to end of T6 |
 | `RefreshPending` | out | — | high while a refresh is due; never tristated |
 | `MemWait` | in | — | high extends T4 indefinitely |
@@ -455,38 +457,56 @@ A small FSM with a `Tm` half-clock counter:
   T5. Write: drive `wdata_i[31:2]` on `MemAD2–31`, `wdata_i[1]` on
   `MemnotRfD1`, `wdata_i[0]` on `MemnotWrD0` from the start of T3, and assert
   the byte strobes per `wbe_i` (T3 additionally for early write).
-- **WAIT**: when entering T4 and `memwait_i` is high at the sampling point,
-  hold; append EW if the resulting T5 start would fall on a falling edge.
+- **WAIT**: use the last processor-falling sample strictly before nominal
+  end-T4. A high sample inserts a wait; subsequent falling samples permit
+  departure only on the following processor rising edge after low. Preserve
+  an unpadded falling-edge T5 start when no wait was inserted.
 - **DONE**: assert `ready_o` once, with `rdata_o` for reads. Retire the captured request before accepting another; a still-high completed request must not launch the old payload again. Verify this against the arbiter’s latched response ownership.
 
-Per-T-state durations come from the configuration register file, so the engine
-is one parameterised counter machine rather than six special cases. The `E`
-period is inserted automatically when the configured total `Tm` is odd. Strobe
+The current standalone engine selects static custom fields or a preset.
+The proposed programmable engine latches configuration fields at an idle
+ownership boundary. A shared counter sequences the six states. E is inserted
+from actual phase at completion, including any W/EW periods. Strobe
 start/end are derived from the T-state boundaries plus the configured
 `S1`/`S2`/`S3`/`S4` coefficients.
 
 ### 6.4 Reset/config sequencer
 
-A separate FSM (clocked by `ClockIn`, or by `ProcClockOut` with a
-divide-by-`PLLx` tick) drives:
+The proposed attachable `t425_memory` block uses the declared 2× controller
+clock and an exact synchronous ClockIn event from the clock wrapper. It owns:
 
-1. 144 `ClockIn` delay;
-2. internal scan (32 lines low at 2-period intervals over 64 periods) with
-   `memconfig_i` sampled to spot a preset;
-3. default-configuration external scan of 36 read cycles over the table-5.10
-   addresses, assembling the 13 fields from the `memconfig_i` bits;
-4. post-config delay;
-5. eight refresh cycles (or dummy delay) through the T-state engine;
-6. `cfg_done_o` / release of `core_rst_o`.
+1. 144 ClockIn periods of delay;
+2. another 144-period window: 64 leading periods, the 64-period causal pin
+   scan, then 16 trailing periods;
+3. all 36 default-timing external reads, capturing inverted MemConfig bits
+   at actual end-T5 and assembling the table5.10 fields;
+4. a declared post-configuration delay;
+5. eight complete refresh cycles with R,R prefixes, or eight quiet dummy
+   cycles when refresh is disabled;
+6. synchronized `memory_ready_o` for the integration wrapper.
 
-The sequencer drives the EMI pins directly (bypassing the core) while it runs.
-`core_rst_o` is asserted while `reset_i` is high **or** the sequence is not
-complete, so the core cannot fetch until the configuration is loaded:
-`core_rst_o = reset_i | ~seq_done`. When `analyse_i` is high as `reset_i`
-falls, the FSM jumps straight to `seq_done` and reuses the held configuration.
-Initialise retained configuration to the default preset at power-on, using a mechanism distinct from Analyse-reset. Ordinary control-reset logic must not erase the configuration that Analyse-reset reuses.
+The controller drives the same multiplexed pins during the scan. A board
+strap returns a selected physical pin to MemConfig; no separate sampled AD
+resistor-vector input substitutes for that causal connection. Selected preset
+or default fields take precedence over the external stream.
 
-The `core_rst_o` formula is a CPU execution hold, not a reset for the whole wrapper. The link receive frontend must be ready within two processor cycles of Reset going low (§3.5), before configuration finishes. Separate receive reset from CPU/boot holds and verify bootstrap traffic during configuration; reference-audit acknowledgment timing.
+Retained fields and their valid flag survive ordinary control reset. Analyse
+reset skips both scans and the initialization block and reuses valid retained
+fields. An Analyse reset before any valid configuration raises an explicit
+invalid-retained diagnostic; the corpus does not establish a valid default
+for that sequence. Power reset invalidates retained state separately.
+
+Keep engine and link front ends on raw reset so the first bootstrap control
+byte can be accepted within two processor cycles. The proposed independent
+`memory_init_hold_i` inhibits only initial CPU fetch/execution while memory
+initialization finishes. Existing link boot hold still owns W/C adoption.
+Holding shared reset until configuration completes would suppress early link
+reception; ready-low alone would not hold an entirely internal bootstrap image.
+
+The source does not quantify the post-configuration delay. The proposed
+`POST_CONFIG_CLOCKIN_PERIODS=0` default is a documented simulation convention,
+not a measured or authentic elapsed-time value. Keep backend0 reserved while
+these attachment interfaces and startup semantics remain proposals.
 
 ### 6.5 Behavioural memory / ROM model
 
@@ -532,8 +552,8 @@ Each stage keeps the corpus byte-identical and passes `make smoke`,
 
 Current progress is narrower than the complete stages above: native backend
 packaging and normal-cycle T1–T6/byte-enable/E sequencing are implemented,
-with a standalone bridge and waited pin-ROM composition fixture. S2–S4 zero,
-refresh and the reset sequencer remain deferred; backend 0 is not enabled.
+with a standalone bridge and waited pin-ROM composition fixture. Static presets and S2–S4 zero are also implemented.
+Refresh and the reset sequencer remain deferred; backend 0 is not enabled.
 The measured bridge latency is a documented difference from authentic
 processor-visible timing.
 
@@ -550,7 +570,7 @@ through dedicated tests – and the corpus stays green throughout.
 | H3 | Odd configured total `Tm` | next T1 lands on a falling edge, corrupting back-to-back cycles | insert period `E` whenever the total is odd | odd-config test (P8-2) |
 | H4 | `MemWait` during refresh/config | wait logic must be active in all cycles | share one wait path across every FSM cycle | wait-in-refresh test (P8-2) |
 | H5 | Cross-clock config FSM (ClockIn vs ProcClockOut) | CDC metastability on `memconfig_i`/`memwait_i`/reset | run the sequencer on one clock with a derived tick; define phase-aware sampling and CDC for each async input | lint + two-domain simulation (P8-3) |
-| H6 | Core released before `seq_done` | core fetches before config is loaded / ROM accessible | `core_rst_o = reset_i | ~seq_done` | release-order test (P8-3) |
+| H6 | Core released before `seq_done` | core fetches before config is loaded / ROM accessible | Independent initial-execution hold; raw engine/link reset | release-order test (P8-3) |
 | H7 | Analyse-skip reuses unset configuration | platform reset uses an illegal timing | power-on default is separate from retained Analyse-reset state | Analyse-skip test (P8-3) |
 | H8 | Early vs late write | wrong strobe window; memory latches the wrong data | config field 13 selects the T3 strobe; test both | early/late tests (P8-2) |
 | H9 | Refresh vs DMA ordering | grant before the outstanding refresh corrupts DRAM | refresh completes before `MemGranted`; `RefreshPending` never tristated | DMA/refresh test (P8-5) |
@@ -618,3 +638,13 @@ not claimed working.
 - `FINDINGS.md` F27 (BootFromROM is execute-in-place, 32-bit ROM, no byte-wide
   path), F28 (instruction-set completion).
 - `PLAN.md` §5 Phase 8.
+
+### Static preset milestone
+
+The standalone controller now supports custom timing fields and all 17 named
+table 5.9 presets. Zero S2–S4 implements table 5.3 note 7 and figure 5.19,
+correcting the conflicting §5.2 prose. Idle/reset high is an explicit portable
+convention. Preset refresh fields are metadata; periodic refresh, pin/ROM
+configuration, initialization, Analyse retention and DMA remain later stages.
+The production T425 backend remains unavailable, and native bus timing is
+unchanged. See the HDL user guide for the standalone selection interface.

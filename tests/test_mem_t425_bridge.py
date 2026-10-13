@@ -17,6 +17,7 @@ class MemoryClockBridge(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="mem_t425_bridge_") as directory:
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2",
+                "-I" + str(ROOT / "rtl/t425"),
                 "--top-module", top, "--Mdir", directory,
                 *parameters, *map(str, files),
             ], capture_output=True, text=True)

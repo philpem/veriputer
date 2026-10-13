@@ -1455,8 +1455,8 @@ positions where the former sequencer lost a write pulse.
 fastest 6Tm and mixed durations with E. It covers all sixteen byte masks,
 captured payload stability, address output enables, read release, early and
 late writes, S0–S4, end-T5 data sampling, reset cancellation and held-high
-request replay protection. Invalid timing constants fail elaboration, including
-the deferred zero S2–S4 coefficients.
+request replay protection. Invalid timing constants fail elaboration. Zero S2–S4 coefficients are
+supported and have their own waveform matrix below.
 
 `tests/test_mem_t425_bridge.py` checks variable response latency, payload
 ownership, request retirement, common reset and three synchronous 2× phase
@@ -1489,3 +1489,17 @@ Correct entry/jump/LDC traces must still arrive through the unchanged core bus,
 with no early response while the pin cycle is active. Separate no-wait cases
 retain the existing six-Tm and 24-Tm pin-cycle checks. These tests do not qualify
 electrical setup/hold or the future configuration-read duration limit.
+
+### Static presets and zero delayed strobes
+
+`make test-one T="tests.test_mem_t425_presets tests.test_mem_t425_zero"` checks
+independently specified pin waveforms. The preset matrix covers all 17 table 5.9
+rows, with reads and all sixteen write masks. It checks state duration, address
+and data output enables, write/read strobes, read sampling and held-request
+replay prevention. Invalid direct source/preset choices must fail elaboration.
+
+The zero-strobe matrix covers 64 configurations and 1088 transfers: each zero
+lane independently, all three zero, early/late writes, T6 lengths 1–4, waits,
+odd E and every byte mask. It checks the high first-T6 Tm separately from
+remaining T6/E, plus idle/reset release. These are digital waveform tests;
+refresh operation and authentic pin/ROM initialization remain separate gates.
