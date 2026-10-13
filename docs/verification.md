@@ -1529,3 +1529,21 @@ preset 8. These tests establish the stated seed/cadence conventions and logical
 pin waveform, not physical timing or undocumented silicon counter internals.
 The initial eight refresh/dummy block, pin/ROM configuration and DMA remain
 outside this milestone.
+
+
+### Analyse ROM startup slice accounting
+
+`make test-one T=tests.test_analyse_startup_slice` runs a valid Analyse lifecycle
+through the native ROM interface: execute code, move the workspace, halt at a
+descheduling jump, then reset while Analyse remains high. It compares immediate
+release with a hold containing 4096 external timer enables. Both cases preserve
+the table 3.3 A/B snapshot, install the ROM workspace and start at the correct
+ROM byte. Held startup must issue no fetch, trace or write and consume no
+process slice, while global hi/lo clocks advance by 4096/64 in this model.
+
+After release, the entry jump must reach its target with the same instruction
+latency as immediate release, no extra saved-Iptr write and no GotoSNP trip.
+Before the repair the held case wrote `0x7fffff00` to `0x8000006c` and took
+19 cycles to the first LDC42, compared with 11 for immediate release. The test
+keeps clock advancement and process slice consumption separate; it does not
+infer silicon timer initialization from those model counter values.

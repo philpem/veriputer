@@ -1131,3 +1131,24 @@ The controller has no CPU or internal-RAM stall control. Only an external
 request waits for refresh ownership. This standalone milestone does not add
 initial eight refresh/dummy cycles, configuration sequencing, Analyse retention,
 DMA or board validation.
+
+
+### Analyse ROM startup and process slices
+
+A valid Analyse reset can leave the core waiting at ROM entry after memory
+configuration is ready. The reset descriptor already contains the ROM workspace,
+but the bootstrap process has not begun executing while Analyse remains high.
+The slice-accounting predicate excludes `analyse_rom_wait`, alongside the
+existing boot and halted-state exclusions. Global timer clocks still advance
+from external ticks independently of that process-accounting gate.
+
+Previously a long Analyse ROM wait accumulated two slice periods and sent the
+first entry jump through the scheduler, with an extra write to the bootstrap
+workspace's saved instruction pointer. Bootstrap still reached its target in
+the observed case, but the startup delay incorrectly consumed the process's
+slice. The exclusion removes that write and scheduler trip without changing
+normal execution, timer rates or native memory timing.
+
+Datasheet §3.8 explicitly delays ROM bootstrap until Analyse falls. Treating
+that interval as non-executing process time follows the existing idle/boot
+slice contract; it is not a claim about a recovered silicon counter seed.

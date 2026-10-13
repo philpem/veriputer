@@ -656,3 +656,25 @@ periodic operation. Maintain strict lint and separate synthesis coverage for
 enabled timing and disabled preset 8; constant pruning must not hide either
 path. Initial refresh, configuration, Analyse retention, DMA and board
 qualification remain separate work.
+
+
+### Analyse ROM wait is boot time
+
+Keep `!analyse_rom_wait` in the process slice-accounting predicate. A reset
+ROM descriptor is valid before bootstrap executes, so `wptr != NOT_PROCESS`
+alone does not establish a running process. When reused memory is already
+ready, the distinct Analyse pin hold still suppresses bootstrap execution.
+Do not remove that exclusion when adding another startup hold.
+
+The global hi/lo clock update remains independent. Do not gate all ticks with
+Analyse: an ordinary running process may continue until its permitted Analyse
+descheduling halt, and its execution time still counts. Ordinary instruction
+memory waits also retain their process accounting. This repair excludes only
+the existing ROM startup wait predicate; it changes no timer rate or memory
+protocol.
+
+Use §3.8's explicit bootstrap wait and the project's existing idle/boot slice
+contract together. The implication that startup consumes no process slice is
+a model accounting decision, corroborated by the independent immediate-release
+comparison, rather than an undocumented silicon seed assertion. Run the
+Analyse startup slice regression after editing these gates.

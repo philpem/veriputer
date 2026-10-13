@@ -2819,6 +2819,7 @@ module t425_core #(
             // an external tick counts real elapsed time during execution.
             // Idle and boot time do not consume a process's time slice.
             if (tick_s && (wptr != NOT_PROCESS) && !boot_hold_i &&
+                !analyse_rom_wait &&
                 (state != StHalt) && (state != StStart)) begin
                 if (slice_ticks_r == 10'd1023) begin
                     slice_ticks_r <= 10'd0;
