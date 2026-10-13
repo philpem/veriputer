@@ -81,3 +81,19 @@ Verilator 5.020 also omitted instrumentation for a forced engine output wire in
 the original RAM-boundary fixture. The replacement sends genuine boot-link peek
 requests and checks request addresses, internal/external routing and returned
 bytes. It passes both 5.020 and 5.032 without changing production RTL.
+
+## Targeted PR measurement
+
+The [short hosted run](https://github.com/philpem/veriputer/actions/runs/38416671008)
+at revision `cf5e210` passed. Its workflow changes selected RAM geometry and CI
+selection checks, plus three real chip programs. All 15 tests ran without skips.
+The check body took 52.263 s; the job occupied the runner for 95 s, and time from
+trigger to the last job's completion was 98 s. Full regression, synthesis and
+packaging jobs were skipped. No full TVS or ISPY matrix ran on this push.
+
+This establishes a measured short feedback path for this change set. Other
+instruction changes select different tests; shared-core changes deliberately
+broaden trace coverage. CI publishes the selected scope instead of implying
+that every PR runs an identical test set. The temporary qualification-branch
+push trigger was retired after this measurement; routine CI uses PRs and main
+pushes, with explicit manual choices for deeper checks.
