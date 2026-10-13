@@ -2,7 +2,7 @@
 // Two read-only ROM words provide the entry jump and a small program.
 // Byte-writable SRAM occupies 0x80000000..0x800003ff. Native addresses remain
 // byte addresses; word lookup ignores their bottom two bits.
-module native_memory_model (
+module native_memory_model #(parameter integer READ_DELAY = 0) (
     input wire clk, rst, req, wr,
     input wire [31:0] addr, wdata,
     input wire [3:0] wbe,
@@ -46,7 +46,7 @@ module native_memory_model (
             held_be <= wbe;
             held_wr <= wr;
             // Exercise completion one through four edges after capture.
-            delay_left <= completed % 4;
+            delay_left <= (!wr && READ_DELAY != 0) ? READ_DELAY : completed % 4;
             if ((addr & 32'hfffffffc) == 32'h7ffffffc)
                 rdata <= 32'h006f4e4d;
             else if ((addr & 32'hfffffffc) == 32'h7fffff00)

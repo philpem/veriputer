@@ -1442,3 +1442,9 @@ the public external ports. The functional model supplies ROM and byte-writable
 RAM with variable completion delays. Checks cover ROM entry, external link
 bootstrap and CPU accesses without substituting an internal backend. These
 checks establish transaction behaviour, not electrical T425 bus timing.
+
+`make test-one T=tests.test_native_store_order` checks word, byte and multi-state TALT workspace stores
+while a slow external prefetch is pending. The following load must observe
+the stored value, and the model checks exactly one effect per write. The
+short word-store and longer byte-store programs expose different instruction
+positions where the former sequencer lost a write pulse.

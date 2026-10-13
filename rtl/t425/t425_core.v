@@ -2244,7 +2244,7 @@ module t425_core #(
     // the ordinary sequencer path, which serialises. dec_fast_we is the
     // fast/sequencer split in those handlers.
     wire        dec_fw_ram    = (dec_fwaddr >= MEM_START) && (dec_fwaddr < INT_END);
-    wire        dec_fast_we   = dec_fast_store && dec_fw_ram && !portA_busy &&
+    wire        dec_fast_we   = dec_fast_store && dec_fw_ram && !wr_act && !portA_busy &&
                                 eng_idle;
 
     // ---- fast direct load (S3/F52) ---------------------------------------
@@ -2256,7 +2256,7 @@ module t425_core #(
     // fast-store window and engine gate (see above). When this is false
     // (low-page or external target, a data-port transfer draining, or engine
     // active) the handlers use the ordinary sequencer path, which serialises.
-    wire        dec_fast_ld   = dec_op_ok && dec_ld_fast;
+    wire        dec_fast_ld   = dec_op_ok && dec_ld_fast && !wr_act;
     // The final save uses the register bank, leaving user RAM port A free.
     // Read the newcomer's Iptr on that edge and consume it in StActR.
     wire save_last = (save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
@@ -2287,7 +2287,7 @@ module t425_core #(
     // STOPP's workspace save is one synchronous internal store in decode.
     // Retain the routed path for reserved/external addresses or busy ports.
     wire [31:0] stop_write_addr = wptr - 32'd4;
-    wire stop_fast_write = !rst_i && !start_rst_r && dec_op_ok && (dfn == 4'hF) &&
+    wire stop_fast_write = !rst_i && !start_rst_r && !wr_act && dec_op_ok && (dfn == 4'hF) &&
         ((op_now == SEC_STOPP) || ((op_now == SEC_STOPERR) && status_reg[31])) &&
         (stop_write_addr >= MEM_START) && (stop_write_addr < INT_END) &&
         !portA_busy && eng_idle;
@@ -2757,7 +2757,11 @@ module t425_core #(
                 analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
             wr_copy_word_o <= 1'b0;
-            ram_wr_o      <= 1'b0;
+            // Keep a routed write until the sequencer can capture it. A
+            // background prefetch can outlive the producer's single FSM
+            // step; wr_act backpressures that FSM while the payload waits.
+            // Architectural write observations above remain one-cycle pulses.
+            if (!(mem_busy && mem_pf)) ram_wr_o <= 1'b0;
             // Fetch-ahead invalidation (pipelined-core M1/M2). The buffer only
             // describes the successor of the word being decoded, so it is
             // dropped whenever the core restarts a fetch (control transfer or
@@ -2776,7 +2780,9 @@ module t425_core #(
                 (state == StHalt) || eng_pump_active_i || eng_busy_i ||
                 eng_pend0_valid_i || eng_pend1_valid_i)
                 pf_valid <= 1'b0;
-            wr_be_r     <= 4'hF;    // word write unless a byte path overrides
+            // Preserve the byte lanes with a pending routed write.
+            if (!(mem_busy && mem_pf && wr_act))
+                wr_be_r <= 4'hF;    // word write unless a byte path overrides
             div_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;

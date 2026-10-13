@@ -40,6 +40,11 @@ guide](hdl-user-guide.md).
   `t425_hw` selects this interface by default. `t425_top` defaults to
   `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
   and stores no data. The physical T425 controller remains Phase 8 work.
+  A routed store retains its request, data and byte mask while background
+  prefetch occupies the sequencer. The pending request stalls further FSM
+  work and coupled decode accesses until capture; architectural write
+  observations remain single-cycle pulses. This preserves stores with
+  variable external latency.
 
 - The reserved low page (`0x80000000..#6F`) is **not** RAM and never appears
   on the memory bus: the eight link channel words live in `link_engine` and
