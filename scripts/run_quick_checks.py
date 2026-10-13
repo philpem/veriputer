@@ -83,7 +83,10 @@ def plan_changes(paths):
             tests.add('tests.test_memory_geometry')
         elif path == 'scripts/check_fpga.py':
             tests.add('tests.test_memory_geometry.FpgaDepthArguments')
-        elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py', '.github/workflows/ci.yml'):
+        elif path == '.github/workflows/ci.yml':
+            tests.update(('tests.test_quick_checks', 'tests.test_memory_geometry'))
+            reasons.append('CI environment change: verify selection and RAM tool prerequisites')
+        elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
         elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py'):
             tests.update(RUNNER_TESTS)

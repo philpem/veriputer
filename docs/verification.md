@@ -33,7 +33,7 @@ Choose a gate for the checks you need:
 ```
 make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
 make test-one T=tests.test_boot   # one module
-make test          # syntax + lint + full unit/corpus regression   (~1.5 min)
+make test          # syntax + lint + full unit/corpus regression   (depends on cached builds)
 make check         # syntax + lint + yosys synthesis (merge gate)  (~3 min)
 make synth-check   # yosys synthesis only (minimal covering set)
 make ci            # everything: test + synth-check
@@ -1428,3 +1428,9 @@ it is measured.
 
 Local pre-commit requirements remain `make smoke`, `make test` and
 `make synth-check`. CI's shorter feedback loop does not waive those gates.
+
+The October 2026 full regression took approximately 11–19 minutes locally and
+25 minutes on the two-CPU hosted runner. Older 90-second estimates no longer
+represent the expanded suite. PR timing must be measured separately from these
+complete gates. The short job installs Yosys for selected fast elaboration
+checks; it does not run full synthesis automatically.

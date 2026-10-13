@@ -15,6 +15,8 @@ class QuickSelection(unittest.TestCase):
         self.assertEqual(set(plan['programs']), set(quick.SMOKE))
         self.assertFalse(plan['broad_trace'])
         self.assertEqual(plan['tests'], [])
+        environment = quick.plan_changes(['.github/workflows/ci.yml'])
+        self.assertIn('tests.test_memory_geometry', environment['tests'])
 
     def test_multiplier_change_checks_unit_and_core_long_result(self):
         plan = quick.plan_changes(['rtl/t425/t425_mul.v', 'tb/tb_t425_mul.cpp'])

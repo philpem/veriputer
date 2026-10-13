@@ -15,10 +15,10 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 # Test tiers, fastest to slowest:
 #   make smoke       pure-Python golden/unit tests, no Verilator   (~seconds)
 #   make test-one T=...   one module: make test-one T=tests.test_ispy2_network
-#   make test        syntax + full unit/corpus regression          (~1.5 min)
+#   make test        syntax + full unit/corpus regression          (depends on cached builds)
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
-#   make ci          everything: test + synth-check                 (~5 min)
+#   make ci          everything: test + synth-check                 (full regression plus synthesis)
 .PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 release-check quick-check sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
