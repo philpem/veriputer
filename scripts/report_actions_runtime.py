@@ -37,22 +37,32 @@ def main():
             'status':run['status'],'conclusion':run['conclusion'],'jobs':[],
             'note':'Job elapsed minutes are measured wall time, not an assertion of billed account minutes.'}
     for job in jobs:
-        if not job.get('started_at') or not job.get('completed_at'):
+        skipped = job.get('conclusion') == 'skipped'
+        if not skipped and (not job.get('started_at') or not job.get('completed_at')):
             raise SystemExit('All jobs must have completed timestamps')
         report['jobs'].append(dict(name=job['name'],runner_name=job.get('runner_name'),
                                    labels=job.get('labels'),started_at=job['started_at'],
                                    completed_at=job['completed_at'],
-                                   seconds=seconds(job['started_at'],job['completed_at']),
+                                   seconds=0.0 if skipped else seconds(job['started_at'],job['completed_at']),
                                    steps=[dict(name=s['name'],conclusion=s.get('conclusion'),
                                                seconds=seconds(s['started_at'],s['completed_at']))
                                           for s in job.get('steps',[]) if s.get('started_at') and s.get('completed_at')]))
     report['aggregate_job_minutes']=sum(x['seconds'] for x in report['jobs'])/60
+    active=[job for job in jobs if job.get('conclusion')!='skipped']
+    if active:
+        first=min(job['started_at'] for job in active)
+        last=max(job['completed_at'] for job in active)
+        report['workflow_execution_minutes']=seconds(first,last)/60
+        report['trigger_to_last_job_minutes']=seconds(run['created_at'],last)/60
     args.output_dir.mkdir(parents=True,exist_ok=True)
     (args.output_dir/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines=['# GitHub Actions runtime', '', f"Run: {run['html_url']}", '', report['note'], '',
            '| Job | Runner | Wall minutes |','|---|---|---:|']
     for job in report['jobs']:lines.append(f"| {job['name']} | {job['runner_name']} | {job['seconds']/60:.3f} |")
     lines+=['',f"Aggregate job wall minutes: {report['aggregate_job_minutes']:.3f}."]
+    if active:
+        lines += [f"Workflow execution span: {report['workflow_execution_minutes']:.3f} minutes.",
+                  f"Trigger to last job completion: {report['trigger_to_last_job_minutes']:.3f} minutes."]
     (args.output_dir/'results.md').write_text('\n'.join(lines)+'\n')
 
 if __name__=='__main__':main()
