@@ -30,6 +30,7 @@ static void require(bool good, const char *what) {
 // Observe decode before the restored instruction can alter its registers.
 static void check_restore(unsigned flags) {
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = 0x80000070;
   edge(d);
@@ -72,6 +73,7 @@ int main() {
   for (int kind = 0; kind < 4; ++kind) {
     for (int queue = 0; queue < 4; ++queue) {
       Vt425_top d;
+      d.memory_init_hold_i = 0;
       d.rst_i = 1;
       d.boot_iptr_i = 0x80000070;
       edge(d);

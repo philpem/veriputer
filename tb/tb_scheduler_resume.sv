@@ -35,6 +35,7 @@ module scheduler_resume_timing;
         .ACCURATE_INSTRUCTION_TIMING(1),
         .ENTRY_WPTR(32'h80000f00)
     ) dut (
+        .memory_init_hold_i(1'b0),
         .clk_i(clk),
         .rst_i(rst),
         .tick_i(tick),

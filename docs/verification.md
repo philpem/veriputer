@@ -1488,7 +1488,7 @@ The public-native ROM composition also inserts long waits into external reads.
 Correct entry/jump/LDC traces must still arrive through the unchanged core bus,
 with no early response while the pin cycle is active. Separate no-wait cases
 retain the existing six-Tm and 24-Tm pin-cycle checks. These tests do not qualify
-electrical setup/hold or the future configuration-read duration limit.
+electrical setup/hold or physical configuration-read elapsed-time qualification.
 
 ### Static presets and zero delayed strobes
 
@@ -1527,9 +1527,51 @@ reference events rather than treating a stopped tick input as a clock model.
 Strict lint and synthesis cover refresh-enabled timing and refresh-disabled
 preset 8. These tests establish the stated seed/cadence conventions and logical
 pin waveform, not physical timing or undocumented silicon counter internals.
-The initial eight refresh/dummy block, pin/ROM configuration and DMA remain
-outside this milestone.
+The periodic fixture keeps initialisation/configuration separate; the attached
+configuration fixture below covers those ownership paths. DMA remains separate.
 
+### Attached configuration and boot verification
+
+The configuration fixture drives MemConfig causally from the multiplexed pins
+and configuration ROM. It covers all17 presets, invalid strap fallback, tied
+HIGH/LOW and invertedD0 selection, all36 ordered addresses, both144 event
+windows and preset precedence. Four independent table5.10/figure5.19 streams
+check inversion, LSB-first packing, zero strobes and corrected early/late write
+polarity. Three ClockIn schedules include a release-coincident event. Field
+activation is atomic; a queued native read/write cannot receive scan completion.
+
+Initialisation checks eight zero-gap physical refresh cycles, each with its
+R prefix, address output enables and strobe timing. Disabled refresh uses the
+same elapsed eight-cycle block with all pads/strobes inactive. Analyse tests
+reuse valid fields without scans or initialisation, cancel pending work on raw
+reset, retain a previous complete configuration during reconfiguration, and
+report power-reset invalid retention without memory readiness.
+
+The composed boot fixture reads an actual pad ROM at containing word
+`0x7ffffffc`, commits the first instruction from byte `0x7ffffffe`, then executes
+LDC42. An internal link image finishes count-load while memory readiness is
+low; the CPU emits no early commit, then executes after readiness. Separate
+startup-hold tests preserve workspace adoption and suppress both demand and
+speculative fetch. These are functional pin and instruction checks, not board
+setup/hold or complete authentic elapsed reset timing evidence.
+
+Runtime timing and manual refresh loads are tested at idle ownership edges;
+invalid field/count requests cannot mutate fields or fabricate completion.
+Synthesis covers dynamic pin-source fields and the composed hardware wrapper,
+plus static SRAM preset8. Existing native tests and the full trace/corpus suite
+remain required. Board acceptance additionally needs clock constraints, reset
+phase alignment, pad timing and a resolved post-configuration delay.
+
+The focused boot drivers are `tests.test_t425_memory_boot` and
+`tests.test_t425_memory_boot_boundary`. The boundary driver uses full PINS
+configuration with a 30-word internal RAM and a 12-byte link image. Its first
+eight bytes enter internal addresses0x80000070–0x80000077; the last four become
+physical SRAM byte writes at0x80000078–0x8000007b. The boundary byte remains
+owned and unacknowledged during configuration. After readiness, four writes
+retire exactly once, count-load completes with Wptr0x8000007c, and CPU traces
+verify boot-link C adoption and instruction execution across the boundary.
+This provides a functional integration witness for queued external bootstrap
+traffic and the separate memory/link/CPU release conditions.
 
 ### Analyse ROM startup slice accounting
 

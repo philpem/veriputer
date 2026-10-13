@@ -16,6 +16,7 @@ module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(o
     wire [3:0] be, fn;
     wire [31:0] op;
     t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(0), .SELF_TICK(0)) dut(
+        .memory_init_hold_i(1'b0),
         .clk_i(cpu_clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(1'b0),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
         .boot_iptr_i(32'h80000070), .boot_en_i(boot), .load_en_i(1'b0),
@@ -53,6 +54,11 @@ module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(o
     );
     mem_t425bus #(.T1_TM(TM), .T2_TM(TM), .T3_TM(TM),
                   .T4_TM(TM), .T5_TM(TM), .T6_TM(TM)) controller (
+        .config_load_i(1'b0), .config_fields_i(47'b0),
+        .manual_refresh_req_i(1'b0), .manual_refresh_dummy_i(1'b0),
+        .manual_refresh_count_i(4'd1), .periodic_enable_i(1'b0),
+        .config_ready_o(), .config_loaded_o(), .config_error_o(),
+        .refresh_done_o(), .manual_refresh_error_o(),
         .clk_i(ctrl_clk), .rst_i(rst), .clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(busy && pin_ticks < WAIT_TM),.req_i(ctrl_req), .wr_i(ctrl_wr),
         .addr_i(ctrl_addr), .wbe_i(ctrl_be), .wdata_i(ctrl_wdata),
         .ready_o(ctrl_ready), .rdata_o(ctrl_rdata), .pad_data_i(pad_in),

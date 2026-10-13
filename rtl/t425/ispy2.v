@@ -128,6 +128,7 @@ module ispy2 #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_node0 (
+        .memory_init_hold_i(1'b0),
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .tick_i           (1'b0),
@@ -216,6 +217,7 @@ module ispy2 #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_node1 (
+        .memory_init_hold_i(1'b0),
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         .tick_i           (1'b0),

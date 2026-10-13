@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
   for (int op = 0; op < 3; op++)
     for (int pulse = 0; pulse < (op == 0 ? 11 : op == 1 ? 11 : 7); pulse++) {
       Vt425_top d;
+      d.memory_init_hold_i = 0;
       d.rst_i = 1;
       d.boot_iptr_i = 0x80000070;
       edge(d);
@@ -78,6 +79,7 @@ int main(int argc, char **argv) {
   // Assert reset during the selected fast END count-write edge itself.
   for (int soft = 0; soft < 2; soft++) {
     Vt425_top d;
+    d.memory_init_hold_i = 0;
     d.rst_i = 1;
     d.boot_iptr_i = 0x80000070;
     edge(d);
@@ -112,6 +114,7 @@ int main(int argc, char **argv) {
   // saturated elapsed counter must release immediately when the stall ends.
   {
     Vt425_top d;
+    d.memory_init_hold_i = 0;
     d.rst_i = 1;
     d.boot_iptr_i = 0x80000070;
     edge(d);

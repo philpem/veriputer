@@ -39,7 +39,8 @@ guide](hdl-user-guide.md).
   its payload and exposes a stable external request until completion.
   `t425_hw` selects this interface by default. `t425_top` defaults to
   `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
-  and stores no data. The physical T425 controller remains Phase 8 work.
+  and stores no data. An explicit attached wrapper provides the configuration/pin path; DMA and
+  physical board qualification remain Phase8 work.
   A routed store retains its request, data and byte mask while background
   prefetch occupies the sequencer. The pending request stalls further FSM
   work and coupled decode accesses until capture; architectural write
@@ -209,7 +210,8 @@ input-channel word. BootFromROM starts the instruction stream at byte
 The first bus read fetches the aligned word at `0x7FFFFFFC`; execution starts
 at its byte offset 2. The two entry bytes normally contain a backward jump
 into ROM. A native backend can supply ROM contents through the public external
-ports; the physical T425 configuration and bus controller remain planned.
+ports. The explicit attached wrapper supplies pin configuration and the bus
+controller; DMA and physical board qualification remain open.
 
 ## Hardware event guards
 
@@ -1067,9 +1069,9 @@ including six clocks of bridge overhead. This is not a processor-visible
 three-clock access claim. Bundled payload paths still need board timing
 constraints and physical clock-domain review.
 
-The production wrappers do not instantiate these standalone modules and still
-reject `MEMORY_T425=0`. DMA, configuration scanning and the initial refresh
-block remain unimplemented. Periodic refresh is supported by the standalone
+Existing t425_top/t425_hw wrappers still reject MEMORY_T425=0. The explicit
+t425_memory_top attaches configuration and the initial refresh/quiet block
+through native ports. DMA remains unimplemented. Periodic refresh is supported by the standalone
 controller when supplied with reference ticks. S1=0 is inactive;
 S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
 the first actual T6 Tm, then low through remaining T6/E. This corrects the
@@ -1128,10 +1130,57 @@ conventions; the datasheet does not establish those internal details.
 Synchronous reset cancels pending work and restores both counter seeds.
 
 The controller has no CPU or internal-RAM stall control. Only an external
-request waits for refresh ownership. This standalone milestone does not add
-initial eight refresh/dummy cycles, configuration sequencing, Analyse retention,
-DMA or board validation.
+request waits for refresh ownership. The standalone bus does not automatically
+start the initial eight refresh/dummy cycles. Its attached owner supplies that
+burst, configuration sequencing and Analyse retention. DMA and board validation
+remain separate work.
 
+## Attached memory configuration and boot
+
+`t425_memory_top` connects `t425_top(MEMORY_NATIVE)` to `t425_memory` and its
+programmable pin controller. The existing native transaction contract is
+unchanged. Configuration, initial refresh and periodic refresh own the external
+pins; internal RAM and reserved-register interfaces bypass this ownership.
+The controller accepts runtime timing fields from its configuration owner at an
+idle boundary. There is no CPU software configuration register interface.
+
+Pin-source startup counts 144 ClockIn events, then an internal window of
+64 leading events, 64 scan events and 16 trailing events. All 32 multiplexed
+pins begin high and fall successively at two-event intervals. MemConfig follows
+the board's connection to those driven pins. The model samples it one Tm edge
+after each transition; it does not sample a separate resistor vector.
+The controller then reads all 36 configuration addresses with default 24Tm
+timing, even when a preset was selected. MemConfig is captured at the actual
+end of T5, inverted to recover the ROM bit, and assembled least-significant bit
+first. A valid preset or default strap result wins over the external stream.
+The complete selected fields are applied atomically before normal traffic.
+These counts and precedence follow the [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+sections 3.7 and 5.7, printed pages 9 and 32–38.
+
+After the declared post-configuration delay, one manual request owns eight
+consecutive refresh cycles. Each includes R,R and the selected T1–T6/E timing;
+refresh-disabled configurations use eight equally timed quiet cycles and ignore
+MemWait. No periodic or native transfer can interleave. The final request-low
+rearm precedes memory readiness. The source does not quantify the
+configuration-dependent post-delay: `POST_CONFIG_CLOCKIN_PERIODS=0` is an
+explicit model default, not authentic elapsed reset timing.
+
+Power reset initialises retained configuration and its valid flag. Ordinary
+reset aborts transactions but keeps the last complete selected fields. Analyse
+reset reuses valid fields and skips both scans and the initial eight cycles;
+without prior valid fields it reports a fault and leaves execution held.
+A normal reset interrupted during scanning preserves the previous retained
+configuration. This follows section 3.8, printed page 9; power initialisation
+and invalid-retention diagnostics are explicit board/model contracts.
+
+The raw reset reaches the core and link engine together. A separate
+`memory_init_hold_i` inhibits initial CPU fetch and prefetch in both boot modes.
+Early link receive and internal count-load remain available; link workspace
+adoption can finish while CPU execution is held. External bootstrap writes
+retain their native request until startup permits completion. `boot_done_o`
+reports link count-load; `memory_ready_o` reports memory startup. They are
+separate conditions. Soft START re-arms link boot without repeating the physical
+memory configuration sequence.
 
 ### Analyse ROM startup and process slices
 

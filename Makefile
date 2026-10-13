@@ -10,6 +10,7 @@ CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v \
            rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \
            rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v
 T425_BUS_RTL = rtl/t425/mem_t425bus.v rtl/t425/mem_t425_bridge.v
+MEMORY_ATTACHED_RTL = $(CORE_RTL) $(T425_BUS_RTL) rtl/t425/t425_memory.v rtl/t425/t425_memory_top.v
 C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
            rtl/t425/c011_serial.v
 
@@ -84,6 +85,10 @@ lint:
 	    echo "verilator lint OK (mem_t425bus preset8 refresh disabled)"; \
 	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425_bridge rtl/t425/mem_t425_bridge.v; \
 	    echo "verilator lint OK (standalone mem_t425_bridge)"; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module t425_memory $(T425_BUS_RTL) rtl/t425/t425_memory.v; \
+	    echo "verilator lint OK (attached t425_memory)"; \
+	    verilator -Irtl/t425 --lint-only -Wall -Wno-UNUSEDSIGNAL -Wno-BLKSEQ --top-module t425_memory_top $(MEMORY_ATTACHED_RTL); \
+	    echo "verilator lint OK (composed t425_memory_top; established core warning exclusions)"; \
 	else \
 	    echo "SKIP: Verilator lint (verilator not installed)"; \
 	fi
@@ -117,6 +122,12 @@ synth-check:
 	@echo "yosys mem_t425bus custom18-ClockIn early zero-strobe odd-E synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425_bridge; synth -top mem_t425_bridge; check; stat"
 	@echo "yosys standalone mem_t425_bridge synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/t425_memory.v; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
+	@echo "yosys t425_memory PINS runtime configuration synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(MEMORY_ATTACHED_RTL); hierarchy -check -top t425_memory_top; synth -top t425_memory_top; check -assert; stat"
+	@echo "yosys t425_memory_top PINS composed hardware synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/t425_memory.v; chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 8 t425_memory; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
+	@echo "yosys t425_memory direct preset8 SRAM synth-check OK"
 	@for move2d_algorithm in 0 1; do \
 	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat" || exit $$?; \
 	echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"; \

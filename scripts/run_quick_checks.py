@@ -30,6 +30,40 @@ TRANSPORT_TESTS = ('tests.test_verilatorlink_read_timeout.TestReadLinkTimeout',
                    'tests.test_verilatorlink_read_timeout.TestSimulatorReadProtocol')
 CASES = SMOKE
 
+# Optional attachment checks use short pin/ownership witnesses, not release matrices.
+MEMORY_FOCUSED = (
+    'tests.test_mem_t425_refresh', 'tests.test_t425_config_scan',
+    'tests.test_t425_memory_boot', 'tests.test_t425_memory_boot_boundary',
+    'tests.test_memory_startup_hold', 'tests.test_analyse_startup_slice',
+    'tests.test_mem_t425_programmable',
+)
+MEMORY_OPTIONAL_FILES = {
+    'rtl/t425/mem_t425bus.v', 'rtl/t425/mem_t425_bridge.v',
+    'rtl/t425/t425_memory_presets.vh', 'rtl/t425/t425_memory.v',
+    'rtl/t425/t425_memory_top.v',
+}
+MEMORY_SHORT_FIXTURES = {
+    'tb/tb_mem_t425_refresh.sv', 'tb/tb_t425_config_scan.sv',
+    'tb/tb_memory_boot.sv', 'tb/tb_memory_boot_boundary.sv',
+    'tb/tb_memory_startup_hold.sv', 'tb/config_board_model.sv',
+    'tb/native_memory_model.sv', 'tb/tb_analyse_startup_slice.sv',
+}
+
+# Explicit edits retain the full assertions, even when these modules are slower.
+MEMORY_FULL_FIXTURES = {
+    'tb/tb_programmable.sv': 'tests.test_mem_t425_programmable',
+    'tb/tb_burst.sv': 'tests.test_mem_t425_programmable',
+    'tb/tb_mem_t425_wait.sv': 'tests.test_mem_t425_wait',
+    'tb/tb_mem_t425_zero.sv': 'tests.test_mem_t425_zero',
+    'tb/mem_t425_zero_case.sv': 'tests.test_mem_t425_zero',
+    'tb/tb_mem_t425_presets.sv': 'tests.test_mem_t425_presets',
+    'tb/mem_t425_preset_case.sv': 'tests.test_mem_t425_presets',
+    'tb/tb_mem_t425bus.sv': 'tests.test_mem_t425bus',
+    'tb/tb_mem_t425_bridge.sv': 'tests.test_mem_t425_bridge',
+    'tb/tb_mem_t425_bridge_latency.sv': 'tests.test_mem_t425_bridge',
+}
+
+
 
 def parse_changes(data):
     """Include both sides of renames/copies and retain deleted paths."""
@@ -65,7 +99,23 @@ def plan_changes(paths):
     for path in paths or ():
         name = Path(path).name
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
-        if block in BLOCKS:
+        if path in MEMORY_FULL_FIXTURES:
+            tests.add(MEMORY_FULL_FIXTURES[path])
+            reasons.append(f'{path}: preserve full edited memory assertions')
+        elif path in MEMORY_OPTIONAL_FILES or path in MEMORY_SHORT_FIXTURES:
+            tests.update(MEMORY_FOCUSED)
+            reasons.append(f'{path}: short optional-memory pin and startup witnesses')
+        elif path == 'rtl/t425/t425_core.v':
+            tests.update(('tests.test_memory_startup_hold',
+                          'tests.test_analyse_startup_slice'))
+            broad = True
+            reasons.append(f'{path}: shared core trace coverage plus startup hold')
+        elif path in ('rtl/t425/mem_core.v', 'rtl/t425/t425_top.v'):
+            tests.update(MEMORY_FOCUSED)
+            tests.add('tests.test_memory_geometry')
+            broad = True
+            reasons.append(f'{path}: shared trace, geometry and attached-memory coverage')
+        elif block in BLOCKS:
             selected, cases = BLOCKS[block]
             tests.update(selected)
             programs.update(cases)

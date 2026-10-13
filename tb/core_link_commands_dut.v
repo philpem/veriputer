@@ -40,6 +40,7 @@ module core_link_commands_dut (
     input wire [31:0] cpu_eng_rdata_i
 );
 t425_core #(.INT_RAM_WORDS(0)) core (
+    .memory_init_hold_i(1'b0),
     .clk_i(clk_i),
     .rst_i(rst_i),
     .tick_i(1'h0),

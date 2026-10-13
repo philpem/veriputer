@@ -8,6 +8,7 @@
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#c); return 2; } } while(0)
 struct Sim {
     Vt425_top d;
+    Sim() { d.memory_init_hold_i = 0; }
     unsigned cycles=0, starts=0, marker=0, boot_channel=0;
     std::array<unsigned,4> acks{};
     std::vector<uint32_t> entry_c;

@@ -21,6 +21,7 @@ int main(int argc, char **argv) {
     int cycle_rise = argc > 8 ? atoi(argv[8]) : -1;
     int zero_mask = argc > 9 ? atoi(argv[9]) : -1;
     Vt425_top m;
+    m.memory_init_hold_i = 0;
     m.boot_iptr_i=0x80000070; m.boot_en_i=0; m.bootfromrom_i=0;
     m.analyse_i=0; m.errorin_i=0; m.eventreq_i=0; m.tick_i=0;
     m.link0_in_valid_i=0; m.link1_in_valid_i=0; m.link2_in_valid_i=0; m.link3_in_valid_i=0;

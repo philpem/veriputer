@@ -20,6 +20,7 @@ static uint64_t number(const char *text) {
 
 struct Sim {
     Vt425_top d;
+    Sim() { d.memory_init_hold_i = 0; }
     std::vector<uint8_t> image;
 
     void edge() {

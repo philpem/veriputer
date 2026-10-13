@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
   std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
   int kind = atoi(argv[2]), wanted = atoi(argv[3]);
   Vt425_top m;
+  m.memory_init_hold_i = 0;
   auto edge = [&]() {
     m.clk_i = 1;
     m.eval();

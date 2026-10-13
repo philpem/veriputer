@@ -131,6 +131,7 @@ void run_case(const Case &test, int mode, int alignment, int extra_prefixes,
   image[kFirst[test.priority] - 4] = target;
   const auto initial_image = image;
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = alias == 2 ? kCode : instruction_pc;
   edge(d);

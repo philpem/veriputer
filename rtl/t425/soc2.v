@@ -122,6 +122,7 @@ module soc2 #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_core0 (
+        .memory_init_hold_i(1'b0),
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         // Phase 7 timer tick: SELF_TICK default (1) uses the core's own
@@ -214,6 +215,7 @@ module soc2 #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) u_core1 (
+        .memory_init_hold_i(1'b0),
         .clk_i            (clk_i),
         .rst_i            (rst_i),
         // Phase 7 timer tick: see u_core0 (SELF_TICK default).

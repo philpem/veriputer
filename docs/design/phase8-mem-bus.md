@@ -8,8 +8,10 @@ external `memif` bus, and divides the proposed work into stages that can
 each pass simulation and regression gates. The normal-cycle `mem_t425bus` and
 one-outstanding `mem_t425_bridge` foundation are implemented as standalone
 modules. Testbench composition through native ports runs a pin ROM with 6Tm
-and 24Tm cycles. The full controller, reset sequencing and FPGA SoC remain
-planned; there is no successful board bring-up. The [configurable memory interface proposal](configurable-memory-interface.md) extends this design input with selectable backends, timing sources and the remaining reference audits.
+and 24Tm cycles. The attached configuration scheduler and startup hold now run functional
+pin-ROM boot. The unquantified post-configuration delay, DMA, physical clock
+and pad constraints, and FPGA board bring-up remain open; logical simulation
+does not establish complete authentic elapsed reset timing. The [configurable memory interface proposal](configurable-memory-interface.md) extends this design input with selectable backends, timing sources and the remaining reference audits.
 
 In brief: Phases 0–7 delivered a functionally complete, trace-diffed
 T425 whose external memory path is already reduced to a generic
@@ -48,11 +50,12 @@ toolchain.
 - `docs/design/phase7-pins.md` §2.3–2.4 records the pin inventory and defers
   the EMI to Phase 8.
 
-### 1.2 What Phase 8 adds
+### 1.2 Implemented modules and planned board scope
 
 | Item | Role |
 |---|---|
-| `mem_t425bus` | The authentic T-state EMI: T1–T6, `notMemS0–4`, `notMemWrB0–3`, `notMemRd`, `notMemRf`, `RefreshPending`, `MemWait`, `MemnotWrD0`, `MemnotRfD1`, `MemAD2–31`, `MemReq`/`MemGranted`, `MemConfig`, and the post-reset config/refresh sequencer |
+| `mem_t425bus` | Implemented T1–T6/E/EW, normal strobes, periodic/manual refresh and owner-controlled timing loads. DMA request/grant remains unimplemented. |
+| `t425_memory`, `t425_memory_top` | Implemented MemConfig scan, retained Analyse configuration, initial refresh/quiet burst and startup hold. Exact post-configuration delay and physical board timing remain unqualified. |
 | `mem_rom` | 32-bit-wide external ROM, execute-in-place boot path (no copy, no byte-wide EPROM) |
 | `pll_wrapper` | `ClockIn` (5MHz) + `ProcSpeedSelect0–2` → `ProcClockOut`; 1µs tick recovery |
 | `DisableIntRAM` decode | reset-stable remap of addressable internal memory to external; reserved-state semantics need audit |
@@ -79,7 +82,7 @@ first Tm of T6. Figure 5.19 example 3 directly shows this for S2, including
 low again in the remaining T6/E and next T1. This contradicts §5.2's
 zero-inactive sentence. Idle/reset high is a documented portable convention;
 future DMA/internal ownership must release these strobes.
-S1=0 remains inactive and supported. For future configuration decoding, late
+S1=0 remains inactive and supported. For configuration decoding, late
 write equals the ROM bit and early write equals MemConfig after inversion;
 figure 5.20 and table 5.10 contradict §5.7.2's isolated high-pin-for-late
 sentence. The post-configuration delay is still not quantified.
@@ -391,8 +394,9 @@ priority, so no new arbitration is required inside `mem_t425bus`.
 The following interface is the original full-controller proposal, not the
 implemented standalone module signature. The foundation now uses an explicit
 2× clock, separate 32-bit pad input/output and four byte output enables.
-Periodic refresh and wait ports exist in the standalone signature; DMA and
-configuration ports below remain future work. A board
+Periodic refresh and wait ports exist in the standalone signature. Configuration
+is owned by the attached t425_memory module, rather than the original monolithic
+interface shown below. DMA ports below remain future work. A board
 boundary must agree with the pin hazard and timing requirements.
 
 
@@ -492,22 +496,22 @@ resistor-vector input substitutes for that causal connection. Selected preset
 or default fields take precedence over the external stream.
 
 Retained fields and their valid flag survive ordinary control reset. Analyse
-reset skips both scans and the initialization block and reuses valid retained
+reset skips both scans and the initialisation block and reuses valid retained
 fields. An Analyse reset before any valid configuration raises an explicit
 invalid-retained diagnostic; the corpus does not establish a valid default
 for that sequence. Power reset invalidates retained state separately.
 
 Keep engine and link front ends on raw reset so the first bootstrap control
-byte can be accepted within two processor cycles. The proposed independent
+byte can be accepted within two processor cycles. The independent
 `memory_init_hold_i` inhibits only initial CPU fetch/execution while memory
-initialization finishes. Existing link boot hold still owns W/C adoption.
+initialisation finishes. Existing link boot hold still owns W/C adoption.
 Holding shared reset until configuration completes would suppress early link
 reception; ready-low alone would not hold an entirely internal bootstrap image.
 
-The source does not quantify the post-configuration delay. The proposed
+The source does not quantify the post-configuration delay. The
 `POST_CONFIG_CLOCKIN_PERIODS=0` default is a documented simulation convention,
-not a measured or authentic elapsed-time value. Keep backend0 reserved while
-these attachment interfaces and startup semantics remain proposals.
+not a measured or authentic elapsed-time value. The original wrappers keep backend0 reserved; the explicit attachment
+wrapper implements these startup semantics within the declared model scope.
 
 ### 6.5 Behavioural memory / ROM model
 
@@ -647,8 +651,8 @@ The standalone controller now supports custom timing fields and all 17 named
 table 5.9 presets. Zero S2–S4 implements table 5.3 note 7 and figure 5.19,
 correcting the conflicting §5.2 prose. Idle/reset high is an explicit portable
 convention. Preset refresh fields now control periodic operation when the board
-supplies reference ticks. Pin/ROM configuration, initialisation, Analyse
-retention and DMA remain later stages.
+supplies reference ticks. The attached scheduler supplies pin/ROM configuration, initialisation and
+Analyse retention. DMA and physical board qualification remain later stages.
 The production T425 backend remains unavailable, and native bus timing is
 unchanged. See the HDL user guide for the standalone selection interface.
 
@@ -675,3 +679,23 @@ Captured normal requests complete first; later external requests wait with
 stable payloads, and refresh creates no normal ready or read-data update.
 The initial eight-cycle block, reset sequencing, DMA and board timing remain
 unqualified by this milestone.
+
+## Attached reset and boot integration
+
+The explicit t425_memory_top wrapper now composes the native core with pin
+configuration and an independent CPU startup hold. Runtime fields belong to
+controller ownership; configuration and refresh responses never acknowledge a
+pending native request. Pin source retains both144 ClockIn windows and all36
+default-timed reads, with MemConfig inversion and internal preset precedence.
+Initialisation uses one eight-cycle zero-gap physical/quiet burst. Analyse
+retains complete selected configuration across ordinary reset; power reset
+initialises validity separately. Invalid retained state is diagnostic.
+
+A first control byte and internal link image can be received while the CPU is
+held; external payload writes wait for memory readiness without dropping byte
+ownership. ROM execution begins at byte7ffffffe only after readiness. Direct
+presets skip scans but retain initial8. POST_CONFIG_CLOCKIN_PERIODS default0
+is a declared model convention because no quantitative post-delay is available.
+The [HDL user guide](../hdl-user-guide.md#attach-the-physical-memory-controller)
+describes the clock and status crossings. DMA and physical board acceptance
+remain outside this integration milestone.

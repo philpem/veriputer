@@ -149,6 +149,7 @@ int main(int argc, char **argv) {
         if (!trace.tr) { perror(trace_path); fclose(out); return 2; }
     }
     Vt425_top m;
+    m.memory_init_hold_i = 0;
     m.clk_i = 0; m.rst_i = 1; m.load_en_i = 0;
     m.boot_en_i = 1; m.boot_iptr_i = 0x80000070u; m.bootfromrom_i = 0;
     m.analyse_i = 0; m.errorin_i = 0; m.eventreq_i = 0; m.tick_i = 0;

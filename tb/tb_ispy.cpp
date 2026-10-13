@@ -400,6 +400,7 @@ int main(int argc, char **argv) {
     h.clock_mhz = nominal_clock_mhz > 0 ? nominal_clock_mhz : (clk_mhz > 0 ? clk_mhz : 20);
     h.clk_mhz = clk_mhz;
     auto *m = new Vt425_top;
+    m->memory_init_hold_i = 0;
     h.m = m;
     Trace tr;
     tr.tr = trace_out ? fopen(trace_out, "w") : nullptr;

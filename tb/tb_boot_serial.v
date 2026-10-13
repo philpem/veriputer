@@ -122,6 +122,7 @@ module tb_boot_serial #(
         .DIV_ALGORITHM(DIV_ALGORITHM),
         .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING)
     ) dut (
+        .memory_init_hold_i(1'b0),
         .clk_i        (clk_i),
         .rst_i        (rst_i),
         // core quantum pulse and timer clocks: observation-only here.

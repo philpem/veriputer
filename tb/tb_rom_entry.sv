@@ -48,6 +48,7 @@ module rom_entry_case #(
         .SHIFT_ALGORITHM(Fast), .NORM_ALGORITHM(Fast),
         .BITCNT_ALGORITHM(Fast), .MOVE2D_ALGORITHM(Fast)
     ) dut (
+        .memory_init_hold_i(1'b0),
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(analyse),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
         .boot_iptr_i(32'h80000070), .boot_en_i(boot),

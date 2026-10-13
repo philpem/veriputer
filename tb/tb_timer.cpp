@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
     if (tick_period < 1) tick_period = 1;
 
     auto *m = new Vt425_top;
+    m->memory_init_hold_i = 0;
 
     m->boot_iptr_i = (uint32_t)entry;
     m->boot_en_i = 0;

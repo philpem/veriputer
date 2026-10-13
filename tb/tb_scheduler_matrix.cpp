@@ -113,6 +113,7 @@ void run_case(const Case &test, int mode, int alignment, int extra_prefixes, U32
   }
   const auto initial_image = image;
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = kCode;
   edge(d);

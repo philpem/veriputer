@@ -137,6 +137,10 @@ module t425_core #(
     // complete) the core adopts boot_wptr_i as its workspace descriptor and
     // begins executing at boot_iptr_i (MemStart), low priority.
     input  wire        boot_hold_i,
+    // Startup-only memory configuration hold, independent of link W/C release.
+    // Assert from reset through controller initialization; do not reassert
+    // after execution starts. Engine reserved-register accesses remain live.
+    input  wire        memory_init_hold_i,
     input  wire [31:0] boot_wptr_i,
     // boot-from-link register convention (FINDINGS F12): C is the
     // bootstrapping link's input-channel word (0x80000010 + 4*link), latched
@@ -1873,7 +1877,7 @@ module t425_core #(
                               (pf_issue_addr >= MEM_START) &&
                               (pf_issue_addr < INT_END) &&
                               !rd_act && !wr_act && eng_idle;
-    wire        pf_any = pf_issue || pf_issue_ld;
+    wire        pf_any = !memory_init_hold_i && (pf_issue || pf_issue_ld);
 
     // Precise store invalidation (M2). Moved below (with the fast-store
     // decode) so it can also cover the decode-issued direct store; see the
@@ -2086,6 +2090,7 @@ module t425_core #(
     wire fetch_pf_owned = fetch_pf_pending ||
                           ((br_pf || seq_pf_wait) && fetch_pf_buffered);
     wire fetch_rd_act = (state == StFetch && !boot_hold_i &&
+                         !memory_init_hold_i &&
                          !analyse_rom_wait && !fetch_pf_owned);
     wire rd_act = use_rd_addr ||
                   fetch_rd_act ||
@@ -2819,6 +2824,7 @@ module t425_core #(
             // an external tick counts real elapsed time during execution.
             // Idle and boot time do not consume a process's time slice.
             if (tick_s && (wptr != NOT_PROCESS) && !boot_hold_i &&
+                !memory_init_hold_i &&
                 !analyse_rom_wait &&
                 (state != StHalt) && (state != StStart)) begin
                 if (slice_ticks_r == 10'd1023) begin
@@ -2932,9 +2938,11 @@ module t425_core #(
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
-                    end else if ((boot_hold_i && !bootfromrom_i) || analyse_rom_wait) begin
-                        // boot-from-link: engine has not finished loading;
-                        // hold here without touching RAM or the trace
+                    end else if (memory_init_hold_i ||
+                                 (boot_hold_i && !bootfromrom_i) || analyse_rom_wait) begin
+                        // Startup memory hold applies to both boot modes. Link
+                        // hold preserves its separate W/C adoption contract.
+                        // Keep execution here without touching RAM or trace
                         state <= StFetch;
                     end else if (status_reg[1]) begin
                         state <= StSnp;

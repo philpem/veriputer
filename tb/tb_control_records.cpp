@@ -17,6 +17,7 @@
   } while (0)
 struct Sim {
   Vt425_top d;
+  Sim() { d.memory_init_hold_i = 0; }
   uint64_t cycle = 0, ticks = 0;
   void edge() {
     d.clk_i = 1;

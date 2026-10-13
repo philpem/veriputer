@@ -28,6 +28,33 @@ filesets:
       - t425_top.v
       - t425_hw.v
     file_type: verilogSource
+  memory_attached:
+    files:
+      - t425_algorithms.vh: {is_include_file: true}
+      - t425_memory_presets.vh: {is_include_file: true}
+      - t425_div.v
+      - t425_mul.v
+      - t425_shift.v
+      - t425_longshift.v
+      - t425_norm.v
+      - t425_bitcnt.v
+      - t425_crc.v
+      - core_regs.v
+      - mem_arb.v
+      - mem_bram.v
+      - mem_core.v
+      - mem_ext.v
+      - link_boot.v
+      - link_port.v
+      - link_engine.v
+      - link_serial.v
+      - t425_core.v
+      - t425_top.v
+      - mem_t425bus.v
+      - mem_t425_bridge.v
+      - t425_memory.v
+      - t425_memory_top.v
+    file_type: verilogSource
 parameters:
   ENTRY_WPTR:
     datatype: int
@@ -179,6 +206,11 @@ parameters:
     paramtype: vlogparam
     default: 18
     description: "S4 leading delay from T2; zero special active waveform"
+  POST_CONFIG_CLOCKIN_PERIODS:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Explicit unquantified post-configuration model delay in ClockIn events"
 targets:
   default: &default
     filesets: [rtl]
@@ -260,6 +292,199 @@ targets:
     parameters:
       - MEMORY_CONFIG_SOURCE
       - MEMORY_PRESET
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+    flow: generic
+    flow_options:
+      tool: yosys
+      arch: xilinx
+      output_format: json
+      yosys_synth_options: [-family, xc7, -run, begin:map_ram]
+  memory-controller-lint:
+    filesets: [memory_attached]
+    toplevel: mem_t425bus
+    parameters:
+      - MEMORY_PRESET
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+      - MEMORY_CONFIG_SOURCE=2
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wall]
+  memory-attachment-lint:
+    filesets: [memory_attached]
+    toplevel: t425_memory
+    parameters:
+      - MEMORY_CONFIG_SOURCE=0
+      - MEMORY_PRESET
+      - POST_CONFIG_CLOCKIN_PERIODS
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wall]
+  memory-attached-lint:
+    filesets: [memory_attached]
+    toplevel: t425_memory_top
+    parameters:
+      - ENTRY_WPTR
+      - INT_RAM_WORDS
+      - INCLUDE_TEST_OPS
+      - INCLUDE_T800_OPS
+      - SELF_TICK=0
+      - SYNC_TICK
+      - ACCURATE_INSTRUCTION_TIMING
+      - SHIFT_ALGORITHM
+      - NORM_ALGORITHM
+      - BITCNT_ALGORITHM
+      - MOVE2D_ALGORITHM
+      - CRC_ALGORITHM
+      - MUL_ALGORITHM
+      - DIV_ALGORITHM
+      - MEMORY_CONFIG_SOURCE=0
+      - MEMORY_PRESET
+      - POST_CONFIG_CLOCKIN_PERIODS
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wall, -Wno-UNUSEDSIGNAL, -Wno-BLKSEQ]
+  memory-attached-synth:
+    filesets: [memory_attached]
+    toplevel: t425_memory_top
+    parameters:
+      - ENTRY_WPTR
+      - INT_RAM_WORDS
+      - INCLUDE_TEST_OPS
+      - INCLUDE_T800_OPS
+      - SELF_TICK=0
+      - SYNC_TICK
+      - ACCURATE_INSTRUCTION_TIMING
+      - SHIFT_ALGORITHM
+      - NORM_ALGORITHM
+      - BITCNT_ALGORITHM
+      - MOVE2D_ALGORITHM
+      - CRC_ALGORITHM
+      - MUL_ALGORITHM
+      - DIV_ALGORITHM
+      - MEMORY_CONFIG_SOURCE=0
+      - MEMORY_PRESET
+      - POST_CONFIG_CLOCKIN_PERIODS
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+    flow: generic
+    flow_options:
+      tool: yosys
+      arch: xilinx
+      output_format: json
+      yosys_synth_options: [-family, xc7, -run, begin:map_ram]
+  memory-sram-lint:
+    filesets: [memory_attached]
+    toplevel: t425_memory_top
+    parameters:
+      - ENTRY_WPTR
+      - INT_RAM_WORDS
+      - INCLUDE_TEST_OPS
+      - INCLUDE_T800_OPS
+      - SELF_TICK=0
+      - SYNC_TICK
+      - ACCURATE_INSTRUCTION_TIMING
+      - SHIFT_ALGORITHM
+      - NORM_ALGORITHM
+      - BITCNT_ALGORITHM
+      - MOVE2D_ALGORITHM
+      - CRC_ALGORITHM
+      - MUL_ALGORITHM
+      - DIV_ALGORITHM
+      - MEMORY_CONFIG_SOURCE=1
+      - MEMORY_PRESET=8
+      - POST_CONFIG_CLOCKIN_PERIODS
+      - REFRESH_ENABLED
+      - REFRESH_CLOCKIN_PERIODS
+      - T1_TM
+      - T2_TM
+      - T3_TM
+      - T4_TM
+      - T5_TM
+      - T6_TM
+      - EARLY_WRITE
+      - S1_TM
+      - S2_DELAY_TM
+      - S3_DELAY_TM
+      - S4_DELAY_TM
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wall, -Wno-UNUSEDSIGNAL, -Wno-BLKSEQ]
+  memory-sram-synth:
+    filesets: [memory_attached]
+    toplevel: t425_memory
+    parameters:
+      - MEMORY_CONFIG_SOURCE=1
+      - MEMORY_PRESET=8
+      - POST_CONFIG_CLOCKIN_PERIODS
       - REFRESH_ENABLED
       - REFRESH_CLOCKIN_PERIODS
       - T1_TM

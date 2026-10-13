@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
     const int reset_kind=argc==3 ? atoi(argv[2]) : 0;
     bool reset_done=false;
     Vt425_top d;
+    d.memory_init_hold_i = 0;
     d.boot_iptr_i=0x80000070; d.boot_en_i=0; d.bootfromrom_i=0;
     d.analyse_i=0; d.errorin_i=0; d.eventreq_i=0; d.tick_i=0;
     d.link0_in_valid_i=0; d.link1_in_valid_i=0; d.link2_in_valid_i=0; d.link3_in_valid_i=0;

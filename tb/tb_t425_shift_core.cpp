@@ -11,6 +11,7 @@
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#c); std::exit(2); } } while (0)
 struct Sim {
     Vt425_top d;
+    Sim() { d.memory_init_hold_i = 0; }
     uint64_t cycle=0, ticks=0;
     void edge() { d.clk_i=1; d.eval(); d.clk_i=0; d.eval(); }
     void load(const char *path) {

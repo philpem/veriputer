@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
     for (int unaligned = 0; unaligned < 3; unaligned++)
       for (unsigned carry : {0u, 0x80000080u}) {
         Vt425_top d;
+        d.memory_init_hold_i = 0;
         d.rst_i = 1;
         d.boot_iptr_i = 0x80000070;
         edge(d);

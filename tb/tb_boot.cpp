@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
     }
 
     auto *m = new Vt425_top;
+    m->memory_init_hold_i = 0;
     Trace tr; tr.tr = trace_out ? fopen(trace_out, "w") : nullptr;
 
     m->clk_i = 0; m->rst_i = 1; m->load_en_i = 0;

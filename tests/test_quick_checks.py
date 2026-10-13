@@ -62,5 +62,29 @@ class QuickSelection(unittest.TestCase):
         self.assertEqual(plan['tests'].count('tests.test_crc_block'), 1)
 
 
+    def test_optional_memory_selects_pin_fixtures_without_broadening_corpus(self):
+        for path in quick.MEMORY_OPTIONAL_FILES | quick.MEMORY_SHORT_FIXTURES:
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertIn('tests.test_t425_config_scan', plan['tests'])
+                self.assertIn('tests.test_mem_t425_programmable', plan['tests'])
+                self.assertIn('tests.test_t425_memory_boot_boundary', plan['tests'])
+                self.assertFalse(plan['broad_trace'])
+                self.assertEqual(set(plan['programs']), set(quick.SMOKE))
+
+    def test_memory_fixture_edits_keep_full_module_assertions(self):
+        for path, module in quick.MEMORY_FULL_FIXTURES.items():
+            with self.subTest(path=path):
+                self.assertIn(module, quick.plan_changes([path])['tests'])
+
+    def test_shared_core_keeps_trace_fallback_plus_startup_regressions(self):
+        for path in ('rtl/t425/t425_core.v', 'rtl/t425/t425_top.v'):
+            plan = quick.plan_changes([path])
+            self.assertTrue(plan['broad_trace'])
+            self.assertIn('sched/sched_runp.asm', plan['programs'])
+            self.assertIn('tests.test_memory_startup_hold', plan['tests'])
+            self.assertIn('tests.test_analyse_startup_slice', plan['tests'])
+
+
 if __name__ == '__main__':
     unittest.main()

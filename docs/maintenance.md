@@ -123,7 +123,7 @@ undocumented test instructions follow their elaboration parameters.
 
 | Limitation | Remaining work |
 |------------|----------------|
-| Native external-memory ports are available; the physical T425 controller is pending | Phase 8 bus timing, configuration and board memory integration |
+| Native and attached T425 memory paths are available | DMA, board clocks/pads and physical timing qualification |
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |
@@ -571,7 +571,7 @@ Direct controller bounds are T1–T6=1..4Tm, EARLY_WRITE=0..1, S1=0..31 and
 S2–S4=0..31. Constant invalid-configuration branches must fail elaboration
 and Yosys hierarchy checking. Zero S2–S4 follows the special waveform in
 table 5.3 note 7 and figure 5.19, correcting the contradictory §5.2 prose.
-Keep its first actual T6 period distinct from the rest of T6/E. For future ROM configuration, table
+Keep its first actual T6 period distinct from the rest of T6/E. For ROM configuration, table
 5.10 contains ROM bits; MemConfig receives their inverse. Late write is the
 ROM bit, while high MemConfig means early write, despite the contradictory
 sentence in §5.7.2 on page 35.
@@ -579,8 +579,9 @@ sentence in §5.7.2 on page 35.
 Preserve controller reset phase and both domains' common-reset contract.
 Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
 or remove the controller's low rearm gap. Before enabling backend 0, add
-DMA, configuration and the initial eight refresh/dummy block,
-plus reset/link readiness. Periodic refresh and its two R periods are supported. The post-scan delay is not quantified by the current reference corpus.
+DMA and physical board qualification. The explicit attached wrapper provides
+configuration, the initial eight refresh/dummy burst and reset/link readiness.
+Periodic refresh and its two R periods are supported. The post-scan delay is not quantified by the current reference corpus.
 Expose any chosen delay as a documented model convention until further
 evidence establishes its authentic duration. Pin waveform tests and synthesis remain separate
 from board setup/hold and clock validation.
@@ -654,9 +655,50 @@ Run the refresh pin matrix and normal-cycle/preset/zero regressions after
 changes. Tie the reference input low explicitly in fixtures which exclude
 periodic operation. Maintain strict lint and separate synthesis coverage for
 enabled timing and disabled preset 8; constant pruning must not hide either
-path. Initial refresh, configuration, Analyse retention, DMA and board
-qualification remain separate work.
+path. The attached scheduler supplies initial refresh, configuration and
+Analyse retention. DMA and board qualification remain separate work.
 
+## Attached configuration ownership
+
+Keep native transaction ownership separate from configuration and refresh.
+The runtime47-bit controller load is accepted only at a fully idle edge; it
+suppresses launch on that edge and applies all fields atomically. It belongs
+to the memory scheduler, not a CPU software configuration interface. Normal
+ready, manual refresh done and configuration load status are separate channels.
+
+Use power reset only for retained fields/valid initialisation. Ordinary raw
+reset cancels the controller and bridge tokens but retains the last complete
+selected configuration for Analyse. A partially scanned stream must not replace
+it. Analyse without prior valid configuration leaves readiness low and reports
+a diagnostic. Soft START must not restart physical configuration.
+
+Pin-source configuration must retain the144+144 ClockIn counts, actual driven
+pin transitions, all36 default-timed reads and preset precedence. Capture
+MemConfig at actual endT5, invert each bit and decode LSB first only after the
+full stream. ROM high means late write; physical MemConfig high means early.
+This corrects the isolated page35 prose using table5.10, figure5.20 and the
+tied-ground example ([datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+printed pages34–38). Record this discrepancy in the uncommitted FINDINGS.md.
+
+Initialisation is one held manual count8 request. The controller must start the
+next firstR at the previous terminal processor rising edge, with no native or
+periodic interleaving and one final done. Quiet cycles use the same duration,
+suppress pads/strobes and ignore wait. After the final done, sample request low
+before publishing memory readiness. A series of eight independently rearmed
+requests would add gaps and does not implement this burst contract.
+
+The CPU startup hold is independent of link count-load and only applies before
+execution begins. Raw reset continues to reach link receive logic; internal
+engine RAM and reserved-register accesses remain available while held.
+`memory_ready_o` crosses as a sticky level through two CPU synchroniser stages;
+other attachment diagnostics are Tm-domain levels. Preserve the bridge's stable
+bundled paths and common-reset contract. Do not add fabric clocks or blanket
+pin synchronisers to claim board timing equivalence.
+
+`POST_CONFIG_CLOCKIN_PERIODS=0` is a documented simulation/model default.
+Neither the datasheet nor the reviewed family references quantify the
+configuration-dependent delay. Keep that limitation, refresh counter model
+conventions and unsupported DMA explicit in documentation and release claims.
 
 ### Analyse ROM wait is boot time
 

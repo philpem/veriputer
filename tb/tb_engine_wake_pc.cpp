@@ -15,6 +15,7 @@ int main(int argc, char **argv) {
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(image)), {});
     uint32_t trigger = strtoul(argv[2], nullptr, 0);
     Vt425_top m;
+    m.memory_init_hold_i = 0;
     m.boot_iptr_i = 0x80000070; m.boot_en_i = 0; m.bootfromrom_i = 0;
     m.analyse_i = 0; m.errorin_i = 0; m.eventreq_i = 0; m.tick_i = 0;
     m.link0_in_valid_i = 0; m.link1_in_valid_i = 0;

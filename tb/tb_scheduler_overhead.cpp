@@ -30,6 +30,7 @@ static void require(bool good, const char *what) {
 // Observe decode before the restored instruction can alter its registers.
 static void check_restore(unsigned flags) {
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = 0x80000070;
   edge(d);
@@ -72,6 +73,7 @@ int semantic_main() {
   for (int kind = 0; kind < 4; ++kind) {
     for (int queue = 0; queue < 4; ++queue) {
       Vt425_top d;
+      d.memory_init_hold_i = 0;
       d.rst_i = 1;
       d.boot_iptr_i = 0x80000070;
       edge(d);
@@ -215,6 +217,7 @@ int semantic_main() {
 int measured_cases(int accurate) {
   for (int k = 0; k < 14; k++) {
     Vt425_top d;
+    d.memory_init_hold_i = 0;
     d.rst_i = 1;
     d.boot_iptr_i = 0x80000070;
     edge(d);
@@ -353,6 +356,7 @@ int measured_cases(int accurate) {
 // Reserved-bank targets retain the ordinary routed memory handshake.
 static void check_fallback(bool activating) {
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = 0x80000070;
   edge(d);
@@ -410,6 +414,7 @@ static void check_fallback(bool activating) {
 // Reset after the last SaveW edge must invalidate its fire-and-forget read.
 static void check_reset_activation() {
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_iptr_i = 0x80000070;
   edge(d);
@@ -439,6 +444,7 @@ static void check_reset_activation() {
 
 static void check_boot_hold() {
   Vt425_top d;
+  d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_en_i = 1;
   d.boot_iptr_i = 0x80000070;

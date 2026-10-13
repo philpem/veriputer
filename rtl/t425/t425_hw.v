@@ -47,6 +47,7 @@ module t425_hw #(
     output wire        eventwaiting_o,
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+    input  wire        memory_init_hold_i, // startup-only controller hold
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
     output wire        error_o,
     output wire        errorpin_o,        // datasheet Error pin: ErrorFlag | ErrorIn
@@ -118,6 +119,7 @@ module t425_hw #(
         .boot_iptr_i(boot_iptr_i),
         .boot_en_i(boot_en_i),
         .bootfromrom_i(bootfromrom_i),
+        .memory_init_hold_i(memory_init_hold_i),
         .load_en_i(1'b0),
         .load_widx_i(0),
         .load_data_i(32'b0),

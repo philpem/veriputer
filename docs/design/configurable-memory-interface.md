@@ -5,9 +5,43 @@ The native request/ready interface is implemented in `t425_top` and exposed by
 retains its legacy zero-read placeholder unless you select `MEMORY_NATIVE`.
 A standalone normal-cycle T425 pin sequencer and clock bridge are implemented;
 the production wrappers still reject `MEMORY_T425=0`. Periodic refresh is
-implemented in the standalone sequencer; configuration, the initial refresh
-block, DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
+implemented in the standalone sequencer. An attached scheduler now provides
+pin/ROM configuration, initial eight-cycle refresh/quiet bursts and Analyse
+configuration retention; DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
 describes the native handshake.
+
+
+## Attached configuration milestone
+
+`t425_memory` attaches behind the existing native ports; `t425_memory_top`
+composes it with the core and an independent initial execution hold. Runtime
+fields are loaded by the controller owner at an idle boundary, without a CPU
+software configuration interface. Existing wrappers retain their backend enum
+and reject MEMORY_T425=0. The explicit attached wrapper uses MEMORY_NATIVE
+internally and supplies the pin controller separately.
+
+PINS mode counts144 ClockIn events then a144-event internal64/64/16 window,
+drives all32 pins high-to-low in two-event steps, and samples causal MemConfig.
+All36 addresses7fffff6c..7ffffff8 are read in order with default24Tm timing.
+The controller captures MemConfig at actual endT5; inversion recovers ROM bits
+and whole fields are assembled LSB first. Valid presets and default strap
+fallback override the external stream. The selected fields become active only
+after the complete scan. Direct PRESET/PARAMETERS modes skip these scans.
+
+One count8 manual request produces consecutive physical or quiet initial cycles
+under exclusive ownership, then request-low rearm precedes memory readiness.
+Power reset initialises the retained valid state; ordinary Analyse reset reuses
+complete prior fields, while invalid retention reports a fault and holds startup.
+Early link receive/count-load remains available with CPU execution held. See the
+[HDL user guide](../hdl-user-guide.md#attach-the-physical-memory-controller)
+for ports, parameters and clock/status contracts.
+
+`POST_CONFIG_CLOCKIN_PERIODS=0` is explicitly a model default. The reviewed
+source does not quantify the post-configuration delay. Logical scan counts,
+zero-gap initialisation and functional ROM boot therefore do not establish
+complete authentic elapsed reset or board timing. DMA, PLL/pads/constraints and
+physical acceptance remain separate. The later sections retain the wider Phase8
+planning context; these limitations still apply.
 
 ## Implemented timing foundation
 
@@ -25,9 +59,8 @@ domain. Board adapters own clock generation, pads and timing constraints.
 Zero S2–S4 follows table 5.3 note 7 and figure 5.19, correcting §5.2: low
 through T1–T5, high for the first actual T6 Tm, then low through remaining
 T6/E. Idle/reset high is a documented portable convention. S1=0 is inactive.
-MemWait/EW, static custom fields, named presets and periodic refresh are
-implemented. The initial refresh block, DMA and pin-source configuration
-remain next milestones. Resolve
+MemWait/EW, direct fields, presets, periodic refresh and the attached
+configuration/initialisation owner are implemented. DMA remains separate. Resolve
 the quantitative post-config delay before claiming authentic reset timing.
 
 ## Next controller integration
@@ -57,7 +90,7 @@ The implemented MemWait/EW path reproduces all three timelines in datasheet figu
 sampling can begin before T4, waiting/alignment can continue after reassertion,
 and the waiting cycle's T5 starts on a processor rising edge. S1 retains its
 configured duration while S0 and the positive delayed strobes follow the
-extended end of T5. A blanket two-flop MemWait synchronizer changes the specified
+extended end of T5. A blanket two-flop MemWait synchroniser changes the specified
 sample aperture and needs a separate timing contract.
 
 Refresh adds two R periods before T1 (figures 5.11–5.12), keeps read/write
@@ -76,22 +109,22 @@ Use two independent selectors. A timing source describes how the T425 controller
 |---|---|---|
 | `MEMORY_BACKEND` | `MEMORY_NATIVE` | Export the existing request/ready interface for a custom BRAM, SRAM, SDRAM or AXI adapter. No T425 pin timing or configuration scan. |
 | `MEMORY_BACKEND` | `MEMORY_T425` | T1–T6 controller with explicit data output enables, strobes, wait, refresh and DMA arbitration. |
-| `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PINS=0` | Authentic reset sequence: strap scan, all 36 slow external configuration reads, post-configuration delay and eight refresh cycles or equivalent quiet delay. |
+| `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PINS=0` | Pin/ROM scan, all36 default-timed reads and eight physical/quiet cycles; the post-delay remains an explicit unquantified model setting. |
 | `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PRESET=1` | Load a named datasheet table 5.9 preset directly; do not require a strap or configuration ROM. |
 | `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PARAMETERS=2` | Load validated static timing fields for the actual board memory, including SRAM with refresh disabled. |
 
 `MEMORY_CONFIG_PINS=0` includes both authentic preset straps and authentic external-ROM configuration. In this mode the strap result has priority: all 36 external reads still happen, but their contents are ignored when a preset was selected. A direct ROM-only source may be useful for an FPGA with no strap pins; defer adding another enum until there is an actual integration need.
 
-The simulation top retains `MEMORY_LEGACY_STUB` for existing harnesses, while `t425_hw` defaults to `MEMORY_NATIVE` and exposes its ports. The proposed pin-facing wrapper composes `t425_top(MEMORY_NATIVE)` with an
+The simulation top retains `MEMORY_LEGACY_STUB` for existing harnesses, while `t425_hw` defaults to `MEMORY_NATIVE` and exposes its ports. The implemented pin-facing wrapper composes `t425_top(MEMORY_NATIVE)` with an
 attachable `t425_memory` block using `MEMORY_CONFIG_PINS`. This keeps the
 existing native interface available to other adapters. Backend0 remains
 reserved until a complete production interface is separately enabled. The legacy placeholder is a simulation compatibility choice, not a hardware memory backend.
 
-The proposed attached controller retains eight initialization cycles in
+The attached controller retains eight initialisation cycles in
 direct preset/parameter modes, using quiet dummy cycles when refresh is
 disabled. It skips unused strap and ROM scans. This is a documented reset
-convention, rather than an authentic elapsed-time claim. The current standalone
-static selector performs no initialization block.
+convention, rather than an authentic elapsed-time claim. The standalone bus does not start an initialisation block automatically;
+its owner requests the manual burst explicitly.
 
 ## Integration scenarios
 
@@ -158,7 +191,9 @@ acknowledgement ordering across controller readiness.
 
 Verify bootstrap traffic sent during configuration, a payload targeting internal RAM, and a payload crossing the internal/external boundary. Configuration owns the external bus while scanning, so pending external bootstrap writes must wait without losing buffered bytes. ACK must respect retained byte ownership; its relationship to memory commitment needs the reference audit. Ordinary runtime refresh must not stall unrelated internal-RAM execution or transfers. Tests should distinguish initialisation holds from normal external-bus ownership.
 
-The separate ROM-entry byte correction selects `0x7ffffffe`, while the containing first fetch word remains `0x7ffffffc`. Selecting the correct entry byte is not proof that the full external ROM boot path exists. The configuration-dependent post-scan delay and clock topology remain unresolved planning items.
+The separate ROM-entry byte correction selects `0x7ffffffe`, while the containing first fetch word remains `0x7ffffffc`. The attached pin-ROM fixture verifies execution through that entry byte. The
+configuration-dependent post-scan delay remains unquantified; the documented
+CPU/Tm clock contract still requires physical board constraints and qualification.
 
 ## Generic core-coupled RAM
 
@@ -215,7 +250,7 @@ has no new global stall input.
 
 Zero counter seeds, ten-bit completion increment/wrap, deadline reload and
 one-pending coalescing are documented model conventions. They are distinct
-from the source-backed interval fields and pin windows. The initial eight
-refresh/dummy block and reset configuration remain future work. The production
-backend selector remains rejected until its full attached-owner contract is
-qualified.
+from the source-backed interval fields and pin windows. The attached scheduler
+supplies the initial eight physical/quiet cycles and reset configuration.
+Existing wrapper backend0 remains rejected; the explicit composed wrapper uses
+its native attachment instead.

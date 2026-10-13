@@ -14,6 +14,7 @@ operation or a placed and routed clock frequency.
 
 | Module | Use |
 | --- | --- |
+| `t425_memory_top` | Attached T425 pin controller, configuration and initial CPU hold; board supplies clocks and pads |
 | `t425_hw` | Hardware integration with internal RAM and four parallel link lanes; omits the simulation loader and trace ports |
 | `t425_top` | Simulation and detailed integration checks; exposes image loading, instruction traces and write observation |
 | `t425_core` | Custom integration where you supply the register, RAM and native memory interfaces yourself |
@@ -27,7 +28,7 @@ need a serial wire interface.
 memory backend before executing external code or accessing external data.
 `t425_top` retains the legacy zero-read placeholder by default for existing
 simulation harnesses; select `MEMORY_NATIVE` to use its external ports.
-The physical T425 memory controller remains planned in the
+The attached physical-memory path and remaining board work are described in the
 [configurable-memory design](design/configurable-memory-interface.md).
 
 ## Common configuration parameters
@@ -337,6 +338,14 @@ instruction address when ROM entry is not selected. Link boot loads code at
 `0x80000070` through the engine and releases the core after the count-load
 sequence. `boot_done_o` reports completion of that load.
 
+`memory_init_hold_i` on `t425_core`, `t425_top` and `t425_hw` holds initial
+CPU fetch, prefetch and process slice accounting in either boot mode. Tie it
+low when no separate memory initialisation is required. Otherwise assert it
+from reset until memory is ready; do not reassert it after execution starts.
+Global timers, link receive and engine register accesses remain live during
+this hold. `t425_memory_top` connects it to CPU-domain memory readiness. Link
+load completion and its workspace/channel adoption remain independent.
+
 ROM entry requires a real external ROM backend. The wrapper's zero-read
 placeholder cannot provide it. Review workspace and memory requirements for
 the chosen boot software as well as the entry address. See the boot and service
@@ -424,14 +433,15 @@ not change processor instruction-algorithm settings.
 
 The defaults emit the normal-cycle timings from datasheet table 5.9's
 MemAD31 row. Periodic refresh uses the supplied ClockIn ticks; these defaults
-do not perform the initial refresh block or reset configuration. For read
+do not automatically start an initial refresh block or reset configuration. For read
 cycles, supply valid `pad_data_i` by the trailing edge of T5. Address output
 uses all four byte lanes in T1/T2; write data uses only the lanes selected by
 `wbe_i`, and read data releases every output lane from T3.
 
-The initial refresh/dummy block, DMA, authentic configuration and post-reset
-initialisation remain planned. Static custom fields and named presets are supported; the
-strap/ROM configuration source remains reserved.
+The standalone bus provides explicit manual refresh/dummy burst primitives;
+the attached scheduler starts its initial eight-cycle block and performs the
+strap/ROM scan. DMA remains unimplemented. Static custom fields and named
+presets select standalone reset defaults; its static PINS source is rejected.
 
 
 Connect `mem_wait_i` to the external wait signal, or tie it low for memory that
@@ -442,7 +452,7 @@ while the other active cycle strobes extend to the final T5 edge.
 
 The controller samples the declared processor-falling boundary directly on its
 2× clock. Board logic must meet the wait pin's setup/hold requirements; an extra
-synchronizer changes that sampling contract. Simulation tests establish the
+synchroniser changes that sampling contract. Simulation tests establish the
 digital waveform, rather than electrical timing margins. CPU-visible latency
 includes the existing native adapter and bridge as well as the extended pin
 cycle. The CPU core and native bus retain their existing timing and interface.
@@ -505,5 +515,116 @@ Reference cadence reloads at each deadline; overdue events coalesce into one
 pending cycle. Rows wrap at 1024 and advance on completed refresh. A deadline
 at refresh T1 is consumed by that starting cycle. These are implementation
 conventions, not measured silicon counter behaviour. Reset cancels and reseeds
-this model. Initial eight refresh/dummy cycles, configuration, Analyse retention
-and DMA remain future attached-controller work; backend 0 stays rejected.
+this model. Initialisation, configuration and Analyse retention are provided by the
+attached scheduler described below. DMA remains future work; backend0 stays
+rejected in the existing wrappers.
+
+## Attach the physical memory controller
+
+Use `t425_memory` behind the existing native ports, or `t425_memory_top` to
+compose the core, startup hold and memory attachment without loader or trace
+ports. The latter forwards the `t425_hw` core options and fixes its internal
+core backend to `MEMORY_NATIVE`. Existing `t425_top`/`t425_hw` still reject
+`MEMORY_T425=0`; the new wrapper does not change that selector.
+
+| Memory parameter | Default | Contract |
+|---|---|---|
+| `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PINS=0` | Pin strap/ROM scan in the attached scheduler; `PRESET=1` and `PARAMETERS=2` select direct static fields. The standalone pin controller still rejects PINS0. |
+| `MEMORY_PRESET` | `31` | Named physical preset ID 0–15 or31. Direct invalid selections fail elaboration; invalid physical straps 16–30 select default31. |
+| `POST_CONFIG_CLOCKIN_PERIODS` | `0` | Explicit unquantified post-delay model default, measured in supplied ClockIn events. |
+| `T1_TM`…`T6_TM` | `4` each | Physical Tm durations 1–4 in PARAMETERS mode. |
+| `S1_TM` | `31` | S1 low duration; zero disables S1. |
+| `S2_DELAY_TM`, `S3_DELAY_TM`, `S4_DELAY_TM` | `30`, `30`, `18` | Leading delays; zero has the qualified first-T6 special waveform. |
+| `EARLY_WRITE` | `0` | Late write by default; direct presets override this field. |
+| `REFRESH_ENABLED`, `REFRESH_CLOCKIN_PERIODS` | `1`, `72` | Selected periodic refresh and one of18/36/54/72 ClockIn periods. Presets8/9 disable refresh. |
+
+Direct modes skip the strap and 36-read scans, apply their fields together and
+retain the initial eight physical or quiet cycles. They have shorter startup
+than PINS mode. Timing-field loads are a controller ownership interface;
+software cannot reprogram these fields through the CPU.
+
+`t425_memory` names the processor clock `cpu_clk_i`; `t425_memory_top` retains
+`clk_i`. Both use `tm_clk_i` at twice processor rate and `clockin_ce_i` for an
+exact synchronous event per 5 MHz ClockIn period. Board clock logic supplies the
+clock relationship, phase/reset alignment and rational event schedule. Neither
+module creates clocks or contains a PLL. `tick_i` on the composed wrapper remains
+the separate processor timer input.
+
+| Port group | Contract |
+|---|---|
+| `power_rst_i`, `rst_i`, `analyse_i` | Active-high power initialisation, ordinary raw reset and Analyse configuration reuse. Both clocks must run and sample reset for at least two edges. |
+| `mem_req_i`, `mem_addr_i`, `mem_wr_i`, `mem_wbe_i`, `mem_wdata_i`; `mem_ready_o`, `mem_rdata_o` | Native transaction ports on `t425_memory`, synchronous to the processor clock. The composed wrapper connects them internally. |
+| `mem_config_i`, `mem_wait_i` | Pin configuration and wait inputs with their documented sampling apertures. |
+| `pad_data_i`, `pad_data_o`, `pad_oe_o` | 32-bit input/output and per-byte output enables. A board adapter provides actual pads or inout pins. |
+| `not_mem_rd_o`, `not_mem_wrb_o`, `not_mem_s_o`, `not_mem_rf_o` | Read, byte-write, S0–S4 and refresh strobes. |
+| `memory_ready_o` | CPU-domain synchronised startup readiness; drives the independent initial CPU hold. |
+| `retained_config_valid_o`, `retained_config_invalid_o`, `config_wait_limit_o`, `config_active_o` | Tm-domain status levels. Board consumers must synchronise them or use a constrained related-clock sampling contract. |
+| `boot_done_o` | Composed wrapper's existing link count-load completion; independent of memory readiness. |
+
+The model's release anchor is the first Tm edge sampling raw reset low. A
+ClockIn event coincident with that edge is ignored; subsequent events start the
+144 count. Strap transitions occur at internal-window events64,66,…126 and
+are sampled on the next Tm edge. This digital convention requires board review.
+MemConfig for external reads is sampled directly at actual endT5; an extra
+synchroniser must not silently move that aperture. The native bridge retains
+its bundled-data clock constraints and adds response latency. Pin-cycle length
+does not establish processor-visible access latency.
+
+The attachment implements logical configuration, normal cycles and refresh.
+DMA ownership, board PLL/pads/constraints and physical timing qualification
+remain separate work. A configuration read lasting more than14 active ClockIn
+events raises `config_wait_limit_o`; it is not clipped and no native success is
+fabricated. The physical bound and its event-phase quantisation require board
+qualification ([datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+section5.7.2, printed page35).
+
+
+### Controller ownership API
+
+The low-level `mem_t425bus` control ports belong to its `clk_i` domain, at
+one edge per Tm. They are not CPU configuration registers or a multi-bit
+clock-domain crossing interface. `t425_memory` supplies these controls
+internally; a different owner must provide the same transaction discipline.
+
+| Port | Contract |
+|---|---|
+| `config_load_i`, `config_fields_i[46:0]` | Present a complete candidate; keep it stable until an edge with load and ready high, then deassert load. |
+| `config_ready_o` | High outside reset when no transaction or R prefix is active; independent of candidate validity. |
+| `config_loaded_o`, `config_error_o` | One-cycle success or invalid-candidate event after idle acceptance. Busy loads produce neither event. |
+| `manual_refresh_req_i` | Hold until final done, then supply a sampled low before another request. It rearms independently of normal `req_i`. |
+| `manual_refresh_dummy_i`, `manual_refresh_count_i[3:0]` | Latched at launch; select quiet timing or physical refresh, and a count of 1–8. |
+| `manual_refresh_error_o`, `refresh_done_o` | Invalid count 0 or 9–15 gives an error pulse without a launch or done. Valid bursts produce one final done pulse. |
+| `periodic_enable_i` | Low clears/freezes periodic cadence and debt. Re-enabling begins a fresh full interval; it permits manual service and does not abort accepted work. |
+| `busy_o` | High during an accepted normal cycle or refresh R/T/E ownership. |
+
+The packed candidate contains decoded physical durations, rather than the
+36-bit ROM stream's extra-period encoding:
+
+| Bits | Field and bounds |
+|---|---|
+| `46:44`, `43:41`, `40:38`, `37:35`, `34:32`, `31:29` | T1–T6, each 1–4 Tm. |
+| `28:24` | S1 duration, 0–31; zero disables S1. |
+| `23:19`, `18:14`, `13:9` | S2–S4 delay coefficients, 0–31; zero selects their special T6 waveform. |
+| `8`, `7` | Early write and refresh enable, respectively. |
+| `6:0` | Refresh interval: 18, 36, 54 or 72 ClockIn periods when enabled. Ignored when disabled. |
+
+An accepted valid load replaces every field atomically, clears periodic
+cadence/debt and preserves the refresh row. Invalid candidates preserve the
+old fields. Deassert load after acceptance rather than waiting for the success
+pulse: a held load can be accepted repeatedly and repeatedly restart cadence.
+Synchronous reset restores validated static/preset defaults. Analyse retention
+belongs to the attached scheduler, which reloads its retained fields after reset.
+
+Idle priority is configuration load, manual service, pending periodic refresh,
+then normal request. An accepted transfer finishes before another owner runs.
+Normal payloads remain stable until `ready_o`; configuration and refresh never
+supply normal completion. Physical manual cycles obey MemWait/EW, advance the
+row on each completion and are allowed with periodic refresh disabled. Quiet
+cycles consume the same configured R/T/E duration, release pads and strobes,
+ignore MemWait and preserve the row. They do not consume periodic debt.
+
+A captured burst has no idle gaps or intervening normal/periodic transfers.
+The attachment disables periodic scheduling during scans and initialisation,
+requests one eight-cycle physical or quiet burst, and enables periodic service
+after startup. These are explicit ownership/cadence conventions; they do not
+resolve the unknown post-configuration delay or qualify physical timing.

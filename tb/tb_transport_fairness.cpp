@@ -24,6 +24,7 @@ int main(int argc, char **argv) {
   bool real = argc < 2 || atoi(argv[1]);
   for (int kind = 0; kind < 4; kind++) {
     Vt425_top d;
+    d.memory_init_hold_i = 0;
     d.rst_i = 1;
     d.boot_iptr_i = 0x80000070;
     edge(d);

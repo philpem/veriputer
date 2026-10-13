@@ -71,6 +71,7 @@ module t425_top #(
     output wire        eventwaiting_o,
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+    input  wire        memory_init_hold_i, // startup-only controller hold
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
 
     // memory image load (sim harness / boot aid; superseded by link boot)
@@ -363,6 +364,7 @@ module t425_top #(
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
         .bootfromrom_i (bootfromrom_i),
+        .memory_init_hold_i(memory_init_hold_i),
         .mem_req_o   (cpu_mem_req),
         .mem_addr_o  (cpu_mem_addr),
         .mem_wr_o    (cpu_mem_wr),

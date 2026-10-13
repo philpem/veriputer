@@ -27,6 +27,7 @@ module timer_resume_e2e;
         .SELF_TICK(0),
         .ENTRY_WPTR(32'h80000f00)
     ) dut (
+        .memory_init_hold_i(1'b0),
         .clk_i(clk),
         .rst_i(rst),
         .tick_i(tick),
