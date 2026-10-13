@@ -241,3 +241,81 @@ class TestMoveWakesRtl(unittest.TestCase):
                 self.assertEqual(len(moves), 1)
                 self.assertTrue(any(r[0] == 'T' and r[4] == '0000007b'
                                     for r in records[high:]))
+
+@unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
+class TestMove2DRealTimeWakes(unittest.TestCase):
+    def test_filtered_words_resume_after_event_and_link(self):
+        # Real processor clocks exercise copy checkpoints and any coupled
+        # fast path. Mixed lanes discriminate the filter and saved cursor.
+        for mode in (0, 1):
+            exe = build_harness('event_move',
+                                ('-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',
+                                 f'-GACCURATE_INSTRUCTION_TIMING={mode}'),
+                                f'_m2d_word_{mode}')
+            for variant in ('all', 'nonzero', 'zero'):
+                for link in (False, True):
+                    source = '''
+                        ajw -16
+                        ldc high+0x80000070
+                        ldc 0x80000cfc
+                        stnl 0
+                        ldc 0x80000d00
+                        runp
+                        ldc 32
+                        ldc 32
+                        ldc 4
+                        move2dinit
+                        ldc 0x80000500
+                        ldc 0x80000600
+                        ldc 16
+                        move2dVARIANT
+                        ldc 123
+                    loop: j loop
+                    high:
+                        ldc 0x80000800
+                        ldc CHANNEL
+                        ldc 1
+                        in
+                        ; A distinct high-priority MOVE2D overwrites private
+                        ; geometry/filter state; low restoration must recover it.
+                        ldc 4
+                        ldc 4
+                        ldc 1
+                        move2dinit
+                        ldc 0x80000500
+                        ldc 0x80000900
+                        ldc 4
+                        move2dall
+                        ldc 77
+                        stopp
+                    '''.replace('VARIANT', variant).replace(
+                        'CHANNEL', '0x80000010' if link else '0x80000020')
+                    with self.subTest(mode=mode, variant=variant, link=link):
+                        records = run_harness(exe, source, -1, -1, -1, 8,
+                                              int(link), -1, -1, 5)
+                        writes = [r for r in records if r[0] == 'W' and
+                                  0x80000600 <= int(r[1], 16) < 0x80000700]
+                        expected = []
+                        for row in range(4):
+                            for col in range(16):
+                                offset = row*32+col
+                                value = 0 if col % 2 == 0 else offset
+                                if (variant == 'all' or
+                                    (variant == 'nonzero' and value != 0) or
+                                    (variant == 'zero' and value == 0)):
+                                    expected.append((0x80000600+offset, value))
+                        actual = []
+                        for w in writes:
+                            lane = int(w[3], 16).bit_length()-1
+                            actual.append((int(w[1], 16)+lane,
+                                           (int(w[2], 16) >> (8*lane)) & 255))
+                        self.assertEqual(actual, expected)
+                        high = next(i for i, r in enumerate(records)
+                                    if r[0] == 'T' and r[4] == '0000004d')
+                        self.assertLess(sum(r in writes for r in records[:high]),
+                                        len(expected))
+                        opcode = {'all': '5c', 'nonzero': '5d', 'zero': '5e'}[variant]
+                        self.assertEqual(sum(r[0] == 'T' and r[2:4] == ['f', opcode] and
+                                             int(r[4], 16) == 16 for r in records), 1)
+                        self.assertTrue(any(r[0] == 'T' and r[4] == '0000007b'
+                                            for r in records[high:]))

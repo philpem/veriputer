@@ -4964,6 +4964,9 @@ module t425_core #(
                 StM2dRes1: begin
                     m2d_sstr  <= body_rdata;
                     m2d_width <= areg;
+                    // The high-priority handler may also execute MOVE2D.
+                    // Restore the interrupted filter from architectural status.
+                    m2d_variant <= status_reg[11:10];
                     state     <= StM2dCopy;
                 end
 

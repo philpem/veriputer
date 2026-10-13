@@ -432,3 +432,9 @@ state, gated by the T800 instruction option. Its final bit contributes to
 the result before retirement, avoiding an extra completion clock. Zero
 uses direct decode. The parallel population-count tree belongs only in its
 generate branch.
+
+## MOVE2D filter restoration
+
+MOVE2D resume must restore the private filter latch from status bits 11:10.
+High-priority handlers may execute MOVE2D and replace that latch before the
+interrupted process resumes.

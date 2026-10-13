@@ -933,3 +933,9 @@ in one execution clock with either timing setting. Both choices pop the
 stack: A becomes the sum, B becomes the original C, and C is retained.
 Error and HaltOnError remain unchanged, including on accumulator wrap.
 Reset cancels serial work; timer ticks continue while it executes.
+
+## MOVE2D filter restoration
+
+On resuming an interrupted MOVE2D, the core restores the filter variant from
+saved architectural status. A high-priority handler can run its own MOVE2D
+without changing the interrupted process's filter.

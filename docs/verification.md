@@ -1290,3 +1290,10 @@ full regression (447 tests), synthesis and strict documentation. Runtime
 validation uses at most three harnesses concurrently; compiler builds use
 two jobs. Eight-step remains deferred because its smaller incremental cycle
 saving comes with greater area and arithmetic depth.
+
+## MOVE2D filter restoration
+
+The MOVE2D wake regression runs an independent MOVE2DALL in the
+high-priority handler. Event and link wakes cover each interrupted filter in
+both native and accurate instruction timing modes, checking the resumed
+destination bytes.
