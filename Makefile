@@ -19,7 +19,7 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (~5 min)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 release-check sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -123,6 +123,11 @@ hdl-check:
 tvs1:
 	@test -n "$(TVS_DIR)" || { echo "Set TVS_DIR to the unpacked external TVS directory" >&2; exit 1; }
 	$(PYTHON) scripts/run_tvs1.py --tvs-dir "$(TVS_DIR)" $(TVS_ARGS)
+
+# Frozen stock/fast profiles with full TVS matrices and exact ISPY maps.
+release-check:
+	@test -n "$(TVS_DIR)" || { echo "Set TVS_DIR to the unpacked external TVS directory" >&2; exit 1; }
+	$(PYTHON) scripts/run_release_qualification.py --tvs-dir "$(TVS_DIR)" $(RELEASE_ARGS)
 
 # Merge gate: static syntax + Verilog lint + synthesis.
 check: lint synth-check

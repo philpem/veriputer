@@ -42,3 +42,17 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y yosys
       - run: make synth-fpga
+
+  # Guard the user-facing HDL package, including CAPI2 parameters and backends.
+  hdl-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - run: python3 -m pip install 'fusesoc==2.4.7' 'edalize==0.6.8'
+      - run: verilator --version && yosys -V && fusesoc --version
+      - run: make hdl-check

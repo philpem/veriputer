@@ -1338,3 +1338,58 @@ overflowing sizes, and check that valid configurations contain no unresolved
 parameter-error module. Focused xc7 mapping at 0, 1, 29, 257, 1,001, 1,537 and
 4,097 words passed; their BRAM counts were respectively 0, 0, 1, 1, 1, 2 and 5.
 The mapping check stops before ABC and does not establish device fit or timing.
+
+## Frozen release qualification
+
+Run both profiles from a fresh checkout with an external unpacked suite:
+
+```sh
+make release-check TVS_DIR=/path/to/unpacked/tvs \
+  RELEASE_ARGS="--workers 3 --output-dir sim/build/release-final"
+```
+
+The output directory must be fresh. Both profiles use 1024 coupled RAM words,
+accurate instruction timing and an external tick every 20 processor clocks.
+Profiles run sequentially; up to three replay harnesses run concurrently, and
+Verilator builds use two compiler jobs.
+
+| Selector | Stock | Fast |
+|---|---|---|
+| Shift | Serial | Barrel |
+| NORM | Serial | Parallel |
+| BITCNT | Serial | Parallel |
+| MOVE2D | T425 | Fast |
+| CRC | Serial | Parallel |
+| Multiply | Serial | Inferred DSP |
+| Divide | Serial | Four-bit |
+
+TVS enables the optional T800 integer group. ISPY uses the production network
+wrappers with that group disabled; the report records this integration difference.
+Acceptance requires all 54 distinct TVS cases and 3,179,360 input packets per
+profile with full byte-exact comparison, plus exact ISPY maps for single, line,
+ring, ring3 and all topologies and successful host and simulator exits.
+
+Each profile produces TVS case matrices, topology results and raw ISPY output.
+The aggregate JSON records the revision, parameter values, source and external
+suite hashes, executable hashes, build time and replay time. Hash checks detect
+source or suite changes during qualification. Partial TVS-only or ISPY-only runs
+are labelled with their scope and do not establish full release qualification.
+
+The manual **TVS hosted pilot** workflow obtains the archive through repository
+secret `TVS_ARCHIVE_URL` and verifies repository variable `TVS_ARCHIVE_SHA256`.
+Configure these through GitHub settings or the API; keep the download location
+out of tracked files and command output. The suite stays in runner temporary
+storage. The workflow publishes report matrices in the job summary and uploads
+JSON, Markdown and logs, excluding external suite files and binary test outputs.
+A restricted push trigger also permits the qualification branch to run the pilot
+before the workflow reaches the default branch.
+
+After the pilot completes, measure job and step wall time with:
+
+```sh
+python3 scripts/report_actions_runtime.py --run-id RUN_ID
+```
+
+The reporter reads `GH_TOKEN` or `GITHUB_TOKEN` for API authentication. Aggregate
+job wall minutes measure runner occupancy; they do not establish billed account
+minutes. Use actual hosted measurements before choosing a regular CI schedule.

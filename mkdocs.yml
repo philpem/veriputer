@@ -40,3 +40,4 @@ nav:
       - Fetch timing investigation: design/faithful-fetch.md
       - Service pins: design/phase7-pins.md
       - External memory proposal: design/phase8-mem-bus.md
+      - Configurable memory plan: design/configurable-memory-interface.md

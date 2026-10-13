@@ -183,7 +183,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         main = os.path.join(ROOT, 'tb', 'tb_c011_pair.cpp')
     else:
         raise SystemExit(f'unknown top {top}')
-    cmd = ['verilator', '--cc', '--exe', '--build', '-j', '0', '-Wno-fatal',
+    cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I' + os.path.join(ROOT, 'rtl', 't425'),
            '--top-module', modname, '-o', exe_name, '--Mdir', obj,
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]

@@ -339,11 +339,17 @@ Simulation and external TVS builds expose the selections through these options:
 | `--bitcnt-algorithm` | `serial`, `parallel` |
 | `--move2d-algorithm` | `t425`, `fast` |
 
-Simulation also accepts `--crc-algorithm serial|parallel`; TVS fixes CRC to
-its stock setting. The runners separate accelerated build caches, and TVS
+Both runners accept `--crc-algorithm serial|parallel`. The runners separate accelerated build caches, and TVS
 executable provenance checks prevent replaying results with a different
 configuration. Use `--help` for the complete command options.
 
 Use an external TVS directory rather than copying the suite into the
 repository. See [Verification](verification.md) for commands, result matrices
 and timing measurements.
+
+## External memory development
+
+The [configurable memory plan](design/configurable-memory-interface.md) separates
+native request/ready adapters from a T425 pin controller. It proposes authentic
+strap/ROM configuration, named presets and static timing fields. These are planned
+interfaces; the current hardware wrapper does not expose a real external backend.

@@ -7,7 +7,7 @@ extracts the authentic IMS T425 external memory interface (EMI) from
 external `memif` bus, and divides the proposed work into stages that can
 each pass simulation and regression gates. Phase 8 remains deferred in `PLAN.md`; the
 controller, ROM and FPGA SoC described here are proposals. This note does not
-report an implementation or successful board bring-up.
+report an implementation or successful board bring-up. The [configurable memory interface proposal](configurable-memory-interface.md) extends this design input with selectable backends, timing sources and the remaining reference audits.
 
 In brief: Phases 0–7 delivered a functionally complete, trace-diffed
 T425 whose external memory path is already reduced to a generic
@@ -48,8 +48,8 @@ toolchain.
 | `mem_t425bus` | The authentic T-state EMI: T1–T6, `notMemS0–4`, `notMemWrB0–3`, `notMemRd`, `notMemRf`, `RefreshPending`, `MemWait`, `MemnotWrD0`, `MemnotRfD1`, `MemAD2–31`, `MemReq`/`MemGranted`, `MemConfig`, and the post-reset config/refresh sequencer |
 | `mem_rom` | 32-bit-wide external ROM, execute-in-place boot path (no copy, no byte-wide EPROM) |
 | `pll_wrapper` | `ClockIn` (5MHz) + `ProcSpeedSelect0–2` → `ProcClockOut`; 1µs tick recovery |
-| `DisableIntRAM` decode | runtime remap of the internal window to external |
-| `mem_sdram` / `mem_axi` | board-facing memory behind the EMI |
+| `DisableIntRAM` decode | reset-stable remap of addressable internal memory to external; reserved-state semantics need audit |
+| `mem_sdram` / `mem_axi` | native request/ready adapters for board memory; separate from the T425 pin controller |
 | board bring-up | EBAZ4205, then Spartan-3A / Cyclone II / EP2C5-on-TRAM (needs hardware) |
 
 The task split is deliberate: the **protocol, the config sequencer and ROM
@@ -237,11 +237,11 @@ Reset ─▶ Delay ─▶ Internal configuration ─▶ External configuration �
    configuration is ignored and the external configuration is loaded instead.
 3. **External configuration scan**: regardless of whether a preset was found,
    **36 successive external read cycles** run using the default configuration,
-   reading `MemConfig`'s single bit per cycle. The addresses are
+   reading `MemConfig`'s single bit per cycle. If an internal preset was selected, the external values are ignored. The addresses are
    `#7FFFFF6C` … `#7FFFFFF8` in steps of four (table 5.10), designed to address
    a configuration ROM at the top of the memory map. `MemConfig` is typically
    driven from data bit 0 of the least-significant byte of each ROM word (via
-   an inverter from `MemnotWrD0`). The 13 fields are:
+   an inverter from `MemnotWrD0`). Table 5.10 lists ROM bits; the `MemConfig` pin receives their inverse. The 13 fields are:
 
    | Field | Address(es) | Meaning |
    |---|---|---|
@@ -329,11 +329,7 @@ needed for deterministic Verilator runs. The core already makes no assumption
 about its clock rate (Phase 7); the SoC derives the 1µs `tick_i` from
 `ProcClockOut` by dividing by the speed grade.
 
-`DisableIntRAM` (high ⇒ all internal addresses map to external memory) is a
-decode concern, not a core one; it must not change after `Reset` is low. In our
-clone it must gate the internal-window select in `t425_top` (both the CPU
-coupled port and the engine-internal branch) so that when it is high every
-access – including `#80000000…#80000FFF` – falls through to `mem_t425bus`.
+`DisableIntRAM` high maps internal addresses to external memory and must remain stable after Reset goes low (datasheet §4). Gating the coupled RAM selects is necessary, but the reserved low page also has software-visible interfaces in `link_engine` and `core_regs`. Audit ordinary memory accesses, reserved-state accesses, hard-channel operations and private scheduler state before claiming authentic remapping. The datasheet does not by itself require every private register to become external storage. See the [configuration proposal](configurable-memory-interface.md#generic-core-coupled-ram).
 
 ## 6. Proposed architecture
 
@@ -434,9 +430,7 @@ A small FSM with a `Tm` half-clock counter:
   the byte strobes per `wbe_i` (T3 additionally for early write).
 - **WAIT**: when entering T4 and `memwait_i` is high at the sampling point,
   hold; append EW if the resulting T5 start would fall on a falling edge.
-- **DONE**: assert `ready_o` (with `rdata_o` for reads) and, if
-  `req_i` is still high, begin the next cycle; the arbiter drops `req` on
-  `ready`.
+- **DONE**: assert `ready_o` once, with `rdata_o` for reads. Retire the captured request before accepting another; a still-high completed request must not launch the old payload again. Verify this against the arbiter’s latched response ownership.
 
 Per-T-state durations come from the configuration register file, so the engine
 is one parameterised counter machine rather than six special cases. The `E`
@@ -463,9 +457,9 @@ The sequencer drives the EMI pins directly (bypassing the core) while it runs.
 complete, so the core cannot fetch until the configuration is loaded:
 `core_rst_o = reset_i | ~seq_done`. When `analyse_i` is high as `reset_i`
 falls, the FSM jumps straight to `seq_done` and reuses the held configuration.
-The configuration register file has a defined reset value equal to the default
-preset, so an Analyse-skip before any configuration has run still yields a
-legal (default) timing.
+Initialise retained configuration to the default preset at power-on, using a mechanism distinct from Analyse-reset. Ordinary control-reset logic must not erase the configuration that Analyse-reset reuses.
+
+The `core_rst_o` formula is a CPU execution hold, not a reset for the whole wrapper. The link receive frontend must be ready within two processor cycles of Reset going low (§3.5), before configuration finishes. Separate receive reset from CPU/boot holds and verify bootstrap traffic during configuration; reference-audit acknowledgment timing.
 
 ### 6.5 Behavioural memory / ROM model
 
@@ -480,7 +474,7 @@ pins:
 - initialised from an image (`$readmemh`): the same image that holds the
   configuration words and the ROM boot jump;
 - answers the configuration scan by presenting
-  `memconfig_i = rom_word[addr][0]` for each `#7FFFFF6C…` address.
+  `memconfig_i = ~rom_word[addr][0]` for each `#7FFFFF6C…` address.
 
 For synthesis, `mem_rom` becomes a block-ROM / distributed-ROM primitive and
 `mem_sram` a block RAM; the controller is unchanged.
@@ -490,10 +484,8 @@ For synthesis, `mem_rom` becomes a block-ROM / distributed-ROM primitive and
 `pll_wrapper` takes `clk_in` (5MHz) and `proc_speed_sel[2:0]`, maps the six
 defined codes to a multiply factor, and instantiates the vendor PLL for
 hardware. For simulation it exposes a `proc_clk`/`clk_en` that reproduces the
-selected ratio without a generated clock. `t425_top` gains a
-`disable_intram_i` decode: `INT_BYTES = disable_intram_i ? 0 :
-INT_RAM_WORDS*4`, gating both the CPU internal select and the engine internal
-select so all internal addresses then fall through to `mem_t425bus`.
+selected ratio without a generated clock. `t425_top` gains
+a reset-stable `disable_intram_i` selection. Gate every coupled RAM and fast-path decode consistently; separately resolve reserved-state address semantics before claiming all internal addresses fall through to `mem_t425bus`. Do not treat `INT_RAM_WORDS=0` as proof of authentic `DisableIntRAM` behaviour.
 
 ## 7. Staged plan (smallest risk first, each sim-verified + gate-green)
 
@@ -523,12 +515,12 @@ through dedicated tests – and the corpus stays green throughout.
 | H2 | Data sampled at end of T5 vs wait extension | sampling too early loses slow-memory data | sample on the `notMemRd` rising edge (end of final T5), not on a fixed counter | timeline test with `MemWait` (P8-2) |
 | H3 | Odd configured total `Tm` | next T1 lands on a falling edge, corrupting back-to-back cycles | insert period `E` whenever the total is odd | odd-config test (P8-2) |
 | H4 | `MemWait` during refresh/config | wait logic must be active in all cycles | share one wait path across every FSM cycle | wait-in-refresh test (P8-2) |
-| H5 | Cross-clock config FSM (ClockIn vs ProcClockOut) | CDC metastability on `memconfig_i`/`memwait_i`/reset | run the sequencer on one clock with a derived tick; synchronise all async inputs | lint + two-domain simulation (P8-3) |
+| H5 | Cross-clock config FSM (ClockIn vs ProcClockOut) | CDC metastability on `memconfig_i`/`memwait_i`/reset | run the sequencer on one clock with a derived tick; define phase-aware sampling and CDC for each async input | lint + two-domain simulation (P8-3) |
 | H6 | Core released before `seq_done` | core fetches before config is loaded / ROM accessible | `core_rst_o = reset_i | ~seq_done` | release-order test (P8-3) |
-| H7 | Analyse-skip reuses unset configuration | platform reset uses an illegal timing | configuration register file resets to the default preset | Analyse-skip test (P8-3) |
+| H7 | Analyse-skip reuses unset configuration | platform reset uses an illegal timing | power-on default is separate from retained Analyse-reset state | Analyse-skip test (P8-3) |
 | H8 | Early vs late write | wrong strobe window; memory latches the wrong data | config field 13 selects the T3 strobe; test both | early/late tests (P8-2) |
 | H9 | Refresh vs DMA ordering | grant before the outstanding refresh corrupts DRAM | refresh completes before `MemGranted`; `RefreshPending` never tristated | DMA/refresh test (P8-5) |
-| H10 | `DisableIntRAM` remap | a stale decode sends internal addresses to coupled RAM | gate the internal selects; document “do not change after Reset” | decode test (P8-6) |
+| H10 | `DisableIntRAM` remap | a stale decode sends internal addresses to coupled RAM | audit all RAM selects and reserved-state accesses; hold selection stable after Reset goes low | decode test (P8-6) |
 | H11 | ROM boot jump contents | wrong entry/byte order ⇒ core executes garbage at `#7FFFFFFC` | assert the first fetch word and the `#7FFFFFFE` jump encoding | BootFromROM test (P8-4) |
 | H12 | PLL/tick ratio | real tick is 1µs; sim tick must match the speed grade | tie the SoC divider to `ProcSpeedSelect`; keep `tick_i` the only timer input | `tests/test_timer_rate.py`-style ratio test (P8-6) |
 
