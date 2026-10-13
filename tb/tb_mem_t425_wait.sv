@@ -24,7 +24,7 @@ module wait_case #(parameter integer CASE = 0, EARLY = 0, T4_OVERRIDE = 0, T5 = 
                   .S1_TM(2), .S2_DELAY_TM(2), .S3_DELAY_TM(30),
                   .S4_DELAY_TM(18)) dut (
         .clk_i(clk), .rst_i(rst), .req_i(req), .wr_i(wr),
-        .mem_wait_i(mem_wait), .addr_i(32'h1000), .wbe_i(be),
+        .clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(mem_wait), .addr_i(32'h1000), .wbe_i(be),
         .wdata_i(32'h76543210), .ready_o(ready), .rdata_o(rdata),
         .pad_data_i(pad_in), .pad_data_o(pad_out), .pad_oe_o(oe),
         .not_mem_rd_o(not_rd), .not_mem_wrb_o(not_wrb),

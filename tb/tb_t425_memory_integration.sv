@@ -53,7 +53,7 @@ module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(o
     );
     mem_t425bus #(.T1_TM(TM), .T2_TM(TM), .T3_TM(TM),
                   .T4_TM(TM), .T5_TM(TM), .T6_TM(TM)) controller (
-        .clk_i(ctrl_clk), .rst_i(rst), .mem_wait_i(busy && pin_ticks < WAIT_TM),.req_i(ctrl_req), .wr_i(ctrl_wr),
+        .clk_i(ctrl_clk), .rst_i(rst), .clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(busy && pin_ticks < WAIT_TM),.req_i(ctrl_req), .wr_i(ctrl_wr),
         .addr_i(ctrl_addr), .wbe_i(ctrl_be), .wdata_i(ctrl_wdata),
         .ready_o(ctrl_ready), .rdata_o(ctrl_rdata), .pad_data_i(pad_in),
         .pad_data_o(pad_out), .pad_oe_o(pad_oe), .not_mem_rd_o(not_rd),

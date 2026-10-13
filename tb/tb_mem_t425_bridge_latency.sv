@@ -10,7 +10,7 @@ module tb_mem_t425_bridge_latency;
  mem_t425_bridge bridge(cpu_clk,ctrl_clk,rst,req,32'h1000,1'b0,4'hf,32'b0,
  ready,rdata,creq,caddr,cwr,cbe,cdata,crdy,crdata);
  mem_t425bus #(.T1_TM(1),.T2_TM(1),.T3_TM(1),.T4_TM(1),.T5_TM(1),.T6_TM(1))
- controller(.clk_i(ctrl_clk),.rst_i(rst),.mem_wait_i(1'b0),.req_i(creq),.wr_i(cwr),
+ controller(.clk_i(ctrl_clk),.rst_i(rst),.clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(1'b0),.req_i(creq),.wr_i(cwr),
  .addr_i(caddr),.wbe_i(cbe),.wdata_i(cdata),.ready_o(crdy),.rdata_o(crdata),
  .pad_data_i(32'hfeedbeef),.pad_data_o(),.pad_oe_o(),.not_mem_rd_o(),
  .not_mem_wrb_o(),.not_mem_s_o(),.busy_o(busy));

@@ -4,8 +4,9 @@ The native request/ready interface is implemented in `t425_top` and exposed by
 `t425_hw`. The hardware wrapper selects it by default; the simulation top
 retains its legacy zero-read placeholder unless you select `MEMORY_NATIVE`.
 A standalone normal-cycle T425 pin sequencer and clock bridge are implemented;
-the production wrappers still reject `MEMORY_T425=0`. Configuration,
-refresh, DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
+the production wrappers still reject `MEMORY_T425=0`. Periodic refresh is
+implemented in the standalone sequencer; configuration, the initial refresh
+block, DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
 describes the native handshake.
 
 ## Implemented timing foundation
@@ -24,8 +25,9 @@ domain. Board adapters own clock generation, pads and timing constraints.
 Zero S2–S4 follows table 5.3 note 7 and figure 5.19, correcting §5.2: low
 through T1–T5, high for the first actual T6 Tm, then low through remaining
 T6/E. Idle/reset high is a documented portable convention. S1=0 is inactive.
-MemWait/EW, static custom fields and named presets are implemented; refresh,
-DMA and pin-source configuration remain next milestones. Resolve
+MemWait/EW, static custom fields, named presets and periodic refresh are
+implemented. The initial refresh block, DMA and pin-source configuration
+remain next milestones. Resolve
 the quantitative post-config delay before claiming authentic reset timing.
 
 ## Next controller integration
@@ -194,3 +196,26 @@ Run `make smoke`, `make test`, `make synth-check` and strict MkDocs before every
 Default recommendations are the native backend for portable integrations, the authentic configuration path for the new pin-facing wrapper, named direct presets for boards without configuration ROMs, explicit custom fields for SRAM timing, and no runtime software reprogramming in the first implementation.
 
 
+
+## Periodic refresh milestone
+
+The standalone bus adds `clockin_tick_i`, `not_mem_rf_o` and
+`refresh_pending_o`. The tick is a controller-domain enable supplied once per
+5 MHz reference period by board clock logic. No fabric clock is generated;
+non-integer ratios need an exact rational schedule. Custom fields and preset
+metadata now select actual periodic operation at 18/36/54/72 reference periods;
+presets 8/9 disable it.
+
+A captured normal cycle finishes first. Pending refresh then owns the external
+bus for R,R and configured T1–T6/E; normal requests remain stable until their
+own ready. The second R drives address and refresh indicators, address lanes
+release after T2, Rd/WrB remain inactive and Rf stays low through T6/E.
+Refresh produces no native completion or new read-data value. Internal work
+has no new global stall input.
+
+Zero counter seeds, ten-bit completion increment/wrap, deadline reload and
+one-pending coalescing are documented model conventions. They are distinct
+from the source-backed interval fields and pin windows. The initial eight
+refresh/dummy block and reset configuration remain future work. The production
+backend selector remains rejected until its full attached-owner contract is
+qualified.

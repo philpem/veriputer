@@ -1068,8 +1068,9 @@ three-clock access claim. Bundled payload paths still need board timing
 constraints and physical clock-domain review.
 
 The production wrappers do not instantiate these standalone modules and still
-reject `MEMORY_T425=0`. Refresh, DMA, configuration scanning and
-authentic reset initialization remain unimplemented. S1=0 is inactive;
+reject `MEMORY_T425=0`. DMA, configuration scanning and the initial refresh
+block remain unimplemented. Periodic refresh is supported by the standalone
+controller when supplied with reference ticks. S1=0 is inactive;
 S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
 the first actual T6 Tm, then low through remaining T6/E. This corrects the
 contradictory §5.2 prose. Idle/reset high is a portable ownership convention. See the
@@ -1093,3 +1094,40 @@ and delayed S2–S4 follow the extended end of T5. Reads capture at that final T
 edge. T6/E completion uses actual processor phase, including inserted waits.
 No finite counter limits wait length. The native response is delivered once
 through the existing bridge after the pin cycle completes.
+
+### Periodic external refresh
+
+`clockin_tick_i` is a controller-domain clock enable: one sampled pulse per
+5 MHz ClockIn period. The board clock wrapper supplies it alongside the
+existing 2× processor clock; the controller generates no clocks. For a 20 MHz
+processor, each reference period contains eight Tm edges; at 22.5 MHz it
+contains nine. Other declared ratios need an exact rational tick schedule.
+
+The selected preset or custom fields enable refresh at 18, 36, 54 or 72
+reference periods. Presets 8 and 9 disable it. A periodic deadline sets one
+coalescing due flag. `refresh_pending_o` becomes high at the next processor
+rising boundary and stays high until refresh T1. A captured normal access
+finishes first; pending refresh then takes idle external-bus ownership.
+Incoming normal requests must retain their payload until their own completion.
+Refresh emits neither native ready nor a new native read-data value.
+
+The refresh prefix occupies two R intervals. The first releases pads and keeps
+strobes inactive; the second drives the refresh address and takes
+`not_mem_rf_o` low. MemAD2–11 carry the row, MemAD12–30 are high, MemAD31 is
+low, D1 is low and D0 high. Address output enables release after T2. Read and
+write-byte strobes stay high; S0–S4 and MemWait/EW follow the normal timing
+rules. The refresh strobe remains low through T6/E, giving a no-wait pulse of
+Tmx+Tm. Zero S2–S4 are inactive during R by the portable ownership convention.
+
+The reference counter starts at zero and reloads at each deadline independently
+of bus service. Multiple missed deadlines coalesce into one pending refresh.
+The ten-bit row counter starts at zero, wraps at 1024 and increments on refresh
+completion. A deadline coinciding with refresh T1 is consumed by that cycle.
+These seed, reload, rollover and coalescing choices are documented model
+conventions; the datasheet does not establish those internal details.
+Synchronous reset cancels pending work and restores both counter seeds.
+
+The controller has no CPU or internal-RAM stall control. Only an external
+request waits for refresh ownership. This standalone milestone does not add
+initial eight refresh/dummy cycles, configuration sequencing, Analyse retention,
+DMA or board validation.

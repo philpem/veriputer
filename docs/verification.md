@@ -1502,4 +1502,30 @@ The zero-strobe matrix covers 64 configurations and 1088 transfers: each zero
 lane independently, all three zero, early/late writes, T6 lengths 1–4, waits,
 odd E and every byte mask. It checks the high first-T6 Tm separately from
 remaining T6/E, plus idle/reset release. These are digital waveform tests;
-refresh operation and authentic pin/ROM initialization remain separate gates.
+periodic refresh has the separate tests below; authentic pin/ROM initialisation
+remains a later gate.
+
+### Periodic refresh verification
+
+`make test-one T=tests.test_mem_t425_refresh` checks independently observed
+pins with a synchronous reference schedule. It covers all four intervals,
+both reference-tick phases, rising-boundary pending publication, a deadline
+coinciding with refresh T1, disabled SRAM presets, the two R intervals,
+address release after T2 and the Rf pulse through T6/E.
+
+A normal read held across three reference deadlines must complete before
+refresh; those deadlines coalesce. A normal write offered during refresh
+completes afterwards, once. Long refresh waits exercise fixed S1 duration,
+positive and zero delayed strobes, final T6/E phase and the absence of native
+ready or read-data mutation. The row monitor checks 1025 completions, including
+ten-bit rollover. Reset cancels an active refresh and restores the model seeds;
+a later normal transfer must still complete.
+
+Normal-cycle, preset, zero-strobe and bridge fixtures explicitly tie
+`clockin_tick_i` low to retain their original scope. The new test supplies
+reference events rather than treating a stopped tick input as a clock model.
+Strict lint and synthesis cover refresh-enabled timing and refresh-disabled
+preset 8. These tests establish the stated seed/cadence conventions and logical
+pin waveform, not physical timing or undocumented silicon counter internals.
+The initial eight refresh/dummy block, pin/ROM configuration and DMA remain
+outside this milestone.

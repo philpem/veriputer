@@ -423,14 +423,14 @@ not change processor instruction-algorithm settings.
 | `S4_DELAY_TM` | 18 | Same 0–31 Tm range and zero waveform. |
 
 The defaults emit the normal-cycle timings from datasheet table 5.9's
-MemAD31 row. Refresh fields are metadata here; these defaults do not
-perform refresh or reset configuration. For read
+MemAD31 row. Periodic refresh uses the supplied ClockIn ticks; these defaults
+do not perform the initial refresh block or reset configuration. For read
 cycles, supply valid `pad_data_i` by the trailing edge of T5. Address output
 uses all four byte lanes in T1/T2; write data uses only the lanes selected by
 `wbe_i`, and read data releases every output lane from T3.
 
-Refresh, DMA, authentic configuration and post-reset initialisation
-remain planned. Static custom fields and named presets are supported; the
+The initial refresh/dummy block, DMA, authentic configuration and post-reset
+initialisation remain planned. Static custom fields and named presets are supported; the
 strap/ROM configuration source remains reserved.
 
 
@@ -469,9 +469,41 @@ note 7 and figure 5.19: low through T1–T5, high for the first actual T6 Tm,
 then low for any remaining T6/E. Idle and reset are high by this implementation's
 portable ownership convention. That idle level is not a measured silicon claim.
 
-`REFRESH_ENABLED` and `REFRESH_CLOCKIN_PERIODS` are configuration metadata at
-this milestone; the controller does not yet perform refresh. Enabled intervals
-are 18, 36, 54 or 72 periods of the 5 MHz ClockIn reference. A disabled interval
-is ignored. Presets 8 and 9 mark refresh disabled. A shorter pin cycle increases the
+`REFRESH_ENABLED` selects periodic operation for custom fields: 0 disables it,
+1 enables it. `REFRESH_CLOCKIN_PERIODS` defaults to 72 and accepts 18, 36, 54
+or 72 when enabled. A disabled interval is ignored. Preset selection overrides
+both fields; presets 8 and 9 disable refresh. A shorter pin cycle increases the
 attached memory's setup/hold demands; choose it from the board's memory timing
 budget. The CPU's native bus handshake remains unchanged.
+
+### Periodic refresh ports
+
+| Port | Direction | Contract |
+|---|---|---|
+| `clockin_tick_i` | Input | One-controller-cycle pulse per 5 MHz reference period, synchronous to the 2× controller clock. Keep it low in reset. |
+| `not_mem_rf_o` | Output | Active-low refresh strobe, from the second R interval through T6/E. |
+| `refresh_pending_o` | Output | Pending refresh, published on a processor rising boundary and consumed at refresh T1. |
+
+The board wrapper owns the reference tick schedule. For a 20 MHz processor /
+40 MHz controller, pulse every eight controller edges; for 22.5/45 MHz, every
+nine. Non-integer ratios require an exact rational schedule. This input is an
+enable, not a separate or fabric-generated clock. Tie it low only when testing
+normal-cycle timing without a reference source; deployed periodic refresh
+requires the declared 5 MHz schedule.
+
+Periodic refresh waits for a captured normal cycle to finish, then takes two R
+intervals and the configured T1–T6/E cycle. It never asserts normal `ready_o`.
+Hold normal request and payload stable while waiting for the external bus;
+internal RAM operation does not use this ownership path. Refresh drives its
+row address in the second R through T2, then releases all byte lanes. D0=1,
+D1=0, MemAD2–11=row, MemAD12–30=1 and MemAD31=0. Read/write-byte strobes
+remain inactive. S0–S4 and wait/EW timing are shared with normal cycles; zero
+S2–S4 remain inactive during R by a documented ownership convention.
+
+The counter model starts reference cadence and the ten-bit row at zero.
+Reference cadence reloads at each deadline; overdue events coalesce into one
+pending cycle. Rows wrap at 1024 and advance on completed refresh. A deadline
+at refresh T1 is consumed by that starting cycle. These are implementation
+conventions, not measured silicon counter behaviour. Reset cancels and reseeds
+this model. Initial eight refresh/dummy cycles, configuration, Analyse retention
+and DMA remain future attached-controller work; backend 0 stays rejected.

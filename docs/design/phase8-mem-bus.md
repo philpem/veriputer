@@ -39,8 +39,8 @@ toolchain.
 - `mem_t425bus` implements direct normal-cycle timing, byte enables and E;
   `mem_t425_bridge` provides clock-domain transaction ownership. Production
   backend0 is still rejected. MemWait/EW, static timing presets and the
-  corrected zero-strobe waveform are implemented. Refresh, DMA and
-  configuration remain outside this milestone.
+  corrected zero-strobe waveform and periodic refresh are implemented. DMA,
+  initial refresh and configuration remain outside this milestone.
 - The core already accepts `analyse_i`, `errorin_i`, `eventreq_i`, and
   `bootfromrom_i`; `bootfromrom_i` selects the first instruction byte
   `ROM_ENTRY = 32'h7FFFFFFE`, fetched from aligned word `#7FFFFFFC`, and
@@ -391,7 +391,8 @@ priority, so no new arbitration is required inside `mem_t425bus`.
 The following interface is the original full-controller proposal, not the
 implemented standalone module signature. The foundation now uses an explicit
 2× clock, separate 32-bit pad input/output and four byte output enables.
-Refresh, wait, DMA and configuration ports below remain future work. A board
+Periodic refresh and wait ports exist in the standalone signature; DMA and
+configuration ports below remain future work. A board
 boundary must agree with the pin hazard and timing requirements.
 
 
@@ -553,7 +554,8 @@ Each stage keeps the corpus byte-identical and passes `make smoke`,
 Current progress is narrower than the complete stages above: native backend
 packaging and normal-cycle T1–T6/byte-enable/E sequencing are implemented,
 with a standalone bridge and waited pin-ROM composition fixture. Static presets and S2–S4 zero are also implemented.
-Refresh and the reset sequencer remain deferred; backend 0 is not enabled.
+Periodic refresh is implemented; the initial eight-cycle block and reset
+sequencer remain deferred. Backend 0 is not enabled.
 The measured bridge latency is a documented difference from authentic
 processor-visible timing.
 
@@ -644,7 +646,32 @@ not claimed working.
 The standalone controller now supports custom timing fields and all 17 named
 table 5.9 presets. Zero S2–S4 implements table 5.3 note 7 and figure 5.19,
 correcting the conflicting §5.2 prose. Idle/reset high is an explicit portable
-convention. Preset refresh fields are metadata; periodic refresh, pin/ROM
-configuration, initialization, Analyse retention and DMA remain later stages.
+convention. Preset refresh fields now control periodic operation when the board
+supplies reference ticks. Pin/ROM configuration, initialisation, Analyse
+retention and DMA remain later stages.
 The production T425 backend remains unavailable, and native bus timing is
 unchanged. See the HDL user guide for the standalone selection interface.
+
+### Periodic refresh milestone
+
+`clockin_tick_i` supplies one controller-domain enable per 5 MHz ClockIn period;
+the board wrapper owns the exact clock ratio and phase schedule. The default
+custom refresh interval is 72; enabled values are 18, 36, 54 and 72. Named
+presets override custom fields, with SRAM presets 8/9 disabled. This adds no
+CPU or native-bus timing change and does not enable production backend 0.
+
+The implemented prefix is R,R: the first releases pads and strobes, the second
+drives the row/refresh indicators and asserts `not_mem_rf_o`. Address drive
+ends after T2; Rd/WrB remain high; Rf remains low through T6/E. S0–S4 and
+waits share normal timing. Zero delayed strobes are inactive during R by the
+portable ownership convention. `refresh_pending_o` publishes on a processor
+rising boundary and clears at T1, as figure 5.12 illustrates.
+
+Deadline and row-counter policies are explicit model conventions: zero seed,
+periodic deadline reload independent of service, one-pending coalescing,
+ten-bit row wrap and increment at completion. A deadline coinciding with T1
+is consumed by that cycle. The source does not quantify those internals.
+Captured normal requests complete first; later external requests wait with
+stable payloads, and refresh creates no normal ready or read-data update.
+The initial eight-cycle block, reset sequencing, DMA and board timing remain
+unqualified by this milestone.

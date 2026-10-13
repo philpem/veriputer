@@ -78,6 +78,10 @@ lint:
 	    echo "verilator lint OK (ispy_net ring3, -Wall)"; \
 	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus rtl/t425/mem_t425bus.v; \
 	    echo "verilator lint OK (standalone mem_t425bus)"; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=0 rtl/t425/mem_t425bus.v; \
+	    echo "verilator lint OK (mem_t425bus preset0 periodic refresh)"; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=8 rtl/t425/mem_t425bus.v; \
+	    echo "verilator lint OK (mem_t425bus preset8 refresh disabled)"; \
 	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425_bridge rtl/t425/mem_t425_bridge.v; \
 	    echo "verilator lint OK (standalone mem_t425_bridge)"; \
 	else \
@@ -104,11 +108,13 @@ synth-check:
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
 	@echo "yosys t425_hw native memory synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check; stat"
-	@echo "yosys standalone mem_t425bus synth-check OK"
+	@echo "yosys standalone mem_t425bus default periodic refresh synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 0 mem_t425bus; hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check -assert; stat"
+	@echo "yosys mem_t425bus fastest preset0 periodic refresh synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 8 mem_t425bus; hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check -assert; stat"
-	@echo "yosys mem_t425bus preset8 early SRAM synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); chparam -set MEMORY_CONFIG_SOURCE 2 -set T1_TM 1 -set T2_TM 1 -set T3_TM 2 -set T4_TM 1 -set T5_TM 1 -set T6_TM 1 -set EARLY_WRITE 1 -set S2_DELAY_TM 0 -set S3_DELAY_TM 0 -set S4_DELAY_TM 0 mem_t425bus; hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check -assert; stat"
-	@echo "yosys mem_t425bus custom early zero-strobe odd-E synth-check OK"
+	@echo "yosys mem_t425bus preset8 early SRAM refresh-disabled synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); chparam -set MEMORY_CONFIG_SOURCE 2 -set T1_TM 1 -set T2_TM 1 -set T3_TM 2 -set T4_TM 1 -set T5_TM 1 -set T6_TM 1 -set EARLY_WRITE 1 -set REFRESH_CLOCKIN_PERIODS 18 -set S2_DELAY_TM 0 -set S3_DELAY_TM 0 -set S4_DELAY_TM 0 mem_t425bus; hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check -assert; stat"
+	@echo "yosys mem_t425bus custom18-ClockIn early zero-strobe odd-E synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425_bridge; synth -top mem_t425_bridge; check; stat"
 	@echo "yosys standalone mem_t425_bridge synth-check OK"
 	@for move2d_algorithm in 0 1; do \

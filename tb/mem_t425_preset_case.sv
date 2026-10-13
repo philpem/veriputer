@@ -11,7 +11,7 @@ module mem_t425_preset_case #(parameter integer PIN=31,T1=4,T2=4,T3=4,T4=4,T5=4,
  wire [4:0] strobes;
  always #1 clk=~clk;
  mem_t425bus #(.MEMORY_CONFIG_SOURCE(1),.MEMORY_PRESET(PIN)) dut(
- .clk_i(clk),.rst_i(rst),.mem_wait_i(1'b0),.req_i(req),.wr_i(wr),
+ .clk_i(clk),.rst_i(rst),.clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(1'b0),.req_i(req),.wr_i(wr),
  .addr_i(32'h12345678),.wbe_i(be),.wdata_i(32'habcdef01),.ready_o(ready),
  .rdata_o(rdata),.pad_data_i(32'h99887766),.pad_data_o(pdata),.pad_oe_o(oe),
  .not_mem_rd_o(rd),.not_mem_wrb_o(wrb),.not_mem_s_o(strobes),.busy_o(busy));

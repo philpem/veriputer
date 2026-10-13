@@ -579,8 +579,8 @@ sentence in §5.7.2 on page 35.
 Preserve controller reset phase and both domains' common-reset contract.
 Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
 or remove the controller's low rearm gap. Before enabling backend 0, add
-refresh with its two R periods, DMA, configuration
-and reset/link readiness. The post-scan delay is not quantified by the current reference corpus.
+DMA, configuration and the initial eight refresh/dummy block,
+plus reset/link readiness. Periodic refresh and its two R periods are supported. The post-scan delay is not quantified by the current reference corpus.
 Expose any chosen delay as a documented model convention until further
 evidence establishes its authentic duration. Pin waveform tests and synthesis remain separate
 from board setup/hold and clock validation.
@@ -626,4 +626,33 @@ coefficients and wait strobe ages retain their existing meanings.
 
 Run the preset and zero-strobe waveform matrices, including byte masks, waits
 and odd E. Cover both preset selection and custom early-write/zero configurations
-in synthesis. Refresh fields remain metadata until the refresh sequencer lands.
+in synthesis. Refresh fields now control the periodic sequencer when reference
+ticks are supplied.
+
+### Maintaining periodic refresh
+
+Keep `clockin_tick_i` synchronous to the controller clock and documented as a
+single enable per 5 MHz reference period. Do not use it as a generated clock
+or silently round a non-integer clock ratio. The CPU/native interface, bridge
+and internal RAM paths stay independent of this periodic sequencer.
+
+Reference cadence reloads on a deadline; it is not delayed by memory service.
+Due events coalesce into one pending bit, published at processor rising
+boundaries. Clear pending at refresh T1; a deadline on that edge is consumed
+by the starting cycle. Preserve the documented zero seed, ten-bit rollover
+and completion increment as model conventions. The source does not establish
+those hidden counter policies. Reset must cancel work without producing ready.
+
+Do not preempt a captured normal cycle. Reserve R,R before refresh T1, drive
+refresh address/indicators only from second R through T2, and release every
+lane afterwards. Keep Rd/WrB inactive and Rf low through T6/E. Shared waits
+must not generate native responses or alter captured read data. Zero delayed
+strobes start their active waveform at T1; the R prefix is inactive by the
+portable ownership convention. No CPU-wide hold belongs in this controller.
+
+Run the refresh pin matrix and normal-cycle/preset/zero regressions after
+changes. Tie the reference input low explicitly in fixtures which exclude
+periodic operation. Maintain strict lint and separate synthesis coverage for
+enabled timing and disabled preset 8; constant pruning must not hide either
+path. Initial refresh, configuration, Analyse retention, DMA and board
+qualification remain separate work.

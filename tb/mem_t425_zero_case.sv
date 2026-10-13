@@ -11,7 +11,7 @@ module mem_t425_zero_case #(parameter integer ZERO_MASK=7,T6=1,WAITED=0,EARLY=0)
  localparam S2=(ZERO_MASK&1)!=0?0:1,S3=(ZERO_MASK&2)!=0?0:9,S4=(ZERO_MASK&4)!=0?0:2;
  mem_t425bus #(.T1_TM(1),.T2_TM(1),.T3_TM(2),.T4_TM(1),.T5_TM(1),.T6_TM(T6),
  .EARLY_WRITE(EARLY),.S1_TM(1),.S2_DELAY_TM(S2),.S3_DELAY_TM(S3),.S4_DELAY_TM(S4)) dut(
- .clk_i(clk),.rst_i(rst),.mem_wait_i(memwait),.req_i(req),.wr_i(wr),
+ .clk_i(clk),.rst_i(rst),.clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(memwait),.req_i(req),.wr_i(wr),
  .addr_i(32'h1000),.wbe_i(be),.wdata_i(32'habcdef01),.ready_o(ready),
  .rdata_o(rdata),.pad_data_i(32'h12345678),.pad_data_o(),.pad_oe_o(),
  .not_mem_rd_o(rd),.not_mem_wrb_o(wrb),.not_mem_s_o(strobes),.busy_o(busy));

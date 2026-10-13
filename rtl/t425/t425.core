@@ -118,12 +118,12 @@ parameters:
     datatype: int
     paramtype: vlogparam
     default: 1
-    description: "Static metadata only; periodic and initial refresh not implemented"
+    description: "Custom periodic refresh: 0=disabled, 1=enabled; preset overrides; no initial refresh block"
   REFRESH_CLOCKIN_PERIODS:
     datatype: int
     paramtype: vlogparam
     default: 72
-    description: "Refresh metadata in ClockIn periods"
+    description: "Enabled custom interval18/36/54/72 sampled 5MHz ClockIn enables; preset overrides"
   T1_TM:
     datatype: int
     paramtype: vlogparam
