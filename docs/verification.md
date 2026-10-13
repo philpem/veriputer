@@ -1448,3 +1448,27 @@ while a slow external prefetch is pending. The following load must observe
 the stored value, and the model checks exactly one effect per write. The
 short word-store and longer byte-store programs expose different instruction
 positions where the former sequencer lost a write pulse.
+
+## Standalone memory controller and bridge
+
+`tests/test_mem_t425bus.py` checks emitted pin timelines for default 24Tm,
+fastest 6Tm and mixed durations with E. It covers all sixteen byte masks,
+captured payload stability, address output enables, read release, early and
+late writes, S0–S4, end-T5 data sampling, reset cancellation and held-high
+request replay protection. Invalid timing constants fail elaboration, including
+the deferred zero S2–S4 coefficients.
+
+`tests/test_mem_t425_bridge.py` checks variable response latency, payload
+ownership, request retirement, common reset and three synchronous 2× phase
+offsets. Two unrelated simulated clock ratios exercise logical handshakes;
+they do not qualify physical asynchronous timing. A separate fixture measures
+nine processor clocks from capture to response consumption for the fastest
+three-clock pin cycle.
+
+`tests/test_t425_memory_integration.py` connects the public `MEMORY_NATIVE`
+ports to the bridge and controller in a testbench. A pin ROM runs code entered
+at byte `0x7ffffffe`, fetched from word `0x7ffffffc`, with both 6Tm and 24Tm
+cycles. It checks instruction traces, read turnaround and T1 alignment with
+processor rising edges. This demonstrates the normal-cycle composition;
+it does not enable backend 0 or qualify configuration, waits, refresh, DMA,
+authentic post-reset sequencing or physical board timing.

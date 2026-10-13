@@ -9,6 +9,7 @@ CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v \
            rtl/t425/mem_ext.v \
            rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \
            rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v
+T425_BUS_RTL = rtl/t425/mem_t425bus.v rtl/t425/mem_t425_bridge.v
 C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
            rtl/t425/c011_serial.v
 
@@ -75,6 +76,10 @@ lint:
 	    echo "verilator lint OK (ispy2, -Wall)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/t425/ispy_net.v; \
 	    echo "verilator lint OK (ispy_net ring3, -Wall)"; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus rtl/t425/mem_t425bus.v; \
+	    echo "verilator lint OK (standalone mem_t425bus)"; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425_bridge rtl/t425/mem_t425_bridge.v; \
+	    echo "verilator lint OK (standalone mem_t425_bridge)"; \
 	else \
 	    echo "SKIP: Verilator lint (verilator not installed)"; \
 	fi
@@ -98,6 +103,10 @@ synth-check:
 	@echo "yosys t425_top synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
 	@echo "yosys t425_hw native memory synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check; stat"
+	@echo "yosys standalone mem_t425bus synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425_bridge; synth -top mem_t425_bridge; check; stat"
+	@echo "yosys standalone mem_t425_bridge synth-check OK"
 	@for move2d_algorithm in 0 1; do \
 	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat" || exit $$?; \
 	echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"; \

@@ -1038,3 +1038,38 @@ claim covers complete aligned internal rows; partial, unaligned and external
 rows have no new fixed timing guarantee. ACWG leaves overlap undefined. Aligned
 overlap retains the repository's forward-copy convention; the pre-existing
 unaligned overlap behaviour remains unchanged.
+
+## Standalone external pin timing foundation
+
+`mem_t425bus` implements normal T425 external read and write cycles with direct
+constants for T1–T6, early or late writes, S0–S4 and four byte output enables.
+Its defaults match the MemAD31 row of datasheet table 5.9: six 4Tm states,
+S1=31, S2=30, S3=30, S4=18 and late writes. Reads release every lane at T3
+and capture data at the end of T5. Writes drive enabled lanes from T3 through
+T6. An odd total adds E to the T6 hold.
+
+The controller clock runs at twice the processor frequency, with one positive
+edge per Tm. Synchronous active-high reset establishes its alternating phase;
+the first controller edge after reset release must correspond to a processor
+rising edge. Board clock and reset logic must preserve that relationship.
+`mem_t425_bridge` carries one request and response between those domains using
+synchronized tokens and held bundled payloads. Both clocks must run during
+common reset for at least two edges in each domain. Independent domain reset
+is unsupported; reset aborts pending work.
+
+The controller requires a sampled low request after completion before rearming.
+The bridge supplies that gap and exposes a full processor cycle of ready. Its
+processor input also requires a sampled low before another request. Integration
+fixtures exercise this contract through the public native ports. The fastest
+six-Tm pin cycle lasts three processor clocks; measured capture-to-consume
+latency through the bridge is nine clocks in the tested 2× configurations,
+including six clocks of bridge overhead. This is not a processor-visible
+three-clock access claim. Bundled payload paths still need board timing
+constraints and physical clock-domain review.
+
+The production wrappers do not instantiate these standalone modules and still
+reject `MEMORY_T425=0`. MemWait/EW, refresh, DMA, configuration scanning and
+authentic reset initialization remain unimplemented. S1=0 is inactive;
+S2–S4=0 are rejected because datasheet §5.2 contradicts table 5.3 note 7 and
+figure 5.19 about their special waveform. See the
+[Phase 8 design input](design/phase8-mem-bus.md) for the remaining work.

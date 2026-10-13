@@ -17,6 +17,8 @@ filesets:
       - mem_bram.v
       - mem_core.v
       - mem_ext.v
+      - mem_t425bus.v
+      - mem_t425_bridge.v
       - link_boot.v
       - link_port.v
       - link_engine.v

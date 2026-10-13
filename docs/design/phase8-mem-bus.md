@@ -5,9 +5,11 @@ extracts the authentic IMS T425 external memory interface (EMI) from
 `docs/external/t425.pdf` (sections 3 and 5), proposes the synthesisable
 `mem_t425bus` / `mem_rom` / clocking architecture that sits **behind** our
 external `memif` bus, and divides the proposed work into stages that can
-each pass simulation and regression gates. Phase 8 remains deferred in `PLAN.md`; the
-controller, ROM and FPGA SoC described here are proposals. This note does not
-report an implementation or successful board bring-up. The [configurable memory interface proposal](configurable-memory-interface.md) extends this design input with selectable backends, timing sources and the remaining reference audits.
+each pass simulation and regression gates. The normal-cycle `mem_t425bus` and
+one-outstanding `mem_t425_bridge` foundation are implemented as standalone
+modules. Testbench composition through native ports runs a pin ROM with 6Tm
+and 24Tm cycles. The full controller, reset sequencing and FPGA SoC remain
+planned; there is no successful board bring-up. The [configurable memory interface proposal](configurable-memory-interface.md) extends this design input with selectable backends, timing sources and the remaining reference audits.
 
 In brief: Phases 0–7 delivered a functionally complete, trace-diffed
 T425 whose external memory path is already reduced to a generic
@@ -30,10 +32,14 @@ toolchain.
   dual-port `mem_core` (internal 4KB, coupled CPU port A, engine port B, fetch
   port), one `link_engine`, the service/event pins, and the trace / write
   channels.
-- The external path is `mem_arb` (CPU-external vs engine-external masters) →
-  `mem_ext` (`rtl/t425/mem_ext.v`), a 2-cycle response placeholder that returns
-  zero for reads. Nothing in the corpus reaches it (F52): internal RAM is
-  core-coupled.
+- `mem_arb` merges CPU-external and engine-external requests. `MEMORY_NATIVE`
+  exports them through `t425_top` and `t425_hw`; the hardware wrapper defaults
+  to this real backend boundary. The simulation top retains the explicit
+  `mem_ext` zero-read placeholder by default. Internal RAM is core-coupled.
+- `mem_t425bus` implements direct normal-cycle timing, byte enables and E;
+  `mem_t425_bridge` provides clock-domain transaction ownership. Production
+  backend 0 is still rejected. Wait/EW, refresh, DMA and configuration remain
+  outside this milestone.
 - The core already accepts `analyse_i`, `errorin_i`, `eventreq_i`, and
   `bootfromrom_i`; `bootfromrom_i` selects the first instruction byte
   `ROM_ENTRY = 32'h7FFFFFFE`, fetched from aligned word `#7FFFFFFC`, and
@@ -55,6 +61,26 @@ toolchain.
 The task split is deliberate: the **protocol, the config sequencer and ROM
 boot are pure digital logic** and are the parts we can verify without a board;
 the PLL, pad timing and board bring-up are the parts we cannot.
+
+
+### Implemented foundation and reference limits
+
+The standalone controller uses a 2× processor clock with one edge per Tm;
+reset establishes a phase that must align its first released edge with a
+processor rising edge. A separate bundled-data bridge preserves the existing
+processor-domain hierarchy. Its tested fastest transaction takes nine
+processor clocks, including a three-clock pin cycle and six clocks of bridge
+overhead. It does not claim authentic processor-visible access latency.
+
+S2–S4 coefficient zero is deferred and rejected at elaboration. Table 5.3
+note 7 applies to all three strobes and describes low T1–T5, high only for
+first Tm of T6. Figure 5.19 example 3 directly shows this for S2, including
+low again in the remaining T6/E and next T1. This contradicts §5.2's
+zero-inactive sentence; idle/reset/ownership boundaries need qualification.
+S1=0 remains inactive and supported. For future configuration decoding, late
+write equals the ROM bit and early write equals MemConfig after inversion;
+figure 5.20 and table 5.10 contradict §5.7.2's isolated high-pin-for-late
+sentence. The post-configuration delay is still not quantified.
 
 ## 2. The T-state external bus protocol (extracted)
 
@@ -100,7 +126,7 @@ slow default exists so the initialisation cycles can read slow ROM.
 | `notMemWrB0–3` | out | high | low T4/T5 (late) and T3 (early); B0 = least-significant byte |
 | `notMemS0` | out | leads at start of T2 | trails at end of T5 (fixed format, chip-enable) |
 | `notMemS1` | out | leads at start of T2 | duration 0–31 Tm, never past end of T6 (ALE) |
-| `notMemS2–4` | out | — | terminate at end of T5; start delayed 1–31 Tm beyond T2 (0 = never) |
+| `notMemS2–4` | out | — | terminate at end of T5; start delayed 1–31 Tm beyond T2 (0 = special waveform; rejected in first milestone) |
 | `notMemRf` | out | high | low through the refresh cycle to end of T6 |
 | `RefreshPending` | out | — | high while a refresh is due; never tristated |
 | `MemWait` | in | — | high extends T4 indefinitely |
@@ -360,10 +386,11 @@ priority, so no new arbitration is required inside `mem_t425bus`.
 
 ### 6.2 Module interface (Verilog-2001)
 
-This proposed interface is a starting point, not a complete board boundary.
-Before implementation, add explicit output enables for bidirectional pins and
-choose how the clock generator represents half-clock Tm intervals. Those
-requirements must agree with the pin hazard and timing sections below.
+The following interface is the original full-controller proposal, not the
+implemented standalone module signature. The foundation now uses an explicit
+2× clock, separate 32-bit pad input/output and four byte output enables.
+Refresh, wait, DMA and configuration ports below remain future work. A board
+boundary must agree with the pin hazard and timing requirements.
 
 
 ```verilog
@@ -503,7 +530,14 @@ Each stage keeps the corpus byte-identical and passes `make smoke`,
 | **P8-6** | `pll_wrapper` + `ProcSpeedSelect` model + `DisableIntRAM` decode; a `t425_soc_fpga` top with real pin names | lint + yosys synth of the new top; corpus and a ROM-boot run green | `make lint`, `make synth-check` |
 | **P8-7 (needs board)** | `mem_sdram`, `mem_axi` backends; board bring-up (EBAZ4205 first) | **not possible here** | hardware |
 
-The order is chosen so that nothing before P8-3 changes observable core
+Current progress is narrower than the complete stages above: native backend
+packaging and normal-cycle T1–T6/byte-enable/E sequencing are implemented,
+with a standalone bridge and pin-ROM composition fixture. S2–S4 zero, waits,
+refresh and the reset sequencer remain deferred; backend 0 is not enabled.
+The measured bridge latency is a documented difference from authentic
+processor-visible timing.
+
+The original order was chosen so that nothing before P8-3 changes observable core
 behaviour – P8-0 is a no-op alias and P8-1/P8-2 only exercise the new engine
 through dedicated tests – and the corpus stays green throughout.
 

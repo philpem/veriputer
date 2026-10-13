@@ -560,6 +560,30 @@ question, method, measured results, limits and decision. Include the important
 results in the committed note; ignored development logs are supporting
 evidence and may not be available from another checkout.
 
+## Standalone T425 memory timing modules
+
+Keep `mem_t425bus` and `mem_t425_bridge` in the package RTL fileset, with
+separate strict Verilator lint and Yosys synthesis tops. They are not yet
+instantiated by `t425_top`; synthesis of the main core alone would remove
+them and leave their implementation unchecked.
+
+Direct controller bounds are T1–T6=1..4Tm, EARLY_WRITE=0..1, S1=0..31 and
+S2–S4=1..31. Constant invalid-configuration branches must fail elaboration
+and Yosys hierarchy checking. Zero S2–S4 is deferred: table 5.3 note 7 and
+figure 5.19 show a special waveform that contradicts §5.2. Do not silently
+implement zero as an inactive strobe. For future ROM configuration, table
+5.10 contains ROM bits; MemConfig receives their inverse. Late write is the
+ROM bit, while high MemConfig means early write, despite the contradictory
+sentence in §5.7.2 on page 35.
+
+Preserve controller reset phase and both domains' common-reset contract.
+Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
+or remove the controller's low rearm gap. Before enabling backend 0, add
+phase-aware MemWait/EW, refresh with its two R periods, DMA, configuration
+and reset/link readiness. Resolve the configuration-dependent post-scan delay
+from reference evidence. Pin waveform tests and synthesis remain separate
+from board setup/hold and clock validation.
+
 
 ## ISPY topology build selection
 

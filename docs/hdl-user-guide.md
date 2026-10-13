@@ -391,7 +391,44 @@ and timing measurements.
 
 ## External memory development
 
-The [configurable memory plan](design/configurable-memory-interface.md) separates
-native request/ready adapters from a T425 pin controller. It proposes authentic
-strap/ROM configuration, named presets and static timing fields. These are planned
-interfaces; the current hardware wrapper does not expose a real external backend.
+The hardware wrapper exposes the implemented `MEMORY_NATIVE=1` request/ready
+backend. The [configurable memory plan](design/configurable-memory-interface.md)
+separates that interface from the future authentic T425 pin backend.
+`MEMORY_T425=0` remains rejected.
+
+The packaged `mem_t425bus` and `mem_t425_bridge` modules provide a standalone
+normal-cycle timing foundation. They are not instantiated by the wrappers.
+Connect their separate pad input/output signals through a board adapter;
+`pad_oe_o[3:0]` controls the four byte lanes. The controller takes a 2×
+processor clock and direct T1–T6 durations of 1–4Tm. Its first clock edge after
+synchronous reset release must align with a processor rising edge. Both bridge
+clocks must run during common reset for at least two edges in each domain.
+
+Hold each request until ready and provide a sampled low before the next request.
+The bridge provides the controller's low rearm gap and holds processor ready
+for a full cycle. The fastest pin cycle is three processor clocks, while the
+tested bridge transaction takes nine clocks including synchronization overhead.
+Board timing constraints remain necessary for the bundled payload paths.
+
+Configure the standalone sequencer with these constants. A Tm is half a
+processor clock period. These selections change emitted bus timing; they do
+not change processor instruction-algorithm settings.
+
+| Parameter | Default | Accepted values and effect |
+|---|---|---|
+| `T1_TM` through `T6_TM` | 4 each | 1–4 Tm per state. Shorter cycles require faster memory and adequate board setup/hold margins. An odd sum adds one Tm of E. |
+| `EARLY_WRITE` | 0 | 0 starts byte write strobes in T4; 1 starts them in T3. Both end at the trailing edge of T5. |
+| `S1_TM` | 31 | 0–31 Tm from T2, clipped at the end of T6/E. Zero keeps S1 inactive. |
+| `S2_DELAY_TM`, `S3_DELAY_TM` | 30 each | 1–31 Tm delay from T2. A delay beyond T5 keeps the strobe inactive. |
+| `S4_DELAY_TM` | 18 | Same 1–31 Tm delay range. |
+
+The defaults emit the normal-cycle timings from datasheet table 5.9's
+MemAD31 row; they do not select its refresh or reset configuration. For read
+cycles, supply valid `pad_data_i` by the trailing edge of T5. Address output
+uses all four byte lanes in T1/T2; write data uses only the lanes selected by
+`wbe_i`, and read data releases every output lane from T3.
+
+MemWait/EW, refresh, DMA, authentic configuration and post-reset initialization
+remain planned. S1=0 is supported; S2–S4=0 are rejected pending resolution of
+the datasheet's special zero waveform. Named preset and strap/ROM selectors
+are not yet implemented.

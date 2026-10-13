@@ -3,9 +3,61 @@
 The native request/ready interface is implemented in `t425_top` and exposed by
 `t425_hw`. The hardware wrapper selects it by default; the simulation top
 retains its legacy zero-read placeholder unless you select `MEMORY_NATIVE`.
-The T425 pin controller, configuration sequencer and board validation remain
-planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
+A standalone normal-cycle T425 pin sequencer and clock bridge are implemented;
+the production wrappers still reject `MEMORY_T425=0`. Configuration, waits,
+refresh, DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
 describes the native handshake.
+
+## Implemented timing foundation
+
+`mem_t425bus` takes direct T1–T6 durations and emits normal read/write pin
+timing, byte output enables, S0–S4 and E. `mem_t425_bridge` preserves request
+and response ownership between the processor and 2× controller clocks. A
+native-port testbench composition runs pin ROM programs at 6Tm and 24Tm;
+this does not enable the authentic backend or implement its reset sequence.
+The bridge's measured fastest access is nine processor clocks, including six
+of bridge overhead beyond the three-clock pin cycle.
+
+The first released controller edge must align with a processor rising edge;
+common reset requires both bridge clocks running for at least two edges per
+domain. Board adapters own clock generation, pads and timing constraints.
+Zero S2–S4 is rejected: table 5.3 note 7 and figure 5.19 describe a special
+waveform contrary to §5.2. S1=0 is supported. MemWait/EW, refresh, DMA,
+named presets and pin-source configuration remain next milestones. Resolve
+the quantitative post-config delay before claiming authentic reset timing.
+
+## Next controller integration
+
+The next timing target is a six-Tm access consumed by the CPU after three
+processor clocks. The authentic path must capture the arbiter winner on the
+same processor edge as its grant and the core's `mem_start`; routing it through
+the native capture stage and toggle bridge adds latency. Plan a related-clock
+adapter with an explicit launch event and held ownership. It must provide a low
+controller-request sample before a new launch and preserve CPU priority on ties.
+
+The current registered `ready_o` changes after the last coincident processor
+edge, so a direct connection would still consume the response one clock late.
+Add a terminal completion indication valid during the final Tm, before that
+edge. Read data is already captured at the end of T5. Once waits are added,
+completion must follow a registered, irrevocable exit decision. Verify six-Tm
+launch-to-CPU consumption separately from pin duration, all byte masks, pending
+engine requests, reset at every Tm and the low rearm gap. This remains proposed
+integration work, rather than a supported backend setting.
+
+For MemWait/EW, reproduce all three timelines in datasheet figure 5.9: wait
+sampling can begin before T4, waiting/alignment can continue after reassertion,
+and the waiting cycle's T5 starts on a processor rising edge. S1 retains its
+configured duration while S0 and the positive delayed strobes follow the
+extended end of T5. A blanket two-flop MemWait synchronizer changes the specified
+sample aperture and needs a separate timing contract.
+
+Refresh adds two R periods before T1 (figures 5.11–5.12), keeps read/write
+strobes inactive, and permits MemWait. Its 18/36/54/72-period interval uses
+ClockIn, independently of processor frequency. Test internal execution and
+internal link transfers while refresh owns the external pins. Resolve the
+refresh counter's initial value, rollover and reload point, the precise
+RefreshPending start marker and post-configuration delay before claiming an
+authentic reset/refresh sequence. See datasheet sections 5.4–5.7 and table 5.11.
 
 ## Keep protocol and configuration separate
 
@@ -60,7 +112,13 @@ The [existing Phase 8 design note](phase8-mem-bus.md) incorporates the ROM-bit i
 
 ## Clock and pad boundary
 
-Resolve clock topology before implementing half-clock timing. A twice-processor-frequency fabric clock with CPU clock enables can represent 1Tm, but requires an audit of CPU stall behaviour and all timer/link interfaces. Alternatively, a dedicated synchronous 2× controller needs a request/response bridge with defined phase relationships; an asynchronous controller additionally needs explicit CDC. Compare both approaches before selecting one. Do not introduce fabric-generated clocks or mixed-edge procedural drivers as a shortcut. The CPU must remain free to execute internal-RAM work while refresh or external DMA owns the external bus.
+The standalone foundation uses a dedicated synchronous 2× controller and a
+request/response bridge with an explicit reset phase contract. The existing
+processor, timer and link domains retain their clocks. A uniform 2× fabric
+clock with processor enables remains an alternative only after auditing every
+pipeline, memory completion and timer/link interface. An asynchronous
+integration additionally needs physical CDC qualification; logical handshake
+simulation alone does not establish it. Do not introduce fabric-generated clocks or mixed-edge procedural drivers as a shortcut. The CPU must remain free to execute internal-RAM work while refresh or external DMA owns the external bus.
 
 Represent the multiplexed 32-bit address/data bus with input, output and per-byte output-enable signals inside the controller. Only board adapters use `inout`. Byte writes must tristate disabled lanes; address-phase output enables and read turnaround need independent checks. Model synchronous pad timing first, then test asynchronous `MemWait`, `MemReq`, reset and `MemConfig` sampling at their documented phases. Blanket two-flop synchronisers can shift externally specified sampling deadlines, so each input needs its own timing contract.
 
