@@ -1328,9 +1328,11 @@ control reset preservation and rejection of invalid loader indices.
 A whole-top fixture configures 1,537 words and loads instructions into its
 last word through the public loader. It executes them and observes the next
 fetch through the external path. Separate reset-time combinational probes
-check the last valid byte, the exact external boundary and the reserved
-low-page decode. These probes force addresses only; execution uses ordinary
-loader and fetch transactions. The baseline fails because the old 10-bit
+check the core's last valid byte, exact external boundary and reserved
+low-page decode. Genuine boot-link peeks check the engine's last internal
+byte and first external byte: request addresses, routing selects and returned
+bytes must agree. The core probes force addresses only; engine checks and
+execution use ordinary link, loader and memory transactions. The baseline fails because the old 10-bit
 loader cannot initialise the final word.
 
 Yosys elaboration probes accept zero and odd depths, reject negative and
