@@ -2,23 +2,25 @@
 
 This page is the design input for Phase 8, the final phase in `PLAN.md`. It
 extracts the authentic IMS T425 external memory interface (EMI) from
-`docs/external/t425.pdf` (sections 3 and 5), proposes the synthesizable
+`docs/external/t425.pdf` (sections 3 and 5), proposes the synthesisable
 `mem_t425bus` / `mem_rom` / clocking architecture that sits **behind** our
-external `memif` bus, and stages the work so that each step is sim-verified and
-gate-green. It is a design note, not an implementation; no RTL or test changes
-accompany it.
+external `memif` bus, and divides the proposed work into stages that can
+each pass simulation and regression gates. Phase 8 remains deferred in `PLAN.md`; the
+controller, ROM and FPGA SoC described here are proposals. This note does not
+report an implementation or successful board bring-up.
 
-The short version: Phases 0–7 delivered a functionally complete, trace-diffed
+In brief: Phases 0–7 delivered a functionally complete, trace-diffed
 T425 whose external memory path is already reduced to a generic
-`memif` require/ready bus (`mem_req_o`/`mem_addr_o`/`mem_wr_o`/`mem_wbe_o`/
+`memif` request/ready bus (`mem_req_o`/`mem_addr_o`/`mem_wr_o`/`mem_wbe_o`/
 `mem_wdata_o` → `mem_rdata_i`/`mem_ready_i`, F52). Phase 8 replaces the
 `mem_ext` placeholder behind that bus with a faithful, synthesisable
 T-state controller, adds the reset memory-configuration sequence and
 execute-in-place ROM boot, wraps `ClockIn` + `ProcSpeedSelect` and
 `DisableIntRAM`, and adds board-facing memory backends. There is **no FPGA
 vendor toolchain and no board on this machine** (Verilator + yosys only), so
-Phase 8 is *simulation-verified and yosys-synthesisable*; real board bring-up
-(the `PLAN.md` Phase 8 gate) is out of reach here and is stated as such.
+Phase 8 would target *simulation verification and yosys synthesis*. Real
+board bring-up, the `PLAN.md` Phase 8 gate, requires hardware and a vendor
+toolchain.
 
 ## 1. Scope and current state
 
@@ -45,7 +47,7 @@ Phase 8 is *simulation-verified and yosys-synthesisable*; real board bring-up
 |---|---|
 | `mem_t425bus` | The authentic T-state EMI: T1–T6, `notMemS0–4`, `notMemWrB0–3`, `notMemRd`, `notMemRf`, `RefreshPending`, `MemWait`, `MemnotWrD0`, `MemnotRfD1`, `MemAD2–31`, `MemReq`/`MemGranted`, `MemConfig`, and the post-reset config/refresh sequencer |
 | `mem_rom` | 32-bit-wide external ROM, execute-in-place boot path (no copy, no byte-wide EPROM) |
-| `pll_wrapper` | `ClockIn` (5 MHz) + `ProcSpeedSelect0–2` → `ProcClockOut`; 1 µs tick recovery |
+| `pll_wrapper` | `ClockIn` (5MHz) + `ProcSpeedSelect0–2` → `ProcClockOut`; 1µs tick recovery |
 | `DisableIntRAM` decode | runtime remap of the internal window to external |
 | `mem_sdram` / `mem_axi` | board-facing memory behind the EMI |
 | board bring-up | EBAZ4205, then Spartan-3A / Cyclone II / EP2C5-on-TRAM (needs hardware) |
@@ -56,7 +58,7 @@ the PLL, pad timing and board bring-up are the parts we cannot.
 
 ## 2. The T-state external bus protocol (extracted)
 
-The EMI is a 32-bit address space memory controller supporting static RAM,
+The EMI controls a 32-bit memory address space and supports static RAM,
 dynamic RAM, ROM and EPROM. Its timing is configured at reset (default, by pin
 strap, or by an external configuration ROM). All timing is expressed in `Tm`,
 where
@@ -108,7 +110,7 @@ slow default exists so the initialisation cycles can read slow ROM.
 
 The 32-bit bus is `MemAD2–31` (bits 31:2) plus `MemnotRfD1` (bit 1) and
 `MemnotWrD0` (bit 0). The two low-order pins are therefore **bidirectional**
-and change role between the address and data phases — the single sharpest
+and change role between the address and data phases: the main
 hazard in the controller (§8).
 
 ### 2.3 Read cycle (concrete, default configuration)
@@ -148,7 +150,7 @@ outputs tristated.
 
 For an *internal* RAM access the datasheet says `MemAD2–31` reflects the
 internal word address, `MemnotWrD0` reflects read/write, `MemnotRfD1` is high,
-and all control strobes are inactive — unless a refresh or DMA is taking place
+and all control strobes are inactive: unless a refresh or DMA is taking place
 (§5). This is an **observability** feature for hardware debugging, not a data
 path. In our clone the internal RAM is behind the core-coupled port A (F52) and
 never reaches `mem_t425bus` at all, so there is nothing to reflect; reproducing
@@ -186,10 +188,10 @@ edge; coincidence is only forced when wait states are actually added.
 
 | Field 11 | Interval (ClockIn) | 256-row complete cycle |
 |---|---|---|
-| `00` | 18 | 0.922 ms |
-| `01` | 36 | 1.843 ms |
-| `10` | 54 | 2.765 ms |
-| `11` | 72 | 3.686 ms |
+| `00` | 18 | 0.922ms |
+| `01` | 36 | 1.843ms |
+| `10` | 54 | 2.765ms |
+| `11` | 72 | 3.686ms |
 
 ### 2.8 DMA (`MemReq` / `MemGranted`)
 
@@ -208,8 +210,8 @@ edge; coincidence is only forced when wait states are actually added.
 
 A configuration read uses the default configuration and the normal read-cycle
 timing, but instead of a 32-bit data word only a **single bit** is read on
-`MemConfig` each cycle (`notMemS0` to configuration data read = 308–332 ns;
-`MemConfig` setup 20 ns). §4 gives the address sequence.
+`MemConfig` each cycle (`notMemS0` to configuration data read = 308–332ns;
+`MemConfig` setup 20ns). §4 gives the address sequence.
 
 ## 3. The reset memory-configuration sequence (extracted)
 
@@ -223,8 +225,8 @@ Figure 3.3 order:
 Reset ─▶ Delay ─▶ Internal configuration ─▶ External configuration ─▶ Delay ─▶ Refresh ─▶ Boot
 ```
 
-1. **Post-reset delay** — 144 `ClockIn` periods.
-2. **Internal configuration scan** — `MemnotWrD0`, `MemnotRfD1` and
+1. **Post-reset delay**: 144 `ClockIn` periods.
+2. **Internal configuration scan**: `MemnotWrD0`, `MemnotRfD1` and
    `MemAD2–31` are all high at the start; each line goes low in turn, two
    `ClockIn` periods apart, over a 64-period internal scan inside a 144-period
    scan window. If `MemConfig` is strapped to one of those lines, the preset
@@ -233,7 +235,7 @@ Reset ─▶ Delay ─▶ Internal configuration ─▶ External configuration �
    row: all T-states 4 Tm, refresh 72·`ClockIn`, refresh enabled, late write).
    If `MemConfig` is held low until `MemnotWrD0` goes low, the internal
    configuration is ignored and the external configuration is loaded instead.
-3. **External configuration scan** — regardless of whether a preset was found,
+3. **External configuration scan**: regardless of whether a preset was found,
    **36 successive external read cycles** run using the default configuration,
    reading `MemConfig`'s single bit per cycle. The addresses are
    `#7FFFFF6C` … `#7FFFFFF8` in steps of four (table 5.10), designed to address
@@ -259,12 +261,12 @@ Reset ─▶ Delay ─▶ Internal configuration ─▶ External configuration �
 
    Each T-state field adds 0–3 extra `Tm` to a base of one, so the value is the
    *extra* periods; e.g. field 2 = 3 makes T2 the maximum 4 Tm.
-4. **Post-configuration delay** — length depends on the configuration just
+4. **Post-configuration delay**: length depends on the configuration just
    loaded.
-5. **Initial refresh** — **eight** complete, consecutive refresh cycles using
+5. **Initial refresh**: **eight** complete, consecutive refresh cycles using
    the new configuration, to initialise dynamic RAM. If refresh is disabled
    these become an equivalent delay with no bus or strobe activity.
-6. **Boot** — immediately from ROM if `BootFromROM` is high, otherwise wait for
+6. **Boot**: immediately from ROM if `BootFromROM` is high, otherwise wait for
    a link bootstrap. The processor is low priority.
 
 **Analyse override.** If `Analyse` is high when `Reset` goes low, neither the
@@ -279,9 +281,9 @@ Configuration data must live in the most positive address space, starting at
 ## 4. `mem_rom` and BootFromROM (extracted)
 
 `BootFromROM` is sampled **once**, before the first instruction after `Reset`
-goes low (setup 0 ms, hold 50 ms). It is built into the memory controller and
+goes low (setup 0ms, hold 50ms). It is built into the memory controller and
 is **execute-in-place** (`FINDINGS.md` F27): the controller passes accesses
-straight through to a **32-bit-wide external ROM** — there is no memory-copy
+straight through to a **32-bit-wide external ROM**: there is no memory-copy
 step and no byte-wide EPROM path (the byte-wide EPROM + counter + link-adaptor
 scheme in TN58 is a different, non-native route = our existing C011 + link
 boot).
@@ -299,7 +301,7 @@ jump is the first instruction the core executes.
 
 ## 5. Clocking: `ClockIn`, `ProcSpeedSelect`, `DisableIntRAM`
 
-`ClockIn` is a fixed **5 MHz** reference (`TDCLDCL` = 200 ns) for all
+`ClockIn` is a fixed **5MHz** reference (`TDCLDCL` = 200ns) for all
 transputer family parts; the processor clock is derived internally by a PLL
 (`CapPlus`/`CapMinus` are the loop-filter pins, not modelled digitally). Three
 `ProcSpeedSelect` pins choose the speed. Six combinations are defined; two are
@@ -317,21 +319,21 @@ the bus clock.
 | `101`, `111` | invalid | — | — |
 
 `TPCLPCL = TDCLDCL / PLLx`; `Tm = 0.5 * TPCLPCL`. Example (`T425-25`):
-`TPCLPCL` 38–42 ns, `Tm` ≈ 19–21 ns.
+`TPCLPCL` 38–42ns, `Tm` ≈ 19–21ns.
 
 The PLL is a **vendor primitive** (Xilinx `MMCME2`/`PLLE2`, Altera `altpll`)
 selected by the SoC wrapper. In simulation it is modelled as an integer
 multiply/divide or, preferably, by keeping the whole SoC on one base clock and
 using a **clock-enable** (`clk_en`) architecture so no generated clock is
 needed for deterministic Verilator runs. The core already makes no assumption
-about its clock rate (Phase 7); the SoC derives the 1 µs `tick_i` from
+about its clock rate (Phase 7); the SoC derives the 1µs `tick_i` from
 `ProcClockOut` by dividing by the speed grade.
 
 `DisableIntRAM` (high ⇒ all internal addresses map to external memory) is a
 decode concern, not a core one; it must not change after `Reset` is low. In our
 clone it must gate the internal-window select in `t425_top` (both the CPU
 coupled port and the engine-internal branch) so that when it is high every
-access — including `#80000000…#80000FFF` — falls through to `mem_t425bus`.
+access – including `#80000000…#80000FFF` – falls through to `mem_t425bus`.
 
 ## 6. Proposed architecture
 
@@ -361,6 +363,12 @@ already serialises its transfers and the engine's external DMA is lower
 priority, so no new arbitration is required inside `mem_t425bus`.
 
 ### 6.2 Module interface (Verilog-2001)
+
+This proposed interface is a starting point, not a complete board boundary.
+Before implementation, add explicit output enables for bidirectional pins and
+choose how the clock generator represents half-clock Tm intervals. Those
+requirements must agree with the pin hazard and timing sections below.
+
 
 ```verilog
 module mem_t425bus #(
@@ -417,16 +425,16 @@ easier to verify.
 A small FSM with a `Tm` half-clock counter:
 
 - **IDLE** → on `req_i` latch the request, drive the address phase.
-- **ADDR (T1,T2)** — `MemAD2–31 = addr_i[31:2]`, `MemnotWrD0 = ~wr_i`,
+- **ADDR (T1,T2)**: `MemAD2–31 = addr_i[31:2]`, `MemnotWrD0 = ~wr_i`,
   `MemnotRfD1 = 1`; `notMemS0`/`notMemS1` lead at the start of T2.
-- **DATA (T3,T4,T5,T6)** — read: release the bus during T3, drive `notMemRd`
+- **DATA (T3,T4,T5,T6)**: read: release the bus during T3, drive `notMemRd`
   for T4/T5, sample `{memad2_31_i, memnotrfd1_i, memnotwrd0_i}` at the end of
   T5. Write: drive `wdata_i[31:2]` on `MemAD2–31`, `wdata_i[1]` on
   `MemnotRfD1`, `wdata_i[0]` on `MemnotWrD0` from the start of T3, and assert
   the byte strobes per `wbe_i` (T3 additionally for early write).
-- **WAIT** — when entering T4 and `memwait_i` is high at the sampling point,
+- **WAIT**: when entering T4 and `memwait_i` is high at the sampling point,
   hold; append EW if the resulting T5 start would fall on a falling edge.
-- **DONE** — assert `ready_o` (with `rdata_o` for reads) and, if
+- **DONE**: assert `ready_o` (with `rdata_o` for reads) and, if
   `req_i` is still high, begin the next cycle; the arbiter drops `req` on
   `ready`.
 
@@ -469,7 +477,7 @@ pins:
   with a configurable access time (so `MemWait` has something to stretch
   against);
 - for a write, latches the 32-bit word on the rising edge of the byte strobes;
-- initialised from an image (`$readmemh`) — the same image that holds the
+- initialised from an image (`$readmemh`): the same image that holds the
   configuration words and the ROM boot jump;
 - answers the configuration scan by presenting
   `memconfig_i = rom_word[addr][0]` for each `#7FFFFF6C…` address.
@@ -479,7 +487,7 @@ For synthesis, `mem_rom` becomes a block-ROM / distributed-ROM primitive and
 
 ### 6.6 Clocking wrapper and `DisableIntRAM`
 
-`pll_wrapper` takes `clk_in` (5 MHz) and `proc_speed_sel[2:0]`, maps the six
+`pll_wrapper` takes `clk_in` (5MHz) and `proc_speed_sel[2:0]`, maps the six
 defined codes to a multiply factor, and instantiates the vendor PLL for
 hardware. For simulation it exposes a `proc_clk`/`clk_en` that reproduces the
 selected ratio without a generated clock. `t425_top` gains a
@@ -504,8 +512,8 @@ Each stage keeps the corpus byte-identical and passes `make smoke`,
 | **P8-7 (needs board)** | `mem_sdram`, `mem_axi` backends; board bring-up (EBAZ4205 first) | **not possible here** | hardware |
 
 The order is chosen so that nothing before P8-3 changes observable core
-behaviour — P8-0 is a no-op alias and P8-1/P8-2 only exercise the new engine
-through dedicated tests — and the corpus stays green throughout.
+behaviour – P8-0 is a no-op alias and P8-1/P8-2 only exercise the new engine
+through dedicated tests – and the corpus stays green throughout.
 
 ## 8. Hazards and verification
 
@@ -520,9 +528,9 @@ through dedicated tests — and the corpus stays green throughout.
 | H7 | Analyse-skip reuses unset configuration | platform reset uses an illegal timing | configuration register file resets to the default preset | Analyse-skip test (P8-3) |
 | H8 | Early vs late write | wrong strobe window; memory latches the wrong data | config field 13 selects the T3 strobe; test both | early/late tests (P8-2) |
 | H9 | Refresh vs DMA ordering | grant before the outstanding refresh corrupts DRAM | refresh completes before `MemGranted`; `RefreshPending` never tristated | DMA/refresh test (P8-5) |
-| H10 | `DisableIntRAM` remap | a stale decode sends internal addresses to coupled RAM | gate the internal selects; document "do not change after Reset" | decode test (P8-6) |
+| H10 | `DisableIntRAM` remap | a stale decode sends internal addresses to coupled RAM | gate the internal selects; document “do not change after Reset” | decode test (P8-6) |
 | H11 | ROM boot jump contents | wrong entry/byte order ⇒ core executes garbage at `#7FFFFFFC` | assert the first fetch word and the `#7FFFFFFE` jump encoding | BootFromROM test (P8-4) |
-| H12 | PLL/tick ratio | real tick is 1 µs; sim tick must match the speed grade | tie the SoC divider to `ProcSpeedSelect`; keep `tick_i` the only timer input | `tests/test_timer_rate.py`-style ratio test (P8-6) |
+| H12 | PLL/tick ratio | real tick is 1µs; sim tick must match the speed grade | tie the SoC divider to `ProcSpeedSelect`; keep `tick_i` the only timer input | `tests/test_timer_rate.py`-style ratio test (P8-6) |
 
 ## 9. What is verifiable here, and what needs hardware
 
@@ -566,9 +574,9 @@ the Phase 8 gate** without a board and vendor toolchain.
 | `mem_sdram` + `mem_axi` | ~600–1000 lines per backend | High | cannot be validated without hardware; calibration is board-specific |
 | Board bring-up | — | High | out of scope on this machine |
 
-Recommended scope for this session: P8-0 … P8-6 (simulation + synthesis),
-with P8-7 explicitly deferred and the `PLAN.md` gate recorded as
-*simulation-only verified*. `mem_sdram`/`mem_axi` should be designed and linted,
+The original recommended scope was P8-0 … P8-6 (simulation + synthesis),
+with P8-7 deferred. If that work proceeds, `PLAN.md` must distinguish
+*simulation verification* from the unmet board gate. `mem_sdram`/`mem_axi` should be designed and linted,
 not claimed working.
 
 ## 11. References

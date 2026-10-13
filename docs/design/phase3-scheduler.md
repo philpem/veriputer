@@ -1,9 +1,12 @@
 # Phase 3 design input: the T414 process scheduler
 
-This page is the extracted spec for the Phase 3 work (scheduler, ALT, timers).
-It comes from the T414 high-level microcode (`docs/external/t414b.occ`); line
-numbers refer to that file. The golden model implements this first, then the
-RTL, and the trace-diff gate applies to deterministic multi-process programs.
+This page records the reference semantics used for Phase 3: the scheduler,
+ALT and timers. It extracts them from the T414 high-level microcode
+(`docs/external/t414b.occ`); line numbers refer to that file. Phase 3 implemented
+the golden model first, then the RTL, and checked both with trace diffs of
+deterministic programs that run several processes. The microcode excerpts
+describe the reference, including differences discussed below; they are not
+a list of work still to do.
 
 ## 1. Workspace descriptor and link conventions
 
@@ -85,7 +88,7 @@ PROC Run(VAL INT ProcDesc)                                     -- 560-586
               Enqueue(procPtr, FptrReg[1], BptrReg[1])
 ```
 
-Notes: **Run never stores Iptr.s** - the caller must have written it
+**Run never stores Iptr.s.** The caller must have written it
 (`startp` does; `stopp`/`Wait` do). A running high-priority process is never
 switched out for a lower one; a high-priority process arriving while the
 machine is at low priority is an inline switch: save -> load descriptor ->
@@ -153,29 +156,30 @@ this file (`StartTimer()` is a SKIP stub, 771-773) - the counter/period is
 timer-hardware detail outside the microcode. Only low-priority processes are
 ever timesliced.
 
-The years-later timer hardware is modelled: `github:pahihu/t4`
+The project models the timer behaviour used by the later `pahihu/t4` emulator:
 `update_time()` increments the counter once per 1024 high-priority ticks, and
 a process deschedules at its next `j`/loop-continue `lend` once the counter
 reaches 2. The golden (`tools/golden.py`) and the RTL
 (`rtl/t425/t425_core.v`) both implement this, ticking the divider only while
 a process is running (idle-loop ticks are transport-timing dependent and
-invisible to the trace - see FINDINGS F36). Note that the microcode above
+invisible to the trace; see FINDINGS F36). The microcode above
 reaches `TimeSlice()` from `lend` on **both** branches, whereas the emulator
-only on the loop-continue branch; the project follows the emulator.
+calls it only on the loop-continue branch; the project follows the emulator.
 
 ## 4. Two-priority structure
 
 Registers: `FptrReg[2]`/`BptrReg[2]` (223-224); `ClockReg[2]`, `TNextReg[2]`,
 `TEnabled[2]`, `SliceCount` (218-221). Priority 0 = high, 1 = low.
-Preemption of low by high happens:
+A high-priority process can preempt a low-priority process in two ways:
 
-- inline inside `Run()` when the machine is at Priority 1 and a priority-0
-  descriptor is run (from `startp`/`runp` in low-priority code, or from
-  `HandleChannelRequest`/`HandleTimerRequest`, see section 6);
-- via the main loop's guards 4/5 (below), which lack the `completed` condition.
+- `Run()` switches processes inline when the machine is at Priority 1 and
+  receives a priority-0 descriptor, from `startp`/`runp` or from
+  `HandleChannelRequest`/`HandleTimerRequest` (see section 6).
+- The main loop's guards 4/5 service high-priority events without testing
+  the `completed` condition.
 
-While a high-priority process runs (Priority=0) **no low-priority event is
-serviced at all** - there are no guards for it. `StartNextProcess`
+While a high-priority process runs (Priority=0), **the scheduler services no
+low-priority events**: the main loop has no guard for them. `StartNextProcess`
 (932-969) on completing a high-priority process: `Dequeue(0)` if queue 0 is
 non-empty; else `RestoreRegisters()` to resume the interrupted low-priority
 process; if there was none (`Wptr = NotProcess.p`) and queue 1 is non-empty ->
@@ -302,7 +306,7 @@ section 2; **(c)** everything else (own-priority timers/channels) requires
 `completed`, i.e. fires only at instruction boundaries; **(d)** while at high
 priority, no low-priority guard exists at all. `interruptable` flags mark
 multi-slot operations whose continuation is dispatched by guard 8's `IF`.
-`AFTER` is occam's wrap-safe "later than".
+`AFTER` is occam's wrap-safe “later than”.
 
 ## 7. NotProcess.p and initial states
 
@@ -331,6 +335,6 @@ pointer lives in the same slot ALT state uses.
 
 ## Transcription caveat
 
-`Range` is declared `#10000000` (line 14, marked "not possible") - a
-transcription artifact; silicon wraps at 2^32. Our implementations use 2^32.
+`Range` is declared `#10000000` (line 14, marked “not possible”): a
+transcription artefact; silicon wraps at 2^32. Our implementations use 2^32.
 Recorded as FINDINGS.md F3.

@@ -1,67 +1,72 @@
 # Glossary
 
-Transputer terms, for readers who know processors but not this one.
+These terms introduce the transputer's registers, processes and links.
 
 Areg, Breg, Creg
-:   The three-word evaluation stack. Most operations take their operands
-    from and leave their results on this stack; memory traffic happens
-    through explicit load/store instructions. `A` is the top.
+:   The three-word evaluation stack. Most operations take operands from
+    this stack and leave results on it. Explicit load and store instructions
+    transfer data between the stack and memory. `A` is the top.
 
 ALT
 :   The occam construct for nondeterministic choice between channels and
-    timers. The instructions `alt`, `altwt`, `altend`, `enbc`, `talt` and
-    friends implement it in hardware; Phase 3 adds them.
+    timers. Instructions including `alt`, `altwt`, `altend`, `enbc` and
+    `talt` implement it in hardware. The golden model and RTL implement
+    these instructions.
 
 Iptr
 :   The instruction pointer. Relative jumps (`j`, `cj`) add their operand
     to the address of the *next* instruction.
 
 MemStart, MinInt
-:   `MinInt` is `0x80000000`, the bottom of the address space and the base
-    of the 4KB on-chip RAM. On boot-from-link the processor receives its
-    code at `MemStart` and starts with `Wptr = MinInt`.
+:   `MinInt` is `0x80000000`, the lowest address in the transputer memory
+    map and the base of its 4KB on-chip RAM. `MemStart` is `0x80000070`,
+    the first address above the reserved low page. During link boot, the
+    processor receives code at `MemStart`; its initial workspace starts
+    at the first word after the loaded program.
 
 Oreg
-:   The operand register. Prefix instructions (`pfix`, `nfix`) shift
-    themselves into it to build constants wider than four bits; it clears
-    after every non-prefix instruction.
+:   The operand register. Prefix instructions (`pfix`, `nfix`) accumulate
+    operand nibbles in it to build constants wider than four bits. The
+    processor clears it after each non-prefix instruction.
 
 Workspace, Wptr
-:   A transputer *process* keeps its locals and its scheduling state in
-    memory at `Wptr`, the workspace pointer. `ldl 3` reads the word at
-    `Wptr + 12`; `call` pushes the caller's stack and return address just
-    below the workspace. Processes are cheap because "creating" one mostly
-    means pointing `Wptr` at some free memory.
+:   A transputer *process* keeps its local variables and scheduling state
+    in memory addressed through `Wptr`, the workspace pointer. `ldl 3`
+    reads the word at `Wptr + 12`; `call` stores the caller's stack and
+    return address just below the workspace. Creating a process mainly
+    involves allocating a workspace and setting its saved instruction pointer.
 
 Process, priority
-:   The transputer runs concurrent processes in hardware: a scheduler with
-    two priority levels, timer queues, and instructions like `startp`,
-    `runp`, `stopp`. Phase 3 implements this; it is the subtlest part of
-    the design.
+:   The transputer schedules concurrent processes in hardware. It has two
+    priority levels, timer queues and instructions including `startp`,
+    `runp` and `stopp`. The golden model and RTL implement this scheduler.
 
 Link
-:   A point-to-point serial connection between transputers (or a link
-    adapter). Bytes travel with start/stop bits; acknowledgement tokens
-    provide flow control. Four links per chip at 10 or 20 Mbit/s.
+:   A point-to-point serial connection between transputers or between a
+    transputer and a link adaptor. Bytes travel with start and stop bits;
+    acknowledgement tokens provide flow control. The T425 has four links
+    operating at 10 or 20Mbit/s.
 
-Link adapter (C011, C012)
-:   Inmos chips connecting a transputer link to a parallel bus, so a
-    non-transputer host can talk to a transputer. We plan to reuse our link
-    engine to build a compatible clone as a separate deliverable.
+Link adaptor (C011, C012)
+:   Inmos chips that connect a transputer link to a parallel bus, allowing
+    a host to communicate with a transputer. This repository implements
+    C011 modes 1 and 2 and a C012-compatible interface using its serial
+    link logic.
 
 TRAM
-:   TRansputer RAM module - the standard plug-in transputer module, fully
-    specified in Inmos technical note 29 (see
-    [References](reference.md)). We plan to fit an EP2C5 FPGA into this
-    format in a later phase.
+:   TRansputer RAM module: the standard plug-in transputer module specified
+    in Inmos technical note 29 (see [References](reference.md)). Fitting an
+    EP2C5 FPGA into this format remains a future hardware target.
 
 Secondary instruction
-:   Anything executed via `opr`, numbered 0x00-0xff (and beyond via
-    prefixes): arithmetic, memory block operations, the scheduler, the FPU
-    entry point. Direct instructions are the fourteen four-bit ones.
+:   An operation selected by `opr`, with an operation number built through
+    prefixes where needed. Secondary instructions cover arithmetic, memory
+    block operations, scheduling and FPU operations on parts that support them.
+    The sixteen primary instruction encodings include fourteen direct
+    instructions and the two prefixes.
 
 pfix / nfix
 :   The prefix instructions. `pfix n`: `Oreg := (Oreg + n) << 4`.
-    `nfix n`: `Oreg := ~(((Oreg + n) << 4) | 0xF)` - the sign-extension is
-    what makes negative constants work. See `FINDINGS.md` for why the
-    published microcode sketch gets this subtly wrong.
+    `nfix n`: `Oreg := ~(((Oreg + n) << 4) | 0xF)`. The sign extension
+    allows negative constants. The project records the correction to the
+    published microcode sketch in `FINDINGS.md`.

@@ -1,0 +1,321 @@
+# HDL user guide
+
+Use this guide to choose a top module, configure the core and connect it to
+your HDL design. The RTL uses synthesisable Verilog-2001. Configuration
+parameters take effect when you elaborate the design; software cannot change
+the algorithm selections at run time.
+
+The core implements T425 integer instructions, scheduling, timers and links.
+Accurate instruction timing covers documented paths, rather than every
+instruction and memory condition. FPGA mapping checks do not establish board
+operation or a placed and routed clock frequency.
+
+## Choose a top module
+
+| Module | Use |
+| --- | --- |
+| `t425_hw` | Hardware integration with internal RAM and four parallel link lanes; omits the simulation loader and trace ports |
+| `t425_top` | Simulation and detailed integration checks; exposes image loading, instruction traces and write observation |
+| `t425_core` | Custom integration where you supply the register, RAM and native memory interfaces yourself |
+| `soc2`, `ispy2`, `ispy_net` | Simulation arrangements for multiple processors and network tests |
+
+Start with `t425_hw` for a hardware design. Its link ports carry parallel bytes
+and acknowledgements. Connect a `link_serial` adaptor to each lane when you
+need a serial wire interface.
+
+`t425_hw` still contains the external-memory placeholder from `t425_top`.
+Reads outside the internal memory return zero and writes do not store data.
+The placeholder completes transfers instead of hanging the processor. It is
+not an external RAM or ROM interface. The physical T425 memory interface is
+described in the [Phase 8 design](design/phase8-mem-bus.md).
+
+## Common configuration parameters
+
+`t425_hw` and `t425_top` expose the following parameters:
+
+| Parameter | Default | Effect and tradeoff |
+| --- | --- | --- |
+| `ENTRY_WPTR` | `32'h8000_1000` | Initial workspace for ordinary entry; choose a suitable address for your memory layout |
+| `INT_RAM_WORDS` | `1024` | Internal memory capacity in 32-bit words; increasing it uses more RAM resources |
+| `INCLUDE_TEST_OPS` | `1` | Enables the undocumented register-test instruction group used by diagnostic software |
+| `INCLUDE_T800_OPS` | `0` | Enables additional integer instructions, including MOVE2D, CRC, bit operations and `wsubdb`; does not add a floating-point unit |
+| `SELF_TICK` | `0` in `t425_hw`, `1` in `t425_top` | Selects an external timer pulse or the simulation's virtual execution ticks |
+| `SYNC_TICK` | `0` | Synchronises an external tick input from another clock domain |
+| `ACCURATE_INSTRUCTION_TIMING` | `0` | Adds reference overhead on supported stock paths; `1` enables it |
+| Algorithm selectors | `0` | Choose the implementations described below |
+
+An omitted instruction group takes the unimplemented-opcode error path. It
+does not silently act as a no-op. Enable `INCLUDE_T800_OPS` if your application
+or verification firmware uses that group, even when targeting the T425.
+
+The raw `t425_core` also exposes `DEVICE_ID`, default zero, for `lddevid` and
+`VIRTUAL_TICK`, default one, for the timer policy. The public wrappers keep the
+device identity at its core default and set `VIRTUAL_TICK` from `SELF_TICK`.
+They do not expose `DEVICE_ID` as a wrapper parameter.
+
+### Internal memory
+
+The default 1,024 words provide 4KB at `0x80000000`. The first `0x70` bytes
+contain reserved registers and scheduler state; ordinary user RAM begins at
+`0x80000070`. The upper boundary is
+`0x80000000 + 4*INT_RAM_WORDS`.
+
+Memory geometry probes cover zero, 256, 512, 1,024, 2,048 and 4,096 words.
+The whole-wrapper FPGA checks use the default 1,024-word configuration;
+the other sizes have focused memory checks. Other depths may elaborate, but
+are not part of that validated geometry set.
+
+Zero removes user RAM, not the reserved core registers. You need a real
+external backend to use that configuration for an application. If you change
+the RAM size, also review `ENTRY_WPTR` and your program's workspace allocation.
+The default workspace address does not adjust automatically.
+
+Control reset preserves memory contents. The loader on `t425_top` has a
+10-bit word index, so it directly addresses only the first 1,024 words even
+when you configure a larger memory. `t425_hw` ties the loader off; use link
+boot for program loading.
+
+### Timer source
+
+For elapsed-time behaviour, set `SELF_TICK=0` and provide a one-clock pulse
+every microsecond on `tick_i`. The high-priority timer advances on each tick;
+the low-priority timer advances every 64 ticks. For a same-domain clock of
+20MHz, for example, pulse `tick_i` once every 20 processor clocks.
+
+Keep `SYNC_TICK=0` when the pulse comes from a divider using `clk_i`. Use
+`SYNC_TICK=1` when the input comes from another clock domain, and ensure the
+input pulse is long enough for the destination clock to sample it. The
+synchroniser adds latency; it does not convert an arbitrary narrow pulse into
+a reliable event.
+
+`SELF_TICK=1` advances virtual time at execution checkpoints. It supports the
+deterministic golden-model trace tests, but it is not an elapsed-time clock
+for comparing accelerated instructions or measuring link throughput.
+
+## Algorithm selections
+
+Named integer constants are defined in `rtl/t425/t425_algorithms.vh`. Include
+that file inside your module body if you want to use the names in an instance.
+Numeric values work without the include. The include has no global guard
+because each module needs its own local constants.
+
+For example, use these parameter overrides on your `t425_hw` instance for
+stock algorithms with the additional instructions and accurate timing:
+
+```verilog
+// Parameter overrides; connect the instance ports in your board wrapper.
+t425_hw #(
+    .INCLUDE_T800_OPS(1),
+    .SELF_TICK(0),
+    .SYNC_TICK(0),
+    .ACCURATE_INSTRUCTION_TIMING(1),
+    .SHIFT_ALGORITHM(0),
+    .MUL_ALGORITHM(0),
+    .DIV_ALGORITHM(0),
+    .CRC_ALGORITHM(0),
+    .NORM_ALGORITHM(0),
+    .BITCNT_ALGORITHM(0),
+    .MOVE2D_ALGORITHM(0)
+) processor (/* your port connections */);
+```
+
+To keep the same timing policy for other instructions while accelerating
+multiplication and division, change `MUL_ALGORITHM` to `2` and
+`DIV_ALGORITHM` to `2`. Review the resource table before selecting that pair.
+
+| Parameter | Default value and name | Alternatives |
+| --- | --- | --- |
+| `SHIFT_ALGORITHM` | `0`, `SHIFTER_SERIAL` | `1`, `SHIFTER_BARREL` |
+| `MUL_ALGORITHM` | `0`, `MULTIPLIER_SHIFT_ADD` | `1`, `MULTIPLIER_BOOTH_RADIX4`; `2`, `MULTIPLIER_INFERRED_DSP` |
+| `DIV_ALGORITHM` | `0`, `DIVIDER_NONRESTORING` | `1`, `DIVIDER_NONRESTORING_2BIT`; `2`, `DIVIDER_NONRESTORING_4BIT` |
+| `CRC_ALGORITHM` | `0`, `CRC_SERIAL` | `1`, `CRC_PARALLEL` |
+| `NORM_ALGORITHM` | `0`, `NORMALIZER_SERIAL` | `1`, `NORMALIZER_CLZ_BARREL` |
+| `BITCNT_ALGORITHM` | `0`, `BITCOUNTER_SERIAL` | `1`, `BITCOUNTER_PARALLEL` |
+| `MOVE2D_ALGORITHM` | `0`, `MOVE2D_T425` | `1`, `MOVE2D_FAST` |
+
+Use only the listed values. The default selections retain the stock execution
+algorithms or timing policy. They do not always produce the smallest FPGA
+implementation: the parallel bit counter, for example, mapped to fewer LUTs
+and flip-flops than the serial block.
+
+Nonzero selections bypass artificial timing padding for the affected
+instructions, including with `ACCURATE_INSTRUCTION_TIMING=1`. They still take
+the clocks needed by their datapath and instruction completion. Unrelated
+instructions retain their selected timing behaviour.
+
+### Execution costs
+
+These counts start at acceptance of the final opcode and end at instruction
+retirement. Prefixes, fetch waits, memory contention and interrupt service
+add time. The table gives typical supported paths, not a complete timing model.
+
+| Operation | Default with accurate timing | Faster selection |
+| --- | --- | --- |
+| SHL, SHR | `n+2` clocks, one bit per clock | Barrel: one clock |
+| LSHL, LSHR | `n+3` below 32; `n-28` for 32 through 64 | Barrel: one clock |
+| MUL | 38 clocks | Booth: 18; inferred DSP: four |
+| LMUL | 33 clocks | Booth: 18; inferred DSP: four |
+| FMUL | 35 or 40 clocks, depending on rounding | Booth: 18; inferred DSP: four |
+| DIV, REM, LDIV | 39, 37 and 35 clocks respectively | Two-bit: 19; four-bit: 11 |
+| CRCWORD, CRCBYTE | 35 and 11 clocks respectively | Parallel: one clock |
+| NORM | `n+5` below 32; `n-26` for 32 through 63; three for zero | CLZ/barrel: one clock |
+| BITCNT | `bit_length(A)+1` for nonzero A; one for zero | Parallel: one clock |
+| Aligned internal MOVE2D | `(2*p+23)*r`, where `p` is words per row and `r` is rows | FAST: `2*p*r+r+9` |
+| MOVE2DINIT | Eight clocks | FAST: six |
+
+PROD can finish early on the iterative multipliers. The DSP option takes four
+clocks even for a tiny operand, so it is not always the quickest choice for
+PROD. See [Architecture](architecture.md) for the operand-dependent counts.
+
+With global accurate timing disabled, iterative blocks retain their natural
+multi-clock execution. For example, serial MUL takes 33 clocks and serial
+division takes 35. Disabling padding does not make them single-cycle blocks.
+
+MOVE2D's fixed counts cover uninterrupted, complete aligned rows in internal
+RAM with `SELF_TICK=0`. Partial words, unaligned rows, external ranges and
+virtual-tick operation retain the byte path. The FAST selector changes padding,
+not the data-transfer algorithm. A 64-byte row takes 55 T425 accurate clocks
+or 42 fast clocks; four such rows take 220 or 141 clocks.
+
+There is no BITREV algorithm selector. The implementation retains parallel
+reversal and adds the reference 36-clock or `n+4` timing when accurate mode
+applies. The [serial BITREV investigation](investigations/bitrev-serial-area.md)
+records why a serial option was not adopted.
+
+### Approximate FPGA resource tradeoffs
+
+The following standalone mappings used Yosys 0.52 for Xilinx 7-series.
+Flip-flop counts exclude registers packed inside DSP blocks. These figures
+help compare alternatives; they are not additive whole-core budgets.
+
+| Block | Selection | LUTs | External flip-flops | DSP blocks |
+| --- | --- | ---: | ---: | ---: |
+| Long shift | Serial | 150 | 72 | 0 |
+| Long shift | Barrel | 675 | 0 | 0 |
+| Multiplier | Shift-add | 372 | 233 | 0 |
+| Multiplier | Booth | 458 | 233 | 0 |
+| Multiplier | Inferred DSP | 167 | 163 | 4 |
+| Divider | Serial | 201 | 200 | 0 |
+| Divider | Two-bit | 269 | 198 | 0 |
+| Divider | Four-bit | 404 | 195 | 0 |
+| Normaliser | Serial | 91 | 72 | 0 |
+| Normaliser | CLZ/barrel | 393 | 0 | 0 |
+| Bit counter | Serial | 146 | 65 | 0 |
+| Bit counter | Parallel | 58 | 0 | 0 |
+
+Booth and grouped division use more logic to reduce iteration clocks. The DSP
+multiplier uses generic Verilog multiplication expressions rather than vendor
+primitives; inference depends on your tool and FPGA family. Serial CRC avoids
+the long combinational recurrence of the parallel version.
+
+Whole-core sharing and FPGA packing can change these tradeoffs. Fewer
+instruction clocks do not guarantee faster elapsed time if the selected
+datapath lowers the maximum processor clock. Check synthesis and timing for
+your actual configuration. See [Verification](verification.md) for the mapping
+scope and other FPGA-family measurements.
+
+## Connect clocks, reset and service pins
+
+`rst_i` is synchronous and active high. Assert it across a rising edge of
+`clk_i`. Provide board reset conditioning outside the core. Reset cancels
+pending execution and transfers; it does not initialise all RAM or provide a
+physical power-on circuit.
+
+Connect `analyse_i`, `errorin_i` and `eventreq_i` to their service inputs.
+Tie unused inputs low. `eventreq_i` is an asynchronous request; keep it
+asserted until `eventack_o` acknowledges it. `eventwaiting_o` reports a process
+waiting on the event channel. `error_o` reports the fatal unimplemented-opcode
+state; it is not the processor's sticky Error flag. `errorpin_o` implements the
+datasheet Error pin by combining that flag with `errorin_i`.
+
+`halted_o` reports scheduler idle or a halted execution path. It is not a
+program-completion handshake; a program waiting for input may be idle and
+resume later.
+
+## Connect links and choose a bit rate
+
+Each parallel lane has an eight-bit data bus, valid and acknowledgement in
+both directions. Hold valid and data stable until acknowledgement. An offered
+byte remains owned by the transport until it is acknowledged. Connect unused
+receive-valid and transmit-acknowledgement inputs low.
+
+The parallel interface does not itself select a 5, 10 or 20Mbit/s serial rate.
+For serial links, instantiate `link_serial` and choose:
+
+| Parameter | Default | Constraint |
+| --- | ---: | --- |
+| `CLKS_PER_BIT` | 4 | At least four processor clocks per serial bit |
+| `OVERSAMPLE` | 4 | Positive receiver sample count that divides `CLKS_PER_BIT` |
+
+The serial bit rate is `clock_frequency / CLKS_PER_BIT`. At 40MHz, a divider
+of four gives 10Mbit/s. At 80MHz, the same divider gives 20Mbit/s. These are
+divider examples, not validated maximum core clocks. Data framing,
+acknowledgements and software feeding the link reduce useful byte throughput.
+
+With a shared 20MHz clock, the minimum divider of four gives 5Mbit/s. To use
+a faster serialiser clock while keeping the processor at that frequency, you
+need a clock-domain bridge for the parallel data and acknowledgement signals.
+The wrappers do not supply that bridge.
+
+The serialiser waits for the wire acknowledgement before acknowledging a
+transmitted parallel byte. On reception it holds a byte until the engine
+accepts it, then sends the wire acknowledgement. Preserve that backpressure
+when connecting your own transport.
+
+### Host link adaptors
+
+The C011 and C012 adaptors are separate modules; they are not enabled by a
+processor parameter. `c011_serial` selects its host interface with `MODE=1`
+for peripheral operation or `MODE=2`, the default, for bus operation. Choose
+the mode when you elaborate the design. `c012` supplies its own host
+interface. Both expose `CLKS_PER_BIT` and `OVERSAMPLE` with defaults of four,
+using the same serial link rate and sampling constraints described above.
+
+## Select a boot path
+
+Keep boot controls stable through reset. `boot_en_i` enables link boot;
+`bootfromrom_i` selects ROM entry. `boot_iptr_i` supplies the ordinary initial
+instruction address when ROM entry is not selected. Link boot loads code at
+`0x80000070` through the engine and releases the core after the count-load
+sequence. `boot_done_o` reports completion of that load.
+
+ROM entry requires a real external ROM backend. The wrapper's zero-read
+placeholder cannot provide it. Review workspace and memory requirements for
+the chosen boot software as well as the entry address. See the boot and service
+sections of [Architecture](architecture.md).
+
+## Validate your configuration
+
+Run the repository gates before integrating changed RTL:
+
+```sh
+make smoke
+make test
+make synth-check
+```
+
+`make synth-fpga` checks internal RAM inference on its documented profiles.
+It stops before full logic mapping and does not prove device fit or timing.
+The current FuseSoC descriptor references the removed `t425_ram.v` file and
+omits required modules. It needs updating before it can build the complete
+hierarchy. Use the Makefile gates as the maintained validation path.
+
+Simulation and external TVS builds expose the selections through these options:
+
+| Option | Accepted values |
+| --- | --- |
+| `--shift-algorithm` | `serial`, `barrel` |
+| `--mul-algorithm` | `serial`, `booth`, `dsp` |
+| `--div-algorithm` | `serial`, `two-bit`, `four-bit` |
+| `--norm-algorithm` | `serial`, `parallel` |
+| `--bitcnt-algorithm` | `serial`, `parallel` |
+| `--move2d-algorithm` | `t425`, `fast` |
+
+Simulation also accepts `--crc-algorithm serial|parallel`; TVS fixes CRC to
+its stock setting. The runners separate accelerated build caches, and TVS
+executable provenance checks prevent replaying results with a different
+configuration. Use `--help` for the complete command options.
+
+Use an external TVS directory rather than copying the suite into the
+repository. See [Verification](verification.md) for commands, result matrices
+and timing measurements.

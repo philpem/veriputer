@@ -1,52 +1,67 @@
 # Transputer T425 in Verilog
 
-A clean-room, instruction-accurate implementation of the Inmos T425 transputer
-in synthesizable Verilog-2001. The project targets FPGAs: development happens
-under simulation first (Verilator), with the Zynq-7010 EBAZ4205 as the first
-hardware bring-up board and Spartan-3A / Cyclone II ports later.
+This project implements the Inmos T425 integer processor in synthesisable
+Verilog-2001. Development and verification use Verilator simulation, a Python
+golden model and external results recorded from transputer silicon.
 
-The design is instruction-accurate, not cycle-exact: every instruction
-behaves exactly as the reference semantics describe, but the internal cycle
-timing is our own. Memory-bus and link timing follow the datasheets, so the
-core can eventually talk to period-correct hardware.
+The implementation includes integer instructions, two-priority scheduling,
+timers, link boot, channel transfers and C011/C012 link adaptors. Optional
+integer instructions and faster arithmetic implementations are configurable.
+The [HDL user guide](hdl-user-guide.md) explains those choices and their
+integration requirements.
 
-## What you find in this repository
+Accurate instruction timing covers documented internal-memory and scheduler
+paths. It does not certify every instruction or asynchronous response bound.
+The physical T425 external memory interface, board integration and placed and
+routed timing remain separate work. See the
+[Phase 8 design](design/phase8-mem-bus.md) for the external bus proposal.
+
+## Choose a document
+
+| Document | Purpose |
+| --- | --- |
+| [HDL user guide](hdl-user-guide.md) | Configure a core, connect its interfaces and compare algorithm tradeoffs |
+| [Architecture](architecture.md) | Understand execution, memory, scheduling, links and timing contracts |
+| [Verification](verification.md) | Run simulation, silicon-vector checks and FPGA mapping checks |
+| [Maintenance](maintenance.md) | Follow coding conventions and required gates when changing the design |
+| [Glossary](glossary.md) | Look up transputer terms |
+| [References and acknowledgements](reference.md) | Find the primary documents and validation sources |
+| [Serial BITREV investigation](investigations/bitrev-serial-area.md) | Review the measured reason for retaining parallel reversal |
+
+## Start verification
+
+Install Python 3, Verilator 5.x, GNU Make and Yosys. The full test gate includes
+syntax, lint, unit tests and the assembly corpus. Run:
+
+```sh
+make smoke
+make test
+make synth-check
+```
+
+External TVS data is optional and stays outside the repository. See
+[Verification](verification.md) for the directory parameter and result matrix.
+Build the documentation with `make docs`; for a strict check, run
+`python3 -m mkdocs build --strict`.
+
+## Repository layout
 
 | Path | Contents |
-|------|----------|
-| `rtl/t425/` | The core: fetch/decode/execute FSM, on-chip RAM, top level |
-| `tools/tp_isa.py` | Instruction-set tables, encoder, decoder (ground truth for tests) |
-| `tools/tpasm.py` | Minimal assembler for test programs |
-| `tools/golden.py` | Instruction-level golden model (the executable specification) |
-| `tb/` | Verilator C++ harnesses: one for the core, one for the Phase 1 stub |
-| `scripts/run_sim.py` | Build + run + trace-diff runner |
-| `tests/asm/` | Test programs; the regression corpus |
-| `docs/` | This documentation (build with `make docs`) |
-| `PLAN.md` | The project plan - intentionally not committed to git |
+| --- | --- |
+| `rtl/t425/` | Processor, memory, arithmetic units, links and adaptors |
+| `tools/tp_isa.py` | Instruction encoding and decoding tables |
+| `tools/tpasm.py` | Assembler for test programs |
+| `tools/golden.py` | Instruction-level reference model |
+| `tb/` | Verilator harnesses and HDL test wrappers |
+| `scripts/` | Build, simulation, TVS and synthesis tools |
+| `tests/` | Unit tests and assembly corpus |
+| `docs/` | User documentation and design notes |
+| `PLAN.md` | Working plan and session handoff; local updates remain uncommitted |
 
-## Quick start
-
-You need Python 3, Verilator 5.x, and GNU Make. Yosys is optional but
-recommended (see the synthesizability gate in [Maintenance](maintenance.md)).
-
-1. Run the full regression: `make test`.
-   This lints the Python tools, runs the unit tests, builds both Verilator
-   models, and trace-diffs the RTL against the golden model for every program
-   in `tests/asm/`.
-2. Check the RTL still synthesizes: `make synth-check`.
-3. Read [Architecture](architecture.md) to learn how the core works, and
-   [Maintenance](maintenance.md) before you change anything.
-
-## Where the project is going
-
-The plan (see `PLAN.md`) moves through phases: 2a brought up the direct
-instruction set (done); 2b adds the secondary (`opr`) instructions; later
-phases add the process scheduler, the serial links with DMA, FPGA bring-up,
-and - as options - a T805 floating-point unit, a C011/C012-compatible link
-adapter, and multi-core arrangements with on-chip links. Each phase keeps the
-trace-equivalence gate green, so the core never regresses.
+The design notes include historical assessments and proposals. Their status
+introductions distinguish those records from current RTL behaviour.
 
 !!! note
-    The microcode ROM dumps from transputer.net are reference material only.
-    We never use them in the RTL: they are Inmos intellectual property, and
-    the design is clean-room.
+    The reference microcode and external documents are not part of the RTL.
+    Fetch them into the ignored `docs/external/` directory with
+    `scripts/fetch_docs.sh`; do not commit copyrighted reference material.

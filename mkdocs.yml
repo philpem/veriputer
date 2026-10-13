@@ -18,14 +18,25 @@ theme:
         name: Switch to light mode
 markdown_extensions:
   - admonition
+  - def_list
   - pymdownx.superfences
   - pymdownx.highlight
   - toc:
       permalink: true
 nav:
   - Home: index.md
+  - HDL user guide: hdl-user-guide.md
   - Architecture: architecture.md
   - Verification: verification.md
   - Maintenance: maintenance.md
   - Glossary: glossary.md
   - References: reference.md
+  - Investigations:
+      - Serial BITREV area: investigations/bitrev-serial-area.md
+  - Design notes:
+      - Scheduler: design/phase3-scheduler.md
+      - Internal memory path: design/internal-memory-path.md
+      - Fetch-ahead: design/pipelined-core.md
+      - Fetch timing investigation: design/faithful-fetch.md
+      - Service pins: design/phase7-pins.md
+      - External memory proposal: design/phase8-mem-bus.md

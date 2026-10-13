@@ -1,7 +1,9 @@
 # Architecture
 
-This page explains how the core fits together. It assumes you know roughly
-what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
+This page explains how the core fits together. It assumes you know roughly what
+a transputer is; the [glossary](glossary.md) defines the Inmos terms. For
+module ports, parameters and integration examples, see the [HDL user
+guide](hdl-user-guide.md).
 
 ## Block diagram
 
@@ -23,12 +25,12 @@ what a transputer is; the [Glossary](glossary.md) defines the Inmos terms.
                     +-----------------------------------------------+
 ```
 
-- `mem_core` holds the internal user RAM (default 1024 words = 4 KB).
+- `mem_core` holds the internal user RAM (default 1024 words = 4KB).
   Its registered port A serves CPU data accesses; port B serves instruction
   fetch and link DMA, with the engine taking priority over fetch. Fast CPU
   accesses issue from decode; routed accesses use the memory sequencer's
   request/ready handshake. Same-word accesses on both ports involving a
-  write are serialized in the CPU's favor: engine readiness is withheld so
+  write are serialised in the CPU's favour: engine readiness is withheld so
   its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
   user RAM array. The simulation load port has priority over control reset.
@@ -62,14 +64,14 @@ byte:  [ function (high nibble) | operand (low nibble) ]
 - Bytes fetch lowest-address-first from little-endian words. An instruction
   may span word boundaries freely.
 
-CPU stores that modify the current instruction word refresh its remaining
-bytes before the next instruction is decoded. The executing store commits
-once with its original operand; its changed bytes are not re-executed.
-Successor-word prefetch invalidation wins over same-cycle prefetch completion.
-These rules follow the project's per-byte fetch model (`BuildNextInstruction`
-in `t414b.occ`, lines 1097–1117). ACWG section 11.1 describes silicon
-prefetch without specifying this interlock; model parity does not establish
-a measured silicon self-modifying-code guarantee.
+CPU stores that modify the current instruction word refresh its remaining bytes
+before the next instruction is decoded. The executing store commits once with
+its original operand; its changed bytes are not re-executed. Successor-word
+prefetch invalidation wins over same-cycle prefetch completion. These rules
+follow the project's per-byte fetch model (`BuildNextInstruction` in
+`t414b.occ`, lines 1097–1117). ACWG section 11.1 describes silicon prefetch
+without specifying this interlock; model parity does not establish a measured
+silicon self-modifying-code guarantee.
 
 The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
 (and in `FINDINGS.md` - see the errata for the published microcode sketch).
@@ -81,70 +83,70 @@ pattern (#7F800000), moving the previous `A` to `B` and `B` to `C`. It leaves
 the Error flag unchanged and works without an FPU (ACWG section 7.11.3;
 `t414b.occ`, lines 2063–2067).
 
-`cflerr` (#73) checks the packed single-precision value in `A`. Either sign
-of infinity and every NaN set the sticky Error flag; finite values leave it
+`cflerr` (#73) checks the packed single-precision value in `A`. Either sign of
+infinity and every NaN set the sticky Error flag; finite values leave it
 unchanged. The instruction preserves `A`, `B`, and `C` and uses the normal
-HaltOnError behavior (ACWG section 7.11.3; `t414b.occ`, lines 2069–2074).
+HaltOnError behaviour (ACWG section 7.11.3; `t414b.occ`, lines 2069–2074).
 
 `unpacksn` (#63) discards the sign, returns the fraction in `A` and biased
-exponent in `B`, and puts four times the previous `B` plus an operand class
-in `C` (zero 0, finite nonzero 1, infinity 2, NaN 3). A subnormal gets
-exponent 1; a finite normal gets the implied leading fraction bit at bit 31.
-The Error flag is unchanged. This follows `t414b.occ`, lines 1979–2008,
-and silicon vectors; ACWG section 7.11.1 incorrectly omits the implied bit.
+exponent in `B`, and puts four times the previous `B` plus an operand class in
+`C` (zero 0, finite nonzero 1, infinity 2, NaN 3). A subnormal gets exponent 1;
+a finite normal gets the implied leading fraction bit at bit 31. The Error flag
+is unchanged. This follows `t414b.occ`, lines 1979–2008, and silicon vectors;
+ACWG section 7.11.1 incorrectly omits the implied bit.
 
 The `unpacksn` sketch shifts the fraction by nine bits. T425A vectors for
 1.0 and the smallest subnormal discriminate an eight-bit shift instead;
 the implementation follows those silicon results.
 
-`roundsn` (#6D) packs an exponent in `C` and fraction in `B`, using `A`
-as guard information. It rounds to nearest with ties to even and returns
-positive infinity for exponents at least 255; the Error flag is unchanged
-(ACWG section 7.11.2; `t414b.occ`, lines 2010–2031). Although the formal
-instruction contract leaves `B` and `C` undefined, their values follow
-measured T425A behavior for compatibility with the register-test interface.
+`roundsn` (#6D) packs an exponent in `C` and fraction in `B`, using `A` as
+guard information. It rounds to nearest with ties to even and returns positive
+infinity for exponents at least 255; the Error flag is unchanged (ACWG section
+7.11.2; `t414b.occ`, lines 2010–2031). Although the formal instruction
+contract leaves `B` and `C` undefined, their values follow measured T425A
+behaviour for compatibility with the register-test interface.
 
 ### Long shift compatibility
 
-`lshl` and `lshr` shift the unsigned double word `C:B` by the count in `A`
-and return its low word in `A` and high word in `B`. Counts from 0 through
-64 follow the documented arithmetic. The formal contract leaves `C` and
+`lshl` and `lshr` shift the unsigned double word `C:B` by the count in `A` and
+return its low word in `A` and high word in `B`. Counts from 0 through 64
+follow the documented arithmetic. The formal contract leaves `C` and
 out-of-domain counts undefined; the implementation follows measured T425A
-behavior: `C` duplicates the result `B`, and counts above 64 clear all three
-registers. Neither instruction changes Error. External TVS1 comparisons
-cover 84,480 records for each instruction, with 65 as the measured
-out-of-domain count. Clearing other counts above 64 is the project policy.
+behaviour: `C` duplicates the result `B`, and counts above 64 clear all three
+registers. Neither instruction changes Error. External TVS1 comparisons cover
+84,480 records for each instruction, with 65 as the measured out-of-domain
+count. Clearing other counts above 64 is the project policy.
 
-`lmul` returns the unsigned double-word product `B*A + C` in `B:A`,
-without changing Error. Its formally undefined `C` follows measured T425A
-behavior and duplicates the high result in `B`; the original `C` remains
-the input addend. External TVS1 comparisons cover 204,800 records.
+`lmul` returns the unsigned double-word product `B*A + C` in `B:A`, without
+changing Error. Its formally undefined `C` follows measured T425A behaviour and
+duplicates the high result in `B`; the original `C` remains the input addend.
+External TVS1 comparisons cover 204,800 records.
 
 `xword` extends a part-word sign bit: when `B & A` is nonzero it returns
 `B | ~(A-1)` in `A`; otherwise it returns `B` unchanged. It pops the previous
 `C` into `B`, preserves `C`, and leaves Error unchanged. In the defined
 domain, `A` is a positive power-of-two sign-bit bound and `B` is the unsigned
 part-word value. The bit-fill policy also matches all 40,960 external TVS1
-records, including high bits outside the part word. Negative-`A` evidence
+records, including high bits outside the part word. Negative- `A` evidence
 covers #80000000 only. The microcode's `UnSign` operation reinterprets an
 unsigned value; it does not compute an absolute value.
 
 ### Undocumented test instructions
 
-The register-test group (`testlds`/`testlde`/`testldd` #23..#25,
-`teststs`/`testste`/`teststd` #26..#28, `testhardchan` #2D) is present on every
+The register-test group (`testlds` / `testlde` / `testldd` #23..#25, `teststs`
+/ `testste` / `teststd` #26..#28, `testhardchan` #2D) is present on every
 transputer but is omitted from the `t425.pdf` opcode tables; the authoritative
 source is Guy Harriman's *Transputer Instruction Set Appendix* (see
 `FINDINGS.md` F31). The load forms rotate the stack and push an internal
-register (`StatusReg`, `Ereg`, or `Dreg`); the store forms write `A` into the
-register and pop. `testhardchan` reads and pushes the link engine's
-per-channel `Count`/`Ptr`/`DBuff` stack through a dedicated CPU-to-engine
+register (`StatusReg`, `Ereg`, or `Dreg`); the store forms write `A` into
+the register and pop. `testhardchan` reads and pushes the link engine's
+per-channel `Count` / `Ptr` / `DBuff` stack through a dedicated CPU-to-engine
 port. `testpranal` (#2A) is documented and separate.
 
-`t425_core`/`t425_top` carry an `INCLUDE_TEST_OPS` parameter (default `1`) that
-decodes this group. Set it to `0` to omit the decode and handlers: the opcodes
-then take the ordinary unimplemented-secondary path (`StError`) rather than
-mis-executing. `testpranal` is unaffected.
+`t425_core` / `t425_top` carry an `INCLUDE_TEST_OPS` parameter (default `1`)
+that decodes this group. Set it to `0` to omit the decode and handlers: the
+opcodes then take the ordinary unimplemented-secondary path (`StError`)
+rather than mis-executing. `testpranal` is unaffected.
 
 ## The core FSM
 
@@ -164,16 +166,15 @@ state definitions live in the RTL.
 
 Fetch position lives in three registers: `ibase` (word address of `ireg`),
 `ibyte` (next byte within that word, 0-3) and `insn_pc` (the byte address of
-the current instruction's first byte, used for traces and relative jumps).
-The next-instruction address is `ibase + ibyte + 1`; `j`, `cj` (taken) and
-`call` compute their target from it and restart the fetch at the new
-`Iptr`, which may be byte-granular within a word.
+the current instruction's first byte, used for traces and relative jumps). The
+next-instruction address is `ibase + ibyte + 1`; `j`, `cj` (taken) and `call`
+compute their target from it and restart the fetch at the new `Iptr`, which
+may be byte-granular within a word.
 
 ### The commit-path checklist
 
-Every path that finishes an instruction must do all of the following. This
-is the invariant that Phase 2a testing kept enforcing - get it wrong and the
-trace-diff catches it immediately:
+Every path that finishes an instruction must complete these steps. The trace
+comparison checks the resulting instruction record:
 
 1. Clear `oreg` (the operand register resets after use).
 2. Assert `trace_valid` for one cycle with the *post*-execution register
@@ -195,8 +196,8 @@ an already recorded move does not emit another instruction record.
 | `err_flag` | Architectural error flag (set by `adc` overflow; read by `testerr`) |
 
 Normal corpus and link-boot code begins at MemStart (`0x80000070`);
-simulation entry and workspace addresses are configurable. Link count-load
-sets the workspace above the rounded loaded image and C to the boot link's
+simulation entry and workspace addresses are configurable. Link count-load sets
+the workspace above the rounded loaded image and C to the boot link's
 input-channel word. BootFromROM entry selection exists, but the external ROM
 backend is still a placeholder.
 
@@ -227,7 +228,7 @@ and clears transient scheduling flags. ROM entry waits until Analyse goes
 low; link bootstrap can proceed while it remains high.
 
 Analyse and `start` preserve low-page memory. Cold timer-head values are not
-specified; software initializes both heads before using timer queues. Reset
+specified; software initialises both heads before using timer queues. Reset
 disables alarms so stale heads do not trigger a timer walk during bootstrap.
 
 ## Link commands and ownership
@@ -269,9 +270,10 @@ The top level exposes two observation channels that the C++ harness records:
   `pc, fn, op, A, B, C, Wptr`. `op` is the full accumulated operand.
 - *CPU write channel*: address, byte enables and new data for CPU writes.
   The harness maintains a memory mirror to attach old and new values
-  to trace records. `wr_copy_word_o` marks MOVE word writes, which the harness
-  expands into four ascending byte tuples; ordinary word stores remain word
-  tuples. Engine DMA writes do not appear on this channel.
+  to trace records. `wr_copy_word_o` marks MOVE and MOVE2D word writes, which
+  the harness expands into ascending byte tuples for the enabled lanes.
+  Ordinary word stores remain word tuples. Engine DMA writes do not appear
+  on this channel.
 
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the
@@ -280,10 +282,12 @@ is the project's F29 trace convention, shared by the RTL and golden model.
 
 `t425_hw` is the hardware integration boundary. It ties off the simulation
 loader, omits trace fanout, exposes parallel link lanes and core service and
-timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Inputs
-belong to the processor clock domain; `SYNC_TICK=1` synchronizes an external
-tick source. Board clock/reset conditioning, serializers and physical
-memory remain integration work.
+timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Transport
+inputs use the processor clock domain; the core synchronises EventReq, and
+`SYNC_TICK=1` synchronises an external tick source. `errorpin_o` combines the
+sticky Error flag with ErrorIn, while `error_o` reports the fatal
+unimplemented-opcode state. Board clock/reset conditioning, serialisers and
+physical memory remain integration work.
 
 ## Multi-core
 
@@ -297,50 +301,52 @@ validated.
 ## Fractional multiplication
 
 `fmul` (secondary `0x72`) multiplies signed Q1.31 operands in A and B using
-the iterative multiplier. It rounds the scaled product to nearest, choosing
-an even result at an exact half-step, then pops B from C. C retains the
-unrounded signed product shifted right by 31, matching the silicon reference
-outputs even though ACWG leaves C undefined. Only MinInt times
-MinInt overflows; the wrapped result is MinInt and Error is set. Existing
-Error remains sticky, with the normal HaltOnError transition rule.
+the selected multiplier. It rounds the scaled product to nearest, choosing an
+even result at an exact half-step, then pops B from C. C retains the unrounded
+signed product shifted right by 31, matching the silicon reference outputs even
+though ACWG leaves C undefined. Only MinInt times MinInt overflows; the wrapped
+result is MinInt and Error is set. Existing Error remains sticky, with the
+normal HaltOnError transition rule.
 
 ACWG section 5.3.6 specifies fractional multiplication. The corresponding
 `t414b.occ` sketch uses off-by-one shift constants: the scaling and halfway
 thresholds are `1 << 31` and `1 << 30`, respectively.
 
-## Single-length post-normalization
+<a id="single-length-post-normalization"></a>
+
+## Single-length post-normalisation
 
 `postnormsn` (`0x6c`) reads workspace word zero through the normal memory
-handshake and subtracts signed C using a wide intermediate. Exponents below
-−23 clear A/B/C; exponents from −23 through zero shift unsigned B:A right
-by one minus the exponent, preserving the original A through an OR with the
-shifted low word. Positive exponents retain A/B and clamp C at 255. W[0]
-and Error remain unchanged. The microcode's sticky representation is kept
-literally rather than replaced by a single sticky bit (`t414b.occ`,
-lines 2033–2061, with Range interpreted as 2^32).
+handshake and subtracts signed C using a wide intermediate. Exponents below −23
+clear A/B/C; exponents from −23 through zero shift unsigned B:A right by one
+minus the exponent, preserving the original A through an OR with the shifted
+low word. Positive exponents retain A/B and clamp C at 255. W[0] and Error
+remain unchanged. The microcode's sticky representation is kept literally
+rather than replaced by a single sticky bit (`t414b.occ`, lines 2033–2061,
+with Range interpreted as 2^32).
 
 ## Division compatibility results
 
 DIV and REM retain their defined signed results and Error rules, including
 valid MinInt remainder −1. Undefined register tails follow the silicon
-reference: successful DIV leaves C as the unsigned remainder minus the
-absolute divisor when the unsigned quotient is even; successful REM leaves
-C as the unsigned remainder. Successful LDIV repeats its remainder in B/C.
-On DIV error, A keeps the divisor and B/C keep old C. Zero-divisor REM
-returns the old dividend in A and old C in B/C. Invalid LDIV returns old B
-in A and old C in B/C. These choices preserve Error and HaltOnError behavior;
-they are compatibility observations, not additional architectural guarantees.
+reference: successful DIV leaves C as the unsigned remainder minus the absolute
+divisor when the unsigned quotient is even; successful REM leaves C as the
+unsigned remainder. Successful LDIV repeats its remainder in B/C. On DIV error,
+A keeps the divisor and B/C keep old C. Zero-divisor REM returns the old
+dividend in A and old C in B/C. Invalid LDIV returns old B in A and old C in
+B/C. These choices preserve Error and HaltOnError behaviour; they are
+compatibility observations, not additional architectural guarantees.
 
 ## Simulation host timing
 
-The ISPY socket harnesses use a monotonic processor-cycle counter and a
-nominal processor frequency to enforce host read deadlines. Reset clocks
-advance this counter. `tb/ispy_read_protocol.h` owns the shared deadline and
-output queue for single-node, two-node and parameterized network harnesses.
-The harness captures and acknowledges link output bytes, then retains them
-until a negotiated host read requests them. One deadline covers the requested
-count; bytes beyond that count or after its deadline remain available to a
-later read. Every read ends with a completion or expiry reply.
+The ISPY socket harnesses use a monotonic processor-cycle counter and a nominal
+processor frequency to enforce host read deadlines. Reset clocks advance this
+counter. `tb/ispy_read_protocol.h` owns the shared deadline and output queue
+for single-node, two-node and parameterised network harnesses. The harness
+captures and acknowledges link output bytes, then retains them until a
+negotiated host read requests them. One deadline covers the requested count;
+bytes beyond that count or after its deadline remain available to a later read.
+Every read ends with a completion or expiry reply.
 
 Wall-clock execution speed does not set semantic expiry. The C host adapter
 uses a separate monotonic wall watchdog for a stalled or broken socket
@@ -349,15 +355,15 @@ clock settings and watchdog configuration.
 
 ## Selectable single-word shifter
 
-`SHIFT_ALGORITHM` selects SHL/SHR and LSHL/LSHR; their serial timing
-rules differ. For the single-word operations:
-The default, `SHIFTER_SERIAL` (`0`), uses `t425_shift` to shift one bit per
-processor clock. `SHIFTER_BARREL` (`1`) executes in one decode clock. The final
-opcode decode latches the operands, exactly `n` clocks shift the value, and
-one completion clock commits the instruction. These `n + 2` execution clocks
-follow T425 table 11.11; prefix decoding and instruction-fetch waits are
-additional. Counts are unsigned 32-bit values. Counts of 32 or more produce
-zero, but the iterative implementation continues for the full count.
+`SHIFT_ALGORITHM` selects SHL/SHR and LSHL/LSHR; their serial timing rules
+differ. For single-word operations, the default, `SHIFTER_SERIAL` (`0`), uses
+`t425_shift` to shift one bit per processor clock. `SHIFTER_BARREL` (`1`)
+executes in one decode clock. The final opcode decode latches the operands,
+exactly `n` clocks shift the value, and one completion clock commits the
+instruction. These `n + 2` execution clocks follow T425 table 11.11; prefix
+decoding and instruction-fetch waits are additional. Counts are unsigned 32-bit
+values. Counts of 32 or more produce zero, but the iterative implementation
+continues for the full count.
 
 A and B update together at completion; C and Error remain unchanged. Reset
 cancels an unfinished shift. External timer ticks continue while it runs.
@@ -368,28 +374,29 @@ The datasheet's 58-clock high-priority Event latency bound has not been
 established for unusually large shift counts.
 
 LSHL/LSHR use the same selector with the word-skip implementation described
-below. Multiply and divide have separate algorithm selectors. It does not certify cycle accuracy for the whole
-processor. `SELF_TICK` remains an independent timer selection: virtual ticks
-advance on execution events, while `SELF_TICK=0` accepts a free-running
-microsecond tick derived from the processor clock.
+below. Multiply and divide have separate algorithm selectors. These individual
+timing contracts do not establish whole-processor cycle accuracy. `SELF_TICK`
+remains an independent timer selection: virtual ticks advance on execution
+events, while `SELF_TICK=0` accepts a free-running microsecond tick derived
+from the processor clock.
 
 
 ## Selectable CRC implementation
 
-`CRC_ALGORITHM=CRC_SERIAL` (`0`, the default) processes one bit per clock
-in a shift register. `crcword` takes 35 execution clocks and `crcbyte` takes
-11, measured from final opcode acceptance through commit, excluding prefixes
-and fetch waits (T425 table 11.22). A supplies the data, B the initial CRC,
-and C the generator; completion puts the CRC in A and C and the generator
-in B. Error is unchanged. Reset cancels an unfinished calculation, and external
-timer ticks continue during it.
+`CRC_ALGORITHM=CRC_SERIAL` (`0`, the default) processes one bit per clock in
+a shift register. `crcword` takes 35 execution clocks and `crcbyte` takes 11,
+measured from final opcode acceptance through commit, excluding prefixes and
+fetch waits (T425 table 11.22). A supplies the data, B the initial CRC, and C
+the generator; completion puts the CRC in A and C and the generator in B. Error
+is unchanged. Reset cancels an unfinished calculation, and external timer ticks
+continue during it.
 
-`CRC_PARALLEL` (`1`) computes the same result in one decode clock. CRC remains
-behind `INCLUDE_T800_OPS`. Named constants come from `t425_algorithms.vh`,
-included inside each module. Both selectors pass through the hardware and
-network wrappers. Selecting a faster algorithm intentionally changes latency;
-it is not padded back to the serial algorithm's count. These blocks alone do
-not establish timing accuracy for the complete processor.
+`CRC_PARALLEL` (`1`) computes the same result in one decode clock. CRC
+remains behind `INCLUDE_T800_OPS`. Named constants come from
+`t425_algorithms.vh`, included inside each module. Both selectors pass through
+the hardware and network wrappers. Selecting a faster algorithm intentionally
+changes latency; it is not padded back to the serial algorithm's count. These
+blocks alone do not establish timing accuracy for the complete processor.
 
 
 ## Multiplier execution
@@ -397,32 +404,34 @@ not establish timing accuracy for the complete processor.
 The serial multiplier samples operands on the accepted final-opcode edge and
 exposes its final sum before the last iteration edge. The core commits on that
 edge, giving `lmul` 33 execution clocks: setup plus 32 iterations. Prefixes and
-fetch waits remain additional. A and B receive the low and high words of unsigned `B*A+C`; C retains the measured silicon high-word result. Error is
+fetch waits remain additional. A and B receive the low and high words of
+unsigned `B*A+C`; C retains the measured silicon high-word result. Error is
 unchanged.
 
 `prod` scans the absolute value of signed A and stops when that short operand
-is exhausted. MININT has magnitude 2,147,483,648; magnitude is not truncated
-to a signed 32-bit value. Its low-word result wraps without setting Error. Native execution
-takes `max(1, bit_length(abs(A))) + 1` clocks. With `ACCURATE_INSTRUCTION_TIMING=1`, instruction overhead matches
-T425's positive `b+4` and negative `m+5`. For nonzero operands, b and m
-are zero-based highest-set-bit indices in positive A and abs(signed A),
-respectively. A positive A=3 therefore has a published five-clock cost;
-that is not a fixed PROD cost.
+is exhausted. MinInt has magnitude 2,147,483,648; magnitude is not truncated to
+a signed 32-bit value. Its low-word result wraps without setting Error. Native
+execution takes `max(1, bit_length(abs(A))) + 1` clocks. With
+`ACCURATE_INSTRUCTION_TIMING=1`, instruction overhead matches T425's positive
+`b+4` and negative `m+5`. For nonzero operands, b and m are zero-based
+highest-set-bit indices in positive A and abs(signed A), respectively. A
+positive A=3 therefore has a published five-clock cost; that is not a fixed
+PROD cost.
 
 `mul` and `fmul` use all 32 iterations and take 33 native execution clocks.
-Accurate timing mode adds instruction overhead: MUL38 and FMUL35/40, depending
-on whether rounding increments the result. Signed overflow and fractional
-rounding rules are unchanged. Architectural registers and
-Error update only at completion; external timer ticks continue, and reset
+Accurate timing mode adds instruction overhead: MUL takes 38 clocks and FMUL
+takes 35 or 40, depending on whether rounding increments the result. Signed
+overflow and fractional rounding rules are unchanged. Architectural registers
+and Error update only at completion; external timer ticks continue, and reset
 cancels unfinished multiplication.
 
 
 ## Aligned internal-RAM MOVE
 
 With external ticks (`SELF_TICK=0`), positive word-multiple MOVE lengths and
-aligned source/destination ranges wholly inside internal user RAM use one
-read clock and one write clock per word. Setup and completion add eight clocks,
-giving `2*w+8` basic execution clocks (T425 table 11.14). A 16-byte copy now takes
+aligned source/destination ranges wholly inside internal user RAM use one read
+clock and one write clock per word. Setup and completion add eight clocks,
+giving `2*w+8` basic execution clocks (T425 table 11.14). A 16-byte copy takes
 16 clocks instead of the byte path's 80. Prefixes, fetch refill and contention
 remain additional. The reserved register page, unaligned ranges, partial words,
 nonpositive counts and external ranges retain the existing byte path.
@@ -460,26 +469,25 @@ final opcode through architectural commit, excluding prefixes and fetch waits.
 | PROD, A=0 | 3, inferred from the recovered T425C path |
 | FMUL, no rounding increment / increment | 35 / 40 |
 | DIV / REM / LDIV | 39 / 37 / 35 |
-| LSHL/LSHR, count n in 0..64 | n+3 below32; n-28 otherwise |
-| NORM, normalization shift n | n+5 below32; n-26 for32..63; zero input3 |
+| LSHL/LSHR, count n in 0..64 | n+3 below 32; n-28 otherwise |
+| NORM, normalisation shift n | n+5 below 32; n-26 for 32..63; zero input 3 |
 | BITREVWORD / BITREVNBITS, count n in 0..32 | 36 / n+4 |
 | BITCNT, nonzero A | highest set-bit index+2 |
 
-Bit/CRC operations retain their INCLUDE_T800_OPS feature gate.
-Serial SHL/SHR and CRC already supply their reference counts. Selecting barrel
-SHL/SHR, barrel LSHL/LSHR or parallel CRC still gives one-clock execution
-with accurate mode on.
-Aligned MOVE's independent `2*w+8` path requires `SELF_TICK=0`; virtual timer
-compatibility retains byte copying. Use external ticks to relate execution
-clocks to physical timer time.
+Bit and CRC operations retain their `INCLUDE_T800_OPS` feature gate. Serial
+SHL/SHR and CRC already supply their reference counts. Selecting barrel
+SHL/SHR, barrel LSHL/LSHR or parallel CRC still gives one-clock execution with
+accurate mode on. Aligned MOVE's independent `2*w+8` path requires
+`SELF_TICK=0`; virtual timer compatibility retains byte copying. Use external
+ticks to relate execution clocks to physical timer time.
 
 Timing coverage remains partial. The audited internal-RAM control paths are
-summarized below; LB/SB, other memory operations, channel/queue subcases and
+summarised below; LB/SB, other memory operations, channel/queue subcases and
 unaligned MOVE still require separate timing evidence. BITCNT zero and
 out-of-domain counts have no published timing claim. Functional TVS1/ISPY
 passes do not prove whole-ISA timing accuracy. Native external transfers may
-take two clocks; the T425 external bus, with a minimum three-clock transfer
-and configurable waits, remains optional Phase 8 work.
+take two clocks; the T425 external bus, with a minimum three-clock transfer and
+configurable waits, remains optional Phase 8 work.
 
 ## Historical control-flow and scheduler timing assessment
 
@@ -503,32 +511,34 @@ costs plus one clock per prefix; it does not define our trace commit point.
 | LEND exiting | 8 | 5 |
 
 The measurements cover all final-opcode byte alignments and all direct-transfer
-target byte alignments. At that revision, accurate mode left these paths unchanged.
-Raw fixtures, commands and observations are under
+target byte alignments. At that revision, accurate mode left these paths
+unchanged. Raw fixtures, commands and observations are under
 `sim/build/control-timing-review/`; they are local validation artifacts.
 
-J, CJ and GCALL need accurate-mode overhead with explicit successor-fetch
-accounting. RET already matches the basic cost when its target fetch is counted;
-padding its three-clock trace latency to five would add unnecessary delay.
-CALL needs an actual optimization: four routed stack writes consume two edges
-each, then demand target fetch consumes another two. Fast internal-RAM writes
-and overlapping target fetch are candidates. The physical fetch port is
-separate, but the shared `mem_busy` sequencer still serializes routed accesses;
-adding CALL to branch prefetch alone does not solve this. Stack/code aliasing,
-fetch invalidation and engine ownership must remain correct.
+At that revision, J, CJ and GCALL needed accurate-mode overhead with explicit
+successor-fetch accounting. RET already matched the basic cost when its target
+fetch is counted; padding its three-clock trace latency to five would add
+unnecessary delay. CALL needed an optimisation: four routed stack writes
+consume two edges each, then demand target fetch consumes another two. Fast
+internal-RAM writes and overlapping target fetch were candidates. The physical
+fetch port is separate, but the shared `mem_busy` sequencer still serialises
+routed accesses; adding CALL to branch prefetch alone does not solve this.
+Stack/code aliasing, fetch invalidation and engine ownership must remain
+correct.
 
-LEND has avoidable routed-memory overhead and refetches even a sequential
-same-word successor on exit. Optimize its count/index accesses and successor
-handling before adding accurate-mode overhead. Prefix word-boundary refill
-also needs its own throughput checks: accepted prefix cost alone does not
-account for refill bubbles.
+LEND had avoidable routed-memory overhead and refetched even a sequential
+same-word successor on exit. The recommendation was to optimise its count/index
+accesses and successor handling before adding accurate-mode overhead. Prefix
+word-boundary refill also needs its own throughput checks: accepted prefix cost
+alone does not account for refill bubbles.
 
+### Historical scheduler measurements
 
 The scheduler assessment uses controlled initial queue/save registers, internal
 code and workspaces, no transport traffic, and external-timer mode. These are
 deterministic isolated measurements, rather than end-to-end workload timings.
-Both accurate-mode settings give the same scheduling costs. Using the same
-final-opcode-to-next-byte metric:
+At that revision, both accurate-mode settings gave the same scheduling costs.
+Using the same final-opcode-to-next-byte metric:
 
 | Scheduler path | Baseline clocks | T425 basic instruction clocks |
 |---|---:|---:|
@@ -545,73 +555,74 @@ cost for every queue/save subcase. Prefixes remain additional clocks. Queue
 length and priority make blanket padding inappropriate: some paths already
 exceed the reference while enqueue paths finish much earlier.
 
-An already armed high-priority Event waiter reaches its first handler byte
-23 elapsed clocks after a synchronous request at a clean instruction boundary.
-A request immediately after accurate DIV starts takes 61 clocks; SHL by 32
-takes 56. Datasheet section 6 specifies typical Event latency of 19 and maximum
-58 processor clocks with internal accesses. The isolated DIV result therefore
-identifies a timing gap worth repairing. The harness bypasses physical pin
-synchronization and does not certify pin-level timing or bound engine traffic.
-It records first accepted handler byte, separately from the earlier EventAck.
+At that revision, an already armed high-priority Event waiter reached its first
+handler byte 23 elapsed clocks after a synchronous request at a clean
+instruction boundary. A request immediately after accurate DIV started took 61
+clocks; SHL by 32 takes 56. Datasheet section 6 specifies typical Event latency
+of 19 and maximum 58 processor clocks with internal accesses. The isolated DIV
+result therefore identified a timing gap for repair. The harness bypasses
+physical pin synchronisation and does not certify pin-level timing or bound
+engine traffic. It records first accepted handler byte, separately from the
+earlier EventAck.
 
-Prioritize reducing save/restore and activation overhead in StSaveW,
-StSnpRstN and StActR. Saved registers currently use routed low-page transfers;
-queue links and saved Iptr use routed memory. Faster register-bank sequencing
-and safe internal-RAM reads can reduce dispatch cost without changing the
-external bus. Preserve atomic instruction completion, MOVE checkpoints,
-Error/HaltOnError state, queue order and invisible scheduler trace switches.
-Only then assign reference overhead to the faster enqueue/stop/end paths and
-add reproducible event-latency regression coverage.
+The assessment recommended reducing save/restore and activation overhead in
+`StSaveW`, `StSnpRstN` and `StActR`. At that revision, saved registers used
+routed low-page transfers; queue links and saved Iptr used routed memory. The
+subsequent repairs below introduced faster register-bank transfers and safe
+internal-RAM access before assigning overhead to enqueue, stop and end paths.
+They preserve atomic instruction completion, MOVE checkpoints,
+Error/HaltOnError state, queue order and invisible scheduler switches.
 
 External timer clocks already advance through instruction and scheduler waits.
-Existing tests confirm timer rate, workload-independent low-priority time slices,
-and correct instruction-prefix adoption when an Event diverts decode. The
-assessment found timing improvements to make, without demonstrating a new
+Existing tests confirm timer rate, workload-independent low-priority time
+slices, and correct instruction-prefix adoption when an Event diverts decode.
+The assessment found timing improvements to make, without demonstrating a new
 functional scheduling failure. Long serial shifts still execute the full count;
 these isolated Event samples do not establish a universal interrupt bound.
 Scheduler harness, hashes and raw cycle indices are in
 `sim/build/control-scheduler-assessment/scheduler/`.
 
-
-The assessment identified two further paths addressed by subsequent repairs.
-At that revision, StEngPump ran transport work to quiescence before timer/Event
+The assessment identified two further paths addressed by subsequent repairs. At
+that revision, StEngPump ran transport work to quiescence before timer/Event
 arbitration; sustained traffic was excluded from these measurements. Timer
 insertion (StInsT/StInsC) and deletion (StDistD1) walked linked lists without
 high-priority service checkpoints. The t414b.occ main loop services high
-requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing
-that behavior needs a resumable timer-walk context, not just a priority check
-that loses the cursor. Queue-length-sensitive latency tests should distinguish
-this reference difference from unavoidable memory wait states.
+requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing that
+behaviour required a resumable timer-walk context to preserve the cursor.
+Queue-length-sensitive latency tests should distinguish this reference
+difference from unavoidable memory wait states.
 
+### Register-bank save and restore
 
 Scheduler register transfers now use the existing core-bank CPU port directly
 when no routed transaction or armed write owns it. StSaveW writes one saved
 slot per processor clock; StSnpRst/StSnpRstN consume combinational bank reads.
-Other transactions retain their routed sequencing. The sim-only load port
-still has highest priority, and an engine write still wins a same-slot CPU
+Other transactions retain their routed sequencing. The simulation-only load
+port still has highest priority, and an engine write still wins a same-slot CPU
 collision as defined by core_regs. Each save retains its architectural write
 metadata; scheduler switches emit no instruction record.
 
-This reduces the isolated accurate-mode Event response after DIV from 61 to
-54 clocks, after MUL from 60 to 53, after SHL32 from 56 to 49, and during the
+This reduces the isolated accurate-mode Event response after DIV from 61 to 54
+clocks, after MUL from 60 to 53, after SHL32 from 56 to 49, and during the
 aligned MOVE16 sample from 35 to 24. Low-to-high RUNP occupancy falls from 18
 to 11 and interrupted-low restore from 18 to 12. These measurements exclude
-physical Event synchronization and transport traffic. Independent tests check
-arithmetic results before preemption, saved continuation/registers/flags,
-MOVE cursors, queue sizes 0/1/2, restore with zero registers, and reset during
-save. A universal Event response bound is still not claimed.
+physical Event synchronisation and transport traffic. Independent tests check
+arithmetic results before preemption, saved continuation/registers/flags, MOVE
+cursors, queue sizes 0/1/2, restore with zero registers, and reset during save.
+A universal Event response bound is still not claimed.
 
+### Resumable timer walks
 
 In real-time mode (`SELF_TICK=0`), low-priority timer insertion and deletion
-now permit high-priority service after an unsuccessful queue comparison.
-Final linking/unlinking and deadline rearming complete atomically. These are
-the InsertMiddleStep/DeleteMiddleStep boundaries of t414b.occ. A/B/C and
+now permit high-priority service after an unsuccessful queue comparison. Final
+linking/unlinking and deadline rearming complete atomically. These are the
+InsertMiddleStep/DeleteMiddleStep boundaries of t414b.occ. A/B/C and
 TimeIns/TimeDel publish the reference cursor; DIST has already cleared A at
-that boundary. The standard six save words preserve those registers, flags
-and successor Iptr. A private suspended-low frontend bank preserves the
-initiating instruction's trace metadata while high timer operations use the
-live scratch registers. Restore resumes the walk before fetching another
-instruction, and completion emits the original timer instruction once.
+that boundary. The standard six save words preserve those registers, flags and
+successor Iptr. A private suspended-low frontend bank preserves the initiating
+instruction's trace metadata while high timer operations use the live scratch
+registers. Restore resumes the walk before fetching another instruction, and
+completion emits the original timer instruction once.
 
 Writes from the unfinished low instruction can therefore precede high-process
 commits in real-time mode. The write channel remains ordered and each completed
@@ -629,6 +640,8 @@ uses the restored successor for the low workspace Iptr and subsequent fetch.
 This is checked with a redirected continuation whose prefixes cross a word
 boundary, alongside unchanged-successor cases.
 
+### Bounded transport service
+
 
 Real-time transport pumping now alternates bounded bursts with CPU work.
 A burst issues at most four registered transport steps, and a pending high
@@ -643,11 +656,13 @@ link_engine exports `dma_idle_o`; the core requires both DMA idle and the old
 registered step pulse low before yielding. This prevents a same-edge launch
 from being overlooked and never cancels a held memory request. The four-step
 quantum is an arbitration policy, not a claimed Inmos microcode count. External
-memory response time and physical Event synchronization remain separate.
-A sustained low-priority TX/RX fixture checks ordered 256-byte transfers,
-handler progress before completion, stable outstanding requests and reset.
-With an Event raised just after accurate DIV starts under this traffic, the
-first handler marker arrives after 56 synchronous processor clocks.
+memory response time and physical Event synchronisation remain separate. A
+sustained low-priority TX/RX fixture checks ordered 256-byte transfers, handler
+progress before completion, stable outstanding requests and reset. With an
+Event raised just after accurate DIV starts under this traffic, the first
+handler marker arrives after 56 synchronous processor clocks.
+
+### Activation and control-flow improvements
 
 
 The final register-save edge can also read a new process's internal-RAM Iptr
@@ -706,12 +721,12 @@ word boundary. Cold instruction-fetch waits are separate. CALL/LEND and safe
 activation mechanisms are described above; this table does not broaden their
 internal-memory timing claim to routed external accesses.
 
-Priority/queue/common-tail timing still needs reference reconciliation before
-uniform scheduler padding. Additional targeted coverage for records crossing
-an internal/reserved or internal/external boundary and later CALL reset edges
-would strengthen the audit; these coverage gaps are not observed defects.
-Whole-processor cycle accuracy and a universal physical Event bound remain
-unvalidated.
+The scheduler contract below defines recovered priority and queue budgets;
+paths outside that contract still need separate reference reconciliation.
+Additional targeted coverage for records crossing an internal/reserved or
+internal/external boundary and later CALL reset edges would strengthen the
+audit; these coverage gaps are not observed defects. Whole-processor cycle
+accuracy and a universal physical Event bound remain unvalidated.
 
 
 Memory completion uses the pending transfer's latched address and read/write
@@ -785,10 +800,10 @@ dispatch and preserves the initiating instruction context.
 
 Asynchronous Event/timer/link callers have separate activation/save entry
 paths; RUNP's 18 clocks is not a shared interrupt latency budget. MOVE/IO and
-resumable timer continuations require additional branch-specific cursor,
-memory and engine work. Supported bounded checkpoints are described below.
-External waits and physical input synchronization remain separate; complete
-ISA cycle accuracy and a universal Event bound are not established.
+resumable timer continuations require additional branch-specific cursor, memory
+and engine work. Supported bounded checkpoints are described below. External
+waits and physical input synchronisation remain separate; complete ISA cycle
+accuracy and a universal Event bound are not established.
 
 ## Bounded scheduler continuation checkpoints
 
@@ -822,10 +837,12 @@ cycle accuracy.
 
 ## Selectable multiplication
 
-`MUL_ALGORITHM` selects `MULTIPLIER_SHIFT_ADD=0` (the existing stock default)
-or `MULTIPLIER_BOOTH_RADIX4=1`. Both implement unsigned 32-by-32 multiplication
-with a 32-bit addend; the core retains signed MUL overflow handling, PROD's
-low-word result, LMUL carry and FMUL rounding and error behavior.
+`MUL_ALGORITHM` selects `MULTIPLIER_SHIFT_ADD=0` (the stock default),
+`MULTIPLIER_BOOTH_RADIX4=1` or `MULTIPLIER_INFERRED_DSP=2`. The DSP pipeline
+is described below. The two iterative options implement unsigned 32-by-32
+multiplication with a 32-bit addend; the core retains signed MUL overflow
+handling, PROD's low-word result, LMUL carry and FMUL rounding and error
+behaviour.
 
 Booth recodes two multiplier bits per step. Full unsigned multiplication uses
 17 groups, including the leading-zero group needed when bit 31 is set.
@@ -833,12 +850,12 @@ PROD retains early exit: its absolute operand needs
 `floor(bit_length(abs(A))/2)+1` groups, including one group for zero.
 Requests while busy are ignored and reset cancels an operation.
 
-A non-zero arithmetic algorithm bypasses artificial instruction timing
-padding even when `ACCURATE_INSTRUCTION_TIMING=1`. Booth MUL, LMUL and FMUL
-therefore take 18 execution clocks; PROD takes its group count plus one.
-Stock algorithms retain reference timing when enabled. Prefixes and fetch
-stalls are separate from these execution counts. Selecting a faster block
-does not disable timing for unrelated instructions.
+A non-zero arithmetic algorithm bypasses artificial instruction timing padding
+even when `ACCURATE_INSTRUCTION_TIMING=1`. Booth MUL, LMUL and FMUL therefore
+take 18 execution clocks; PROD takes its group count plus one. Stock algorithms
+retain reference timing when enabled. Prefixes and fetch stalls are separate
+from these execution counts. Selecting a faster block does not disable timing
+for unrelated instructions.
 
 
 ## Selectable division
@@ -853,11 +870,11 @@ non-restoring recurrence, producing quotient and remainder together:
 | 2 | `DIVIDER_NONRESTORING_4BIT` | 4 | 8 | 11 |
 
 The core retains signed DIV/REM correction, LDIV overflow checks, register
-results and Error/HaltOnError behavior. Stock accurate execution remains
-39 clocks for DIV, 37 for REM and 35 for LDIV. Non-zero algorithms skip
-artificial padding in both timing modes; operand capture, arithmetic completion
-and architectural retirement still require their actual clocks. Prefixes and
-fetch stalls are separate from these execution counts.
+results and Error/HaltOnError behaviour. Stock accurate execution remains 39
+clocks for DIV, 37 for REM and 35 for LDIV. Non-zero algorithms skip artificial
+padding in both timing modes; operand capture, arithmetic completion and
+architectural retirement still require their actual clocks. Prefixes and fetch
+stalls are separate from these execution counts.
 
 At a common clock frequency, two-step division uses 45.7% fewer execution
 clocks than native stock; four-step uses 68.6% fewer. More cascaded arithmetic
@@ -902,22 +919,23 @@ measured low/high/high stack result, sticky Error and all-zero result for
 unsigned counts above 64. Those invalid counts commit directly in one clock.
 Reset cancels pending serial work or padding; ticks continue throughout.
 
+<a id="selectable-normalization"></a>
 
-## Selectable normalization
+## Selectable normalisation
 
-`NORM_ALGORITHM` selects normalization of the unsigned double word `B:A`.
+`NORM_ALGORITHM` selects normalisation of the unsigned double word `B:A`.
 `NORMALIZER_SERIAL` (0) checks the upper word for zero, transfers the lower
-word when needed, then shifts one bit per clock until bit 63 is set.
-It returns the normalized low/high words in A/B and total shift count in C.
-Zero leaves A/B unchanged and sets C to 64. Error and HaltOnError are unchanged.
+word when needed, then shifts one bit per clock until bit 63 is set. It returns
+the normalized low/high words in A/B and total shift count in C. Zero leaves
+A/B unchanged and sets C to 64. Error and HaltOnError are unchanged.
 
-Native serial execution takes `n+2` clocks for fewer than 32 shifts, `n-30`
-for 32 through 63, and two clocks for zero. Accurate stock mode retains
-T425 table 11.12: `n+5`, `n-26` and three clocks respectively. The completed
-serial count selects the additional stock overhead; the default path needs
-no combinational leading-zero detector. `NORMALIZER_CLZ_BARREL` (1) uses
-leading-zero detection and a barrel shift, committing in one execution clock
-with either timing setting and without reference padding.
+Native serial execution takes `n+2` clocks for fewer than 32 shifts, `n-30` for
+32 through 63, and two clocks for zero. Accurate stock mode retains T425 table
+11.12: `n+5`, `n-26` and three clocks respectively. The completed serial count
+selects the additional stock overhead; the default path needs no combinational
+leading-zero detector. `NORMALIZER_CLZ_BARREL` (1) uses leading-zero detection
+and a barrel shift, committing in one execution clock with either timing
+setting and without reference padding.
 
 
 ## Selectable bit count
@@ -934,6 +952,20 @@ stack: A becomes the sum, B becomes the original C, and C is retained.
 Error and HaltOnError remain unchanged, including on accumulator wrap.
 Reset cancels serial work; timer ticks continue while it executes.
 
+## Bit reversal
+
+BITREVWORD reverses all 32 bits of A and preserves B/C. BITREVNBITS uses the
+count in A to reverse the low bits of B, puts the result in A and pops C into
+B. Both instructions preserve Error and require `INCLUDE_T800_OPS=1`.
+
+The current RTL computes reversal in parallel. BITREVNBITS adds a variable
+shift; there is no BITREV algorithm selector or serial reversal unit. Native
+execution takes one decode clock. Accurate mode pads BITREVWORD to 36 clocks
+and BITREVNBITS to `n+4` for counts from zero through 32. Counts outside that
+domain retain the compatibility policy and have no new reference timing claim.
+The [serial-area investigation](investigations/bitrev-serial-area.md) records
+the decision to retain this implementation.
+
 ## MOVE2D filter restoration
 
 On resuming an interrupted MOVE2D, the core restores the filter variant from
@@ -946,11 +978,11 @@ With `INCLUDE_T800_OPS=1` and external ticks (`SELF_TICK=0`), MOVE2DALL,
 MOVE2DNONZERO and MOVE2DZERO transfer aligned internal rows a word at a time.
 Each eligible row has a positive width divisible by four, aligned source and
 destination addresses, and complete source and destination ranges inside
-internal user RAM. Eligibility is checked for each row, so a stride that changes
-alignment or crosses the internal boundary selects the existing byte path for
-that row. Reserved-register-page accesses, partial words, unaligned rows and
-external ranges retain the byte path. Nonpositive dimensions retain their
-existing no-copy behaviour.
+internal user RAM. Eligibility is checked for each row, so a stride that
+changes alignment or crosses the internal boundary selects the existing byte
+path for that row. Reserved-register-page accesses, partial words, unaligned
+rows and external ranges retain the byte path. Nonpositive dimensions retain
+their existing no-copy behaviour.
 
 Each word takes one read clock and one write clock. MOVE2DALL enables all four
 byte lanes. MOVE2DNONZERO enables lanes containing nonzero source bytes;
@@ -968,8 +1000,8 @@ Actual stores invalidate matching instruction and prefetch words, preserving
 coherence when source or destination aliases code.
 
 `MOVE2D_ALGORITHM=MOVE2D_T425` (`0`, the default) follows the global
-`ACCURATE_INSTRUCTION_TIMING` setting. `MOVE2D_FAST` (`1`) removes MOVE2D
-row and initialization padding even when accurate instruction timing is enabled.
+`ACCURATE_INSTRUCTION_TIMING` setting. `MOVE2D_FAST` (`1`) removes MOVE2D row
+and initialisation padding even when accurate instruction timing is enabled.
 Both selections use the same masked word-transfer implementation.
 
 | MOVE2D_ALGORITHM | Global accurate timing | Eligible row timing | MOVE2DINIT |
@@ -981,10 +1013,10 @@ Both selections use the same masked word-transfer implementation.
 For an uninterrupted eligible copy, let `p` be words per row, `r` be rows, and
 `P=p*r` be total words. Native execution takes `2*P+r+9` clocks from accepted
 final decode to retirement. With the T425 selector and
-`ACCURATE_INSTRUCTION_TIMING=1`, row padding
-gives `(2*p+23)*r` clocks, matching T425 table 11.21. MOVE2DINIT takes six native
-clocks and eight T425 accurate clocks. Prefixes, instruction fetch, contention and
-interrupt service add time outside these basic execution counts.
+`ACCURATE_INSTRUCTION_TIMING=1`, row padding gives `(2*p+23)*r` clocks,
+matching T425 table 11.21. MOVE2DINIT takes six native clocks and eight T425
+accurate clocks. Prefixes, instruction fetch, contention and interrupt service
+add time outside these basic execution counts.
 
 | Width | Rows | Previous byte path | Native word path | Accurate word path | T425 table 11.21 |
 | --- | --- | --- | --- | --- | --- |

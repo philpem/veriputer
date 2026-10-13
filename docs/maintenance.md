@@ -1,7 +1,9 @@
 # Maintenance
 
-This page is the working manual: conventions to follow, the recipe for
-extending the core, and the traps we have already fallen into.
+Use this page when you extend or repair the core. It describes the coding
+conventions, regression checks and behaviour that existing repairs protect. The
+[HDL user guide](hdl-user-guide.md) describes module interfaces and integration
+settings.
 
 ## Ground rules
 
@@ -36,52 +38,56 @@ Work in this order; each step has a fast feedback loop:
 3. **Write a discriminating regression** with independently specified
    expected results, including relevant boundaries. Use `tests/asm/` for
    instruction trace coverage and a focused Python or harness test when
-   pin behavior, timing or ownership needs a separate check. Confirm that
-   it exposes the missing or incorrect behavior before changing the RTL.
+   pin behaviour, timing or ownership needs a separate check. Confirm that
+   it exposes the missing or incorrect behaviour before changing the RTL.
 4. **Implement it in the RTL** (`rtl/t425/t425_core.v`): update the relevant
    decode and execution paths, preserving the trace contract and optional
    instruction gates.
 5. **Run the focused regression, then the commit gates:** `make smoke`,
    `make test` and `make synth-check`. If a trace differs, compare
    `sim/build/<test>/rtl.jsonl` against `golden.jsonl` record by record.
-6. **Update documentation and the phase handoff** with the final behavior,
+6. **Update documentation and the phase handoff** with the final behaviour,
    references, remaining work and actual validation results.
 
-## The commit-path checklist (again, because it bites)
+<a id="the-commit-path-checklist-again-because-it-bites"></a>
+
+## The commit-path checklist
 
 Every RTL path that finishes an instruction must: clear `oreg`; pulse
 `trace_valid` with *post*-execution register values; set `insn_first <= 1`;
-and advance `ibyte` or restart the fetch. Phase 2a debugging found one bug
-of each species, and the trace-diff caught every one of them in seconds.
-If you add a new execution path, check all four against the relevant
-existing path. Interrupted moves follow the F29 exception: emit one record
-at suspension, resume without a second move record, and attach resumed
-writes to the next emitted instruction record. Scheduler switches emit no
-records.
+and advance `ibyte` or restart the fetch. The trace comparison checks these
+requirements against the golden model. If you add a new execution path, check
+all four against the relevant existing path. Interrupted moves follow the F29
+exception: emit one record at suspension, resume without a second move record,
+and attach resumed writes to the next emitted instruction record. Scheduler
+switches emit no records.
 
-Also remember the trace shows *post*-execution values: for a push
-(`ldc`/`ldlp`/`ldl`), `B` and `C` in the record are the shifted stack, not
-the values before the push. Get this wrong and golden will tell you
-immediately.
+Also remember the trace shows *post*-execution values: for a push (`ldc`,
+`ldlp` or `ldl`), `B` and `C` in the record are the shifted stack, not the
+values before the push. Use the same convention in your expected results.
 
 ## Verilog style: LowRISC, Verilog-2001 subset
 
-The RTL follows the [LowRISC Verilog style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md)'s
+The RTL follows the [LowRISC Verilog style
+guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md)'s
 rules that plain Verilog-2001 can express: file headers, `lower_snake_case`
-signals with `_i`/`_o` port suffixes, `UpperCamelCase` parameters,
-`ALL_CAPS` constants, `StX` FSM states, two-space indent, explicit literal
-widths, `default:` in every case, blocking assigns in combinational blocks
-and non-blocking in sequential ones. Three documented deviations:
+signals with `_i` / `_o` port suffixes, `ALL_CAPS` constants, `StX` FSM states,
+explicit literal widths, `default:` in every case, blocking assigns in
+combinational blocks and
+non-blocking in sequential ones. The RTL uses these documented deviations:
 
-1. **No `logic`/`always_ff`/`always_comb`** - ISE 14.7 and Quartus II
+- **No `logic`/`always_ff`/`always_comb`**: ISE 14.7 and Quartus II
    13.0sp1 must build this; use `reg`/`wire`, `always @(posedge clk_i)`,
    `always @*`.
-2. **Reset is synchronous, active-high (`rst_i`)** - not the guide's
-   asynchronous active-low default. Chosen so register init stays
-   BRAM-friendly on the target FPGAs.
-3. **No SVA assertions** - behavioural checks live in Python and C++
+- **Reset is synchronous, active-high (`rst_i`)**: not the guide's
+   asynchronous active-low default. This keeps register initialisation compatible
+   with block RAM inference on the target FPGAs.
+- **Existing parameter names**: public parameters use `ALL_CAPS`, retaining
+  the established HDL interface instead of renaming it to the guide's
+  `UpperCamelCase` convention.
+- **No SVA assertions**: behavioural checks live in Python and C++
    regressions. Trace comparisons check architectural results; direct
-   harness tests check pin behavior, handshakes and ownership.
+   harness tests check pin behaviour, handshakes and ownership.
 
 ## Code conventions
 
@@ -93,7 +99,7 @@ and non-blocking in sequential ones. Three documented deviations:
   standard library alone. Tests run with `PYTHONPATH=tools`.
 - Harness C++ lives in `tb/`, one `main` per DUT (`tb_t425.cpp` for the
   core, `tb_main.cpp` for the Phase 1 stub). Verilator object directories
-  are per-top (`obj_dir_t425_top`, `obj_dir_tb_stub`) and git-ignored.
+  are per-top (`obj_dir_t425_top`, `obj_dir_tb_stub`) and ignored by Git.
 
 ## Known limitations
 
@@ -106,13 +112,14 @@ undocumented test instructions follow their elaboration parameters.
 | Limitation | Remaining work |
 |------------|----------------|
 | Physical external memory and ROM backends are placeholders | Phase 8 bus, ROM and board memory integration |
-| ISPY cyclic discovery | Require exact full maps; preserve ALT wake and START polling regressions |
-| FPGA logic resources, timing closure and physical operation are unvalidated | Vendor implementation and board bring-up |
+| ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
+| Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |
 
-Bounded BRAM mapping checks do not establish logic area, clock frequency,
-device fit or physical operation. See [Verification](verification.md) for
-the gate scopes and ISPY assertion policy.
+Bounded BRAM checks establish memory inference only. Separate arithmetic
+mapping reports count resources for standalone units; neither check establishes
+whole-design fit, clock frequency or physical operation. See
+[Verification](verification.md) for the gate scopes and ISPY assertion policy.
 
 Current ISPY tests require exact full maps for all five topologies. The
 soft-input scheduler repair and START polling restore cyclic discovery with
@@ -122,17 +129,16 @@ See [Verification](verification.md) for timing controls and their limits.
 
 ## Reference material
 
-The authoritative source list - with links to every original document - is
-on the [References](reference.md) page: the ISA guide, the T414 occam
-microcode, the datasheets, the TRAM module specification (technical note
-29) and the microcode listings.
-`scripts/fetch_docs.sh` mirrors those copyrighted documents into the
-git-ignored `docs/external/` folder for offline use; it is a convenience,
-not the source of truth.
+The authoritative source list - with links to every original document - is on
+the [References](reference.md) page: the ISA guide, the T414 occam microcode,
+the datasheets, the TRAM module specification (technical note 29) and the
+microcode listings. `scripts/fetch_docs.sh` mirrors those copyrighted documents
+into the ignored by Git `docs/external/` folder for offline use; it is a
+convenience, not the source of truth.
 
 ## Repair contracts
 
-These entries record the behavior protected by each repair regression. The
+These entries record the behaviour protected by each repair regression. The
 commit ledger and current handoff are in `PLAN.md`.
 
 ### Repair: fetch
@@ -158,10 +164,10 @@ lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; 
 ### Repair: ispy-ack
 
 An unequal-index link must return ACK from its connected receive port. Check
-both directions independently of the CPU. All five topologies require
-exact full maps after the soft-input and START polling repairs. Preserve the reference
-hard ALT State.s offset at Wptr - 12 and the independent soft ALT wake
-regression when investigating the remaining discovery behavior.
+both directions independently of the CPU. All five topologies require exact
+full maps after the soft-input and START polling repairs. Preserve the
+reference hard ALT State.s offset at Wptr - 12 and the independent soft ALT
+wake regression when investigating the remaining discovery behaviour.
 
 ### Repair: timer
 
@@ -169,7 +175,10 @@ Timer expiry uses the same modulo-2^32 ordering as timer queue insertion. A tin 
 
 ### Repair: slice
 
-SliceCount advances from the selected timer tick while a process runs. External-tick slices no longer depend on instruction or copy latency; SELF_TICK retains virtual quanta. Public scheduler traces compare register and divide workloads at two tick rates.
+SliceCount advances from the selected timer tick while a process runs.
+External-tick slices no longer depend on instruction or copy latency;
+`SELF_TICK` retains virtual quanta. Public scheduler traces compare register
+and divide workloads at two tick rates.
 
 ### Repair: memory-reset
 
@@ -185,11 +194,14 @@ Byte stores and input DMA must preserve the other bytes of a channel word. Pass 
 
 ### Repair: link-completion
 
-step_i starts work; the owning DMA must still retire once memory is ready. Deliver the byte, advance its cursor and acknowledge input exactly once.
+`step_i` starts work; the owning DMA must still retire once memory is ready.
+Deliver the byte, advance its cursor and acknowledge input exactly once.
 
 ### Repair: link-command
 
-t414b.occ LinkIn and LinkOut finish a selected memory operation before returning to their PRI ALT. Retain overlapping commands and the DMA payload. LinkInData precedes an input command; commands precede new transport work.
+`t414b.occ` LinkIn and LinkOut finish a selected memory operation before
+returning to their PRI ALT. Retain overlapping commands and the DMA payload.
+LinkInData precedes an input command; commands precede new transport work.
 
 ### Repair: link-event
 
@@ -197,7 +209,9 @@ A pending ReadyRequest waits for AckReady rather than keeping the pump active. P
 
 ### Repair: hard-alt
 
-Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching t414b.occ HandleChannelRequest and the other ALT paths. A blocked hard-link ALT wakes and selects its input guard.
+Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching
+`t414b.occ` HandleChannelRequest and the other ALT paths. A blocked hard-link
+ALT wakes and selects its input guard.
 
 ### Repair: event-alt
 
@@ -205,11 +219,15 @@ T425 section 6 requires ALT readiness without acknowledging the event. Keep guar
 
 ### Repair: move-wakes
 
-t414b.occ Move, from line 1019, saves the copy cursor for interruption; FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and event wakeups at copy checkpoints, resume exact bytes and commit IO once.
+`t414b.occ` Move, from line 1019, saves the copy cursor for interruption;
+FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and
+event wakeups at copy checkpoints, resume exact bytes and commit IO once.
 
 ### Repair: analyse-bootstrap
 
-T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while Analyse stays high. Preserve low-page memory; software initializes timer heads.
+T425 section 3.8, Table 3.3, passes the halted Iptr and workspace descriptor to
+the bootstrap. Retain that snapshot, mask reset flags and hold ROM entry while
+Analyse stays high. Preserve low-page memory; software initialises timer heads.
 
 ### Repair: event-fetch-adoption
 
@@ -217,7 +235,8 @@ Adopt a prefetched word only when the current opcode is allowed to execute. An e
 
 ### Repair: diss-fetch-route
 
-t414b.occ diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787. Route diss through its selection sequencer before adopting the next word.
+`t414b.occ` diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787.
+Route diss through its selection sequencer before adopting the next word.
 
 ### Repair: serial-retirement
 
@@ -233,7 +252,10 @@ Determine ACK ownership when its token starts. Idle or queued-byte ACKs must not
 
 ### Repair: boot-serial-retirement
 
-Remove the old serializer workaround that changed data during ACK. Use the registered reply index and check four distinct bytes, the final retirement and transfer of a queued command to the next owner. Four reply bytes need only a two-bit index.
+Remove the old serialiser workaround that changed data during ACK. Use the
+registered reply index and check four distinct bytes, the final retirement and
+transfer of a queued command to the next owner. Four reply bytes need only a
+two-bit index.
 
 ### Repair: boot-handover
 
@@ -245,7 +267,8 @@ Stop the lint recipe on the first failing command so a later successful check ca
 
 ### Repair: required-yosys
 
-A required synthesis check must not silently succeed without its tool. Honor the selected YOSYS executable and report missing tools as errors.
+A required synthesis check must not silently succeed without its tool. Honour
+the selected YOSYS executable and report missing tools as errors.
 
 ### Repair: required-builds
 
@@ -261,19 +284,37 @@ Tie off the image loader at a hardware integration boundary so RAM can infer blo
 
 ### Repair: current-word
 
-t414b.occ BuildNextInstruction, lines 1097-1117, reads each instruction byte. Reload the current buffered word at the next undecoded byte after an aliasing store drains. Retain consumed prefix state and prevent stale decode strobes. This enforces the project trace model; ACWG 11.1 does not specify a silicon self-modification interlock. Nonalias stores retain their cycle counts.
+`t414b.occ` BuildNextInstruction, lines 1097-1117, reads each instruction byte.
+Reload the current buffered word at the next undecoded byte after an aliasing
+store drains. Retain consumed prefix state and prevent stale decode strobes.
+This enforces the project trace model; ACWG 11.1 does not specify a silicon
+self-modification interlock. Nonalias stores retain their cycle counts.
 
 ### Repair: link-reset-wire
 
-t414b.occ LinkOut, lines 282-291, resets logical ready/requested state. Preserve the transport ownership of an already offered byte until its ACK. The parallel API has no capture or cancellation signal, so offers are irrevocable. This is an explicit interface policy, not a measured silicon cancellation guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement; a new output must survive the old ACK.
+`t414b.occ` LinkOut, lines 282-291, resets logical ready/requested state.
+Preserve the transport ownership of an already offered byte until its ACK. The
+parallel API has no capture or cancellation signal, so offers are irrevocable.
+This is an explicit interface policy, not a measured silicon cancellation
+guarantee. Cover reset during DATA, ACK wait, queued offer and DMA retirement;
+a new output must survive the old ACK.
 
 ### Repair: engine-wake-pc
 
-t414b.occ j/cj update IptrReg (1166-1177); Run saves that register (560-576, 479-490), and the main loop handles channel tokens between instructions (2176-2182). Save the actual branch continuation instead of its fallthrough. Preserve the saved copy cursor for interrupted moves.
+`t414b.occ` j/cj update IptrReg (1166-1177); Run saves that register (560-576,
+479-490), and the main loop handles channel tokens between instructions
+(2176-2182). Save the actual branch continuation instead of its fallthrough.
+Preserve the saved copy cursor for interrupted moves.
 
 ### Repair: core-command
 
-A link port can defer a CPU token until accepted DMA or input data retires. Keep one command outstanding and wait for cmd_done before using its reply. Submit each token only when its state advances, preventing repeated commands while a memory transfer holds that state. Pause decode during the wait and allow StatusEnquiry followed by Enable without a spare cycle. t414b.occ resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require the handshake or status reply before continuation.
+A link port can defer a CPU token until accepted DMA or input data retires.
+Keep one command outstanding and wait for `cmd_done` before using its reply.
+Submit each token only when its state advances, preventing repeated commands
+while a memory transfer holds that state. Pause decode during the wait and
+allow StatusEnquiry followed by Enable without a spare cycle. `t414b.occ`
+resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require
+the handshake or status reply before continuation.
 
 ### Simulated host read deadlines
 
@@ -289,21 +330,24 @@ legacy socket clients and complete ISPY maps.
 
 Algorithm selectors use module-local named constants from
 `rtl/t425/t425_algorithms.vh`. Include that header inside each module body and
-add `-Irtl/t425` to Verilator and Yosys source commands. The header intentionally
-has no global include guard: each module needs its own local constants.
-Verilog-2001 permits the parameter defaults to reference those local constants.
+add `-Irtl/t425` to Verilator and Yosys source commands. The header
+intentionally has no global include guard: each module needs its own local
+constants. Verilog-2001 permits the parameter defaults to reference those local
+constants.
 
 `SHIFT_ALGORITHM=SHIFTER_SERIAL` and `CRC_ALGORITHM=CRC_SERIAL` are the stock
-zero defaults. `SHIFTER_BARREL` and `CRC_PARALLEL` select faster implementations.
-Both parameters pass through `t425_top`, `t425_hw`, `soc2`, `ispy2` and every
-`ispy_net` node. The previous `CYCLE_ACCURATE_SHIFT` API is superseded.
-Keep timer-source selection independent of algorithm selection.
+zero defaults. `SHIFTER_BARREL` and `CRC_PARALLEL` select faster
+implementations. Both parameters pass through `t425_top`, `t425_hw`, `soc2`,
+`ispy2` and every `ispy_net` node. The previous `CYCLE_ACCURATE_SHIFT` API is
+superseded. Keep timer-source selection independent of algorithm selection.
 
 Give further blocks their own selectors and independent reference-derived
 clock tests. Do not claim whole-processor timing accuracy from these blocks.
 Default synthesis covers stock hardware; the optional core configuration covers
 both accelerated implementations, and a standalone serial CRC synthesis pass
 retains the CRC datapath that the default disabled T800 feature gate removes.
+
+### Multiplier completion
 
 
 The multiplier's `done_o` describes the impending final iteration edge, and
@@ -315,32 +359,34 @@ Do not register either launch or completion again: doing so adds clocks to
 LMUL's 33-clock interface. Keep instruction padding in the core, outside the
 bit-iteration unit.
 
+### Aligned MOVE and trace writes
 
 Aligned MOVE uses the coupled RAM port only in real-time mode. The top passes
-SELF_TICK to the core's VIRTUAL_TICK parameter; retain the legacy byte path for
-virtual scheduling. Read/write pairs remain atomic, and copy checkpoints yield
-to an active engine pump. An engine waiting for link input must not block the
-copy merely because it is busy. Advance saved source/destination/count only
+`SELF_TICK` to the core's `VIRTUAL_TICK` parameter; retain the legacy byte path
+for virtual scheduling. Read/write pairs remain atomic, and copy checkpoints
+yield to an active engine pump. An engine waiting for link input must not block
+the copy merely because it is busy. Advance saved source/destination/count only
 after the write, and invalidate instruction buffers on actual word stores.
 
 `wr_copy_word_o` is trace metadata, not another memory operation. Every JSON
 harness must expand marked word writes into four ascending byte tuples and
 update its mirror per lane. Other word stores retain word tuples. Never infer
-this from the instruction committed on that edge: resumed MOVE writes belong
-to a later instruction under the established trace contract. Synthesis covers
-the virtual byte path in the default core and the real word path in the optional
-SELF_TICK=0 configuration.
+this from the instruction committed on that edge: resumed MOVE writes belong to
+a later instruction under the established trace contract. Synthesis covers the
+virtual byte path in the default core and the real word path in the optional
+`SELF_TICK` =0 configuration.
 
+### Deferred instruction timing
 
 Accurate instruction timing is an explicit whitelist controlled by
-ACCURATE_INSTRUCTION_TIMING. Count elapsed edges from accepted final decode;
-the final padding edge is itself the architectural commit. StPad120 holds
+`ACCURATE_INSTRUCTION_TIMING`. Count elapsed edges from accepted final decode;
+the final padding edge is itself the architectural commit. `StPad120` holds
 A/B/C and Error actions until then. Select TESTERR's count from old Error and
 FMUL's count from the actual rounding decision. Keep reset, HaltOnError's
 0-to-1 transition and timer progression identical to the native paths.
 
-Prevent final-byte prefetch adoption from overriding a routed timing state;
-EQC must leave dec_reg_only when accurate mode is enabled. Stock shifter/CRC
+Prevent final-byte prefetch adoption from overriding a routed timing state; EQC
+must leave `dec_reg_only` when accurate mode is enabled. Stock shifter/CRC
 units already meet their counts, and accelerated choices must bypass padding.
 Keep virtual MOVE timer policy intact; its word path remains real-time only.
 Default synthesis covers native timing, while the optional accurate mode,
@@ -349,13 +395,17 @@ real-time MOVE and accelerated unit configuration retains the new logic.
 ## Maintaining scheduler timing
 
 Accurate scheduler budgets are priority/queue/path dependent. Use the clean
-internal-memory contract in Architecture and preserve the published ENDP13
-versus recovered Rev C11/12 discrepancy; recovered control paths are reference
-inference, not a silicon timing capture. Keep prefixes, refill, commit and idle
-entry separate. Native mode stays accelerated, and asynchronous callers and
-resumable contexts require their own tests. Record new discrepancies in local
-FINDINGS and gate each repair independently. Do not add native external-bus
-waits to imitate the optional physical Phase 8 bus.
+internal-memory contract in
+[Architecture](architecture.md#scheduler-priority-and-queue-timing-contract)
+and preserve the published ENDP 13-clock count versus recovered Rev C
+11/12-clock discrepancy; recovered control paths are reference inference, not a
+silicon timing capture. Keep prefixes, refill, commit and idle entry separate.
+Native mode stays accelerated, and asynchronous callers and resumable contexts
+require their own tests. Record new discrepancies in local `FINDINGS.md` and
+gate each repair independently. Do not add native external-bus waits to imitate
+the optional physical Phase 8 bus.
+
+### Continuation checkpoints
 
 
 For bounded continuation timing, keep checkpoint execution and first read
@@ -366,29 +416,31 @@ private resume selector. Preserve the deferred high opcode's trace fields
 while restoring the low timer frontend. Unsupported continuation flags
 retain the routed fallback rather than inheriting ordinary restore budgets.
 
+## Maintaining arithmetic selectors
 
 `MUL_ALGORITHM` is forwarded through all processor wrappers and network nodes.
-Its named values are `MULTIPLIER_SHIFT_ADD=0` and
-`MULTIPLIER_BOOTH_RADIX4=1`. Use `--mul-algorithm serial|booth` with
-`scripts/run_sim.py` or `scripts/run_tvs1.py`; non-default builds use a separate
-cache suffix and TVS provenance records the selector. Synthesis must cover
-both generated implementations. Non-zero algorithms skip artificial timing
-padding for their affected instructions in both instruction timing modes.
-Future DSP multiplication should use portable HDL inference before considering
-manufacturer-specific primitives; resource mapping and clock frequency require
-separate measurement.
+Its named values are `MULTIPLIER_SHIFT_ADD=0`, `MULTIPLIER_BOOTH_RADIX4=1` and
+`MULTIPLIER_INFERRED_DSP=2`. Use `--mul-algorithm serial|booth|dsp` with
+`scripts/run_sim.py` or `scripts/run_tvs1.py`; non-default builds use a
+separate cache suffix and TVS provenance records the selector. Synthesis must
+cover all three generated implementations. Non-zero algorithms skip artificial
+timing padding for their affected instructions in both instruction timing
+modes. The DSP option uses portable HDL inference; see the pipeline constraints
+below. Resource mapping and clock frequency require separate measurement.
 
+### Divider selectors
 
 `DIV_ALGORITHM` follows the same forwarding and timing policy as
 `MUL_ALGORITHM`. Its values are `DIVIDER_NONRESTORING=0`,
 `DIVIDER_NONRESTORING_2BIT=1` and `DIVIDER_NONRESTORING_4BIT=2`; CLI names are
-`--div-algorithm serial|two-bit|four-bit`.
-The two-bit build suffix is `_div2bit`, independent of the multiplier suffix.
-The four-bit build has its own cache suffix, `_div_four_bit`.
-TVS provenance verifies all three selections. The divider preserves its existing
-restart-on-start behavior even while busy; the core issues one start pulse
-per operation. This differs from the multiplier's ignore-while-busy protocol.
+`--div-algorithm serial|two-bit|four-bit`. The two-bit build suffix is
+`_div2bit`, independent of the multiplier suffix. The four-bit build has its
+own cache suffix, `_div_four_bit`. TVS provenance verifies all three
+selections. The divider preserves its existing restart-on-start behaviour even
+while busy; the core issues one start pulse per operation. This differs from
+the multiplier's ignore-while-busy protocol.
 
+### DSP pipeline and mapping checks
 
 The inferred DSP multiplier is selected with `MUL_ALGORITHM=2` or
 `--mul-algorithm dsp`; simulation and TVS builds use a separate `_dsp` cache.
@@ -401,37 +453,49 @@ and divider mappings for Xilinx 7-series and Lattice ECP5. The script retains
 source snapshots, source/tool hashes, synthesis scripts, logs, mapped netlists
 and Markdown/JSON resource tables. `--output` changes the artifact directory;
 `--jobs 1` limits synthesis concurrency. This is a full mapping comparison,
-separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not run
-placement or routing and does not report physical maximum clock frequency.
+separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not
+run placement or routing and does not report physical maximum clock frequency.
 
+## Maintaining shifts and bit operations
 
-`SHIFT_ALGORITHM` now also controls LSHL/LSHR. Their serial word-skip unit
-shares the core's serial completion state with SHL/SHR, using the saved opcode
-to select outputs. Counts above 64 stay on the direct compatibility path.
-Avoid computing both dynamic 64-bit barrel directions for the serial option: the
+`SHIFT_ALGORITHM` also controls LSHL/LSHR. Their serial word-skip unit shares
+the core's serial completion state with SHL/SHR, using the saved opcode to
+select outputs. Counts above 64 stay on the direct compatibility path. Avoid
+computing both dynamic 64-bit barrel directions for the serial option: the
 barrel hardware belongs only in its generate branch. TVS accepts
 `--shift-algorithm serial|barrel`, checks it in replay provenance, and gives
 barrel models a separate `_barrel` cache. The FPGA comparison includes both
 long-shift choices.
 
+### Normalisation
 
-NORM uses `--norm-algorithm serial|parallel` in simulation and TVS. The parallel
-choice maps to `NORMALIZER_CLZ_BARREL=1` and adds `_norm_parallel` to its cache.
-All hardware wrappers and serial boot forward `NORM_ALGORITHM`; replay
-provenance verifies it. Compute the serial reference target from its final
-count, not a separate leading-zero detector at decode. The serial completion
-state shares the existing deferred result/trace path with shifts. Reset must
-cancel the unit and any pending reference-overhead packet.
+NORM uses `--norm-algorithm serial|parallel` in simulation and TVS. The
+parallel choice maps to `NORMALIZER_CLZ_BARREL=1` and adds `_norm_parallel` to
+its cache. All hardware wrappers and serial boot forward `NORM_ALGORITHM`;
+replay provenance verifies it. Compute the serial reference target from its
+final count, not a separate leading-zero detector at decode. The serial
+completion state shares the existing deferred result/trace path with shifts.
+Reset must cancel the unit and any pending reference-overhead packet.
 
+### Bit count
 
-BITCNT uses `--bitcnt-algorithm serial|parallel` in simulation and TVS.
-The parallel choice maps to `BITCOUNTER_PARALLEL=1` and adds
-`_bitcnt_parallel` to its cache. All wrappers forward `BITCNT_ALGORITHM`;
-TVS replay provenance verifies it. Serial BITCNT shares the serial completion
-state, gated by the T800 instruction option. Its final bit contributes to
-the result before retirement, avoiding an extra completion clock. Zero
-uses direct decode. The parallel population-count tree belongs only in its
-generate branch.
+BITCNT uses `--bitcnt-algorithm serial|parallel` in simulation and TVS. The
+parallel choice maps to `BITCOUNTER_PARALLEL=1` and adds `_bitcnt_parallel` to
+its cache. All wrappers forward `BITCNT_ALGORITHM`; TVS replay provenance
+verifies it. Serial BITCNT shares the serial completion state, gated by the
+T800 instruction option. Its final bit contributes to the result before
+retirement, avoiding an extra completion clock. Zero uses direct decode. The
+parallel population-count tree belongs only in its generate branch.
+
+### Bit reversal
+
+Keep BITREVWORD and BITREVNBITS on the current parallel datapath with accurate
+padding. The core has no BITREV algorithm selector. Check native one-clock
+execution separately from BITREVWORD's 36-clock accurate count and
+BITREVNBITS's `n+4` count for zero through 32. Preserve out-of-domain
+compatibility values without extending the reference timing claim. See the
+[serial-area investigation](investigations/bitrev-serial-area.md) for the
+decision.
 
 ## MOVE2D filter restoration
 
@@ -454,20 +518,32 @@ per lane. Preserve the metadata for resumed writes even when they attach to
 the next instruction's record. Instruction-buffer invalidation follows actual
 stores, including partial masks; skipped words do not invalidate code.
 
-Keep accurate row padding separate from native transfer state. Its uninterrupted
-aligned-row contract with `MOVE2D_ALGORITHM=MOVE2D_T425` is T425 table
-11.21's `(2*p+23)*r`; native timing is
-`2*P+r+9`. MOVE2DINIT keeps three ordered parameter stores and delays its final
-store/commit only for the accurate eight-clock count. Reset must suppress direct
-word strobes, trace outputs and stale padding. A high-priority MOVE2D may change
-the live filter, so restore it from the suspended process's status before the
-next low-priority word. Preserve the existing byte fallback and saved-cursor
-layout when changing shared copy states.
+Keep accurate row padding separate from native transfer state. Its
+uninterrupted aligned-row contract with `MOVE2D_ALGORITHM=MOVE2D_T425` is T425
+table 11.21's `(2*p+23)*r`; native timing is `2*P+r+9`. MOVE2DINIT keeps
+three ordered parameter stores and delays its final store/commit only for the
+accurate eight-clock count. Reset must suppress direct word strobes, trace
+outputs and stale padding. A high-priority MOVE2D may change the live filter,
+so restore it from the suspended process's status before the next low-priority
+word. Preserve the existing byte fallback and saved-cursor layout when changing
+shared copy states.
 
 `MOVE2D_ALGORITHM` uses `MOVE2D_T425=0` and `MOVE2D_FAST=1` from
-`t425_algorithms.vh`. Gate both initialization and row padding on the T425
-selector and accurate timing together. FAST omits this padding in either
-global timing mode. Forward the selector through every core, network, hardware
-and serial-boot wrapper. Simulation and TVS expose
-`--move2d-algorithm t425|fast`; FAST uses a separate build cache and TVS
-replay provenance records the selection.
+`t425_algorithms.vh`. Gate both initialisation and row padding on the T425
+selector and accurate timing together. FAST omits this padding in either global
+timing mode. Forward the selector through every core, network, hardware and
+serial-boot wrapper. Simulation and TVS expose `--move2d-algorithm t425|fast`;
+FAST uses a separate build cache and TVS replay provenance records the
+selection.
+## Documentation style
+
+Follow the [Technical Documentation Style Guide](https://gist.github.com/philpem/471686267a8a714cc6aa6c522a55ac6f)
+for documentation prose. Use plain active sentences, consistent British
+spelling and sentence-case headings. Keep commands, signal names and quoted
+interfaces unchanged. Preserve incoming section links when you rename a
+heading, or update the links in the same change.
+
+Record completed design investigations in `docs/investigations/`, with the
+question, method, measured results, limits and decision. Include the important
+results in the committed note; ignored development logs are supporting
+evidence and may not be available from another checkout.

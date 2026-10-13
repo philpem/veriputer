@@ -1,8 +1,11 @@
 # Phase 7 design input: pins, core service semantics, and integration testing
 
-This page records the T425 pin inventory against the current RTL, the core
-gaps Phase 7 closes, and what moves to Phase 8. The pin list and its semantics
-come from the IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
+This historical design note records the T425 pin inventory before Phase 7,
+the core gaps that phase addressed, and the work deferred to Phase 8.
+The “Now” column and references to “today” describe that earlier baseline,
+not the current implementation. See [Architecture](../architecture.md) and
+`PLAN.md` for the implemented behaviour and current status. The pin list and
+its semantics come from the IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
 Line references to the datasheet text are to the extracted `t425.txt`.
 
 ## 1. Scope
@@ -14,26 +17,27 @@ FPGA SoC: the T425 bus interface (`mem_t425bus`), external ROM
 (`mem_rom`/BootFromROM), the clock and PLL wrapper, and board bring-up. See
 `(F27)` and `(F28)` in `FINDINGS.md`.
 
-Phase 7 delivers:
+The Phase 7 proposal covered:
 
-- the `Reset`, `Analyse`, `Error`, `ErrorIn`, `HaltOnError` and `BootFromROM`
-  core semantics;
-- the hardware event channel (`EventReq`, `EventAck`, `EventWaiting`);
-- the real-time 1 µs timer tick;
-- a simulation SoC (`t425_soc.v`) that wires the core to internal RAM and the
-  link pins without a PLL;
-- integration testing with `INMOS-ispy`: a network of transputer cores in
-  Verilator, exchanging messages over links.
+- core semantics for `Reset`, `Analyse`, `Error`, `ErrorIn`, `HaltOnError`
+  and `BootFromROM`
+- a hardware event channel (`EventReq`, `EventAck`, `EventWaiting`)
+- a real-time 1µs timer tick
+- a simulation SoC (`t425_soc.v`) connecting the core to internal RAM and
+  link pins without a PLL
+- integration tests with `INMOS-ispy`, using transputer cores that exchange
+  messages over links in Verilator
 
-Phase 8 delivers the FPGA-facing SoC: `mem_t425bus` (T-state bus, `notMemS0-4`,
+The deferred Phase 8 proposal covers the FPGA-facing SoC: `mem_t425bus`
+(T-state bus, `notMemS0-4`,
 `MemWait`, refresh, `MemReq`/`MemGranted`), `mem_rom` and the BootFromROM
 execute-in-place path, `ClockIn` and the PLL/`ProcSpeedSelect` wrapper, the
 external-memory backends, and board bring-up.
 
 ## 2. Pin inventory
 
-Each pin is listed with the module that owns it. "Now" is the state of the RTL
-before Phase 7.
+The tables list each pin with the module that owns it. “Now” describes the
+RTL before Phase 7.
 
 ### 2.1 Core (`rtl/t425/t425_core.v`)
 
@@ -41,7 +45,7 @@ before Phase 7.
 |---|---|---|---|
 | `Reset` | Initialise, trigger memory configuration and bootstrap. Clears `Error`, `HaltOnError` and `EnableJ0Break`, unless `Analyse` is asserted. Link outputs low during reset. | `rst_i` only | Analyse-aware reset |
 | `Analyse` | Halt at the next descheduling point, preserving as much status as possible; flags are not cleared. | absent | add `analyse_i`, halt points, `testpranal` |
-| `Error` | `OR(ErrorFlag, ErrorIn)`. Not cleared by reset; cleared only by `testerr`. | `error_o` is the fatal-decode halt only | expose `status_reg[31] \| errorin_i` |
+| `Error` | `OR(ErrorFlag, ErrorIn)`. Cleared by ordinary reset or `testerr`; preserved during Analyse reset. | `error_o` is the fatal-decode halt only | expose `status_reg[31] \| errorin_i` |
 | `ErrorIn` | Input, ORed into `Error`. Does not otherwise change processor state. | absent | add `errorin_i` |
 | `HaltOnError` | Software flag; once `Error` is set, all processes cease. | flag `status_reg[7]` exists, no halt | halt behaviour |
 | `BootFromROM` | Sampled once before the first instruction. High: first fetch at the ROM entry. Low: wait for a link bootstrap. | `boot_en_i` (link boot) and `boot_iptr_i` (entry override) | add a `BootFromROM` select |
@@ -60,7 +64,7 @@ before Phase 7.
 
 | Pin | Role |
 |---|---|
-| `ClockIn` | 5 MHz reference; the PLL multiplies it to the processor clock |
+| `ClockIn` | 5MHz reference; the PLL multiplies it to the processor clock |
 | `ProcSpeedSelect0-2` | PLL factor / processor speed (six valid settings) |
 | `CapPlus`, `CapMinus` | PLL loop-filter capacitor; not modelled digitally |
 
@@ -99,8 +103,8 @@ registers hold the values in table 3.3 of the datasheet:
 - `C` = the ID of the bootstrapping link.
 
 `testpranal` reports whether the processor was reset or analysed: it pushes
-FALSE after a reset and TRUE after an `Analyse` halt. Today the clone has no
-`Analyse` pin, so `testpranal` always pushes FALSE.
+FALSE after a reset and TRUE after an `Analyse` halt. Before Phase 7 the
+clone had no `Analyse` pin, so `testpranal` always pushed FALSE.
 
 The flags `Error`, `HaltOnError` and `EnableJ0Break` are cleared at reset
 unless `Analyse` is asserted; then they are preserved.
@@ -109,17 +113,18 @@ unless `Analyse` is asserted; then they are preserved.
 
 `Error` is the OR of the internal `Error` flag and the `ErrorIn` input. The
 flag is set by arithmetic overflow, division by zero, a bounds violation or
-`seterr`, and cleared only by `testerr`; reset does not clear it. `ErrorIn` on
-its own changes nothing.
+`seterr`. `testerr` clears it during execution. Ordinary reset also clears it,
+while reset with `Analyse` asserted preserves it (T425 section 3.8).
+`ErrorIn` changes the output pin but does not set the internal flag.
 
 `HaltOnError` is a software flag. Once `Error` is set while `HaltOnError` is
 set, every process ceases, but each process's state is preserved. Setting
 `HaltOnError` after `Error` does not halt the machine.
 
-The current clone has the `Error` flag (`status_reg[31]`) and the
-`HaltOnError` flag (`status_reg[7]`), but nothing halts when both are set, and
-there is no `ErrorIn` input. `error_o` today is the decode-failure halt, which
-is a different signal from the datasheet `Error` pin.
+Before Phase 7, the clone had the `Error` flag (`status_reg[31]`) and the
+`HaltOnError` flag (`status_reg[7]`), but did not halt when both were set and
+had no `ErrorIn` input. At that point `error_o` reported the decode-failure
+halt, a different signal from the datasheet `Error` pin.
 
 ### 3.3 BootFromROM
 
@@ -152,23 +157,23 @@ event and one internal process (`t425.txt` 6):
 - only one process may use the event channel at a time;
 - `EventReq` must be low during reset, and `EventAck` is taken low by reset.
 
-The event channel is additional to the four link channels. Today address
-`#80000020` rides the soft-channel path; Phase 7 gives it the hardware
+The event channel is additional to the four link channels. Before Phase 7,
+address `#80000020` used the soft-channel path. Phase 7 added the hardware
 handshake and the three pins.
 
 ### 3.5 Real-time timer and the tick architecture
 
 The processor clock is an input, `clk_i`, at whatever rate the SoC supplies
-(20, 25 or 30 MHz for the three T425 speed grades). The core makes **no**
-assumption about that rate. A separate `tick_i` input carries the 1 µs timer
+(20, 25 or 30MHz for the three T425 speed grades). The core makes **no**
+assumption about that rate. A separate `tick_i` input carries the 1µs timer
 tick as a single-cycle pulse: the high-priority clock advances on each
 `tick_i`, and the low-priority clock advances on every 64th tick through the
 existing 6-bit phase divider. The 1:64 ratio is therefore structural, not a
 function of the processor clock.
 
-Real silicon derives the 1 µs tick from the processor clock, so the SoC divides
-`clk_i` by the speed grade (20 at 20 MHz) to make `tick_i`. The datasheet's
-`ClockIn` is a fixed 5 MHz and `ProcSpeedSelect0-2` selects the processor
+Real silicon derives the 1µs tick from the processor clock, so the SoC divides
+`clk_i` by the speed grade (20 at 20MHz) to make `tick_i`. The datasheet's
+`ClockIn` is a fixed 5MHz and `ProcSpeedSelect0-2` selects the processor
 speed, so the ratio does not belong in the core.
 
 Verification must stay deterministic, so the core also drives
@@ -177,7 +182,7 @@ commit, a per-byte block-move or 2D-move step, and a process-running idle
 iteration. These are the four events that advance the timer today. The
 simulation corpus ties `tick_i` to `tmr_step_o`, so the golden model's quantum
 schedule is reproduced exactly through the port; the real SoC leaves
-`tmr_step_o` unconnected and drives `tick_i` from the 1 µs divider.
+`tmr_step_o` unconnected and drives `tick_i` from the 1µs divider.
 
 This keeps `tick_i` the only thing the timer counts, so the core never assumes
 a processor-clock rate, while the trace-diff keeps a model-independent tick

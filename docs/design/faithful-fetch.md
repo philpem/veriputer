@@ -4,11 +4,18 @@ This page specifies the faithful alternative to the committed S5/F54 fetch path
 (commit `7147164`). It is a design note, not an implementation; no RTL changes
 accompany it. It follows `docs/design/internal-memory-path.md` (the coupled-port
 work, S0–S5) and `docs/design/pipelined-core.md` (fetch-ahead, M0–M5), and it
-assumes both.
+assumes both. Sections 1–6 retain the original analysis and proposal.
+[Crux resolution](#crux-resolution) records a later assessment that favours
+one shared access per processor cycle with moderate confidence; it supersedes
+the earlier claim that the evidence cannot distinguish the two readings.
+The single-port alternatives remain proposals. The current
+`tests/test_throughput.py` labels the pure-store integers as S5 model rates,
+so the later recommendation to qualify the silicon claim has been applied
+to that test without changing the fetch architecture.
 
-The short version: the T425 datasheet documents a full-speed internal RAM and an
+In brief: the T425 datasheet documents a full-speed internal RAM and an
 overlapped instruction fetch, and S5 reproduces the datasheet's cycle counts
-exactly — but it does so with a **second physical RAM port dedicated to fetch**,
+exactly, but it does so with a **second physical RAM port dedicated to fetch**,
 time-muxed with the idle link engine, rather than with a fetch the core
 *schedules* on one coupled port. This note works out what the faithful
 single-port scheduling looks like, shows that it keeps the datasheet integers
@@ -23,14 +30,14 @@ path for structural fidelity alone.
 
 The datasheet is explicit on both the speed and the transparency:
 
-> "The IMS T425 has 4 Kbytes of fast internal static memory for high rates of
+> “The IMS T425 has 4 Kbytes of fast internal static memory for high rates of
 > data throughput. Each internal memory access takes one processor cycle
-> ProcClockOut." (T425 datasheet §4, `/tmp/t425.txt:1154`–`1155`)
+> ProcClockOut.” (T425 datasheet §4, `/tmp/t425.txt:1154`–`1155`)
 
-> "During an internal memory access cycle the external memory interface bus
+> “During an internal memory access cycle the external memory interface bus
 > MemAD2-31 reflects the word address used to access internal RAM, MemnotWrD0
 > reflects the read/write operation and MemnotRfD1 is high; all control strobes
-> are inactive." (T425 datasheet §5, `/tmp/t425.txt:1379`–`1382`)
+> are inactive.” (T425 datasheet §5, `/tmp/t425.txt:1379`–`1382`)
 
 So an internal access is one cycle, needs no handshake, and leaves the external
 bus idle (it merely *reflects* the internal word address; the EMI strobes stay
@@ -45,14 +52,14 @@ inactive). The clone is faithful here, and S5 did not change that:
   never drives the arbiter or the external bus (`t425_core.v:1869`,
   `t425_top.v:158`–`166`).
 
-### 1.2 Overlapped fetch via the "prefetch mechanism"
+### 1.2 Overlapped fetch via the “prefetch mechanism”
 
 The fetch is not merely fast; it is *hidden*. The Compiler Writer's Guide names
 the mechanism and its purpose:
 
-> "The on-chip RAM on a transputer provides 1 cycle memory… Workspace should be
+> “The on-chip RAM on a transputer provides 1 cycle memory… Workspace should be
 > put in on-chip RAM in preference to code as the transputer's prefetch
-> mechanism reduces the delay in 'visible' memory access for code fetching."
+> mechanism reduces the delay in 'visible' memory access for code fetching.”
 > (*Transputer Instruction Set – A Compiler Writer's Guide* §11.1,
 > `/tmp/tis-acwg-ocr.txt:6035`–`6042`)
 
@@ -60,9 +67,9 @@ The T805 internal-datapath figure shows the same thing structurally: a separate
 **instruction streamer** with its own *instruction ptr* and *operand reg*, and an
 address-register block containing an **instruction fetch addr** beside the
 channel and data addresses (`/tmp/t805.txt:259`–`310`). The code fetch runs ahead
-of execution so that only the *data* access is "visible" in the cycle count.
+of execution so that only the *data* access is “visible” in the cycle count.
 
-S5 overlaps the fetch — but not this way. It gives the fetch its **own physical
+S5 overlaps the fetch, but not this way. It gives the fetch its **own physical
 RAM port**, time-multiplexed with the engine memif (`mem_core.v:83`–`93`,
 `147`–`160`; `t425_core.v:184`–`187`, `1706`, `1759`). The core issues the demand
 `StFetch` read and the speculative prefetch on that port, so fetch and data never
@@ -74,9 +81,9 @@ coupled port.
 
 | Property | Datasheet | S5 |
 |---|---|---|
-| Internal access is 1 cycle, no handshake | yes | **faithful** — coupled full-speed data port, fast store/load strobes |
-| Internal access leaves the external bus idle | yes | **faithful** — `mem_req_o` gated to `!x_int` |
-| Fetch overlapped by the prefetch mechanism | yes | **approximated** — a second physical RAM port, not a core-scheduled fetch slot |
+| Internal access is 1 cycle, no handshake | yes | **faithful**: coupled full-speed data port, fast store/load strobes |
+| Internal access leaves the external bus idle | yes | **faithful**: `mem_req_o` gated to `!x_int` |
+| Fetch overlapped by the prefetch mechanism | yes | **approximated**: a second physical RAM port, not a core-scheduled fetch slot |
 | Datasheet per-op cycle counts | `ldl` 2, `stl` 1, … | **exact** (S5, `tests/test_throughput.py`) |
 
 ## 2 The crux: does the internal RAM serve one access per processor cycle or more?
@@ -104,35 +111,35 @@ slots into spare bandwidth. **Only the back-to-back store stream exceeds one
 access per processor cycle.** That is the whole crux, and it has exactly two
 readings.
 
-### Reading (a) — the RAM serves more than one access per cycle
+### Reading (a): the RAM serves more than one access per cycle
 
 The real internal RAM completes an access in less than a processor cycle, so the
 fetch and a data access coexist in one cycle. This is consistent with the
-datasheet's own clocking: `ProcClockOut` is "one internal microcode cycle time"
-and `Tm` is "exactly half the period of one ProcClockOut cycle" (T425 datasheet
-§5, `/tmp/t425.txt:1580`–`1591`), and "high frequency internal clocks are derived
-from ClockIn" (`/tmp/t425.txt:594`) — the internal array may well run at two or
+datasheet's own clocking: `ProcClockOut` is “one internal microcode cycle time”
+and `Tm` is “exactly half the period of one ProcClockOut cycle” (T425 datasheet
+§5, `/tmp/t425.txt:1580`–`1591`), and “high frequency internal clocks are derived
+from ClockIn” (`/tmp/t425.txt:594`): the internal array may well run at two or
 more phases per microcode cycle. Under (a), `stl` = 1 is a genuine *sustained*
-throughput, and the prefetch mechanism is "free" because the fetch has its own
+throughput, and the prefetch mechanism is “free” because the fetch has its own
 access slot.
 
-### Reading (b) — the RAM serves one access per cycle
+### Reading (b): the RAM serves one access per cycle
 
 The internal array is strictly single-access-per-cycle; the datasheet's per-op
-figures are the cycles "taken by an instruction **executing** in internal memory"
-(§11.1.3, `/tmp/t425.txt:5824`–`5826`) — i.e. the *execution* latency with the
+figures are the cycles “taken by an instruction **executing** in internal memory”
+(§11.1.3, `/tmp/t425.txt:5824`–`5826`), that is, the *execution* latency with the
 stream already prefetched, not a bandwidth guarantee that includes the fetch. The
 T805 datapath figure supports this literal reading: one 4 Kbyte RAM block with one
 address bus and one `Dbus I/F`, shared by the streamer and the data path
 (`/tmp/t805.txt:259`–`310`). Under (b), a pure store stream cannot sustain `stl` =
 1: the fetch must steal a cycle every four instructions, so `stl` sustains
-**1.25** cycles/instruction, and the datasheet's "1" is the execution cycle with
+**1.25** cycles/instruction, and the datasheet's “1” is the execution cycle with
 the fetch hidden in spare bandwidth that a store stream does not have.
 
 ### What the evidence settles, and what it does not
 
-It does **not** settle the question. The decisive sentence — "each internal
-memory access takes one processor cycle" — is a *latency* statement (one access
+It does **not** settle the question. The decisive sentence – “each internal
+memory access takes one processor cycle” – is a *latency* statement (one access
 occupies one cycle), not a throughput statement (one access *starts* per cycle),
 so it is compatible with both readings. The other evidence pulls both ways:
 
@@ -142,13 +149,13 @@ so it is compatible with both readings. The other evidence pulls both ways:
   datasheet is willing to distinguish a peak from a sustained rate, and the
   sustained 12 MIPS is nowhere near 1 IPC.
 - **Leans (a):** the datasheet gives `stl` = 1 as a flat integer with no
-  word-alignment caveat; the Compiler Writer's Guide calls it flatly "1 cycle
-  memory"; and a sustained 1.0 register stream (`adc` = 1, 25 MIPS peak) is itself
+  word-alignment caveat; the Compiler Writer's Guide calls it flatly “1 cycle
+  memory”; and a sustained 1.0 register stream (`adc` = 1, 25 MIPS peak) is itself
   only possible because the fetch fits in spare bandwidth, which invites the
   reading that the RAM is faster than the microcode cycle.
 
 **Consequence for the clone.** `tests/test_throughput.py` asserts a steady-state
-`stl` of exactly **1.00** — an encoding of reading (a). If silicon is (b), S5 is
+`stl` of exactly **1.00**: an encoding of reading (a). If silicon is (b), S5 is
 too fast on a pure store stream and the integer assertion over-claims. This is the
 one place the S5 approximation can diverge from silicon, and the divergence is a
 *throughput* one, invisible to the trace corpus. The faithful design below must
@@ -180,7 +187,7 @@ than a speculative parallel port:
 ```
 
 The core presents **one** address/data path. Each cycle the FSM chooses what that
-path carries — a data access or a fetch — exactly as the microcode would. The
+path carries – a data access or a fetch – exactly as the microcode would. The
 engine keeps its own port (it is a separate master, and the engine-pump protocol
 already serialises it; F37/F48). The reserved low page is unchanged
 (`t425_core.v:1490`, `1500`–`1510`; `link_engine.v:399`–`411`).
@@ -200,45 +207,47 @@ is free:
   `ldl` = **2**.
 - **Store (`stl`).** `StDecode` issues the write on the port and commits in place
   (fast store, S2). The port is busy the whole cycle; the fetch cannot share it.
-  Whether `stl` stays at **1** or slips to **1.25** is the crux — see below.
+  Whether `stl` stays at **1** or slips to **1.25** is the crux: see below.
 - **`stnl`.** Two cycles (decode + commit), as today; the fetch slot fits in the
   commit cycle. `stnl` = **2**.
 - **Taken `j`.** Target prefetch on the free decode cycle, adopted on its ready
   cycle, as today (M3). `j` = **3**.
 
-This is the "explicit fetch micro-slot" cadence; a two-stage fetch/execute overlap
+This is the “explicit fetch micro-slot” cadence; a two-stage fetch/execute overlap
 (stream the next word while the current commits) is the same thing viewed as a
 pipeline, and reduces to this FSM.
 
 ### The back-to-back store, and the two variants
 
 The store stream is the only case where the one port is never free for the fetch.
-The faithful design has two honest options, and they *are* the crux:
+The proposed design has two options, depending on the assumed RAM bandwidth:
 
-- **F-A — multi-phase (two-slot) RAM access (keeps the datasheet integers).** The
+- **F-A: multi-phase (two-slot) RAM access (keeps the datasheet integers).** The
   one core port drives the RAM on both phases of the processor cycle: the data
   access (or the store write) in one phase, the fetch in the other. The core still
   has a single coupled port; the array is clocked at the internal high-frequency
   clock the datasheet already implies (`/tmp/t425.txt:594`, `1580`–`1591`). Under
-  F-A, `stl` sustains **1**, `adc` **1**, `ldl` **2** — the datasheet integers,
+  F-A, `stl` sustains **1**, `adc` **1**, `ldl` **2**: the datasheet integers,
   word-alignment independent. This is the faithful realisation of reading (a).
-- **F-B — strictly single-access-per-cycle RAM (stall on the store stream).** The
+- **F-B: strictly single-access-per-cycle RAM (stall on the store stream).** The
   port does one access per cycle, so in a pure store stream the boundary fetch
-  steals a cycle every four instructions: `stl` sustains **1.25** and `stnl`
-  shifts similarly, while `adc`/`ldl` are unchanged (their fetch fits in spare
-  cycles). This is the faithful realisation of reading (b), and it means the
-  throughput test's pure-store integer assertion is wrong for silicon.
+  steals a cycle every four instructions: `stl` sustains **1.25**. The earlier cadence assigns `stnl` a free
+  fetch
+  slot during its commit cycle, so it remains at two clocks in that model;
+  `adc` and `ldl` likewise retain their spare fetch slots. This is the
+  proposed realisation of reading (b). It questions whether the pure `stl`
+  stream integer assertion represents silicon; it is not a silicon measurement.
 
 F-A and S5 have **identical observable timing**; they differ only in *where the
-second access comes from* — F-A schedules it as a second phase of the one core
+second access comes from*: F-A schedules it as a second phase of the one core
 port, S5 realises it as a second physical port. F-B differs observably from both,
 on store streams only.
 
 ## 4 Hazards
 
-Reuse the handling already proven in S0–S5; the only genuinely new hazard is the
-single-port serialisation of fetch and data, which the cadence above is designed
-to make impossible.
+Reuse the handling already checked in S0–S5. The new hazard in this proposal
+is serialising fetch and data on one port; the cadence above allocates
+separate slots to prevent a conflict.
 
 | Hazard | Where it bites | Handling |
 |---|---|---|
@@ -258,38 +267,38 @@ Each stage is independently gate-green (`make smoke`, `make test`,
 `make synth-check`, `make lint`) and useful on its own. Timing must stay
 datasheet-exact and the corpus byte-identical at every step.
 
-- **T0 — document S5 as the equivalent approximation (no RTL).** This note, plus a
+- **T0: document S5 as the equivalent approximation (no RTL).** This note, plus a
   `FINDINGS.md` entry recording the crux and the structural deviation (second
   physical port vs scheduled fetch). Gate: `make lint` (docs only). Risk: none.
   ~0 lines of RTL.
-- **T1 — one core-facing port, timing-neutral.** Collapse `fetch_ram_*` into
+- **T1: one core-facing port, timing-neutral.** Collapse `fetch_ram_*` into
   `cpu_ram_*` at the core boundary: the core presents a single coupled port
   carrying data or fetch, selected by a slot signal; `t425_top`/`mem_core` keep
-  the two physical RAM ports behind it so the RAM behaviour — and every measured
-  cycle — is unchanged. This is the structural half of the change at zero timing
+  the two physical RAM ports behind it so the RAM behaviour – and every measured
+  cycle – is unchanged. This is the structural half of the change at zero timing
   risk. Gate: corpus byte-identical, `test_throughput` integers, synth 4/4, lint
   0. Risk: low-medium (interface churn, no new hazard). ~60–100 lines.
-- **T2 — FSM-scheduled fetch slot.** Replace the speculative `pf_issue`/
+- **T2: FSM-scheduled fetch slot.** Replace the speculative `pf_issue`/
   `fetch_rd_act` parallel request with an explicit fetch slot the FSM takes when
   the port is free (F-A: the second phase; F-B: a deferred slot). Keep the
   one-entry buffer, the precise invalidation and the boundary adopt. Gate: corpus
-  byte-identical, integers, synth, lint. Risk: medium-high — this is the
+  byte-identical, integers, synth, lint. Risk: medium-high. This is the
   load-bearing fetch/sequencer/`body_en` path. ~150–250 lines.
-- **T3 — collapse `mem_core` to one core port + engine port.** Remove the fetch
+- **T3: collapse `mem_core` to one core port + engine port.** Remove the fetch
   port; the engine keeps its own. Gate: all four. Risk: medium. ~80–120 lines.
 
 T0 is free. T1 is safe and shrinks the core interface. T2 and T3 are only worth
 starting once the crux is resolved, because under reading (b) they change `stl`
-timing and the throughput test's integer assertion must become a "datasheet
-execution latency, not sustained store-stream" assertion. Total for T1–T3:
+timing and the throughput test's integer assertion must become a “datasheet
+execution latency, not sustained store-stream” assertion. Total for T1–T3:
 roughly 300–450 lines across `mem_core.v`, `t425_core.v` and `t425_top.v`.
 
 ## 6 Risk, effort and recommendation
 
-**Is the faithful rework worth it?** Not on its own. The observable timing is
-identical (F-A ≡ S5), the trace corpus cannot see the difference, and on the
-target FPGA a true-dual-port BRAM port is essentially free: an Altera M4K block
-is natively true-dual-port, so S5's fetch port costs no extra block — the 4KB
+**Value of the rework.** Structural fidelity alone does not justify it.
+F-A and S5 have identical observable timing, which the trace corpus cannot
+distinguish. On the target FPGA a true-dual-port BRAM port is essentially free: an Altera M4K block
+is natively true-dual-port. S5's fetch port costs no extra block: the 4KB
 array is the same 8 M4K blocks either way, and S5 only widens the decode/mux
 slightly. The fidelity question is **structural, not physical**. Against that, the
 rework rewrites the most load-bearing part of the core (the fetch, the sequencer,
@@ -298,8 +307,9 @@ correctness benefit.
 
 **Two options.**
 
-- **Keep S5, documented as an equivalent approximation.** Cheap, safe, and honest
-  once the deviation and the crux are written down (T0). The risk is that the
+- **Keep S5, documented as an equivalent approximation.** This avoids an RTL
+  rework while recording the structural difference and bandwidth assumption
+  (T0). The risk is that the
   throughput test's `stl` = 1.00 quietly encodes reading (a); if silicon is (b),
   the assertion is an idealisation, so the note and the FINDINGS entry must say so.
 - **Implement the faithful single-port scheduling (T1–T3).** Buys structural
@@ -309,10 +319,10 @@ correctness benefit.
 **Recommendation.** Do **T0 now**, then **keep S5** as the committed design and
 document it as the equivalent approximation. Do **not** rework the fetch path for
 structural fidelity alone. If the project adopts a firm structural-fidelity goal,
-or moves to a target where a second RAM port is genuinely costly, do **T1 first**
+or moves to a target where a second RAM port has a significant cost, do **T1 first**
 (it is timing-neutral and reduces the core to one coupled port), and stop there
 until the crux is resolved from better sources (the low-level microcode ROM
-`docs/external/ucode.zip`, `t425c.rom`, or a die/patent description) — because T2
+`docs/external/ucode.zip`, `t425c.rom`, or a die/patent description), because T2
 under reading (b) would *change* `stl` timing, and the throughput test would have
 to drop its pure-store integer claim. The honest position today is: S5 is
 observationally datasheet-exact, its structure is an equivalent approximation, and
@@ -321,16 +331,16 @@ corpus confirms either way.
 
 ## Sources
 
-- `rtl/t425/mem_core.v` — the two physical ports; port A data (`:53`–`70`), port
+- `rtl/t425/mem_core.v`: the two physical ports; port A data (`:53`–`70`), port
   B engine (`:72`–`81`), the fetch port (`:83`–`93`), the mux (`:147`–`160`).
-- `rtl/t425/t425_core.v` — `fetch_ram_*` (`:184`–`187`); the `pf_*` buffer
+- `rtl/t425/t425_core.v`: `fetch_ram_*` (`:184`–`187`); the `pf_*` buffer
   (`:550`–`560`); `mem_xpf` (`:741`), `fast_ld_r` (`:748`), `seq_pf_wait` (`:754`);
   `pf_issue` (`:1495`–`1511`); `dec_ld_fast` (`:1478`–`1480`); `dec_fast_we`
   (`:1843`); `fetch_rd_act` (`:1706`); `x_fetch` (`:1759`); the coupled-port
   assigns (`:1869`, `:1878`–`1891`).
-- `rtl/t425/t425_top.v` — internal/external decode and the `mem_core` wiring
+- `rtl/t425/t425_top.v`: internal/external decode and the `mem_core` wiring
   (`:119`–`166`, `:453`–`470`).
-- `rtl/t425/mem_arb.v` — the external-bus arbiter (CPU wins ties).
+- `rtl/t425/mem_arb.v`: the external-bus arbiter (CPU wins ties).
 - T425 datasheet: §4 internal memory (`/tmp/t425.txt:1154`–`1155`); §5 EMI and
   internal-access reflection (`:1379`–`1382`), `ProcClockOut`/`Tm`
   (`:1580`–`1591`), derived internal clocks (`:594`); peak/sustained
@@ -338,22 +348,22 @@ corpus confirms either way.
   notation (`:5824`–`5826`); Table 11.11 operate codes (`:6396`–`6412`).
 - *Transputer Instruction Set – A Compiler Writer's Guide* §11.1 on-chip RAM and
   the prefetch mechanism (`/tmp/tis-acwg-ocr.txt:6033`–`6042`).
-- T805 datasheet Figure 1.2 internal datapaths — the instruction streamer and the
+- T805 datasheet Figure 1.2 internal datapaths: the instruction streamer and the
   instruction fetch address register (`/tmp/t805.txt:231`–`314`).
-- `docs/external/t414b.occ` — the high-level microcode (`BuildNextInstruction`,
+- `docs/external/t414b.occ`: the high-level microcode (`BuildNextInstruction`,
   `Primary`, `Secondary`; `:1097`–`1198`, `:2150`–`2207`); the low-level ROM
   listing `docs/external/ucode.zip` → `ucode/t425c.rom` (undecoded; 118-bit
   words).
-- `docs/design/internal-memory-path.md` — the coupled-port work S0–S5 and its
-  hazard table; `docs/design/pipelined-core.md` — fetch-ahead M0–M5.
+- `docs/design/internal-memory-path.md`: the coupled-port work S0–S5 and its
+  hazard table; `docs/design/pipelined-core.md`: fetch-ahead M0–M5.
 - `FINDINGS.md` F47–F54; `tests/test_throughput.py`.
 
 ## Crux resolution
 
-This section supersedes the "undecidable" framing in §2 and the §6
+This section supersedes the “undecidable” framing in §2 and the §6
 recommendation. It consults sources beyond the reference corpus: the decoded
 T425 Rev. C microcode listing, the Inmos transputer patent, and the datasheet
-internal-datapath figures. It reaches **(b)** — one access per processor cycle —
+internal-datapath figures. It reaches **(b)** – one access per processor cycle –
 with **moderate confidence**.
 
 ### What the decoded microcode shows
@@ -364,13 +374,13 @@ cycle count equals its number of micro-words exactly, so the datasheet integers
 are per-instruction *execution* lengths. Two words are decisive for the crux:
 
 - `LDL: … MemRead AregfromDataIn DataMemAddrFromZbus Goto 1C9 ;` then
-  `1C9: … OregFrom0 Next ;` — the data read is one micro-word, the instruction
+  `1C9: … OregFrom0 Next ;`: the data read is one micro-word, the instruction
   advance (`Next`) is the next. Two cycles, one memory access apiece.
-- `STL: … MemWrite DataRegfromAreg DataMemAddrFromZbus OregFrom0 Next ;` — one
+- `STL: … MemWrite DataRegfromAreg DataMemAddrFromZbus OregFrom0 Next ;`: one
   micro-word asserting both a memory *write* and `Next`.
 
-`Next` is the control that "demand[s] the next instruction from the memory … to
-the instruction buffer" (patent US4724517); it shares the interface-control
+`Next` is the control that “demand[s] the next instruction from the memory … to
+the instruction buffer” (patent US4724517); it shares the interface-control
 field with `MemRead`/`MemWrite`. So `STL` asks the interface for a data write
 and an instruction advance in one micro-word. This does **not** force two RAM
 accesses that cycle: the instruction streamer consumes buffered bytes and only
@@ -384,26 +394,26 @@ store-stream rate. That is exactly the latency/throughput split of §2.
 The datapath sources describe one shared memory port, not two:
 
 - Patent US4724517 (May/Inmos; sibling of US4680698 and US4704678, filed
-  16 Nov 1983): "a unidirectional address path 61 … and a bidirectional data
-  bus 62" form one "memory interface 14" shared by the data path and the
-  instruction buffer; a single "MEM ENABLE latch … has state 1 whenever the
-  memory interface 14 is occupied". `NEXT` fetches "from the memory 19 to the
-  instruction buffer 63" through that same interface. No second port, bus or
+  16 Nov 1983): “a unidirectional address path 61 … and a bidirectional data
+  bus 62” form one “memory interface 14” shared by the data path and the
+  instruction buffer; a single “MEM ENABLE latch … has state 1 whenever the
+  memory interface 14 is occupied”. `NEXT` fetches “from the memory 19 to the
+  instruction buffer 63” through that same interface. No second port, bus or
   enable appears.
 - T805 datasheet Fig. 1.2: one 4 Kbyte RAM block, one address bus, one `Dbus
   I/F`, shared by the instruction streamer (instruction ptr / operand reg) and
   the FPU/ALU path (`/tmp/t805.txt:259`–`310`).
-- T425 datasheet Fig. 1.1: a single "4 Kbytes of On-chip RAM" block
+- T425 datasheet Fig. 1.1: a single “4 Kbytes of On-chip RAM” block
   (`/tmp/t425.txt:352`).
 
 The one route to two accesses per ProcClockOut is a multi-phase array: the
-patent's minor cycle "consists of two phases, a source phase and a destination
-phase", and `Tm` is half a ProcClockOut (`/tmp/t425.txt:1591`). But those are
-the register/ALU phases — source (a register drives a bus), destination (a
-register latches) — with four datapath strobes and no memory strobe; no source
+patent's minor cycle “consists of two phases, a source phase and a destination
+phase”, and `Tm` is half a ProcClockOut (`/tmp/t425.txt:1591`). But those are
+the register/ALU phases – source (a register drives a bus), destination (a
+register latches) – with four datapath strobes and no memory strobe; no source
 clocks the RAM on both phases. The ACWG wording points the other way: the
-prefetch mechanism "reduces the delay in 'visible' memory access for code
-fetching" (`/tmp/tis-acwg-ocr.txt:6041`) — *reduces*, not *eliminates*, which is
+prefetch mechanism “reduces the delay in 'visible' memory access for code
+fetching” (`/tmp/tis-acwg-ocr.txt:6041`): *reduces*, not *eliminates*, which is
 what a single shared port with a prefetch buffer does.
 
 ### Verdict and consequence
@@ -421,7 +431,7 @@ weak residual for (a).
 over-claims: the datasheet's `stl` = 1 is the instruction's execution latency
 (what the trace-visible semantics depend on), not the sustained rate of a pure
 store stream. S5 gives the fetch its own physical port, so it is faster than (b)
-silicon on store streams — a throughput-only divergence the trace corpus cannot
+silicon on store streams: a throughput-only divergence the trace corpus cannot
 see. The disposition is to stop asserting a silicon-exact pure-store integer:
 either relax the `stl` fixture to the (b) sustained rate (~1.25), or keep 1.00
 but label it as S5's model rate (dedicated fetch port), not a silicon claim.

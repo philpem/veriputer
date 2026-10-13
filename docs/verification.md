@@ -1,26 +1,34 @@
 # Verification
 
-The golden rule of this project: **no RTL change is complete until the
-trace-diff passes**. The golden model and the RTL must agree instruction for
-instruction - including every memory write - on the whole corpus.
+**Run the trace comparison before completing an RTL change.** The golden model
+and RTL must agree on every committed instruction and CPU memory write in the
+corpus.
+
+Use this guide to run the checks and interpret their evidence. For hardware
+parameters and integration examples, see the [HDL user
+guide](hdl-user-guide.md). The recorded validation stages below identify their
+own configurations, revisions and artifacts. Their test counts and passing
+external matrices describe those stages; they do not imply a fresh replay on
+the current source.
 
 ## The pieces
 
-- `tools/golden.py` - the *golden model*: an instruction-level Transputer
-  written in Python, with semantics lifted directly from the T414
-  high-level microcode (`docs/external/t414b.occ`). Treat it as the
-  executable specification. When you implement a new instruction, you write
-  it here first.
-- `tools/tp_isa.py` - encoding and decoding tables, validated against
-  independent assembler test vectors.
-- `tools/tpasm.py` - the assembler. Test programs are hand-written assembly
-  (see `tests/asm/`), not compiler output, so every case is readable.
-- `scripts/run_sim.py` - builds the Verilator model, runs it, and diffs the
-  RTL commit trace against the golden model's trace.
+The verification tools have these roles:
+
+- `tools/golden.py` implements the *golden model*, an instruction-level
+  transputer written in Python. Its semantics follow the T414 high-level
+  microcode (`docs/external/t414b.occ`). Treat it as the executable
+  specification and implement each new instruction here first.
+- `tools/tp_isa.py` defines the encoding and decoding tables. Independent
+  assembler test vectors check these tables.
+- `tools/tpasm.py` assembles the hand-written corpus programs in `tests/asm/`.
+  Separate integration tests also use compiler-generated programs.
+- `scripts/run_sim.py` builds and runs the Verilator model, then compares its
+  commit trace against the golden model's trace.
 
 ## Running the gates
 
-The test tiers run from fastest to slowest:
+Choose a gate for the checks you need:
 
 ```
 make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
@@ -32,21 +40,21 @@ make ci            # everything: test + synth-check
 make sim-stub      # Phase 1 stub regression (kept as a harness sanity check)
 ```
 
-Before committing, run `make smoke`, `make test` and `make synth-check`
-against the cumulative source. `make test` is the everyday gate. `make synth-check` synthesises only the
-modules that go to hardware - the core (`t425_top`, in its default and
-`INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012
-adaptors - so that unsynthesisable RTL is caught early. The harness/wrapper
-tops (`soc2`, `ispy2`, `ispy_net`) are checked by `make lint`
-(Verilator elaboration) instead; they are simulation integration wrappers.
-`t425_hw` is the separate hardware integration boundary.
+Before committing, run `make smoke`, `make test` and `make synth-check` against the complete working source.
+Use `make test` during development. `make synth-check` synthesises the hardware modules: the core
+(`t425_top`, in its default and `INCLUDE_T800_OPS=1`/`INCLUDE_TEST_OPS=0` configurations) and the C011/C012 adaptors. It
+also checks standalone serial CRC, four-step division and inferred-DSP
+multiplication. The optional core profiles cover both MOVE2D selectors with the
+faster arithmetic selectors. These checks catch unsynthesisable RTL. `make lint` checks
+the simulation wrappers (`soc2`, `ispy2`, `ispy_net`) through Verilator elaboration. `t425_hw`
+is the separate hardware integration boundary.
 
-`make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx BRAM mapping
-for supported RAM geometries (0, 256, 512, 1024, 2048 and 4096 words) and
-selected instruction configurations. This bounded check stops at `map_ffram`
-before ABC, with logic cells unmapped. It does not validate logic area,
-clock frequency, place-and-route, device fit or physical operation. Record
-which configurations were actually checked with each validation result.
+`make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx BRAM mapping for supported RAM geometries (0, 256,
+512, 1024, 2048 and 4096 words) and selected instruction configurations. This
+bounded check stops at `map_ffram` before ABC, with logic cells unmapped. It does not
+validate logic area, clock frequency, place-and-route, device fit or physical
+operation. Record which configurations were actually checked with each
+validation result.
 
 The t425 corpus runs every `tests/asm/*.asm` file:
 
@@ -57,46 +65,44 @@ The t425 corpus runs every `tests/asm/*.asm` file:
 4. The runner compares record by record: `pc, fn, op, A, B, C, Wptr` plus
    the list of `(address, old, new)` CPU writes attached to each record.
 
-An interrupted move emits one record at suspension. Resumption emits no
-second move record; its remaining writes attach to the next instruction
-record (F29). Scheduler switches emit no records, and engine DMA writes stay
-off the CPU write channel.
+An interrupted move emits one record at suspension. Resumption emits no second
+move record; its remaining writes attach to the next instruction record (F29).
+Scheduler switches emit no records, and engine DMA writes stay off the CPU
+write channel.
 
-A failure prints the first twenty differing fields, including the record
-index - start there. The traces land in `sim/build/<test>/rtl.jsonl` and
-`golden.jsonl` for side-by-side inspection.
+A failure prints up to twenty differing fields, including the record index.
+Start at that index. The runner writes traces to `sim/build/<test>/rtl.jsonl` and `golden.jsonl` for side-by-side
+inspection.
 
 ## Test programs
 
-Each program starts with its contract in comments: what it exercises and
-how many steps to run. It ends in a spin loop (`end: j end`) so both sides
-produce identical trailing records. Keep ordinary corpus workspaces in the
-configured internal-memory window. The reserved low page is register
-storage; user RAM begins at MemStart (`0x80000070`). Golden address checks
-and the RTL external-memory stub have different policies outside this window.
+Each program starts with its contract in comments: what it exercises and how
+many steps to run. It ends in a spin loop (`end: j end`) so both sides produce identical
+trailing records. Keep ordinary corpus workspaces in the configured
+internal-memory window. The reserved low page is register storage; user RAM
+begins at MemStart (`0x80000070`). Golden address checks and the RTL external-memory
+stub have different policies outside this window.
 
-`tests/test_current_word_coherence.py` covers fast and routed word stores,
-byte stores, changed prefixes and nonaliasing stores. It checks the
-project's per-byte fetch contract, not measured silicon self-modification
-behavior. `tests/test_fetch_coherence.py` checks successor-word prefetch
-invalidation with independently specified executed results.
+`tests/test_current_word_coherence.py` covers fast and routed word stores, byte stores, changed prefixes and
+nonaliasing stores. It checks the project's per-byte fetch contract, not
+measured silicon self-modification behaviour. `tests/test_fetch_coherence.py` checks successor-word
+prefetch invalidation with independently specified executed results.
 
-To add a test: write the `.asm` file, add a `; steps=N` line, and run
-`make test`. The discovery is automatic - no list to update.
+To add a corpus test, write the `.asm` file, add a `; steps=N` line and run `make test`. The
+runner discovers it automatically.
 
 ## Two-core tests
 
-Phase 4b adds a second, opt-in harness for programs that exchange data over a
+Use the optional `soc2` harness (Phase 4b) for programs that exchange data over a
 cross-wired parallel link. Its two images live together so the single-core
 discovery never picks one up on its own:
 
 - `tests/channels/soc2_exchange/core0.asm` sends 8 bytes on Link1.
 - `tests/channels/soc2_exchange/core1.asm` receives them on Link2.
 
-`rtl/t425/soc2.v` joins the two cores port-to-port (core0 Link1 to core1
-Link2) with no glue, and `tb/tb_soc2.cpp` records one trace per core. The
-runner builds both images, runs the pair on a shared clock, and diffs each
-trace against `tools/golden_trace2.py`:
+`rtl/t425/soc2.v` joins the two cores port-to-port (core0 Link1 to core1 Link2) with no glue,
+and `tb/tb_soc2.cpp` records one trace per core. The runner builds both images, runs the
+pair on a shared clock, and diffs each trace against `tools/golden_trace2.py`:
 
 ```
 python3 scripts/run_sim.py --top soc2 --golden \
@@ -105,20 +111,19 @@ python3 scripts/run_sim.py --top soc2 --golden \
     --steps 400 --workdir sim/build/soc2_exchange
 ```
 
-`tests/test_soc2.py` drives this under `make test`. The golden pair co-steps
-round-robin: machine 0, then machine 1, skipping any halted machine, and
-ending when both halt. One step is one committed instruction or one idle
-iteration, and idle iterations emit no trace records, so each core's record
-sequence is independent of the interleaving. Engine DMA writes stay off the
-CPU write channel, so the receiver reads the payload back into its workspace
-to make the transfer visible in its trace.
+`tests/test_soc2.py` drives this under `make test`. The golden pair co-steps round-robin: machine 0,
+then machine 1, skipping any halted machine, and ending when both halt. One
+step is one committed instruction or one idle iteration, and idle iterations
+emit no trace records, so each core's record sequence is independent of the
+interleaving. Engine DMA writes stay off the CPU write channel, so the receiver
+reads the payload back into its workspace to make the transfer visible in its
+trace.
 
-The same cross-wire also bootstraps a core. `tests/channels/soc2_boot/` holds
-a sender (`core0.asm`) and a tiny payload (`core1.asm`): core0 is loaded
-normally and hard-outs the byte stream `[N, code...]` on Link1, while core1
-starts in link-boot mode with no RAM image, so its engine boot receiver
-count-loads the stream to MemStart and runs it there. `tb/tb_soc2.cpp
---boot-core1` sets core1's boot enable; `tests/test_soc2_boot.py` drives it:
+The same cross-wire also bootstraps a core. `tests/channels/soc2_boot/` holds a sender (`core0.asm`) and a tiny
+payload (`core1.asm`): core0 is loaded normally and sends `[N, code...]` through its hard output
+channel on Link1. Core1 starts in link-boot mode with no RAM image, so its
+engine boot receiver count-loads the stream to MemStart and runs it there. The
+harness option `--boot-core1` enables core1's boot receiver; `tests/test_soc2_boot.py` drives it:
 
 ```
 python3 scripts/run_sim.py --top soc2_boot --golden \
@@ -126,40 +131,37 @@ python3 scripts/run_sim.py --top soc2_boot --golden \
     --entry 0x80000070 --steps 400 --workdir sim/build/soc2_boot
 ```
 
-The golden oracle `tools/golden_trace_soc2_boot.py` attaches a sink to core0's
-Link1 transmitter, acks each byte, and feeds the completed stream to a
-`BootReceiver` on core1, so the two per-core traces diff as before. The sink
-also checks that the bytes which actually crossed the link equal core1's
-intended image, so a passing run proves the transfer rather than two unrelated
-programs both running.
+The golden oracle `tools/golden_trace_soc2_boot.py` attaches a sink to core0's Link1 transmitter,
+acknowledges each byte, and feeds the completed stream to a `BootReceiver` on core1, so
+the two per-core traces diff as before. The sink also checks that the bytes
+which actually crossed the link equal core1's intended image, so a passing run
+proves the transfer rather than two unrelated programs both running.
 
 ## CPU/engine memory arbitration
 
-Internal user RAM is `mem_core`, with CPU data accesses on port A and
-instruction fetch sharing port B with engine DMA. The engine has priority
-over fetch. A same-word access involving a write on both physical ports is
-serialized in favor of the CPU; the engine retries when ready is withheld.
+Internal user RAM is `mem_core`, with CPU data accesses on port A and instruction
+fetch sharing port B with engine DMA. The engine has priority over fetch. A
+same-word access involving a write on both physical ports is serialised in
+favour of the CPU; the engine retries when ready is withheld.
 
-External requests share the single-outstanding `mem_arb` port. The arbiter
-grants CPU priority on a same-cycle tie and holds ownership until backend
-ready, so an in-flight transfer is never preempted. The current external
-backend is `mem_ext`, which acknowledges transfers and returns zero on reads.
-The core normally freezes in `StEngPump` during engine service, so the
-arbiter's priority behavior needs a direct block-level test.
+External requests share the single-outstanding `mem_arb` port. The arbiter grants CPU
+priority on a same-cycle tie and holds ownership until backend ready, so an
+in-flight transfer is never pre-empted. The current external backend is `mem_ext`,
+which acknowledges transfers and returns zero on reads. The core normally
+freezes in `StEngPump` during engine service, so the arbiter's priority behaviour needs
+a direct block-level test.
 
-`tests/test_mem_arb.py` (with `tb/tb_mem_arb.cpp` and `tb/tb_mem_arb.v`)
-tests the arbiter directly instead: it drives both masters against a 2-cycle
-backend and checks that the CPU wins a same-cycle tie, that an engine-only
-transfer completes, and that a late CPU request cannot preempt a granted
-engine transfer. FINDINGS F37 records the rationale.
+`tests/test_mem_arb.py` (with `tb/tb_mem_arb.cpp` and `tb/tb_mem_arb.v`) tests the arbiter directly: it drives both masters
+against a two-clock backend and checks that the CPU wins a same-cycle tie, that
+an engine-only transfer completes, and that a late CPU request cannot pre-empt
+a granted engine transfer. FINDINGS F37 records the rationale.
 
 ## Serial link tests
 
-Phase 4c adds `rtl/t425/link_serial.v`, the serializer that converts between
-the core's parallel link lane and the Inmos bit-serial wire. Its framing,
-acknowledgement, and backpressure rules are checked at bit resolution against
-an independent Python oracle, `tools/serial_link.py`, rather than at
-instruction level.
+`rtl/t425/link_serial.v` (Phase 4c) implements the serialiser that converts between the core's
+parallel link lane and the Inmos bit-serial wire. Its framing, acknowledgement,
+and backpressure rules are checked at bit resolution against an independent
+Python oracle, `tools/serial_link.py`, rather than at instruction level.
 
 The wire protocol follows the Inmos datasheet (t425.pdf section 7). The
 quiescent line is low. A data byte is sent as a high start bit, a one marker
@@ -177,71 +179,68 @@ The wire timing is defined by two parameters:
   must divide `CLKS_PER_BIT`. The receiver samples the centre of each bit, or
   takes a three-sample majority when `OVERSAMPLE` is 3 or more.
 
-`tb/tb_link_serial.cpp` is a bit-level harness with two builds. The single
-build drives one serializer from a per-cycle stimulus file and dumps its
-pre-edge outputs, so the golden model can be replayed and diffed cycle for
-cycle. The pair build (`tb/link_serial_pair.v`) cross-wires two serializers at
-the pins and drives both parallel TX sides, auto-acknowledging received bytes.
+`tb/tb_link_serial.cpp` is a bit-level harness with two builds. The single build drives one
+serialiser from a per-cycle stimulus file and dumps its pre-edge outputs, so
+the golden model can be replayed and diffed cycle for cycle. The pair build
+(`tb/link_serial_pair.v`) cross-wires two serialisers at the pins and drives both parallel TX
+sides, auto-acknowledging received bytes.
 
-`tests/test_link_serial.py` builds both, and covers:
+`tests/test_link_serial.py` builds both harnesses and checks:
 
-- framing round-trip, both directions, with per-byte acknowledgement;
-- a pin loopback of two serializers, checked for byte identity and completion;
-- a scripted hostile peer: a missing stop bit, a spurious start glitch, a
-  flipped marker bit, and an ACK where data was expected. Each must produce no
-  spurious byte and must resync in time to accept a following valid frame;
-- an oversample and bit-rate sweep, including the 40MHz / 10Mbit/s case
-  (`CLKS_PER_BIT = 4`) and 100MHz / 10Mbit/s with `OVERSAMPLE = 10`.
+- Bytes complete framing round trips in both directions with per-byte
+  acknowledgement.
+- Two serialisers exchange identical bytes through a pin loopback and
+  complete each transfer.
+- The receiver rejects a missing stop bit, a spurious start glitch, a flipped
+  marker bit and an ACK in place of data. It produces no spurious byte and
+  resynchronises before the next valid frame.
+- The oversampling and bit-rate combinations include 40MHz / 10Mbit/s with
+  `CLKS_PER_BIT = 4`, and 100MHz / 10Mbit/s with `OVERSAMPLE = 10`.
 
-The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4),
-(8,8), (10,10), (16,8), (16,16), and (40,8); the loopback runs over (4,4),
-(8,8), (10,10), and (40,8). The build directory is `sim/build/link_serial/`,
-and the Verilator models are cached per parameter set under `obj_dir_*`.
+The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4), (8,8), (10,10),
+(16,8), (16,16), and (40,8); the loopback runs over (4,4), (8,8), (10,10), and
+(40,8). The build directory is `sim/build/link_serial/`, and the Verilator models are cached per
+parameter set under `obj_dir_*`.
 
 ## C011/C012 link adaptor tests
 
-Phase 5 wraps the Phase 4c serializer in an IMS C011/C012 link adaptor. The
-C011 has two modes, and the C012 is the C011 in Mode 2. Mode is a static pin on
-the real part, so the design chooses it when elaborated, not at run time.
-`rtl/t425/c011_serial.v` is the complete adaptor: it instantiates
-`link_serial` and one of two front ends, selected by its `MODE` parameter.
-`rtl/t425/c011_mode1.v` is the Mode 1 peripheral interface (I0-7/IValid/IAck
-and Q0-7/QValid/QAck); `rtl/t425/c011_mode2.v` is the Mode 2 bus interface (the
-register file, D0-7, RS0-1, RnotW, notCS and the two interrupts).
-`rtl/t425/c012.v` is a thin pin wrapper over the Mode 2 core that adds the
-bidirectional D0-7 bus and the LinkSpeed pin.
+The Phase 5 adaptor wraps the Phase 4c serialiser in an IMS C011/C012 link
+adaptor. The C011 has two modes, and the C012 is the C011 in Mode 2. Mode is a
+static pin on the real part, so the design chooses it when elaborated, not at
+run time. `rtl/t425/c011_serial.v` is the complete adaptor: it instantiates `link_serial` and one of two front
+ends, selected by its `MODE` parameter. `rtl/t425/c011_mode1.v` is the Mode 1 peripheral interface
+(I0-7/IValid/IAck and Q0-7/QValid/QAck); `rtl/t425/c011_mode2.v` is the Mode 2 bus interface (the
+register file, D0-7, RS0-1, RnotW, notCS and the two interrupts). `rtl/t425/c012.v` is a thin
+pin wrapper over the Mode 2 core that adds the bidirectional D0-7 bus and the
+LinkSpeed pin.
 
-`tools/c011.py` is an independent, cycle-accurate model of the two front ends,
-written from the behaviour in c011.pdf rather than from the RTL.
-`tb/tb_c011.cpp` drives one front end from a per-cycle stimulus file and dumps
-its pre-edge outputs, so the golden model can be replayed and diffed cycle for
-cycle. The front ends are tested without the serializer, which the earlier
-serial-link tests already cover on its own, so a failure points at the front
-end rather than the wire.
+`tools/c011.py` is an independent, cycle-accurate model of the two front ends, written from
+the behaviour in c011.pdf rather than from the RTL. `tb/tb_c011.cpp` drives one front end
+from a per-cycle stimulus file and dumps its pre-edge outputs, so the golden
+model can be replayed and diffed cycle for cycle. The front ends are tested
+without the serialiser, which the earlier serial-link tests already cover on
+its own, so a failure points at the front end rather than the wire.
 
 `tests/test_c011.py` covers:
 
 - the Mode 1 input handshake: IValid, the DATA frame, the returned
-  acknowledge, then IAck;
-- the Mode 1 output handshake: a DATA frame, QValid, QAck, then the
-  acknowledge out;
-- Mode 2 register reads and writes for all four registers, including the
-  Invalid selectors;
-- the data-present and output-ready transitions, and the InputInt and
-  OutputInt outputs;
-- the Reset state;
-- a round trip between a Mode 1 adaptor and a Mode 2 adaptor over a real
-  bit-serial engine (`tb/c011_pair.v`).
+  acknowledgement, then IAck
+- the Mode 1 output handshake: a DATA frame, QValid, QAck, then the outgoing
+  acknowledgement
+- Mode 2 register reads and writes for all four registers, including Invalid
+  selectors
+- data-present and output-ready transitions, including InputInt and OutputInt
+- the reset state
+- a round trip between Mode 1 and Mode 2 adaptors over a bit-serial engine
+  (`tb/c011_pair.v`)
 
-The round-trip build writes to `sim/build/c011/`; the front-end models are
-cached under `obj_dir_c011_*`.
+The round-trip build writes to `sim/build/c011/`; the front-end models are cached under `obj_dir_c011_*`.
 
-`FINDINGS.md` F19 records the readings chosen where c011.pdf is silent, in
-particular the status-register write rule and the static handling of the
-LinkSpeed pin.
+`FINDINGS.md` F19 records the readings chosen where c011.pdf is silent, in particular the
+status-register write rule and the static handling of the LinkSpeed pin.
 
-Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then
-writes `sim/build/<test>/waves.fst`, which GTKWave opens directly:
+Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then writes `sim/build/<test>/waves.fst`,
+which GTKWave opens directly:
 
 ```
 SIM_WAVES=1 make test
@@ -250,71 +249,70 @@ gtkwave sim/build/smoke_direct/waves.fst
 
 ## Boot-from-link tests
 
-Phase 4d adds boot-from-link, proven at block level over the parallel link
-interface and, since 4d-2, end to end over the bit-serial wire. The boot
-receiver lives in the link engine, not in CPU microcode: `rtl/t425/link_boot.v`
-is instantiated inside `rtl/t425/link_engine.v` and owns a link's RX lane, the
-peek-reply TX lane, and the engine RAM port until the load completes.
-`t425_top` holds the core in its fetch state while boot reception is in progress
-and releases it at MemStart (0x80000070) once the engine signals completion.
+The boot tests (Phase 4d) check boot-from-link over the parallel link interface
+and, from Phase 4d-2, end to end over the bit-serial wire. The boot receiver
+lives in the link engine, not in CPU microcode: `rtl/t425/link_boot.v` is instantiated inside `rtl/t425/link_engine.v`
+and owns a link's RX lane, the peek-reply TX lane, and the engine RAM port
+until the load completes. `t425_top` holds the core in its fetch state while boot
+reception is in progress and releases it at MemStart (0x80000070) once the
+engine signals completion.
 
-The link engine is split into two levels. `rtl/t425/link_port.v` is one
-physical link: its TX/RX lanes plus the DMA state and handshakes for its two
-hard channels (out channel `hc = LINK_IDX`, in channel `hc = 4 + LINK_IDX`),
-with the channel numbers and ALT scan positions derived from its `LINK_IDX`
-parameter. `link_engine` instantiates four of them and keeps only the
+The link engine is split into two levels. `rtl/t425/link_port.v` is one physical link: its TX/RX
+lanes plus the DMA state and handshakes for its two hard channels (out channel
+`hc = LINK_IDX`, in channel `hc = 4 + LINK_IDX`), with the channel numbers and ALT scan positions derived
+from its `LINK_IDX` parameter. `link_engine` instantiates four of them and keeps only the
 cross-link coordination: it routes the CPU token to the addressed link,
 arbitrates the single engine RAM port (one out send read and one in consume
 write per transport pass, lowest link index wins), and scans the eight
-channels' pending events in channel order. This is a behaviour-preserving
-extraction - the same tests pass before and after.
+channels' pending events in channel order. The extraction preserves behaviour:
+the same tests pass before and after.
 
-The boot receiver is one central block per core, not one per link (t425.pdf
-section 3.5: the transputer "waits for the first bootstrap message to arrive
-on any one of its links"). The first control byte that arrives commits the
-core to that link; all further address and data bytes travel on it. No
-priority among links is published, so the RTL uses a deterministic
-first-arrival scheme (the earliest byte wins; a same-cycle tie goes to the
-lowest link index). While boot is committed to one link, a byte arriving on
-any other link is retained (latched) with no acknowledge and is later
-consumed by a normal `in` from that link, exactly as the datasheet requires.
+Each core has one central boot receiver. The first bootstrap message may arrive
+on any link, as specified in t425.pdf section 3.5. The first control byte that
+arrives commits the core to that link; all further address and data bytes
+travel on it. No priority among links is published, so the RTL uses a
+deterministic first-arrival scheme (the earliest byte wins; a same-cycle tie
+goes to the lowest link index). While boot is committed to one link, a byte
+arriving on any other link is retained (latched) with no acknowledge and is
+later consumed by a normal `in` from that link, exactly as the datasheet
+requires.
 
 The protocol follows t425.pdf sections 3.5 and 3.6. The first byte on the
 chosen link is the control byte:
 
-- greater than 1 is the number of bytes to load. The following bytes are
-  written to MemStart, then the core starts at MemStart as a low priority
-  process with A=B=0, C set to the bootstrapping link's input-channel word,
-  and its workspace immediately above the loaded code.
-- 0 is a poke: four little-endian address bytes and four little-endian data
-  bytes, written to memory.
-- 1 is a peek: four little-endian address bytes, and the addressed word is
-  sent back little-endian on the same link's output lane.
+- A value greater than 1 gives the number of bytes to load. The receiver
+  writes the following bytes to MemStart, then the core starts there as a
+  low-priority process. It sets A=B=0, C to the bootstrapping link's
+  input-channel word, and the workspace immediately above the loaded code.
+- A value of 0 requests a poke. The receiver accepts four little-endian
+  address bytes and four little-endian data bytes, then writes the word.
+- A value of 1 requests a peek. The receiver accepts four little-endian
+  address bytes, then sends the addressed word back in little-endian order
+  on the same link's output lane.
 
-Any number of pokes and peeks may precede the count-load, all on the
-committing link.
+Any number of pokes and peeks may precede the count-load, all on the committing
+link.
 
-`tb/tb_boot.cpp` is the iserver-like host peer: it drives the RX lane and the
-peek-reply TX lane, performs the control-byte protocol, then lets the core
-run and records the commit trace. It loads no image through the RAM port
-(only software-initialized timer-queue heads), so a successful run proves the
-bytes really arrived over the link. With `--race-win`/`--race-lose` it drives
-two peers at once to exercise the cross-link arbitration.
+`tb/tb_boot.cpp` is the iserver-like host peer: it drives the RX lane and the peek-reply TX
+lane, performs the control-byte protocol, then lets the core run and records
+the commit trace. It loads no image through the RAM port (only
+software-initialised timer-queue heads), so a successful run proves the bytes
+really arrived over the link. With `--race-win`/`--race-lose` it drives two peers at once to
+exercise the cross-link arbitration.
 
-`tools/boot.py` is the host-peer and boot-receiver golden model, and
-`tools/golden_boot_trace.py` runs it and emits the CPU trace in the harness
-format. `tests/test_boot.py` drives both. It covers:
+`tools/boot.py` is the host-peer and boot-receiver golden model, and `tools/golden_boot_trace.py` runs it and emits
+the CPU trace in the harness format. `tests/test_boot.py` drives both and checks:
 
-- the golden model's count-load, poke, peek, workspace rounding, and
-  little-endian peek replies;
-- a count-load then execute: the RTL trace is diffed against the golden boot
-  model and the loaded program's writes are visible;
-- a poke read back with a peek on the same link;
-- peeks on another link (2) and of an untouched location (returns zero);
-- a two-link race: peers on links 3 and 0 present a control byte, the link-3
-  byte arrives first and boots the core, and the losing link-0 byte is
-  retained unacknowledged and later consumed by a normal `in` (the loaded
-  `tests/boot/boot_race.asm` reads it back so the trace shows the value).
+- The golden model handles count-load, poke, peek, workspace rounding and
+  little-endian peek replies.
+- A count-loaded program executes with the same RTL and golden trace,
+  including its writes.
+- A peek reads back a poke on the same link.
+- Peeks also work on Link2 and return zero for an untouched location.
+- In a race between links 3 and 0, the first link-3 byte boots the core.
+  The engine retains the losing link-0 byte without acknowledging it until
+  a normal `in` consumes it. The loaded `tests/boot/boot_race.asm` reads the
+  byte back so its value appears in the trace.
 
 Run a boot trace-equivalence check directly with:
 
@@ -324,30 +322,29 @@ python3 scripts/run_sim.py --top boot --golden \
     --entry 0x80000070 --steps 12 --workdir sim/build/boot_exec
 ```
 
-Boot DMA writes are engine-side, so they never appear on the CPU write
-channel. The host peer seeds the harness's RAM mirror with the bytes
-it sent, so the write-channel old values match the engine's real writes.
+Boot DMA writes are engine-side, so they never appear on the CPU write channel.
+The host peer seeds the harness's RAM mirror with the bytes it sent, so the
+write-channel old values match the engine's real writes.
 
 ### Top-level serial boot (Phase 4d-2)
 
-`tb/tb_boot_serial.v` closes the loop between the parallel boot path and the
-Phase 4c serializer: it instantiates the real `t425_top` with `link_serial` on
-physical Link0, and a second `link_serial` acting as the host peer's wire front
-end, the two cross-wired at the serial pins. The C++ peer
-(`tb/tb_boot_serial.cpp`) drives the host serializer's parallel side with the
-same t425.pdf 3.5/3.6 control-byte protocol as `tb_boot`, so every bootstrap
-byte really crosses the wire as Inmos start/data/stop frames before the engine
-loads it. The run is selected with `--top boot_serial`; with `--golden` the CPU
-commit trace is diffed against `tools/golden_boot_trace.py` — identical records
-prove the serial transport lost or duplicated nothing.
+`tb/tb_boot_serial.v` closes the loop between the parallel boot path and the Phase 4c serialiser:
+it instantiates the real `t425_top` with `link_serial` on physical Link0, and a second `link_serial`
+acting as the host peer's wire front end, the two cross-wired at the serial
+pins. The C++ peer (`tb/tb_boot_serial.cpp`) drives the host serialiser's parallel side with the
+same t425.pdf 3.5/3.6 control-byte protocol as `tb_boot`, so every bootstrap byte
+really crosses the wire as Inmos start/data/stop frames before the engine loads
+it. The run is selected with `--top boot_serial`; with `--golden` the CPU runner compares the commit
+trace against `tools/golden_boot_trace.py`. Identical records show that this serial transfer lost or
+duplicated no bytes.
 
-`tests/test_boot_serial.py` covers:
+`tests/test_boot_serial.py` checks:
 
-- a count-load then execute over the wire, trace-diffed against the golden
-  boot model (a parallel boot of the same image produces the same records);
-- a poke/peek round trip, which sends a reply in the core-to-host direction
-  with varied bit patterns (this catches the reply-lane duplicate described in
-  FINDINGS F11 — a constantly-set or constantly-clear payload would not).
+- A count-loaded program executes over the wire with the same trace as the
+  golden boot model and a parallel boot of the same image.
+- A poke/peek round trip returns varied bit patterns from core to host.
+  This catches the reply-lane duplicate described in FINDINGS F11; an
+  all-zero or all-one payload would miss it.
 
 Run one directly with:
 
@@ -359,38 +356,35 @@ python3 scripts/run_sim.py --top boot_serial --golden \
 
 ### Booting a real occam `.btl` end to end (Phase 4d-2b)
 
-The `--raw-prog` mode streams a whole file onto the link with per-byte flow
-control. Streaming a real `.btl` runs the Inmos loading protocol itself: the
-engine boot receiver count-loads the 240-byte primary bootstrap to `MemStart`,
-the CPU starts it with `C` set to the boot link's input-channel word
-(`Link0In`, `0x80000010` — FINDINGS F12), and the primary bootstrap loads the
-rest of the image through the hard in-channel.
+The `--raw-prog` mode streams a whole file onto the link with per-byte flow control.
+Streaming a real `.btl` runs the Inmos loading protocol itself: the engine boot
+receiver count-loads the 240-byte primary bootstrap to `MemStart`, the CPU starts it
+with `C` set to the boot link's input-channel word (`Link0In`, `0x80000010`; FINDINGS F12),
+and the primary bootstrap loads the rest of the image through the hard
+in-channel.
 
-`tests/test_occam_btl.py` builds `tests/occam/compute.btl` with the D7205A
-toolset and asserts program-level equivalence:
+`tests/test_occam_btl.py` builds `tests/occam/compute.btl` with the D7205A toolset and checks program-level equivalence:
 
-- the RTL halts at the same instruction count as the golden model (11231 on
-  `compute.btl`);
-- the final on-chip RAM matches the golden model word for word, including the
-  eight computed results of `compute.occ`. The loaded program arrives by
-  engine DMA, so the CPU-write mirror cannot reconstruct final memory; for
-  this the testbench dumps the `mem_core` user RAM array directly (exposed to the C++
-  harness with `/*verilator public*/`, a no-op for synthesis);
-- every commit record's pc/fn/op/A/B/C/Wptr and write *new* values match the
-  golden model. Write *old* values are excluded because the loader's DMA
-  writes never touch the CPU write channel (FINDINGS F15);
-- when the pahihu t4 emulator is installed, its final processor state is
-  compared against the golden model. The emulator boots at
-  `MemStart = 0x80000048`, which contradicts the datasheet's `0x80000070`
-  (FINDINGS F17), so the golden is re-run at the emulator's base; the final
-  `IPtr`, `WPtr`, `AReg`, `BReg` and the four queue pointers then agree
-  exactly.
+- The RTL halts after the same number of instructions as the golden model:
+  11231 for `compute.btl`.
+- Final on-chip RAM matches the golden model word for word, including the
+  eight results from `compute.occ`. Loader DMA bypasses the CPU-write mirror,
+  so the harness dumps the `mem_core` user RAM array directly. The
+  `/*verilator public*/` annotation exposes it to C++ without affecting
+  synthesis.
+- Every commit record matches in pc/fn/op/A/B/C/Wptr and write *new* values.
+  The test excludes write *old* values because loader DMA bypasses the CPU
+  write channel (FINDINGS F15).
+- If the pahihu t4 emulator is installed, its final processor state matches
+  the golden model. The emulator boots at `MemStart = 0x80000048`, contrary
+  to the datasheet's `0x80000070` (FINDINGS F17), so the test reruns the golden
+  model at the emulator's base. It compares `IPtr`, `WPtr`, `AReg`, `BReg`
+  and the four queue pointers exactly.
 
-The emulator has no non-interactive memory-dump path: `save_dump` only fires
-on a real `Error` flag, and the `sp_core` SP request needs analyse mode plus
-an iserver client. The final-memory comparison is therefore RTL against the
-golden model; the emulator cross-check covers the register and queue-pointer
-state.
+The emulator has no non-interactive memory-dump path: `save_dump` only fires on a real
+`Error` flag, and the `sp_core` SP request needs analyse mode plus an iserver client. The
+final-memory comparison is therefore RTL against the golden model; the emulator
+cross-check covers the register and queue-pointer state.
 
 Run the raw stream directly with:
 
@@ -400,13 +394,13 @@ python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
     --entry 0x80000070 --steps 20000
 ```
 
-The stub and the core have separate Verilator object directories
-(`obj_dir_tb_stub`, `obj_dir_t425_top`); builds are incremental.
+The stub and the core have separate Verilator object directories (`obj_dir_tb_stub`, `obj_dir_t425_top`);
+builds are incremental.
 
 ## Hardware event channel (Phase 7c)
 
-The T425 hardware event channel (`EventReq`/`EventAck`/`EventWaiting`,
-t425.pdf section 6) has instruction, pin and guard tests:
+The T425 hardware event channel (`EventReq`/`EventAck`/`EventWaiting`, t425.pdf section 6) has
+instruction, pin and guard tests:
 
 - **Golden unit tests** (`tests/test_event_channel_golden.py`): an `in` on hc 8
   parks the process, stores its descriptor and raises EventWaiting; EventReq
@@ -417,133 +411,120 @@ t425.pdf section 6) has instruction, pin and guard tests:
   matches the golden model record-for-record across the park and wake.
 - **Pin test** (`tests/test_event_pins.py`, `tests/pins/event_pins.asm`): the
   real `t425_top` is driven with EventReq initially low, then high, then low
-  again; the tb records every EventWaiting/EventAck change (`--pins-out`) and
+  again; the harness records every EventWaiting/EventAck change (`--pins-out`) and
   the test asserts the figure 6.1 handshake.
 
-`tests/test_event_alt.py` checks both priorities, readiness before and
-during enable, parked guards, a competing skip guard, and held-request rearm.
-ALT readiness does not acknowledge the event: the pin checks require Ack only
-after a consuming input. The instruction tests also check the shared State.s
-wake path rather than treating the event word as an ordinary soft channel.
+`tests/test_event_alt.py` checks both priorities, readiness before and during enable, parked guards,
+a competing skip guard, and held-request rearm. ALT readiness does not
+acknowledge the event: the pin checks require Ack only after a consuming input.
+The instruction tests also check the shared State.s wake path rather than
+treating the event word as an ordinary soft channel.
 
-Event at `0x80000020` is a core service channel, not a ninth link-engine
-channel or ordinary software rendezvous. EventWaiting describes a blocked
-input, not an enabled ALT guard. The reset ignore-until-low and input
-handshake conventions are described in `FINDINGS.md` F39.
+Event at `0x80000020` is a core service channel, not a ninth link-engine channel or
+ordinary software rendezvous. EventWaiting describes a blocked input, not an
+enabled ALT guard. The reset ignore-until-low and input handshake conventions
+are described in `FINDINGS.md` F39.
 
 ## ISPY host-link transport (Phase 7f)
 
-`INMOS-ispy` is the Inmos network spy: host tools for booting and diagnosing
-transputers over a link. Its link layer is byte-level - a thin wrapper over
-`read`/`write` on a device - so a simulated core joins it through its parallel
-byte lane.
+`INMOS-ispy` is the Inmos network spy: host tools for booting and diagnosing transputers
+over a link. Its byte-level link layer wraps device `read`/`write` calls, so a
+simulated core connects through its parallel byte lane.
 
-`tb/tb_ispy.cpp` is a Verilator harness for `t425_top` that exposes Link0's
-parallel byte lane (`link0_in_*` / `link0_out_*`) over an AF_UNIX
-`SOCK_STREAM` socket. It speaks a small framed protocol: `D` carries host to
-DUT bytes, `d` carries DUT to host bytes, and `R`, `A`, `E` and `Q` reset,
-pulse Analyse, query the Error pin and quit. The harness prints `LISTEN <path>`
-before it accepts, so a test can synchronise.
+`tb/tb_ispy.cpp` is a Verilator harness for `t425_top` that exposes Link0's parallel byte lane (`link0_in_*`
+/ `link0_out_*`) over an AF_UNIX `SOCK_STREAM` socket. It speaks a small framed protocol: `D`
+carries host to DUT bytes, `d` carries DUT to host bytes, and `R`, `A`, `E` and
+`Q` reset, pulse Analyse, query the Error pin and quit. The harness prints
+`LISTEN <path>` before it accepts, so a test can synchronise.
 
-`tb/verilatorlink.c` implements ispy's LINK API
-(`OpenLink`/`ReadLink`/`WriteLink`/`ResetLink`/`AnalyseLink`/`TestError`) on
-top of the same protocol, so ispy's own tools can be built against it with
-`LINKMODULE=verilatorlink` without changing the submodule.
+`tb/verilatorlink.c` implements ispy's LINK API (`OpenLink`/`ReadLink`/`WriteLink`/`ResetLink`/`AnalyseLink`/`TestError`) on top of the same
+protocol, so ispy's own tools can be built against it with `LINKMODULE=verilatorlink` without changing
+the submodule.
 
-`tests/test_ispy_transport.py` drives the transport as a host link tool would:
-it resets the core, pokes a word through the boot receiver and peeks it back
-(both directions of the lane), then count-loads a program and checks the first
-commit trace record is at MemStart.
+`tests/test_ispy_transport.py` drives the transport as a host link tool would: it resets the core, pokes a
+word through the boot receiver and peeks it back (both directions of the lane),
+then count-loads a program and checks the first commit trace record is at
+MemStart.
 
-`tests/test_ispy_topologies.py` requires exact full maps for all five
-topologies: `single`, `line`, `ring`, `ring3` and `all`. The cyclic maps pass
-with correct hard ALT State.s notification at Wptr - 12, the soft-input wake
-repair and START polling of already-received bytes. A zero exit status alone
-does not establish complete discovery.
+`tests/test_ispy_topologies.py` requires exact full maps for all five topologies: `single`, `line`, `ring`, `ring3` and
+`all`. The cyclic maps pass with correct hard ALT State.s notification at Wptr -
+12, the soft-input wake repair and START polling of already-received bytes. A
+zero exit status alone does not establish complete discovery.
 
-The scheduler repair clears stale `ch_run_after` state when a soft input
-parks in `StChanW`. Previously, a worker could resume without its feeder
-running and rendezvous with its own descriptor. Independent timed and
-untimed regressions in `tests/test_soft_channel_alt.py` fail before this
-change and pass after it.
-Earlier full `ring3` results used an incorrect State.s offset at Wptr + 12;
-the current result uses the reference `HandleChannelRequest` offset -12.
+The scheduler repair clears stale `ch_run_after` state when a soft input parks in `StChanW`.
+Previously, a worker could resume without its feeder running and rendezvous
+with its own descriptor. Independent timed and untimed regressions in `tests/test_soft_channel_alt.py` fail
+before this change and pass after it. Earlier full `ring3` results used an
+incorrect State.s offset at Wptr + 12; the current result uses the reference
+`HandleChannelRequest` offset -12.
 
-Timer-queue deletion also reloads the surviving head's Time.s before
-installing the next deadline. `tests/test_timer_delete_deadline.py` wakes
-one of two queued ALT receivers through a channel: the other timer must
-remain asleep until its own deadline. Before the missing `StDistD5` read
-was restored, it ran at clock 6 instead of 201.
+Timer-queue deletion also reloads the surviving head's Time.s before installing
+the next deadline. `tests/test_timer_delete_deadline.py` wakes one of two queued ALT receivers through a channel:
+the other timer must remain asleep until its own deadline. Before the missing
+`StDistD5` read was restored, it ran at clock 6 instead of 201.
 
 `TALTWT` also reads State.s after clearing the selection word. The independent
-ready-guard regression in `tests/test_taltwt_ready.py` verifies that an
-already-ready guard skips parking and leaves the documented Ready value in
-Creg. A missing `StTaltwt2` memory read previously used stale bus data.
+ready-guard regression in `tests/test_taltwt_ready.py` verifies that an already-ready guard skips
+parking and leaves the documented Ready value in Creg. A missing `StTaltwt2` memory
+read previously used stale bus data.
 
-Software `START` must also poll bytes already received on the link inputs
-in ascending link order (Instruction Set Appendix section 2). A retained
-nonwinning byte stays unacknowledged during the first bootstrap. On START,
-its port shadow releases ownership to the next bootstrap while the sender
-continues holding the wire byte. `tests/test_start_buffer.py` checks two
-successive boots, the selected link, execution and exact-once wire ACKs.
+Software `START` must also poll bytes already received on the link inputs in
+ascending link order (Instruction Set Appendix section 2). A retained
+nonwinning byte stays unacknowledged during the first bootstrap. On START, its
+port shadow releases ownership to the next bootstrap while the sender continues
+holding the wire byte. `tests/test_start_buffer.py` checks two successive boots, the selected link,
+execution and exact-once wire ACKs.
 
-Before the START repair, node 1's helper receives 27 bytes:
-24 bytes from the earlier bootstrap and three identity bytes. Its comparisons
-against 3 and 24 both fail. This describes the observed stream; it does not assign
-a timing cause. The START repair prevents that old bootstrap block from
-being delivered to a later normal-input helper.
+Before the START repair, node 1's helper received 27 bytes: 24 bytes from the
+earlier bootstrap and three identity bytes. Its comparisons against 3 and 24
+both failed. This describes the observed stream; it does not assign a timing
+cause. The START repair prevents that old bootstrap block from being delivered
+to a later normal-input helper.
 
 The network harness also supports controlled timing experiments. Build the
-usual model with `scripts/run_sim.py --top ispy_net --topology ring --build-only`.
-Pass `--link-delay 28` to the printed executable to delay each offered byte
-by 28 processor clocks, including both host directions. Bytes remain owned
+usual model with `scripts/run_sim.py --top ispy_net --topology ring --build-only`. Pass `--link-delay 28` to the printed executable to delay each offered
+byte by 28 processor clocks, including both host directions. Bytes remain owned
 by their source until ACK; this adds latency without a queue. Zero delay
-preserves the direct connection. `--link-trace-out links.jsonl` records
-consumed bytes with their cycle, source node and link, bounded by
-`--max-link-events` (default 100000).
+preserves the direct connection. `--link-trace-out links.jsonl` records consumed bytes with their cycle,
+source node and link, bounded by `--max-link-events` (default 100000).
 
-The `run_sim.py --top ispy_net` command defaults to elapsed processor-clock
-timers. `--ispy-timer external` selects this policy explicitly;
-`--ispy-external-tick` remains its legacy alias. Its harness `--tick-period 20`
-supplies one tick per 20 clocks, corresponding to a nominal 20 MHz processor
-and 1 microsecond timer tick. Keep `--clock-mhz` equal to `--tick-period` for
-this interpretation. `--ispy-timer virtual` selects instruction/copy/idle
-quanta instead, using a separate `_virtual_tick` cache. Direct Python calls
-to `scripts.run_sim.build()` retain their existing RTL parameter defaults.
-The legacy single-node `--top ispy` harness needs runtime `--clk-mhz 20`
-for elapsed-clock timers; legacy `--top ispy2` remains virtual-only. Use
-`ispy_net --topology single` or `line` for the corresponding elapsed-clock
-network. Vary timer policy independently of byte delay: delayed transfers
-alone do not establish serial-link equivalence or a particular speed ratio.
-The harness prints a `TIMING` JSON record with the configuration and cycles.
+The `run_sim.py --top ispy_net` command defaults to elapsed processor-clock timers. `--ispy-timer external` selects this
+policy explicitly; `--ispy-external-tick` remains its legacy alias. Its harness `--tick-period 20` supplies one
+tick per 20 clocks, corresponding to a nominal 20MHz processor and 1
+microsecond timer tick. Keep `--clock-mhz` equal to `--tick-period` for this interpretation. `--ispy-timer virtual`
+selects instruction/copy/idle quanta instead, using a separate `_virtual_tick` cache.
+Direct Python calls to `scripts.run_sim.build()` retain their existing RTL parameter defaults. The
+legacy single-node `--top ispy` harness needs runtime `--clk-mhz 20` for elapsed-clock timers;
+legacy `--top ispy2` remains virtual-only. Use `ispy_net --topology single` or `line` for the corresponding
+elapsed-clock network. Vary timer policy independently of byte delay: delayed
+transfers alone do not establish serial-link equivalence or a particular speed
+ratio. The harness prints a `TIMING` JSON record with the configuration and cycles.
 
-Host `ReadLink` deadlines use simulated processor time. `OpenLink` first
-negotiates demand-read protocol version 1 with the simulator. Each read sends
-its requested byte count and timeout duration; the simulator buffers output,
+Host `ReadLink` deadlines use simulated processor time. `OpenLink` first negotiates
+demand-read protocol version 1 with the simulator. Each read sends its
+requested byte count and timeout duration; the simulator buffers output,
 returns up to that count and terminates the reply with completion or expiry.
-The LINK API timeout is in tenths of a simulated second: timeout 40 allows
-4 simulated seconds, or 80 million processor cycles at 20 MHz. Nonpositive
-API timeouts retain the previous 10-second default. One deadline covers the
-whole read; receiving partial data does not extend it. Bytes at the deadline
-are included. Expiry returns the partial count or zero, rather than a
-negative result that ISPY could misinterpret.
+The LINK API timeout is in tenths of a simulated second: timeout 40 allows 4
+simulated seconds, or 80 million processor cycles at 20MHz. Nonpositive API
+timeouts retain the previous 10-second default. One deadline covers the whole
+read; receiving partial data does not extend it. Bytes at the deadline are
+included. Expiry returns the partial count or zero, rather than a negative
+result that ISPY could misinterpret.
 
-All three ISPY harnesses accept `--clock-mhz MHz` to declare the nominal
-processor frequency used for read deadlines. The single-node harness uses
-its existing positive `--clk-mhz` setting, or 20 MHz when unset; the two-node
-harness defaults to 20 MHz. `ispy_net` defaults to its `--tick-period` value
-(20). An explicit `--clock-mhz` overrides these defaults. This frequency is
-independent of measured wall-clock throughput and of instruction-driven
-versus external RTL timer policy. The read cycle
-counter includes reset clocks and never resets during a connection.
+All three ISPY harnesses accept `--clock-mhz MHz` to declare the nominal processor frequency
+used for read deadlines. The single-node harness uses its existing positive `--clk-mhz`
+setting, or 20MHz when unset; the two-node harness defaults to 20MHz. `ispy_net`
+defaults to its `--tick-period` value (20). An explicit `--clock-mhz` overrides these defaults. This
+frequency is independent of measured wall-clock throughput and of
+instruction-driven versus external RTL timer policy. The read cycle counter
+includes reset clocks and never resets during a connection.
 
-`T425_HOST_WATCHDOG_MS` sets a separate wall-clock watchdog, default 300000
-milliseconds, for a complete read or protocol query. Partial frames and
-bytes do not restart it. It detects a hung simulator, socket failure or
-unusable transport, reports a transport fault and closes the connection;
-it does not report simulated expiry. The former `T425_READ_TIMEOUT_MS`
-workaround is removed. Keep the harness cycle limit and overall test-run
-watchdog as independent bounds.
+`T425_HOST_WATCHDOG_MS` sets a separate wall-clock watchdog, default 300000 milliseconds, for a
+complete read or protocol query. Partial frames and bytes do not restart it. It
+detects a hung simulator, socket failure or unusable transport, reports a
+transport fault and closes the connection; it does not report simulated expiry.
+The former `T425_READ_TIMEOUT_MS` workaround is removed. Keep the harness cycle limit and overall
+test-run watchdog as independent bounds.
 
 The negotiated extension uses `V`/framed `v` for version 1, `r` followed by a
 little-endian 32-bit count and 64-bit timeout in microseconds, framed `d` data
@@ -552,10 +533,11 @@ readiness without consuming bytes. Legacy raw clients that omit negotiation
 retain the original unsolicited `d` frames. Clients using the C LINK adapter
 require the new simulator capability; rebuild both sides together.
 
-The negotiated-read matrix passes all 32 cases with no timeout overrides.
-Each row below requires the exact complete map, T425a parts and zero exit codes from both processes.
-External timers use period 20; the separate wall watchdog uses its
-300-second default. At most three independent harnesses run concurrently.
+The recorded negotiated-read matrix passed all 32 cases with no timeout
+overrides. Each row below requires the exact complete map, T425a parts and zero
+exit codes from both processes. External timers use period 20; the separate
+wall watchdog uses its 300-second default. At most three independent harnesses
+run concurrently.
 
 | Topology | Instruction-driven timers, delays 0/14/28/56 | External timers, delays 0/14/28/56 |
 |----------|---------------------------------------------|----------------------------------|
@@ -564,49 +546,45 @@ External timers use period 20; the separate wall watchdog uses its
 | `ring3` | All four pass | All four pass |
 | `all` | All four pass | All four pass |
 
-Results and source/executable fingerprints are retained in
-`sim/build/read-deadlines/timing/`. The longest case took 110.228 seconds
-of wall time; no semantic timeout depends on that runtime. All 354 regression
-tests pass, including 16 deadline/protocol tests and 5 actual RTL checks.
-The earlier RTL-repair matrix is retained in
-`sim/build/ispy-investigation/start-final-timing/`. The initial external
-matrix's host timeouts were misleading: even its fourfold per-read
-allowance could expire before a simulated response, after which the host
-mishandled negative read returns. Those controls isolated the RTL repairs;
-the negotiated protocol now establishes the same complete discovery using
-simulated-time read deadlines.
-The tested byte delays do not reproduce the earlier missing-edge failure.
+Results and source/executable fingerprints are retained in `sim/build/read-deadlines/timing/`. The longest
+case took 110.228 seconds of wall time; no semantic timeout depends on that
+runtime. That stage passed 354 regression tests, including 16 deadline/protocol
+tests and five actual RTL checks. The earlier RTL-repair matrix is retained in
+`sim/build/ispy-investigation/start-final-timing/`. The initial external matrix's host timeouts were misleading: even its
+fourfold per-read allowance could expire before a simulated response, after
+which the host mishandled negative read returns. Those controls isolated the
+RTL repairs; the negotiated protocol now establishes the same complete
+discovery using simulated-time read deadlines. The tested byte delays do not
+reproduce the earlier missing-edge failure.
 
-At zero delay, captured gaps between consumed network bytes have a minimum
-of six and a median of nine processor clocks. At a nominal 20 MHz, an
-11-bit serial data token takes 11 clocks at 20 Mbit/s or 22 clocks at
-10 Mbit/s; ACK traffic may overlap. These observations do not establish a
-fixed speed ratio between the parallel and serial interfaces.
+At zero delay, captured gaps between consumed network bytes have a minimum of
+six and a median of nine processor clocks. At a nominal 20MHz, an 11-bit
+serial data token takes 11 clocks at 20 Mbit/s or 22 clocks at 10 Mbit/s; ACK
+traffic may overlap. These observations do not establish a fixed speed ratio
+between the parallel and serial interfaces.
 
 ## The golden model's limits
 
-The golden model implements T425 integer behavior, the scheduler, timers,
-channels and the fixed-point/software-floating support exercised by TVS1.
-The six support instructions missing in the initial baseline are now
-implemented. Unsupported secondary opcodes raise
-`NotImplementedError`; optional instruction groups follow their configuration
-gates. The default memory model is bounded and raises `MemoryError` outside
-its supported window. This differs from the RTL external-memory placeholder,
-which acknowledges accesses and returns zero for reads. Physical external
-memory behavior remains Phase 8 work.
+The golden model implements T425 integer behaviour, the scheduler, timers,
+channels and the fixed-point/software-floating support exercised by TVS1. The
+six support instructions missing in the initial baseline are now implemented.
+Unsupported secondary opcodes raise `NotImplementedError`; optional instruction groups follow
+their configuration gates. The default memory model is bounded and raises `MemoryError`
+outside its supported window. This differs from the RTL external-memory
+placeholder, which acknowledges accesses and returns zero for reads. Physical
+external memory behaviour remains Phase 8 work.
 
-Cold timer-queue heads are unspecified. Software and test bootstraps
-initialize them before enabling alarms; Analyse and `start` preserve
-low-page memory, following T425 section 3.8 and Table 3.3.
-`tests/test_analyse_bootstrap.py` checks this lifecycle. Memory reset clears
-handshake and ownership state without clearing stored contents.
+Cold timer-queue heads are unspecified. Software and test bootstraps initialise
+them before enabling alarms; Analyse and `start` preserve low-page memory,
+following T425 section 3.8 and Table 3.3. `tests/test_analyse_bootstrap.py` checks this lifecycle. Memory
+reset clears handshake and ownership state without clearing stored contents.
 
 ## Memory reset and collisions
 
-`tests/test_memory_reset.py` exercises the memory backends without an image
-load first. It starts control state nonzero, resets pending transfers, and
-checks that accepted writes survive reset. This prevents Verilator's usual
-zero startup from hiding missing control resets.
+`tests/test_memory_reset.py` exercises the memory backends without an image load first. It starts
+control state nonzero, resets pending transfers, and checks that accepted
+writes survive reset. This prevents Verilator's usual zero startup from hiding
+missing control resets.
 
 The memory collision tests cover fast and routed CPU accesses against engine
 reads/writes, plus a CPU store against fetch. They require a withheld response
@@ -615,52 +593,51 @@ read-during-write behaviour.
 
 ## Copy interruption checks
 
-`tests/test_move_wakes.py` checks event and link wakeups during 1D and 2D
-copies, exact byte values and addresses after resumption, and soft-channel
-peer completion. `tests/timer/timer_softcopy_preempt.asm` compares complete
-RTL/model traces for a timer interrupt during a soft rendezvous.
+`tests/test_move_wakes.py` checks event and link wakeups during 1D and 2D copies, exact byte values
+and addresses after resumption, and soft-channel peer completion. `tests/timer/timer_softcopy_preempt.asm` compares
+complete RTL/model traces for a timer interrupt during a soft rendezvous.
 
-The existing trace convention emits one instruction record even when a copy
-is suspended. That record contains the writes completed before interruption;
-resumed writes accompany the next committed instruction. Tests therefore
-check the saved cursor and final data separately from the record count.
+The existing trace convention emits one instruction record even when a copy is
+suspended. That record contains the writes completed before interruption;
+resumed writes accompany the next committed instruction. Tests therefore check
+the saved cursor and final data separately from the record count.
 
 ## Analyse lifecycle tests
 
-`tests/test_analyse_bootstrap.py` drives Analyse and reset on an already
-running core, checks the retained A/B values and flags, and exercises ROM
-hold/release and link bootstrap. It also preserves stale timer heads across
-the restart, initializes them in the loaded program, and verifies a fresh tin.
+`tests/test_analyse_bootstrap.py` drives Analyse and reset on an already running core, checks the retained
+A/B values and flags, and exercises ROM hold/release and link bootstrap. It
+also preserves stale timer heads across the restart, initialises them in the
+loaded program, and verifies a fresh tin.
 
 ## Link ownership and command checks
 
-`tests/test_boot_wire_handover.py` connects the engine to real serializers
-and tests delayed ACKs, active DATA, offers not yet captured and new normal
-output on every port. Software reset cases cover DATA, ACK wait, queued
-offers and deferred DMA. Boot tests also check progress on unrelated ports.
+`tests/test_boot_wire_handover.py` connects the engine to real serialisers and tests delayed ACKs, active
+DATA, offers not yet captured and new normal output on every port. Software
+reset cases cover DATA, ACK wait, queued offers and deferred DMA. Boot tests
+also check progress on unrelated ports.
 
-`tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken
-`j` and `cj` at all four byte alignments. The saved Iptr must contain the
-branch target, and the low-priority process must not run its fallthrough.
+`tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken `j` and `cj` at all four byte
+alignments. The saved Iptr must contain the branch target, and the low-priority
+process must not run its fallthrough.
 
-`tests/test_core_link_commands.py` checks delayed command completion and
-state holds caused by memory transfers. It requires one token per operation
-and prevents stale replies or early instructions from passing the wait.
+`tests/test_core_link_commands.py` checks delayed command completion and state holds caused by memory
+transfers. It requires one token per operation and prevents stale replies or
+early instructions from passing the wait.
 
 ## FPGA memory mapping gate
 
-`make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-wrapper
-checks cover the default, optional-instruction and synchronized-tick branches
-at 1024 words. Focused memory probes cover the other supported geometries:
-0, 256, 512, 2048 and 4096 words. An explicit `--memory-only` run can also
-probe 1024 words. `FPGA_ARGS` can request a larger configuration matrix.
+`make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-wrapper checks cover
+the default, optional-instruction and synchronised-tick branches at 1024 words.
+Focused memory probes cover the other supported geometries: 0, 256, 512, 2048
+and 4096 words. An explicit `--memory-only` run can also probe 1024 words. `FPGA_ARGS` can request
+a larger configuration matrix.
 
-Post-map optimization removes unused register-bank read-mux padding.
-Detailed connectivity checks remain asserted and reject combinational loops.
-The gate fails on missing tools, timeouts, unresolved memories, insufficient
-BRAM capacity or absent BRAM in a nonzero-RAM configuration. Reports identify
-their scope and stop before ABC; unmapped logic counts are not LUT estimates
-or timing results. Board placement, routing and external-bus validation remain
+Post-map optimisation removes unused register-bank read-mux padding. Detailed
+connectivity checks remain asserted and reject combinational loops. The gate
+fails on missing tools, timeouts, unresolved memories, insufficient BRAM
+capacity or absent BRAM in a nonzero-RAM configuration. Reports identify their
+scope and stop before ABC; unmapped logic counts are not LUT estimates or
+timing results. Board placement, routing and external-bus validation remain
 separate work.
 
 ## External TVS1 silicon references
@@ -676,38 +653,35 @@ python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs --workers 3
 python3 scripts/run_tvs1.py --tvs-dir /path/to/unpacked/tvs --cases add mul --sample 32
 ```
 
-The default selects all 54 cases in `one/ref/t425a.cmd` and every input
-packet. The simulator uses `INCLUDE_T800_OPS=1` for the seven additional
-instructions present in the T425 references, and `SELF_TICK=0` with one
-external tick per 20 processor clocks. TVS1 remains separate from `make test`;
-ordinary regression tests exercise the runner with original fixtures.
+The default selects all 54 cases in `one/ref/t425a.cmd` and every input packet. The simulator
+uses `INCLUDE_T800_OPS=1` for the seven additional instructions present in the T425 references,
+and `SELF_TICK=0` with one external tick per 20 processor clocks. TVS1 remains separate
+from `make test`; ordinary regression tests exercise the runner with original fixtures.
 
-Results go to `sim/build/tvs1/results.md` and `results.json`. The matrix
-reports requested coverage, inputs consumed, output records compared,
-raw mismatch counts and the first differing input. Each case retains the
-observed output and run statistics. Reusing a case directory clears only
-the runner-generated files, so old failure replays cannot accompany a new
-passing result. Failures receive a bounded single-input
-replay trace; a diagnostic failure cannot replace the primary outcome.
-References, boot programs and inputs are identified by hashes. Reusing an
-executable requires a matching build manifest. The three workers run separate
-simulator processes and output directories; model compilation is shared and
-uses two jobs.
+Results go to `sim/build/tvs1/results.md` and `results.json`. The matrix reports requested coverage, inputs
+consumed, output records compared, raw mismatch counts and the first differing
+input. Each case retains the observed output and run statistics. Reusing a case
+directory clears only the runner-generated files, so old failure replays cannot
+accompany a new passing result. Failures receive a bounded single-input replay
+trace; a diagnostic failure cannot replace the primary outcome. References,
+boot programs and inputs are identified by hashes. Reusing an executable
+requires a matching build manifest. The three workers run separate simulator
+processes and output directories; model compilation is shared and uses two
+jobs.
 
 Comparisons are byte-exact and unmasked. After the expected response, the
 harness observes 10,000 additional cycles and rejects extra output. Sample
-passes are labeled separately from full passes. A failed program may consume
+passes are labelled separately from full passes. A failed program may consume
 only its first packet; its row must not imply that all requested vectors ran.
-Most outputs contain A/B/C and `testerr`, whose value is one when Error is
-clear. `postnormsn` instead consumes four words and returns workspace W0 as
-its fourth output. `alt` and `talt` each have a special 40-byte response.
+Most outputs contain A/B/C and `testerr`, whose value is one when Error is clear. `postnormsn`
+instead consumes four words and returns workspace W0 as its fourth output. `alt`
+and `talt` each have a special 40-byte response.
 
-The initial T425A baseline had 41 matching cases and 13 raw failure rows.
-The six missing instructions (`fmul`, `cflerr`, `ldinf`, `unpacksn`,
-`roundsn` and `postnormsn`) are now implemented without an FPU and each
-passes its full silicon-reference corpus. MinInt remainder negative one now
-returns zero without raising Error, following the ACWG remainder erratum;
-division still reports overflow for that pair.
+The initial T425A baseline had 41 matching cases and 13 raw failure rows. The
+six missing instructions (`fmul`, `cflerr`, `ldinf`, `unpacksn`, `roundsn` and `postnormsn`) are now implemented
+without an FPU and each passes its full silicon-reference corpus. MinInt
+remainder negative one now returns zero without raising Error, following the
+ACWG remainder erratum; division still reports overflow for that pair.
 
 Raw compatibility choices are documented in [Architecture](architecture.md).
 ACWG leaves several C outputs and exceptional results undefined. The
@@ -716,14 +690,13 @@ exceptional division results, long-shift count 65 and noncanonical part-word
 sign extension. These choices keep every comparison byte-exact; they do not
 extend the formal instruction guarantees.
 
-The final combined replay passes all 54 cases byte-for-byte, consumes all
-3,179,360 input packets and rejects missing or extra output. Smoke, the full
-354-test regression, generic synthesis and strict MkDocs pass, including
-the simulator-time host reads. RTL and the TVS1 harness are unchanged since
-the passing FPGA BRAM checks and full TVS1 replay. All five ISPY topology maps are complete, and
-all32 timing cases pass. The matching final TVS1 matrix and build manifest
-are in `sim/build/ispy-investigation/start-final-tvs1/`; the external suite
-remains outside the repository.
+The combined replay at that stage passed all 54 cases byte for byte, consumed
+all 3,179,360 input packets and rejected missing or extra output. Smoke, the
+354-test regression, generic synthesis and strict MkDocs also passed, including
+the simulator-time host reads. The FPGA BRAM checks and full replay used
+matching RTL and TVS1 harness sources. All five ISPY topology maps were
+complete, and all 32 timing cases passed. The matching final TVS1 matrix and
+build manifest are in `sim/build/ispy-investigation/start-final-tvs1/`; the external suite remains outside the repository.
 
 The three-worker local replay took 358.167 seconds using a prebuilt simulator
 while regression ran concurrently; summed case durations were 978.398 seconds.
@@ -742,90 +715,91 @@ python3 scripts/run_sim.py --top ispy_net --topology line \
   --ispy-external-tick --shift-algorithm serial --crc-algorithm serial --build-only
 ```
 
-Accelerated builds use separate caches with `_barrel` and `_crc_parallel`
-suffixes; select them with `--shift-algorithm barrel` and
-`--crc-algorithm parallel`. Run the
-network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20 MHz
-processor. The selectors are also available for the single-core, timer, link-boot
-and two-core processor harnesses. The serial boot integration wrapper also forwards both selectors and the
-accurate instruction timing parameter to its processor.
+Accelerated builds use separate caches with `_barrel` and `_crc_parallel` suffixes; select them
+with `--shift-algorithm barrel` and `--crc-algorithm parallel`. Run the network harness with `--tick-period 20 --clock-mhz 20` for a nominal 20MHz
+processor. The selectors are also available for the single-core, timer,
+link-boot and two-core processor harnesses. The serial boot integration wrapper
+also forwards both selectors and the accurate instruction timing parameter to
+its processor.
 
-`tests/test_shift.py` checks both block implementations, intermediate one-bit
-results, completion edges, operand latching and reset cancellation.
-`tests/test_shift_core.py` independently checks architectural results and
-`n + 2` execution clocks from final opcode acceptance through commit, including
-word alignment, counts above 32, and external ticks during a long shift.
+`tests/test_shift.py` checks both block implementations, intermediate one-bit results, completion
+edges, operand latching and reset cancellation. `tests/test_shift_core.py` independently checks
+architectural results and `n + 2` execution clocks from final opcode acceptance
+through commit, including word alignment, counts above 32, and external ticks
+during a long shift.
 
-ISPY's CPU estimate times a shift by 1,000 places. Virtual `SELF_TICK` values
-cannot measure its processor-clock latency; use external ticks for that
-experiment. ISPY's link-rate column is bytes per second, calculated from a
-256-byte transfer. This rate comes from the target timer, not host wall
-clock: the shipped `type32.h` firmware consumes one warmup byte, executes
-`ldtimer` at byte offset `0xd7`, receives 256 bytes, and executes `ldtimer`
-at `0xe5`. It returns their difference as a two-byte statistic, and
-`check.c:getstats` computes `256e6 / duration`. Root tests enqueue all 257
-bytes in one host frame; forwarded tests send tag 9 and the parent firmware
-outputs 257 bytes. `SELF_TICK=1` durations count virtual quanta, so values
-such as 32 Mbyte/s are not elapsed-cycle throughput. At a nominal 20 MHz,
-elapsed time is processor cycles divided by 20 cycles per microsecond.
-Parallel-interface rates do not establish physical serial-link throughput.
-Correct shifter timing alone does not validate every instruction's latency
-or the complete CPU calibration interval.
+ISPY's CPU estimate times a shift by 1,000 places. Virtual `SELF_TICK` values cannot
+measure its processor-clock latency; use external ticks for that experiment.
+ISPY's link-rate column is bytes per second, calculated from a 256-byte
+transfer. This rate comes from the target timer, not host wall clock: the
+shipped `type32.h` firmware consumes one warmup byte, executes `ldtimer` at byte offset `0xd7`,
+receives 256 bytes, and executes `ldtimer` at `0xe5`. It returns their difference as a
+two-byte statistic, and `check.c:getstats` computes `256e6 / duration`. Root tests enqueue all 257 bytes in
+one host frame; forwarded tests send tag 9 and the parent firmware outputs 257
+bytes. `SELF_TICK=1` durations count virtual quanta, so values such as 32 Mbyte/s are not
+elapsed-cycle throughput. At a nominal 20MHz, elapsed time is processor cycles
+divided by 20 cycles per microsecond. Parallel-interface rates do not establish
+physical serial-link throughput. Correct shifter timing alone does not validate
+every instruction's latency or the complete CPU calibration interval.
 
 With iterative SHL/SHR and external ticks every 20 processor clocks, all five
 ISPY topologies (single, line, ring, ring3 and all) passed their exact maps.
-Every node reported `T425a-20`. Root link rates were 4.7 MB/s and forwarded
-rates 2.0 MB/s with zero added byte delay. These observations validate this
-calibration workload, rather than every instruction or physical serial link.
-The per-topology output and build evidence are in
-`sim/build/shift-validation/ispy/results.md` and `results.json`.
+Every node reported `T425a-20`. Root link rates were 4.7MB/s and forwarded rates 2.0
+MB/s with zero added byte delay. These observations validate this calibration
+workload, rather than every instruction or physical serial link. The
+per-topology output and build evidence are in `sim/build/shift-validation/ispy/results.md` and `results.json`.
 
+### CRC checks
 
-`tests/test_crc_block.py` checks serial and parallel CRC implementations against
-an independent bit-step oracle. `tests/test_crc_core.py` checks 112 algorithm,
-operand and opcode-alignment cases, including 35/11-clock serial timing,
-one-clock parallel timing, architectural registers, unchanged Error, external
-ticks and no memory writes. Two further cases cancel serial operations by reset.
+`tests/test_crc_block.py` checks serial and parallel CRC implementations against an independent
+bit-step oracle. `tests/test_crc_core.py` checks 112 algorithm, operand and opcode-alignment cases,
+including 35/11-clock serial timing, one-clock parallel timing, architectural
+registers, unchanged Error, external ticks and no memory writes. Two further
+cases cancel serial operations by reset.
 
+### Native multiplier checks
 
-`tests/test_mul_block.py` checks 21,874 standalone multiplier operations against
-native integer arithmetic, including short signed operands, carry, completion
-edges, busy-request rejection and reset. `tests/test_mul_core.py` checks 170
-instruction cases with independent Python integer results: LMUL33, native
-PROD early exit, MUL/FMUL33, all final-opcode alignments, external ticks,
-register stability, sticky Error, HaltOnError transitions and cancellation.
-These native measurements exclude prefixes and instruction-fetch waits.
-The separate instruction-timing tests verify accurate-mode overhead.
+The initial multiplier stage used these checks; later algorithm stages extend
+their coverage.
 
+`tests/test_mul_block.py` checks 21,874 standalone multiplier operations against native integer
+arithmetic, including short signed operands, carry, completion edges,
+busy-request rejection and reset. `tests/test_mul_core.py` checks 170 instruction cases with
+independent Python integer results: LMUL33, native PROD early exit, MUL/FMUL33,
+all final-opcode alignments, external ticks, register stability, sticky Error,
+HaltOnError transitions and cancellation. These native measurements exclude
+prefixes and instruction-fetch waits. The separate instruction-timing tests
+verify accurate-mode overhead.
 
-`tests/test_move_words.py` compares 56 full instruction traces against the golden
-model in real and virtual timer modes. It checks `2*w+8` clocks for 4/8/16/32/64
-bytes, aligned forward/backward overlap, byte-order write tuples, boundary
-selection and fallback. Pin/link wakes before a read and between read/write,
-three real timer deadlines, and reset in all four word-copy phases check exact
-cursor journals, complete ordered resumed bytes and a single MOVE record.
-External-range fixtures use the existing zero-return stub; they establish
-unchanged fallback selection, not arbitrary external-memory wait behaviour.
-The pre-existing unaligned +1 overlap disagreement is excluded from this word
-repair and remains a reference/golden-model investigation.
+### Aligned MOVE checks
 
+`tests/test_move_words.py` compares 56 full instruction traces against the golden model in real and
+virtual timer modes. It checks `2*w+8` clocks for 4/8/16/32/64 bytes, aligned
+forward/backward overlap, byte-order write tuples, boundary selection and
+fallback. Pin/link wakes before a read and between read/write, three real timer
+deadlines, and reset in all four word-copy phases check exact cursor journals,
+complete ordered resumed bytes and a single MOVE record. External-range
+fixtures use the existing zero-return stub; they establish unchanged fallback
+selection, not arbitrary external-memory wait behaviour. The pre-existing
+unaligned +1 overlap disagreement is excluded from this word repair and remains
+a reference/golden-model investigation.
 
 ## Audited instruction timing mode
 
-Build a processor harness with `--accurate-instruction-timing 1`; its executable
-uses an `_accurate` cache suffix. For a nominal 20 MHz ISPY network with stock
-algorithms and physical timer time:
+Build a processor harness with `--accurate-instruction-timing 1`; its executable uses an `_accurate` cache suffix.
+For a nominal 20MHz ISPY network with stock algorithms and elapsed
+processor-clock timers:
 
 ```sh
 python3 scripts/run_sim.py --top ispy_net --topology line \
   --ispy-external-tick --accurate-instruction-timing 1 --build-only
 ```
 
-`tests/test_instruction_timing.py` checks 792 independent result/timing cases
-across mode0/1 and all final-opcode alignments, including positive/negative
-PROD, FMUL rounding branches, Error/HaltOnError, external ticks, accelerated
-algorithm bypass and reset immediately before commit. Architecture lists the
-covered instructions and the timing that remains outside this mode.
+`tests/test_instruction_timing.py` checks 792 independent result/timing cases across modes 0 and 1 and all
+final-opcode alignments, including positive/negative PROD, FMUL rounding
+branches, Error/HaltOnError, external ticks, accelerated algorithm bypass and
+reset immediately before commit. [Architecture](architecture.md) lists the
+covered instructions and timing that remains outside this mode.
 
 TVS1 accepts the same explicit mode and records it in the JSON and Markdown
 matrix. Builds have separate caches; reuse rejects wrong-mode or mode-less
@@ -836,88 +810,93 @@ make tvs1 TVS_DIR=/workspace/brustle-tvs \
   TVS_ARGS="--accurate-instruction-timing 1 --workers 3 --output-dir sim/build/tvs1-accurate"
 ```
 
-TVS compares silicon-reference outputs, not instruction-cycle measurements.
-An accurate-mode TVS pass therefore complements the independent timing tests;
-it does not establish timing coverage for the rest of the ISA.
+TVS compares silicon-reference outputs, not instruction-cycle measurements. An
+accurate-mode TVS pass therefore complements the independent timing tests; it
+does not establish timing coverage for the rest of the ISA.
 
 The earlier reference-timing validation passed all 54 full TVS1 cases
 (3,179,360 input packets) with accurate instruction timing enabled. It also
 passed 374 regression tests and 33 ISPY topology/timer/pacing cases: one
-single-node external-timer case, plus line, ring, ring3 and all topologies
-with virtual or external timers and byte delays of 0, 14, 28 and 56 clocks.
-The local matrices are `sim/build/timing-work/final-tvs1/results.md` and
-`sim/build/timing-work/final-ispy/run-20261012-022042/results.md`.
-These results establish functional compatibility for those cases; timing
-coverage remains limited to the instruction table in architecture.md.
+single-node external-timer case, plus line, ring, ring3 and all topologies with
+virtual or external timers and byte delays of 0, 14, 28 and 56 clocks. The
+local matrices are `sim/build/timing-work/final-tvs1/results.md` and `sim/build/timing-work/final-ispy/run-20261012-022042/results.md`. These results establish functional
+compatibility for those cases; timing coverage remains limited to the
+instruction table in [Architecture](architecture.md).
 
+### Priority response checks
 
-`tests/test_scheduler_timing.py` drives a synchronous high-priority Event into
-an already armed waiter while a low process executes DIV, MUL, serial SHL32
-or aligned MOVE. It checks architectural results and saved state before timing
-bounds, and exercises both instruction-timing modes and low runnable queue
-sizes 0/1/2. It also restores zero-valued registers/flags and resets during
-save. The reference 58-clock maximum is a comparison for these isolated
-internal-memory cases; the harness does not model physical pad synchronization
-or establish a bound under arbitrary transport traffic.
+`tests/test_scheduler_timing.py` drives a synchronous high-priority Event into an already armed waiter while
+a low process executes DIV, MUL, serial SHL32 or aligned MOVE. It checks
+architectural results and saved state before timing bounds, and exercises both
+instruction-timing modes and low runnable queue sizes 0/1/2. It also restores
+zero-valued registers/flags and resets during save. The reference 58-clock
+maximum is a comparison for these isolated internal-memory cases; the harness
+does not model physical pad synchronisation or establish a bound under
+arbitrary transport traffic.
 
+### Timer continuation checks
 
-`tests/test_timer_resume.py` checks long low-priority insertion/deletion walks
-interrupted by either an external high timer or a synchronous high Event.
-The high task executes its own timer operation, so overwriting live scratch
-state discriminates a real saved continuation from a merely delayed walk.
-The full-top fixture uses ordinary mem_core responses, checks canonical save
-slots, successor PCs, exact queue write ordering, head-deadline rearming and
-one original low commit. A reset during suspension checks cancellation.
-Virtual timer corpus tests continue to check atomic golden trace equivalence.
+`tests/test_timer_resume.py` checks long low-priority insertion/deletion walks interrupted by either an
+external high timer or a synchronous high Event. The high task executes its own
+timer operation, so overwriting live scratch state discriminates a real saved
+continuation from a merely delayed walk. The full-top fixture uses ordinary
+mem_core responses, checks canonical save slots, successor PCs, exact queue
+write ordering, head-deadline rearming and one original low commit. A reset
+during suspension checks cancellation. Virtual timer corpus tests continue to
+check atomic golden trace equivalence.
 
+### Transport fairness checks
 
-`tests/test_transport_fairness.py` drives actual low-priority link DMA with
-ordinary RAM and wire handshakes. It checks high timer/Event progress before
-both 256-byte transfers drain, including an in-flight accurate DIV case.
-It asserts byte order, DMA address/lane/data, request stability, at most four
-issued pulses per real-time burst, full-pass retirement before CPU credit,
-no CPU/engine memory overlap and reset during a beat. Virtual-mode runs check
-that handlers still follow complete transport drain.
+`tests/test_transport_fairness.py` drives actual low-priority link DMA with ordinary RAM and wire handshakes.
+It checks high timer/Event progress before both 256-byte transfers drain,
+including an in-flight accurate DIV case. It asserts byte order, DMA
+address/lane/data, request stability, at most four issued pulses per real-time
+burst, full-pass retirement before CPU credit, no CPU/engine memory overlap and
+reset during a beat. Virtual-mode runs check that handlers still follow
+complete transport drain.
 
+### Scheduler overhead checks
 
-`tests/test_scheduler_overhead.py` checks final-opcode acceptance, architectural
-commit and first successor-byte acceptance separately. It covers RUNP/STOPP
-occupancy, both timing modes, queue links, save slots, zero/flag restoration,
-reset after an activation read, boot hold and reserved-bank routed fallbacks.
-The event samples use internal memory and synchronous core requests.
+`tests/test_scheduler_overhead.py` checks final-opcode acceptance, architectural commit and first
+successor-byte acceptance separately. It covers RUNP/STOPP occupancy, both
+timing modes, queue links, save slots, zero/flag restoration, reset after an
+activation read, boot hold and reserved-bank routed fallbacks. The event
+samples use internal memory and synchronous core requests.
 
+### Control-flow trace checks
 
-`tests/test_control_records.py` compares complete CALL/LEND instruction and
-ordered byte-write records against the golden model in native, accurate and
-virtual modes. It checks all final-opcode/target alignments, loop count cases,
-nested calls, nonzero registers, stack/code aliases, reset in new states, engine
-arrival and slice resumption. Timing observations separate commit from accepted
-successor byte. The external-memory read-zero stub is not a RAM-backed golden
-comparison target; routed behavior remains covered independently.
+`tests/test_control_records.py` compares complete CALL/LEND instruction and ordered byte-write records
+against the golden model in native, accurate and virtual modes. It checks all
+final-opcode/target alignments, loop count cases, nested calls, nonzero
+registers, stack/code aliases, reset in new states, engine arrival and slice
+resumption. Timing observations separate commit from accepted successor byte.
+The external-memory read-zero stub is not a RAM-backed golden comparison
+target; routed behaviour remains covered independently.
 
+### Branch timing checks
 
-`tests/test_branch_timing.py` checks accepted final byte, commit and accepted
-successor byte separately across all direct-target and opcode alignments. It
-compares complete golden records, repeated prefix-crossing loops and virtual
-ticks, and checks reset during padding, Analyse, engine arrival, slice/j0
-diversion and Event/timer diversion of decode.
+`tests/test_branch_timing.py` checks accepted final byte, commit and accepted successor byte separately
+across all direct-target and opcode alignments. It compares complete golden
+records, repeated prefix-crossing loops and virtual ticks, and checks reset
+during padding, Analyse, engine arrival, slice/j0 diversion and Event/timer
+diversion of decode.
 
+### Speculative-fetch validation record
 
-Final validation of the speculative-fetch ownership repair is complete.
-At revision `a601844`, accurate-mode TVS1 passed all 54 cases and 3,179,360
-input packets. Its ISPY matrix passed 32 of 33 cases: the fully connected
-external-timer, zero-delay case stalled at the root probe during the
-600-second run. A diagnostic rerun of the same binary passed. A bounded
-traced run reached the second node probe before its cycle cap; its decoding
-and byte streams were correct. Preserve the original matrix as failure
-evidence.
+The speculative-fetch ownership repair completed its recorded validation. At
+revision `a601844`, accurate-mode TVS1 passed all 54 cases and 3,179,360 input
+packets. Its ISPY matrix passed 32 of 33 cases: the fully connected
+external-timer, zero-delay case stalled at the root probe during the 600-second
+run. A diagnostic rerun of the same binary passed. A bounded traced run reached
+the second node probe before its cycle cap; its decoding and byte streams were
+correct. Preserve the original matrix as failure evidence.
 
 The branch fixture independently exposes stale decode after an invalidated
 speculative fetch (an intended LDC 7 became J 0). Fixing that defect does not
-by itself establish the cause of the original network stall. The fresh
-full accurate-mode TVS1 and 33-case ISPY results use matching repaired
-sources and executables. The ISPY matrix includes the single-node external
-control and four topologies under both timer policies at delays 0/14/28/56.
+by itself establish the cause of the original network stall. The fresh full
+accurate-mode TVS1 and 33-case ISPY results use matching repaired sources and
+executables. The ISPY matrix includes the single-node external control and four
+topologies under both timer policies at delays 0/14/28/56.
 
 | Final evidence | Result and artifact |
 |----------------|---------------------|
@@ -929,204 +908,192 @@ control and four topologies under both timer policies at delays 0/14/28/56.
 
 The formerly failing fully connected, external-timer, zero-delay case also
 passed two separate runs with the repaired sources. The original failure
-remains archived; its causal instruction trace was not captured. Raw output
-for all five topologies is collected in `topology-output.md`.
+remains archived; its causal instruction trace was not captured. Raw output for
+all five topologies is collected in `topology-output.md`.
 
-Artifacts remain under `sim/build/control-scheduler-final/`. Earlier matrices
-belong to their recorded revisions. Functional acceptance, isolated timing
-coverage, pre-ABC BRAM mapping and physical board validation are distinct
-claims. No result here establishes whole-ISA timing or serial-link equivalence.
-
+Artifacts remain under `sim/build/control-scheduler-final/`. Earlier matrices belong to their recorded
+revisions. Functional acceptance, isolated timing coverage, pre-ABC BRAM
+mapping and physical board validation are distinct claims. No result here
+establishes whole-ISA timing or serial-link equivalence.
 
 The memory-arbiter harness also holds an old backend ready high while offering
 a fresh CPU, engine or simultaneous request. It requires no completion before
 the request edge and checks fresh response data afterward. The original arbiter
 fails all three cases; grant-qualified responses pass them and the existing
-priority/ownership checks. The FPGA gate's flattened detailed loop check remains
-enabled; simulation and generic synthesis alone did not detect this dependency.
-
+priority/ownership checks. The FPGA gate's flattened detailed loop check
+remains enabled; simulation and generic synthesis alone did not detect this
+dependency.
 
 The branch fixture also checks engine activity on the speculative completion
-edge. It requires the accepted target instruction to match the loaded word
-for direct and conditional branches and GCALL, and checks demand refetch
-after a discarded sequential marker. A six-edge withheld backend response
-checks that the core waits even after an intent marker clears. The original
-accurate branch path
-could interpret stale architectural read data as the target instruction.
+edge. It requires the accepted target instruction to match the loaded word for
+direct and conditional branches and GCALL, and checks demand refetch after a
+discarded sequential marker. A six-edge withheld backend response checks that
+the core waits even after an intent marker clears. The original accurate branch
+path could interpret stale architectural read data as the target instruction.
 This isolated reproduction does not establish the cause of every ISPY stall.
 
 ## Scheduler priority/queue validation
 
 The clean scheduler contract separates accepted final opcode, architectural
-commit, first successor-byte acceptance and terminal idle entry. `tests/test_scheduler_matrix.py` compares 864 fixtures per mode with the
-Python golden model: complete trace identity, ordered writes, queue links,
-registers, save descriptors and successor PCs before exact timing. It covers
-both priorities, empty/singleton/multiple queues and prefix/fetch alignments. Idle paths have no finite
-successor deadline. Synthetic NotProcess cases exercise idle dispatch branches.
-Do not reuse synchronous RUNP budgets for asynchronous service or resumable
-MOVE/IO/timer contexts.
+commit, first successor-byte acceptance and terminal idle entry. `tests/test_scheduler_matrix.py` compares
+864 fixtures per mode with the Python golden model: complete trace identity,
+ordered writes, queue links, registers, save descriptors and successor PCs
+before exact timing. It covers both priorities, empty/singleton/multiple queues
+and prefix/fetch alignments. Idle paths have no finite successor deadline.
+Synthetic NotProcess cases exercise idle dispatch branches. Do not reuse
+synchronous RUNP budgets for asynchronous service or resumable MOVE/IO/timer
+contexts.
 
-The independent focused matrix passes all 1,728 fixtures.
-`tests/test_scheduler_safety.py` checks 29 one-clock Analyse requests, hard and
-soft reset on an ENDP count-write edge and an 80-clock stall beyond the timing
-counter saturation point. `tests/test_scheduler_alias.py` compares 36
-ENDP record/code alias cases with golden writes and context, including
-actual overlap with a live prefetched successor.
-Required gates pass: 165 smoke tests, 399 regression tests, synthesis and
-strict documentation. Standard FPGA profiles/RAM geometries and the accurate
-stock profile pass. Evidence is under `sim/build/scheduler-clean-gates/`;
-`test-final.log` records the full pass after correcting the old overhead probe.
-Fresh accurate-mode TVS1 and ISPY acceptance remain pending the continuation
-repair and final source freeze.
-Earlier passing matrices identify their own revisions and cannot validate this
-repair. Recovered-ROM cycle inference and measured RTL occupancy must remain
-separate from independent silicon evidence, which is not available here.
+The independent focused matrix passed all 1,728 fixtures. `tests/test_scheduler_safety.py` checks 29
+one-clock Analyse requests, hard and soft reset on an ENDP count-write edge and
+an 80-clock stall beyond the timing counter saturation point. `tests/test_scheduler_alias.py` compares 36
+ENDP record/code alias cases with golden writes and context, including actual
+overlap with a live prefetched successor. That stage passed the required gates:
+165 smoke tests, 399 regression tests, synthesis and strict documentation.
+Standard FPGA profiles/RAM geometries and the accurate stock profile passed.
+Evidence is under `sim/build/scheduler-clean-gates/`; `test-final.log` records the full pass after correcting the old
+overhead probe. At the 399-test checkpoint, fresh accurate-mode TVS1 and ISPY
+acceptance awaited the continuation repair and final source freeze. The later
+`dca0a83` validation below completes that acceptance. Earlier matrices identify their
+own revisions and cannot validate later repairs. Recovered-ROM cycle inference
+and measured RTL occupancy must remain separate from independent silicon
+evidence, which is not available here.
 
-`tests/test_scheduler_resume_timing.py` checks 12 MOVE cases per mode,
-including aligned/unaligned internal cursors and external-source fallback.
-Its 16 genuine timer cases interrupt actual insertion/deletion walks with
-high timer/Event service, terminate through STOPP/ENDP, and keep or redirect
-the public saved successor. Two reset and two one-clock Analyse probes cover
-the continuation pad. They check original high/low trace identities, ordered
-writes, saved state, completion and inclusive checkpoints before timing.
+`tests/test_scheduler_resume_timing.py` checks 12 MOVE cases per mode, including aligned/unaligned internal cursors
+and external-source fallback. Its 16 genuine timer cases interrupt actual
+insertion/deletion walks with high timer/Event service, terminate through
+STOPP/ENDP, and keep or redirect the public saved successor. Two reset and two
+one-clock Analyse probes cover the continuation pad. They check original
+high/low trace identities, ordered writes, saved state, completion and
+inclusive checkpoints before timing.
 
-Required gates pass: 165 smoke tests, 401 regression tests, synthesis, strict
-docs and additional standard/accurate FPGA checks. Logs are under
-`sim/build/scheduler-resume-gates/`.
-Fresh full TVS1 and the 33-case ISPY matrix use frozen matching RTL under
-`sim/build/scheduler-final/`; their source fingerprints match `dca0a83`.
-TVS1 passes all 54 cases and 3,179,360 packets byte-exact, without masks or
-sampling. ISPY passes 33/33 exact maps with zero process exits, including
-all four topologies under both timer policies and delays 0/14/28/56 plus the
-single-node control. The public elapsed-timer CLI reports
-`T425a-20` and `2.8M bytes/sec`, and rejects inconsistent clock/timer periods.
-Two additional fully connected, external-timer, zero-delay runs pass.
-Final gates pass: 165 smoke tests, 401 regression tests, synthesis and strict
-documentation. Standard FPGA profiles and supported RAM geometries pass; the
-accurate stock profile maps one BRAM. `validation-provenance.json` verifies
+That stage passed the required gates: 165 smoke tests, 401 regression tests,
+synthesis, strict docs and additional standard/accurate FPGA checks. Logs are
+under `sim/build/scheduler-resume-gates/`. Fresh full TVS1 and the 33-case ISPY matrix use frozen matching RTL
+under `sim/build/scheduler-final/`; their source fingerprints match `dca0a83`. TVS1 passed all 54 cases and
+3,179,360 packets byte-exact, without masks or sampling. ISPY passed 33/33
+exact maps with zero process exits, including all four topologies under both
+timer policies and delays 0/14/28/56 plus the single-node control. The public
+elapsed-timer CLI reports `T425a-20` and `2.8M bytes/sec`, and rejects inconsistent clock/timer
+periods. Two additional fully connected, external-timer, zero-delay runs
+passed. The final stage passed its gates: 165 smoke tests, 401 regression
+tests, synthesis and strict documentation. Standard FPGA profiles and supported
+RAM geometries pass; the accurate stock profile maps one BRAM. `validation-provenance.json` verifies
 source, executable, suite-reference and matrix hashes against `dca0a83`, while
 preserving the raw precommit revision/dirty metadata.
 
-The fresh matrices are `tvs1/results.md` and
-`ispy/run-20261012-112147/results.md`. `topology-output.md` collects raw ISPY
-output for all five elapsed-timer topologies. These artifacts are under
-`sim/build/scheduler-final/`; earlier matrices retain their own revisions.
-TVS aggregate case wall time is 1,492.046 seconds under shared local load,
-which is not GitHub Actions usage. A CI pilot must measure actual job minutes.
-Functional acceptance and recovered-reference checkpoint timing remain
-distinct from whole-ISA cycle accuracy and physical serial-link/board evidence.
-
+The fresh matrices are `tvs1/results.md` and `ispy/run-20261012-112147/results.md`. `topology-output.md` collects raw ISPY output for all five
+elapsed-timer topologies. These artifacts are under `sim/build/scheduler-final/`; earlier matrices
+retain their own revisions. TVS aggregate case wall time is 1,492.046 seconds
+under shared local load, which is not GitHub Actions usage. A CI pilot must
+measure actual job minutes. Functional acceptance and recovered-reference
+checkpoint timing remain distinct from whole-ISA cycle accuracy and physical
+serial-link/board evidence.
 
 ## Parallel-link receive launch experiment
 
-`tests/test_link_throughput.py` drives the standalone engine through complete
-256-byte receive, transmit and simultaneous transfers. Its synchronous memory
-model checks stable outstanding requests, exact addresses and byte enables,
-and input ACK only when the corresponding write retires. Additional cases
-stall memory, pause transport steps, withhold output ACK and reset an
-outstanding receive before starting a fresh transfer. A separate CPU
-ResetRequest check verifies that the command waits for the captured write
-to retire while transport pumping is paused.
+`tests/test_link_throughput.py` drives the standalone engine through complete 256-byte receive, transmit
+and simultaneous transfers. Its synchronous memory model checks stable
+outstanding requests, exact addresses and byte enables, and input ACK only when
+the corresponding write retires. Additional cases stall memory, pause transport
+steps, withhold output ACK and reset an outstanding receive before starting a
+fresh transfer. A separate CPU ResetRequest check verifies that the command
+waits for the captured write to retire while transport pumping is paused.
 
-With an always-serviced engine and two-clock memory, capturing an incoming
-byte and launching its write on the same step reduces the receive gap from
-four clocks to three (1,024 to 768 clocks for 256 bytes). Transmit remains
-four clocks per byte; simultaneous traffic remains five clocks per byte in
-each direction. These isolated measurements exclude processor scheduling.
-The accurate-instruction, elapsed-timer single-node ISPY measurement rises
-from 2.8 to 4.3 MB/s at nominal 20 MHz. ISPY includes scheduling overhead and
-prints rounded rates; this comparison does not establish physical serial
-throughput. Baseline and candidate evidence is under `sim/build/link-bubbles/`.
+With an always-serviced engine and two-clock memory, capturing an incoming byte
+and launching its write on the same step reduces the receive gap from four
+clocks to three (1,024 to 768 clocks for 256 bytes). Transmit remains four
+clocks per byte; simultaneous traffic remains five clocks per byte in each
+direction. These isolated measurements exclude processor scheduling. The
+accurate-instruction, elapsed-timer single-node ISPY measurement rises from 2.8
+to 4.3MB/s at nominal 20MHz. ISPY includes scheduling overhead and prints
+rounded rates; this comparison does not establish physical serial throughput.
+Baseline and candidate evidence is under `sim/build/link-bubbles/`.
 
-The branch experiment passes all 17 accurate-instruction, elapsed-timer ISPY
+The branch experiment passed all 17 accurate-instruction, elapsed-timer ISPY
 cases: a single-node control and line, ring, three-node ring and fully
 connected networks at delays 0/14/28/56. Each case requires exact full map
-agreement and zero exits from both processes. Results are in
-`sim/build/link-bubbles/accurate-matrix/results.md`; `comparison.json` records
+agreement and zero exits from both processes. Results are in `sim/build/link-bubbles/accurate-matrix/results.md`; `comparison.json` records
 baseline and candidate engine measurements and source/executable fingerprints.
 
-Required branch gates pass: 165 smoke tests, 409 full regression tests,
-synthesis and strict documentation. The external full TVS1 acceptance above
-belongs to its recorded scheduler revision; this experiment does not claim a
-new full TVS1 replay.
-
+The branch passed the required gates: 165 smoke tests, 409 full regression
+tests, synthesis and strict documentation. The external full TVS1 acceptance
+above belongs to its recorded scheduler revision; this experiment does not
+claim a new full TVS1 replay.
 
 ## Multiplier algorithm verification
 
-`tests/test_mul_block.py` checks both shift-and-add and radix-4 Booth choices
-against an independent integer oracle. Each choice covers 23,746 operations,
-including unsigned high-bit operands, short signed operands with nonzero
-addends, carry, random inputs, exact completion edges, poisoned busy inputs
-and reset cancellation. `tests/test_mul_core.py` checks MUL, PROD, LMUL and
-FMUL across both algorithms and both instruction timing modes, byte alignments,
-external timer ticks, sticky Error, HaltOnError and reset during execution.
-For Booth the expected execution cost is identical with instruction timing
-on or off: 18 clocks for full products, and the short group count plus one
-for PROD. The stock accurate costs remain MUL38, LMUL33 and FMUL35/40.
+`tests/test_mul_block.py` checks both shift-and-add and radix-4 Booth choices against an independent
+integer oracle. Each choice covers 23,746 operations, including unsigned
+high-bit operands, short signed operands with nonzero addends, carry, random
+inputs, exact completion edges, poisoned busy inputs and reset cancellation.
+`tests/test_mul_core.py` checks MUL, PROD, LMUL and FMUL across both algorithms and both instruction
+timing modes, byte alignments, external timer ticks, sticky Error, HaltOnError
+and reset during execution. For Booth the expected execution cost is identical
+with instruction timing on or off: 18 clocks for full products, and the short
+group count plus one for PROD. The stock accurate costs remain MUL38, LMUL33
+and FMUL35/40.
 
-The Booth configuration passes the full external TVS MUL, PROD, LMUL and
-FMUL cases: four cases, 281,600 packets, byte-exact with no sampling or masks.
-Results are under `sim/build/arithmetic-algorithms/mul-tvs/`. Standalone
-Yosys generic synthesis reports 1,552 cells for shift-and-add and 2,718 for
-Booth; this is not FPGA LUT utilization or measured maximum clock frequency.
-The resource report is `sim/build/arithmetic-algorithms/mul-resources.json`.
+The Booth configuration passed the full external TVS MUL, PROD, LMUL and FMUL
+cases: four cases, 281,600 packets, byte-exact with no sampling or masks.
+Results are under `sim/build/arithmetic-algorithms/mul-tvs/`. Standalone Yosys generic synthesis reports 1,552 cells
+for shift-and-add and 2,718 for Booth; this is not FPGA LUT utilisation or
+measured maximum clock frequency. The resource report is `sim/build/arithmetic-algorithms/mul-resources.json`.
 
 A fresh fully connected ISPY model with Booth selected and accurate instruction
-timing enabled also passes exact full-map discovery with zero exits from
-both processes. Its result is under `sim/build/arithmetic-algorithms/mul-ispy/`.
+timing enabled also passed exact full-map discovery with zero exits from both
+processes. Its result is under `sim/build/arithmetic-algorithms/mul-ispy/`.
 
-The multiplier stage passes the required smoke gate (165 tests), full
+The multiplier stage passed the required smoke gate (165 tests), full
 regression (414 tests), synthesis and strict documentation. The accelerated
 synthesis profile explicitly selects Booth, while the default profile covers
 shift-and-add.
 
-
 ## Divider algorithm verification
 
-`tests/test_div_block.py` checks both divider options with 20,513 cases each:
-valid quotient/remainder oracles, boundary and random inputs, deterministic
+`tests/test_div_block.py` checks both divider options with 20,513 cases each: valid
+quotient/remainder oracles, boundary and random inputs, deterministic
 out-of-domain recurrence results, exact 32/16 iteration counts, busy restart
-and reset cancellation. `tests/test_div_core_algorithms.py` uses 113 vectors
-across both algorithms, both timing settings and all four byte alignments.
-It checks signed results, LDIV high-word boundaries, DIV's quotient-parity C
-tail, zero/overflow errors, sticky flags, HaltOnError, external timer ticks and
-reset before retirement. The two-bit option must take 19 execution clocks
-with timing either enabled or disabled, while stock budgets remain unchanged.
+and reset cancellation. `tests/test_div_core_algorithms.py` uses 113 vectors across both algorithms, both
+timing settings and all four byte alignments. It checks signed results, LDIV
+high-word boundaries, DIV's quotient-parity C tail, zero/overflow errors,
+sticky flags, HaltOnError, external timer ticks and reset before retirement.
+The two-bit option must take 19 execution clocks with timing either enabled or
+disabled, while stock budgets remain unchanged.
 
-The complete external TVS1 `div`, `rem` and `ldiv` cases pass with Booth
+The complete external TVS1 `div`, `rem` and `ldiv` cases passed with Booth
 multiplication, two-bit division and accurate timing selected: 256,000 packets
 compared byte for byte, without sampling or masks. Together with the multiplier
-stage, seven affected cases cover 537,600 packets. This is an arithmetic subset;
-the full 54-case suite was not rerun for this branch. The suite remains outside
-the repository in `/workspace/brustle-tvs`.
+stage, seven affected cases cover 537,600 packets. This is an arithmetic
+subset; the full 54-case suite was not rerun for this branch. The suite remains
+outside the repository in `/workspace/brustle-tvs`.
 
-A freshly built fully connected ISPY network also passes with both faster
-algorithms and elapsed processor timers: both processors identify as T425a-20,
-the complete link map matches, and both process exit codes are zero.
+The stage's freshly built fully connected ISPY network also passed with both
+faster algorithms and elapsed processor timers: both processors identify as
+T425a-20, the complete link map matches, and both process exit codes are zero.
 Standalone generic Yosys synthesis reports 989 cells for the one-bit divider
 and 1,281 for the two-bit divider. These counts describe generic mapped cells,
 not FPGA LUT usage or measured maximum clock frequency. The two cascaded
 recurrences increase the combinational path and need target-specific timing
 measurement before claiming a wall-clock speedup.
 
-The divider stage passes the required smoke gate (165 tests), full regression
+The divider stage passed the required smoke gate (165 tests), full regression
 (421 tests), synthesis and strict documentation. The optional synthesis profile
 selects Booth multiplication and two-bit division together; the default profile
 covers both stock implementations. Results and source fingerprints are retained
 in `sim/build/arithmetic-algorithms/`.
 
-
 ## DSP pipeline verification and mapping
 
 The multiplier block test covers all three algorithms. Unsigned 16-bit limb
 boundaries and cross-product/addend carries supplement the existing signed
-short, high-bit, random and busy-input cases. The DSP option checks cancellation
-after operand capture, partial products and reconstruction, including reset on
-the completion edge; no cancelled result may escape. Core tests cover all six
-algorithm/timing combinations, four byte alignments, overflow/ErrorHalt,
-FMUL rounding, external timer ticks and reset/restart at every DSP phase.
-All four multiply instructions must take four execution clocks with the DSP
-option, including fixed-latency PROD.
+short, high-bit, random and busy-input cases. The DSP option checks
+cancellation after operand capture, partial products and reconstruction,
+including reset on the completion edge; no cancelled result may escape. Core
+tests cover all six algorithm/timing combinations, four byte alignments,
+overflow/ErrorHalt, FMUL rounding, external timer ticks and reset/restart at
+every DSP phase. All four multiply instructions must take four execution clocks
+with the DSP option, including fixed-latency PROD.
 
 The standalone full mapping comparison with Yosys 0.52 gives:
 
@@ -1140,127 +1107,123 @@ The standalone full mapping comparison with Yosys 0.52 gives:
 | Lattice ECP5 | Inferred DSP | 262 | 355 | 4 |
 
 The Xilinx mapping packs input and multiply registers into all four DSP48E1
-blocks (`AREG=BREG=MREG=1`). A flattened `t425_hw` probe through DSP mapping
-and memory normalization retains the same four packed DSPs and passes its
-connectivity check. This Yosys ECP5 mapping retains the registers in
-fabric around its four MULT18X18D blocks. External flip-flop counts exclude DSP
-internal registers; LUT cells are not occupied slices. These isolated results
-exclude the rest of the processor and do not establish device fit or routed
-maximum clock frequency. A placed-and-routed device build remains needed to
-compare achievable clock rates and wall-clock instruction times.
+blocks (`AREG=BREG=MREG=1`). A flattened `t425_hw` probe through DSP mapping and memory
+normalisation retains the same four packed DSPs and passes its connectivity
+check. This Yosys ECP5 mapping retains the registers in fabric around its four
+MULT18X18D blocks. External flip-flop counts exclude DSP internal registers;
+LUT cells are not occupied slices. These isolated results exclude the rest of
+the processor and do not establish device fit or routed maximum clock
+frequency. A placed-and-routed device build remains needed to compare
+achievable clock rates and wall-clock instruction times.
 
-Reproduce the comparison with `python3 scripts/check_arithmetic_fpga.py`.
-The Markdown/JSON report also includes both divider algorithms and preserves
-source/tool fingerprints. Synthesis without FPGA DSP mapping can implement the
-portable multiplication expressions in logic; selector 2 does not guarantee
-hard multipliers on every backend.
+Reproduce the comparison with `python3 scripts/check_arithmetic_fpga.py`. The Markdown/JSON report also includes both
+divider algorithms and preserves source/tool fingerprints. Synthesis without
+FPGA DSP mapping can implement the portable multiplication expressions in
+logic; selector 2 does not guarantee hard multipliers on every backend.
 
-
-The DSP selector passes the complete external TVS1 MUL, PROD, LMUL and FMUL
-cases: 281,600 packets compared byte for byte without sampling or masks.
-A fresh fully connected ISPY network with DSP multiplication, two-bit division,
+The DSP selector passed the complete external TVS1 MUL, PROD, LMUL and FMUL
+cases: 281,600 packets compared byte for byte without sampling or masks. A
+fresh fully connected ISPY network with DSP multiplication, two-bit division,
 accurate instruction timing and elapsed processor timers produces the complete
 expected map and zero exit codes for both processes. These are selected
 arithmetic/network checks; the full 54-case TVS1 suite was not rerun for this
 stage. Evidence is retained in `sim/build/arithmetic-dsp/`.
 
-The DSP stage passes the required smoke gate (165 tests), full regression
-(424 tests), synthesis and strict documentation. The synthesis gate covers the
-DSP datapath separately, while core lint and tests cover its integration with
-both instruction timing settings.
-
+The DSP stage passed the required smoke gate (165 tests), full regression (424
+tests), synthesis and strict documentation. The synthesis gate covers the DSP
+datapath separately, while core lint and tests cover its integration with both
+instruction timing settings.
 
 ## Long-shift algorithm verification
 
-`tests/test_longshift_algorithms.py` checks both standalone algorithms and
-all four selector/timing core configurations. Its independent arithmetic
-covers counts 0 through 65, large unsigned counts, carry/word boundaries,
-byte alignments, sticky Error/HaltOnError, elapsed ticks, poisoned busy inputs
-and cancellation before retirement. T425 table 11.12 and recovered word-skip
-ROM paths establish the stock piecewise costs; the barrel option must commit
-in one execution clock even when accurate timing is enabled.
+`tests/test_longshift_algorithms.py` checks both standalone algorithms and all four selector/timing core
+configurations. Its independent arithmetic covers counts 0 through 65, large
+unsigned counts, carry/word boundaries, byte alignments, sticky
+Error/HaltOnError, elapsed ticks, poisoned busy inputs and cancellation before
+retirement. T425 table 11.12 and recovered word-skip ROM paths establish the
+stock piecewise costs; the barrel option must commit in one execution clock
+even when accurate timing is enabled.
 
 Standalone mapping with Yosys 0.52 reports 150 LUT cells and 72 external
-flip-flops for serial long shifts on Xilinx 7-series, versus 675 LUT cells
-and no flip-flops for the combinational barrel. On ECP5 the corresponding
-counts are 279/72 and 1,541/0. These are isolated mapped resources, not whole
-device usage or routed timing. The barrel trades more logic for fewer
-instruction clocks.
+flip-flops for serial long shifts on Xilinx 7-series, versus 675 LUT cells and
+no flip-flops for the combinational barrel. On ECP5 the corresponding counts
+are 279/72 and 1,541/0. These are isolated mapped resources, not whole device
+usage or routed timing. The barrel trades more logic for fewer instruction
+clocks.
 
-Long-shift acceptance passes smoke (165 tests), full regression (428 tests),
+Long-shift acceptance passed smoke (165 tests), full regression (428 tests),
 synthesis and strict documentation. Complete external TVS1 LSHL/LSHR cases
-pass for both algorithms: 337,920 byte-exact packets without sampling or masks.
-A freshly built accurate-timing barrel ISPY network passes its full link map
-and both exit-code checks. ISPY's CPU-speed estimate assumes stock instruction
-costs and must not be used as the physical clock for faster selected algorithms.
-Artifacts and source fingerprints are retained under `sim/build/selector-next/`.
+passed for both algorithms: 337,920 byte-exact packets without sampling or
+masks. The stage's freshly built accurate-timing barrel ISPY network passed its
+full link map and both exit-code checks. ISPY's CPU-speed estimate assumes
+stock instruction costs and must not be used as the physical clock for faster
+selected algorithms. Artifacts and source fingerprints are retained under `sim/build/selector-next/`.
 
+<a id="normalizer-algorithm-verification"></a>
 
-## Normalizer algorithm verification
+## Normaliser algorithm verification
 
-`tests/test_norm.py` checks all leading positions, tails, random double words,
-serial steps, the 32-bit word-zero shortcut, busy requests and cancellation.
-`tests/test_norm_core.py` checks all four selector/timing profiles and byte
-alignments using an independent arithmetic and retirement scoreboard. It
-verifies pending registers, Error/HaltOnError, elapsed ticks and reset.
-The stock piecewise timing comes from T425 table 11.12; the CLZ/barrel
-alternative must commit in one clock with accurate timing enabled or disabled.
+`tests/test_norm.py` checks all leading positions, tails, random double words, serial steps, the
+32-bit word-zero shortcut, busy requests and cancellation. `tests/test_norm_core.py` checks all four
+selector/timing profiles and byte alignments using an independent arithmetic
+and retirement scoreboard. It verifies pending registers, Error/HaltOnError,
+elapsed ticks and reset. The stock piecewise timing comes from T425 table
+11.12; the CLZ/barrel alternative must commit in one clock with accurate timing
+enabled or disabled.
 
-Standalone Yosys 0.52 mapping gives serial/parallel NORM counts of 91/393
-LUT cells and 72/0 external flip-flops on Xilinx 7-series. ECP5 gives
-270/1,051 LUT cells and 72/0 flip-flops. These are mapped block resources;
-no device fit or routed maximum-clock claim follows from them.
+Standalone Yosys 0.52 mapping gives serial/parallel NORM counts of 91/393 LUT
+cells and 72/0 external flip-flops on Xilinx 7-series. ECP5 gives 270/1,051 LUT
+cells and 72/0 flip-flops. These are mapped block resources; no device fit or
+routed maximum-clock claim follows from them.
 
-Both NORM algorithms pass the complete external TVS1 case with accurate
-timing selected: 409,600 packets compared byte for byte, without sampling
-or masks. A fresh parallel-NORM ISPY network also passes its complete
-fully connected map and both process exit-code checks. Source fingerprints
-and results are retained under `sim/build/selector-next/`.
+Both NORM algorithms passed the complete external TVS1 case with accurate
+timing selected: 409,600 packets compared byte for byte, without sampling or
+masks. The stage's fresh parallel-NORM ISPY network also passed its complete
+fully connected map and both process exit-code checks. Source fingerprints and
+results are retained under `sim/build/selector-next/`.
 
-NORM acceptance passes smoke (165 tests), full regression (435 tests),
-synthesis and strict documentation. The default synthesis profile covers
-serial normalization; the optional profile selects CLZ/barrel.
-
+NORM acceptance passed smoke (165 tests), full regression (435 tests),
+synthesis and strict documentation. The default synthesis profile covers serial
+normalisation; the optional profile selects CLZ/barrel.
 
 ## Bit-count algorithm verification
 
-`tests/test_bitcnt.py` checks the serial recurrence, balanced parallel count,
-accumulator wrap, busy requests and reset cancellation, including a held
-reset with a zero operand. `tests/test_bitcnt_core.py` checks both algorithms
-and timing settings across instruction alignments, flags, elapsed ticks and
-reset during every serial bit, followed by reuse. Nonzero serial execution
-must take `bit_length(A)+1` clocks; zero and parallel execution take one.
+`tests/test_bitcnt.py` checks the serial recurrence, balanced parallel count, accumulator wrap,
+busy requests and reset cancellation, including a held reset with a zero
+operand. `tests/test_bitcnt_core.py` checks both algorithms and timing settings across instruction
+alignments, flags, elapsed ticks and reset during every serial bit, followed by
+reuse. Nonzero serial execution must take `bit_length(A)+1` clocks; zero and parallel
+execution take one.
 
-Standalone Yosys 0.52 mapping gives serial/parallel BITCNT counts of 146/58
-LUT cells and 65/0 external flip-flops on Xilinx 7-series. ECP5 gives 224/116
-LUT cells and 65/0 flip-flops. These mapped block resources do not establish
-device fit or routed maximum clock frequency.
+Standalone Yosys 0.52 mapping gives serial/parallel BITCNT counts of 146/58 LUT
+cells and 65/0 external flip-flops on Xilinx 7-series. ECP5 gives 224/116 LUT
+cells and 65/0 flip-flops. These mapped block resources do not establish device
+fit or routed maximum clock frequency.
 
-The final current-source sweep runs full LSHL, LSHR, NORM and BITCNT cases
-with accurate timing enabled in both configurations: stock selectors and
-barrel shifts, parallel normalization/bit count, inferred-DSP multiplication
-and two-bit division. All eight runs pass, comparing 798,720 packets byte
-for byte without sampling or masks. This is the affected-case sweep, not a
-rerun of every TVS1 case.
+The final sweep for the BITCNT stage ran full LSHL, LSHR, NORM and BITCNT cases
+with accurate timing enabled in both configurations: stock selectors and barrel
+shifts, parallel normalisation/bit count, inferred-DSP multiplication and
+two-bit division. All eight runs passed, comparing 798,720 packets byte for
+byte without sampling or masks. This is the affected-case sweep, not a rerun of
+every TVS1 case.
 
-Fresh external-tick ISPY runs pass line, ring, three-node ring and fully
-connected maps in both configurations: eight exact-map checks with both
-process exit codes zero. Each uses `SELF_TICK=0`, tick period 20 and link
-delay zero. ISPY's instruction-calibrated CPU estimate with fast algorithms
-is not the physical clock. Results, executable hashes and source fingerprints
-remain under `sim/build/selector-next/`.
+The stage's fresh external-tick ISPY runs passed line, ring, three-node ring
+and fully connected maps in both configurations: eight exact-map checks with
+both process exit codes zero. Each uses `SELF_TICK=0`, tick period 20 and link delay
+zero. ISPY's instruction-calibrated CPU estimate with fast algorithms is not
+the physical clock. Results, executable hashes and source fingerprints remain
+under `sim/build/selector-next/`.
 
-BITCNT acceptance passes smoke (165 tests), focused checks (33 tests), full
+BITCNT acceptance passed smoke (165 tests), focused checks (33 tests), full
 regression (444 tests), synthesis and strict documentation. Synthesis covers
 serial BITCNT in the default profile and the parallel tree in the optional
 profile. Validation runs use at most three runtime harnesses concurrently.
 
-
 ## Four-step divider verification
 
 The divider block and core scoreboards cover all three selector values. The
-four-step unit must complete exactly eight iteration clocks after accepting
-its start; DIV, REM and LDIV must retire in 11 execution clocks with either
+four-step unit must complete exactly eight iteration clocks after accepting its
+start; DIV, REM and LDIV must retire in 11 execution clocks with either
 instruction-timing setting. Tests retain independent valid quotient/remainder
 oracles and the fixed-width recurrence oracle for raw invalid inputs. They
 check flags, signed and high-word boundaries, stack tails, byte alignment,
@@ -1271,60 +1234,62 @@ provenance. The synthesis gate covers stock and two-bit core profiles plus a
 standalone four-step divider. FPGA mapping compares all three choices; mapped
 resources do not establish physical maximum clock frequency or device fit.
 
-Standalone Yosys 0.52 mappings give serial/two-step/four-step divider counts
-of 201/269/404 LUT cells and 200/198/195 external flip-flops on Xilinx 7-series.
+Standalone Yosys 0.52 mappings give serial/two-step/four-step divider counts of
+201/269/404 LUT cells and 200/198/195 external flip-flops on Xilinx 7-series.
 ECP5 gives 136/199/305 LUT cells and the same flip-flop counts. The four-step
 implementation adds about 50% LUTs over two-step on Xilinx and 53% on ECP5.
 These are standalone block mappings, with no placement or routing.
 
-Four-step DIV, REM and LDIV pass their complete external TVS1 cases with
+Four-step DIV, REM and LDIV passed their complete external TVS1 cases with
 accurate timing enabled: 256,000 packets compared byte for byte, without
-sampling or masks. A fresh fully connected external-tick ISPY build also
-passes its exact map and both process exit codes. Block acceptance passes
-22,638 cases per algorithm, including raw invalid arithmetic. The focused
-36-test run confirms 11-clock core retirement with both timing settings.
-Evidence and source fingerprints are retained under `sim/build/divider-fourbit/`.
+sampling or masks. A fresh fully connected external-tick ISPY build also passed
+its exact map and both process exit codes. Block acceptance passed 22,638 cases
+per algorithm, including raw invalid arithmetic. The focused 36-test run
+confirms 11-clock core retirement with both timing settings. Evidence and
+source fingerprints are retained under `sim/build/divider-fourbit/`.
 
-Four-step acceptance passes smoke (165 tests), focused checks (36 tests),
-full regression (447 tests), synthesis and strict documentation. Runtime
-validation uses at most three harnesses concurrently; compiler builds use
-two jobs. Eight-step remains deferred because its smaller incremental cycle
-saving comes with greater area and arithmetic depth.
+Four-step acceptance passed smoke (165 tests), focused checks (36 tests), full
+regression (447 tests), synthesis and strict documentation. Runtime validation
+uses at most three harnesses concurrently; compiler builds use two jobs.
+Eight-step remains deferred because its smaller incremental cycle saving comes
+with greater area and arithmetic depth.
 
 ## MOVE2D filter restoration
 
-The MOVE2D wake regression runs an independent MOVE2DALL in the
-high-priority handler. Event and link wakes cover each interrupted filter in
-both native and accurate instruction timing modes, checking the resumed
-destination bytes. Both algorithm selections run with both global timing modes.
+The MOVE2D wake regression runs an independent MOVE2DALL in the high-priority
+handler. Event and link wakes cover each interrupted filter in both native and
+accurate instruction timing modes, checking the resumed destination bytes. The
+test runs both algorithm selections with both global timing modes.
 
 ## Aligned MOVE2D verification
 
-`tests/test_move2d_word.py` uses an independent mutable-byte oracle and checks
-the actual user-RAM contents as well as ordered old/new byte-write tuples.
-It covers all three copy variants, every four-lane zero mask, aligned row
-counts and widths, partial and unaligned rows, positive/zero/negative strides,
-aligned overlap, executed-code aliases, nonpositive dimensions and internal
-boundary/external-stub fallbacks. A/B/C, Error, external timer progression and
-MOVE2DINIT's six/eight-clock counts are checked alongside the results. Both
-`MOVE2D_ALGORITHM` selections run with both global instruction-timing settings.
-T425 with accurate timing retains the reference counts; FAST must keep the
-exact native counts even with global accurate timing enabled. Eligible
-T425 accurate copies must take `(2*p+23)*r` clocks; eligible native copies must meet
-or beat the T425 budget and the previous byte-path cost.
+`tests/test_move2d_word.py` uses an independent mutable-byte oracle and checks the actual user-RAM
+contents as well as ordered old/new byte-write tuples. It covers all three copy
+variants, every four-lane zero mask, aligned row counts and widths, partial and
+unaligned rows, positive/zero/negative strides, aligned overlap, executed-code
+aliases, nonpositive dimensions and internal boundary/external-stub fallbacks.
+A/B/C, Error, external timer progression and MOVE2DINIT's six/eight-clock
+counts are checked alongside the results. Both `MOVE2D_ALGORITHM` selections run with both
+global instruction-timing settings. T425 with accurate timing retains the
+reference counts; FAST must keep the exact native counts even with global
+accurate timing enabled. Eligible T425 accurate copies must take `(2*p+23)*r` clocks;
+eligible native copies must meet or beat the T425 budget and the previous
+byte-path cost.
 
 Reset tests cancel the read, write and accurate row-overhead phases and rerun
-the program with fresh RAM. The filtered-word event/link test in
-`tests/test_move_wakes.py` checks interruption, restored filters and complete
-resumed bytes. Together these eight focused tests pass. A separate 108-case
+the program with fresh RAM. The filtered-word event/link test in `tests/test_move_wakes.py` checks
+interruption, restored filters and complete resumed bytes. Together these eight
+focused tests passed at the aligned-MOVE2D stage. A separate 108-case
 assessment covers widths 4/16/64, one/four rows, all three filters and
 zero/nonzero/mixed source patterns in both timing modes. Its timing and ordered
-writes agree with the independent oracle. The selector regression passes 460 tests, including 939 independent word-copy
-cases and 24 nested event/link cases across the four parameter combinations.
-All 165 smoke tests and synthesis of both selectors also pass. Strict documentation builds pass.
+writes agree with the independent oracle. The aligned-MOVE2D stage passed 460
+regression tests, including 939 independent word-copy cases and 24 nested
+event/link cases across the four parameter combinations. All 165 smoke tests,
+synthesis of both selectors and strict documentation builds also passed at that
+stage.
 
-The unaligned ZERO-copy `destination=source+1` fixture also disagrees with the
-mutable-byte oracle on parent revision `8e60e57`. ACWG defines overlap as
-undefined, so it is excluded from this independent defined-behaviour matrix;
-the existing fallback is preserved. External fixtures use the top's zero-read
-stub and do not establish timing for an arbitrary external-memory interface.
+The unaligned ZERO-copy `destination=source+1` fixture also disagrees with the mutable-byte oracle
+on parent revision `8e60e57`. ACWG defines overlap as undefined, so it is excluded
+from this independent defined-behaviour matrix; the existing fallback is
+preserved. External fixtures use the top's zero-read stub and do not establish
+timing for an arbitrary external-memory interface.
