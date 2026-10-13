@@ -559,3 +559,11 @@ Record completed design investigations in `docs/investigations/`, with the
 question, method, measured results, limits and decision. Include the important
 results in the committed note; ignored development logs are supporting
 evidence and may not be available from another checkout.
+
+
+## ISPY topology build selection
+
+The topology regression explicitly selects the external-timer profile and uses
+its `_external_tick` build directory. It must run the model just produced by
+`run_sim.py`, including in a clean checkout. An older untagged simulator must
+not mask a missing build or test a different timer profile.

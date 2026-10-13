@@ -114,12 +114,13 @@ class TestIspyTopologies(unittest.TestCase):
         for top in TOPOLOGIES:
             r = subprocess.run(
                 [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
-                 '--top', 'ispy_net', '--topology', top, '--build-only'],
+                 '--top', 'ispy_net', '--topology', top,
+                 '--ispy-timer', 'external', '--build-only'],
                 capture_output=True, text=True, cwd=ROOT)
             if r.returncode != 0:
                 raise RuntimeError(f'ispy_net {top} build failed:\n'
                                    f'{r.stdout}\n{r.stderr}')
-            exe = os.path.join(ROOT, f'obj_dir_ispy_net_{top}', 'ispy_net_sim')
+            exe = os.path.join(ROOT, f'obj_dir_ispy_net_{top}_external_tick', 'ispy_net_sim')
             assert os.path.exists(exe), f'missing {exe}'
             cls.exe[top] = exe
         cls.bindir = tempfile.mkdtemp(prefix='ispy_net_bin_')
