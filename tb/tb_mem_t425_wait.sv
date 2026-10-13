@@ -28,6 +28,7 @@ module wait_case #(parameter integer CASE = 0, EARLY = 0, T4_OVERRIDE = 0, T5 = 
         .manual_refresh_count_i(4'd1), .periodic_enable_i(1'b0),
         .config_ready_o(), .config_loaded_o(), .config_error_o(),
         .refresh_done_o(), .manual_refresh_error_o(),
+        .dma_req_i(1'b0), .dma_enable_i(1'b0), .dma_granted_o(), .dma_pending_o(),
         .clk_i(clk), .rst_i(rst), .req_i(req), .wr_i(wr),
         .clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(mem_wait), .addr_i(32'h1000), .wbe_i(be),
         .wdata_i(32'h76543210), .ready_o(ready), .rdata_o(rdata),

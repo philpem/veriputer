@@ -440,7 +440,7 @@ uses all four byte lanes in T1/T2; write data uses only the lanes selected by
 
 The standalone bus provides explicit manual refresh/dummy burst primitives;
 the attached scheduler starts its initial eight-cycle block and performs the
-strap/ROM scan. DMA remains unimplemented. Static custom fields and named
+strap/ROM scan. External DMA ownership is implemented. Static custom fields and named
 presets select standalone reset defaults; its static PINS source is rejected.
 
 
@@ -516,7 +516,7 @@ pending cycle. Rows wrap at 1024 and advance on completed refresh. A deadline
 at refresh T1 is consumed by that starting cycle. These are implementation
 conventions, not measured silicon counter behaviour. Reset cancels and reseeds
 this model. Initialisation, configuration and Analyse retention are provided by the
-attached scheduler described below. DMA remains future work; backend0 stays
+attached scheduler described below. External DMA ownership is implemented; backend0 stays
 rejected in the existing wrappers.
 
 ## Attach the physical memory controller
@@ -571,8 +571,8 @@ its bundled-data clock constraints and adds response latency. Pin-cycle length
 does not establish processor-visible access latency.
 
 The attachment implements logical configuration, normal cycles and refresh.
-DMA ownership, board PLL/pads/constraints and physical timing qualification
-remain separate work. A configuration read lasting more than14 active ClockIn
+External DMA ownership is included. Board PLL/pads/constraints and physical
+timing qualification remain separate work. A configuration read lasting more than14 active ClockIn
 events raises `config_wait_limit_o`; it is not clipped and no native success is
 fabricated. The physical bound and its event-phase quantisation require board
 qualification ([datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
@@ -615,8 +615,11 @@ pulse: a held load can be accepted repeatedly and repeatedly restart cadence.
 Synchronous reset restores validated static/preset defaults. Analyse retention
 belongs to the attached scheduler, which reloads its retained fields after reset.
 
-Idle priority is configuration load, manual service, pending periodic refresh,
-then normal request. An accepted transfer finishes before another owner runs.
+An accepted configuration load takes priority while the bus is available.
+Manual service and pending periodic refresh outrank a new DMA grant. An enabled
+DMA claim blocks new normal requests; an actual grant also blocks configuration
+loads, even if DMA admission is disabled. An accepted transfer finishes before
+another owner runs.
 Normal payloads remain stable until `ready_o`; configuration and refresh never
 supply normal completion. Physical manual cycles obey MemWait/EW, advance the
 row on each completion and are allowed with periodic refresh disabled. Quiet
@@ -626,5 +629,49 @@ ignore MemWait and preserve the row. They do not consume periodic debt.
 A captured burst has no idle gaps or intervening normal/periodic transfers.
 The attachment disables periodic scheduling during scans and initialisation,
 requests one eight-cycle physical or quiet burst, and enables periodic service
-after startup. These are explicit ownership/cadence conventions; they do not
-resolve the unknown post-configuration delay or qualify physical timing.
+after initialisation, including a DMA grant which still holds bootstrap. These
+are explicit ownership/cadence conventions; they do not resolve the unknown post-configuration delay or qualify physical timing.
+
+### Connect an external DMA owner
+
+Connect `dma_req_i`, `dma_granted_o` and `refresh_pending_o` on `t425_memory`
+or `t425_memory_top`. Tie `dma_req_i` LOW when you do not use external DMA.
+These ports arbitrate the external pins; they do not request a CPU/link-engine
+transfer and DMA cannot access internal RAM.
+
+| Port | Meaning |
+| --- | --- |
+| `dma_req_i` | External MemReq level, sampled at the local falling-boundary aperture |
+| `dma_granted_o` | External pin ownership, asserted only after bus release |
+| `refresh_pending_o` | Driven refresh debt; remains visible during grant |
+| `dma_enable_i` (standalone bus) | Enables new DMA admission; LOW cannot revoke an existing grant. The attachment holds it LOW during scan and initialisation |
+| `dma_pending_o` (standalone bus) | Latest sampled request OR active grant; used to reserve startup handover |
+
+`dma_granted_o` and `refresh_pending_o` originate in the controller domain;
+constrain their related-clock sampling or synchronise a downstream status
+consumer. `memory_ready_o` keeps its existing CPU-domain synchronisation.
+
+Supply request setup/hold around the specified aperture. The digital model
+samples at the falling edge; it does not provide a generic asynchronous
+synchroniser with the same exact timing. An idle HIGH sample raises grant
+at +4Tm. The T425 specifies idle address release at +3Tm; this attachment
+already releases idle pads and does not reflect internal addresses on them.
+After a LOW sample, grant falls at +2Tm and activity resumes at +3Tm. Release your own drivers before the resume boundary.
+Accepted cycles finish through any E extension. The model grants on the first
+eligible falling boundary after completion, once HIGH has qualified through
+two previous falling samples. The source guarantees immediate takeover with
+four-Tm notice before endT6, but does not define every late-request fallback;
+late requests and short reassertions use this same qualification pipeline.
+Outstanding refresh, including a deadline coincident with an initial grant,
+completes before new DMA ownership.
+
+During grant the controller drives no pad byte or transfer strobe;
+RefreshPending remains driven. Respond to refresh debt by releasing ownership
+or refreshing the memory yourself; debt does not force grant removal.
+
+A request held through reset is served after configuration and the eight
+physical/quiet initial cycles, before bootstrap. Startup memory readiness
+waits for that owner to release. Runtime grants leave readiness HIGH and do
+not stop internal execution. Reset during external ownership requires your
+board to release its drivers safely. See [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+§5.6 and figures5.12–5.16, printed pages28–31.

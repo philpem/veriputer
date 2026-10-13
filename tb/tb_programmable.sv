@@ -21,7 +21,8 @@ module tb_programmable;
     5'd3,5'd1,5'd2,5'd3,1'b0,1'b1,7'd36};
  mem_t425bus #(.T1_TM(1),.T2_TM(1),.T3_TM(1),.T4_TM(1),
   .T5_TM(1),.T6_TM(1),.S1_TM(3),.S2_DELAY_TM(1),.S3_DELAY_TM(2),.S4_DELAY_TM(3)) dut(
-  .clk_i(clk),.rst_i(rst),.clockin_tick_i(tick),.mem_wait_i(wait_pin),
+  .dma_req_i(1'b0), .dma_enable_i(1'b0), .dma_granted_o(), .dma_pending_o(),
+        .clk_i(clk),.rst_i(rst),.clockin_tick_i(tick),.mem_wait_i(wait_pin),
   .config_load_i(load),.config_fields_i(fields),.config_ready_o(load_ready),
   .config_loaded_o(loaded),.config_error_o(error),
   .manual_refresh_req_i(manual),.manual_refresh_count_i(4'd1),.manual_refresh_error_o(),.manual_refresh_dummy_i(dummy),

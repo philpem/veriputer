@@ -123,7 +123,7 @@ undocumented test instructions follow their elaboration parameters.
 
 | Limitation | Remaining work |
 |------------|----------------|
-| Native and attached T425 memory paths are available | DMA, board clocks/pads and physical timing qualification |
+| Native and attached T425 memory paths are available | Board clocks/pads and physical timing qualification |
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | T805 floating-point instructions are absent | Optional future FPU work |
@@ -579,8 +579,8 @@ sentence in §5.7.2 on page 35.
 Preserve controller reset phase and both domains' common-reset contract.
 Do not connect a one-Tm ready pulse directly to a processor-domain arbiter,
 or remove the controller's low rearm gap. Before enabling backend 0, add
-DMA and physical board qualification. The explicit attached wrapper provides
-configuration, the initial eight refresh/dummy burst and reset/link readiness.
+physical board qualification. The explicit attached wrapper provides external
+DMA and configuration, the initial eight refresh/dummy burst and reset/link readiness.
 Periodic refresh and its two R periods are supported. The post-scan delay is not quantified by the current reference corpus.
 Expose any chosen delay as a documented model convention until further
 evidence establishes its authentic duration. Pin waveform tests and synthesis remain separate
@@ -656,7 +656,7 @@ changes. Tie the reference input low explicitly in fixtures which exclude
 periodic operation. Maintain strict lint and separate synthesis coverage for
 enabled timing and disabled preset 8; constant pruning must not hide either
 path. The attached scheduler supplies initial refresh, configuration and
-Analyse retention. DMA and board qualification remain separate work.
+Analyse retention and external DMA. Board qualification remains separate work.
 
 ## Attached configuration ownership
 
@@ -720,3 +720,36 @@ contract together. The implication that startup consumes no process slice is
 a model accounting decision, corroborated by the independent immediate-release
 comparison, rather than an undocumented silicon seed assertion. Run the
 Analyse startup slice regression after editing these gates.
+
+### Maintain external DMA ownership
+
+Keep accepted normal/manual/refresh cycles indivisible. Outstanding refresh
+precedes initial grant; new refresh debt during grant stays visible and cannot
+revoke it. Quiet grant/recovery means pad OE zero and inactive Rd/WrB/S/Rf,
+with RefreshPending still driven. `busy_o` includes grant; configuration cannot
+load fields while DMA blocks ownership. Preserve the normal low-request rearm
+and stable pending payload: a DMA grant never acknowledges a native request.
+
+The attachment alone gates `dma_enable_i` during scan and initialisation. Its
+startup handover waits for sampled request/grant before publishing readiness.
+Do not lower readiness during Run DMA or add a global CPU hold: internal CPU
+and link transfers remain live. Scope `dma_pending_o` to latest sampled request
+OR grant, independently of a newly offered native transaction.
+
+Keep the F0 aperture model and inclusive edge counts explicit. Four-Tm notice
+is relative to endT6 rather than a following E interval. Late notice and
+reassertion during recovery need a deterministic documented model policy;
+physical setup/hold and reset-time driver release remain board obligations.
+
+Run smoke, full test, synthesis and strict documentation before a commit. The
+full integration test gate currently takes about26 minutes locally; older
+short timing estimates are not a planning guarantee. Routine CI selects short
+pin/ownership witnesses; full TVS/ISPY and synthesis remain release/on-demand.
+
+The configured BootDMA handover starts periodic cadence even while CPU
+startup readiness is LOW. Do not gate that cadence solely with memory
+readiness: refresh debt must remain observable during a held-reset grant.
+An actual grant blocks normal transfers and configuration loads independently
+of `dma_enable_i`; lowering admission permission cannot revoke ownership.
+A deadline coincident with an initial grant wins refresh priority. New debt
+during an existing grant remains pending until the external owner releases it.

@@ -31,6 +31,7 @@ module tb_memory_boot_boundary;
     integer scan_reads = 0, next_scan_address = 0, bit_index, index;
 
     t425_memory_top #(.INT_RAM_WORDS(30), .MEMORY_CONFIG_SOURCE(0)) dut (
+        .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
         .clk_i(cpu_clk), .tm_clk_i(tm_clk), .clockin_ce_i(clockin_ce),
         .rst_i(rst), .power_rst_i(power_rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),

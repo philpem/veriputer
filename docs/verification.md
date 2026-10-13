@@ -1528,7 +1528,8 @@ Strict lint and synthesis cover refresh-enabled timing and refresh-disabled
 preset 8. These tests establish the stated seed/cadence conventions and logical
 pin waveform, not physical timing or undocumented silicon counter internals.
 The periodic fixture keeps initialisation/configuration separate; the attached
-configuration fixture below covers those ownership paths. DMA remains separate.
+configuration fixture below covers those ownership paths. External DMA has its
+own ownership fixtures described below.
 
 ### Attached configuration and boot verification
 
@@ -1589,3 +1590,32 @@ Before the repair the held case wrote `0x7fffff00` to `0x8000006c` and took
 19 cycles to the first LDC42, compared with 11 for immediate release. The test
 keeps clock advancement and process slice consumption separate; it does not
 infer silicon timer initialization from those model counter values.
+
+### External DMA verification
+
+`tests.test_mem_t425_dma` checks standalone external pin ownership in
+`tb/tb_mem_t425_dma.sv`. `tests.test_t425_memory_dma` checks attached startup
+ownership in `tb/tb_memory_dma_boot.sv`. Run both focused suites with:
+
+```sh
+PYTHONPATH=tools python3 -m unittest tests.test_mem_t425_dma tests.test_t425_memory_dma -v
+```
+
+The fixtures distinguish request sampling from grant,
+check idle +4Tm grant and LOW +2Tm removal/+3Tm resume, and require quiet
+pads/strobes during ownership. Accepted cycles retain their payload, complete
+once and cannot be mistaken for a DMA grant. Early notice is measured before
+endT6, including odd cycles with E; later notice follows the declared model.
+
+Refresh pending before grant completes first. Refresh due while granted remains
+driven without revocation, then runs after release before new normal work.
+Attached startup performs configuration and the eight physical/quiet cycles
+before held-reset grant; bootstrap waits for release. Runtime internal work
+continues during grant. These are digital ownership checks; board acceptance
+still needs request setup/hold, driver turnaround and safe reset behaviour.
+
+Optional memory RTL selects this short suite alongside the existing
+configuration, refresh, startup and boot witnesses. Explicit wait/zero/preset
+fixture edits still select their complete modules. The full integration test
+gate takes about25–32 minutes locally; use the focused suite during development
+and complete the required full gates before committing.

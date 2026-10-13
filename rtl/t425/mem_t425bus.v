@@ -1,10 +1,10 @@
 // Standalone T425 external-memory cycle sequencer.
-// Reference: IMS T425 datasheet sections 5.2-5.5, figures 5.4/5.8-5.12.
+// Reference: IMS T425 datasheet sections 5.2-5.6, figures 5.4/5.8-5.16.
 // clk_i is one Tm (twice the processor frequency). Reset establishes phase;
 // T1 begins only at a local processor rising boundary. A board/bridge must
 // align this phase with its processor clock. No clocks are generated here.
 // Runtime fields and periodic/manual refresh; configuration scan is owned
-// by the attached t425_memory wrapper. DMA remains absent.
+// by the attached t425_memory wrapper. External DMA uses MemReq/MemGranted.
 // ClockIn tick is a synchronous controller-domain enable, not another clock.
 // Counter seed/reload/rollover and pending coalescing are documented model
 // conventions. Physical/dummy bursts support attached initialisation; board
@@ -41,6 +41,14 @@ module mem_t425bus #(
     input wire clk_i,
     input wire rst_i,
     input wire mem_wait_i,
+    // Physical MemReq aperture: sample on local processor falling boundaries.
+    // Board setup/hold must be met; an extra synchronizer moves this aperture.
+    input wire dma_req_i,
+    // Startup owner permits DMA only after configuration and initial refresh.
+    input wire dma_enable_i,
+    output reg dma_granted_o,
+    // Latest sampled request or active grant; independent of startup permission.
+    output wire dma_pending_o,
     // One sampled pulse per 5 MHz ClockIn period, supplied by board clock logic.
     // Deassert in reset. Related rational ratios require an exact tick schedule.
     input wire clockin_tick_i,
@@ -166,6 +174,10 @@ module mem_t425bus #(
     wire [31:0] REFRESH_LIMIT =
         (EFFECTIVE_REFRESH_ENABLED != 0) ? EFFECTIVE_REFRESH_CLOCKIN_PERIODS - 1 : 0;
     reg [6:0] refresh_ticks;
+    // A deadline on a prospective grant edge is serviced before first grant,
+    // just like an already-published pending refresh. It cannot revoke a grant.
+    wire refresh_deadline = periodic_enable_i && EFFECTIVE_REFRESH_ENABLED != 0 &&
+        clockin_tick_i && ({25'd0, refresh_ticks} == REFRESH_LIMIT);
     reg [9:0] refresh_address;
     reg refresh_pending;
     reg refresh_due;
@@ -178,6 +190,8 @@ module mem_t425bus #(
     reg [1:0] refresh_prefix;
     reg first_t6_tm;
     reg phase;
+    reg [1:0] dma_samples;
+    wire dma_block = dma_granted_o || (dma_enable_i && dma_samples[0]);
     reg active;
     reg armed;
     // Nominal position pauses at the end of T4 during W/EW. Actual age
@@ -236,6 +250,8 @@ module mem_t425bus #(
             refresh_prefix <= 2'd0;
             first_t6_tm <= 1'b0;
             phase <= 1'b0;
+            dma_samples <= 2'b00;
+            dma_granted_o <= 1'b0;
             active <= 1'b0;
             armed <= 1'b1;
             elapsed <= 6'd0;
@@ -250,6 +266,24 @@ module mem_t425bus #(
             rdata_o <= 32'd0;
         end else begin
             phase <= ~phase;
+            // HIGH sampled before F0 grants at F2 (+4 Tm) when idle. LOW
+            // sampled before F0 removes an existing grant at F1 (+2 Tm).
+            // The next rising boundary (+3 Tm) can resume external activity.
+            // Late requests use the same qualification pipeline; the source
+            // specifies a four-Tm advance guarantee, not every late fallback.
+            if (phase) begin
+                dma_samples <= {dma_samples[0], dma_req_i};
+                if (dma_granted_o) begin
+                    if (!dma_samples[0]) begin
+                        dma_granted_o <= 1'b0;
+                    end
+                end else if (dma_enable_i && dma_req_i && (&dma_samples) &&
+                             !active && refresh_prefix == 2'd0 &&
+                             !refresh_pending && !refresh_due && !refresh_deadline &&
+                             !(manual_armed && manual_refresh_req_i)) begin
+                    dma_granted_o <= 1'b1;
+                end
+            end
             ready_o <= 1'b0;
             config_loaded_o <= 1'b0;
             config_error_o <= 1'b0;
@@ -319,7 +353,7 @@ module mem_t425bus #(
                     wr <= 1'b0;
                     wbe <= 4'd0;
                 end
-            end else if (!active && manual_armed && manual_refresh_req_i && !phase) begin
+            end else if (!active && !dma_granted_o && manual_armed && manual_refresh_req_i && !phase) begin
                 manual_armed <= 1'b0;
                 if (manual_refresh_count_i >= 4'd1 && manual_refresh_count_i <= 4'd8) begin
                     refresh_prefix <= 2'd2;
@@ -329,11 +363,11 @@ module mem_t425bus #(
                 end else begin
                     manual_refresh_error_o <= 1'b1;
                 end
-            end else if (!active && periodic_enable_i && (refresh_pending || refresh_due) && !phase) begin
+            end else if (!active && !dma_granted_o && periodic_enable_i && (refresh_pending || refresh_due) && !phase) begin
                 refresh_prefix <= 2'd2;
                 manual_cycle <= 1'b0;
                 refresh_dummy <= 1'b0;
-            end else if (!active && armed && req_i && !phase) begin
+            end else if (!active && !dma_block && armed && req_i && !phase) begin
                 first_t6_tm <= 1'b0;
                 active <= 1'b1;
                 refresh_cycle <= 1'b0;
@@ -454,8 +488,9 @@ module mem_t425bus #(
     // R prefix strobes remain inactive, including zero delayed coefficients:
     // documented idle/ownership convention; zero active waveform starts T1.
     assign not_mem_rf_o = !(!refresh_dummy && (refresh_prefix == 2'd1 || (active && refresh_cycle)));
-    assign config_ready_o = !rst_i && !active && refresh_prefix == 2'd0;
+    assign config_ready_o = !rst_i && !active && refresh_prefix == 2'd0 && !dma_block;
     assign refresh_pending_o = refresh_pending;
-    assign busy_o = active || (refresh_prefix != 2'd0);
+    assign dma_pending_o = dma_samples[0] || dma_granted_o;
+    assign busy_o = active || (refresh_prefix != 2'd0) || dma_granted_o;
 endmodule
 `default_nettype wire

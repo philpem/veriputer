@@ -10,7 +10,8 @@ module tb_burst;
  mem_t425bus #(.REFRESH_ENABLED(0),.T1_TM(1),.T2_TM(2),.T3_TM(1),
   .T4_TM(1),.T5_TM(1),.T6_TM(1),.S1_TM(3),.S2_DELAY_TM(0),
   .S3_DELAY_TM(2),.S4_DELAY_TM(31)) dut(
-  .clk_i(clk),.rst_i(rst),.mem_wait_i(wait_pin),.clockin_tick_i(1'b0),
+  .dma_req_i(1'b0), .dma_enable_i(1'b0), .dma_granted_o(), .dma_pending_o(),
+        .clk_i(clk),.rst_i(rst),.mem_wait_i(wait_pin),.clockin_tick_i(1'b0),
   .periodic_enable_i(1'b0),.config_load_i(1'b0),.config_fields_i(47'd0),
   .config_ready_o(),.config_loaded_o(),.config_error_o(),
   .manual_refresh_req_i(manual),.manual_refresh_dummy_i(dummy),

@@ -17,7 +17,8 @@ module tb_memory_boot;
  wire rd,rf;
  t425_memory_top #(.MEMORY_CONFIG_SOURCE(1),.MEMORY_PRESET(8),.INT_RAM_WORDS(1024),
  .POST_CONFIG_CLOCKIN_PERIODS(20)) dut(
- .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(ce),.rst_i(rst),.power_rst_i(power_rst),
+ .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
+        .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(ce),.rst_i(rst),.power_rst_i(power_rst),
  .tick_i(1'b0),.analyse_i(1'b0),.errorin_i(1'b0),.eventreq_i(1'b0),
  .boot_iptr_i(32'h80000070),.boot_en_i(boot),.bootfromrom_i(rom),
  .mem_config_i(1'b1),.mem_wait_i(1'b0),.pad_data_i(pin_rdata),

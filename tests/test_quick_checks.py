@@ -68,6 +68,8 @@ class QuickSelection(unittest.TestCase):
                 plan = quick.plan_changes([path])
                 self.assertIn('tests.test_t425_config_scan', plan['tests'])
                 self.assertIn('tests.test_mem_t425_programmable', plan['tests'])
+                self.assertIn('tests.test_mem_t425_dma', plan['tests'])
+                self.assertIn('tests.test_t425_memory_dma', plan['tests'])
                 self.assertIn('tests.test_t425_memory_boot_boundary', plan['tests'])
                 self.assertFalse(plan['broad_trace'])
                 self.assertEqual(set(plan['programs']), set(quick.SMOKE))

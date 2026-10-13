@@ -59,6 +59,7 @@ module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(o
         .manual_refresh_count_i(4'd1), .periodic_enable_i(1'b0),
         .config_ready_o(), .config_loaded_o(), .config_error_o(),
         .refresh_done_o(), .manual_refresh_error_o(),
+        .dma_req_i(1'b0), .dma_enable_i(1'b0), .dma_granted_o(), .dma_pending_o(),
         .clk_i(ctrl_clk), .rst_i(rst), .clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(busy && pin_ticks < WAIT_TM),.req_i(ctrl_req), .wr_i(ctrl_wr),
         .addr_i(ctrl_addr), .wbe_i(ctrl_be), .wdata_i(ctrl_wdata),
         .ready_o(ctrl_ready), .rdata_o(ctrl_rdata), .pad_data_i(pad_in),

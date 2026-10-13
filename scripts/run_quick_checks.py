@@ -35,7 +35,8 @@ MEMORY_FOCUSED = (
     'tests.test_mem_t425_refresh', 'tests.test_t425_config_scan',
     'tests.test_t425_memory_boot', 'tests.test_t425_memory_boot_boundary',
     'tests.test_memory_startup_hold', 'tests.test_analyse_startup_slice',
-    'tests.test_mem_t425_programmable',
+    'tests.test_mem_t425_programmable', 'tests.test_mem_t425_dma',
+    'tests.test_t425_memory_dma',
 )
 MEMORY_OPTIONAL_FILES = {
     'rtl/t425/mem_t425bus.v', 'rtl/t425/mem_t425_bridge.v',
@@ -51,6 +52,8 @@ MEMORY_SHORT_FIXTURES = {
 
 # Explicit edits retain the full assertions, even when these modules are slower.
 MEMORY_FULL_FIXTURES = {
+    'tb/tb_mem_t425_dma.sv': 'tests.test_mem_t425_dma',
+    'tb/tb_memory_dma_boot.sv': 'tests.test_t425_memory_dma',
     'tb/tb_programmable.sv': 'tests.test_mem_t425_programmable',
     'tb/tb_burst.sv': 'tests.test_mem_t425_programmable',
     'tb/tb_mem_t425_wait.sv': 'tests.test_mem_t425_wait',

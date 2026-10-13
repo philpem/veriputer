@@ -1,7 +1,7 @@
 // Attached T425 memory controller, configuration scan and startup owner.
 // Native requests pass through the CPU/Tm bridge after memory initialization;
 // configuration reads and the burst of eight initialization cycles own the same
-// controller beforehand. DMA ownership is not implemented here.
+// controller beforehand. External DMA receives ownership only afterwards.
 //
 // The board supplies related CPU and Tm clocks, with Tm at twice the CPU rate,
 // synchronous resets, and one Tm domain clockin_ce_i pulse per ClockIn period.
@@ -47,6 +47,9 @@ module t425_memory #(
     output wire config_active_o,
     input wire mem_config_i,
     input wire mem_wait_i,
+    input wire dma_req_i,
+    output wire dma_granted_o,
+    output wire refresh_pending_o,
     input wire [31:0] pad_data_i,
     output wire [31:0] pad_data_o,
     output wire [3:0] pad_oe_o,
@@ -75,6 +78,7 @@ module t425_memory #(
     localparam [3:0] Run = 10;
     localparam [3:0] NativeOwner = 11;
     localparam [3:0] Fault = 12;
+    localparam [3:0] BootDMA = 13;
 
     reg [3:0] state;
     reg [31:0] delay_count;
@@ -110,7 +114,7 @@ module t425_memory #(
     wire manual_error;
     /* verilator lint_off UNUSEDSIGNAL */
     wire config_loaded;
-    wire refresh_pending;
+    wire dma_pending;
     /* verilator lint_on UNUSEDSIGNAL */
     wire [31:0] scan_bit_index = ({24'b0, internal_count} - 32'd63) >> 1;
     wire [31:0] bus_rdata;
@@ -185,6 +189,10 @@ module t425_memory #(
         .rst_i(common_rst),
         .clockin_tick_i(clockin_ce_i),
         .mem_wait_i(mem_wait_i),
+        .dma_req_i(dma_req_i),
+        .dma_enable_i(state == BootDMA || state == Run || state == NativeOwner),
+        .dma_granted_o(dma_granted_o),
+        .dma_pending_o(dma_pending),
         .req_i(config_read_owner || (native_owner && bridge_req)),
         .wr_i(native_owner && bridge_wr),
         .addr_i(config_read_owner ? (32'h7fffff6c + {24'b0, config_index, 2'b0}) : bridge_addr),
@@ -200,13 +208,15 @@ module t425_memory #(
         .not_mem_s_o(bus_s),
         .not_mem_rf_o(bus_rf),
         .busy_o(bus_busy),
-        .refresh_pending_o(refresh_pending),
+        .refresh_pending_o(refresh_pending_o),
         .config_load_i(config_load),
         .config_fields_i(load_fields),
         .config_ready_o(config_ready),
         .config_loaded_o(config_loaded),
         .config_error_o(config_error),
-        .periodic_enable_i(memory_ready_tm),
+        // Configuration is complete before a held-reset DMA grant. Refresh
+        // cadence must run even while that grant still holds CPU bootstrap.
+        .periodic_enable_i(memory_ready_tm || state == BootDMA),
         .manual_refresh_req_i(state == InitCycle),
         .manual_refresh_dummy_i(!selected_fields[7]),
         .manual_refresh_count_i(4'd8),
@@ -368,8 +378,7 @@ module t425_memory #(
                     if (config_ready) begin
                         delay_count <= 0;
                         if (analyse_reuse) begin
-                            state <= Run;
-                            memory_ready_tm <= 1;
+                            state <= BootDMA;
                         end else if (POST_CONFIG_CLOCKIN_PERIODS == 0) begin
                             state <= InitCycle;
                         end else begin
@@ -396,8 +405,16 @@ module t425_memory #(
                 // One held count8 request owns the entire zero-gap burst.
                 // This final low cycle rearms manual ownership before Run.
                 InitGap: begin
-                    state <= Run;
-                    memory_ready_tm <= 1;
+                    state <= BootDMA;
+                end
+                // Figure 5.14: configuration and initial refresh precede a
+                // held-reset DMA grant, which precedes CPU bootstrap. Once
+                // running, DMA must not lower readiness or stall internal RAM.
+                BootDMA: begin
+                    if (!dma_pending) begin
+                        state <= Run;
+                        memory_ready_tm <= 1;
+                    end
                 end
                 Run: begin
                     if (bridge_req) begin

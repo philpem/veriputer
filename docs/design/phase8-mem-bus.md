@@ -54,7 +54,7 @@ toolchain.
 
 | Item | Role |
 |---|---|
-| `mem_t425bus` | Implemented T1–T6/E/EW, normal strobes, periodic/manual refresh and owner-controlled timing loads. DMA request/grant remains unimplemented. |
+| `mem_t425bus` | Implemented T1–T6/E/EW, normal strobes, periodic/manual refresh and owner-controlled timing loads. External DMA request/grant is implemented. |
 | `t425_memory`, `t425_memory_top` | Implemented MemConfig scan, retained Analyse configuration, initial refresh/quiet burst and startup hold. Exact post-configuration delay and physical board timing remain unqualified. |
 | `mem_rom` | 32-bit-wide external ROM, execute-in-place boot path (no copy, no byte-wide EPROM) |
 | `pll_wrapper` | `ClockIn` (5MHz) + `ProcSpeedSelect0–2` → `ProcClockOut`; 1µs tick recovery |
@@ -232,10 +232,11 @@ edge; coincidence is only forced when wait states are actually added.
 - `MemGranted` follows the bus being tristated; it changes on the **falling**
   edge of `ProcClockOut` and can be sampled on the next rising edge to
   establish control.
-- During DMA the bus is tristated and all strobes are inactive; DMA cannot
+- During DMA pad byte OEs are zero and Rd/WrB/S/Rf are inactive;
+  RefreshPending remains driven. DMA cannot
   interrupt an external or refresh cycle and cannot access internal memory.
-  If `MemReq` is held high through reset, `MemGranted` is asserted before the
-  bootstrap sequence begins.
+  If `MemReq` is held high through reset, configuration and the eight initial
+  cycles finish before grant; bootstrap follows release.
 
 ### 2.9 Configuration read cycle
 
@@ -396,7 +397,7 @@ implemented standalone module signature. The foundation now uses an explicit
 2× clock, separate 32-bit pad input/output and four byte output enables.
 Periodic refresh and wait ports exist in the standalone signature. Configuration
 is owned by the attached t425_memory module, rather than the original monolithic
-interface shown below. DMA ports below remain future work. A board
+interface shown below. The current implementation uses the `dma_req_i`/`dma_granted_o` names below. A board
 boundary must agree with the pin hazard and timing requirements.
 
 
@@ -579,7 +580,7 @@ through dedicated tests – and the corpus stays green throughout.
 | H6 | Core released before `seq_done` | core fetches before config is loaded / ROM accessible | Independent initial-execution hold; raw engine/link reset | release-order test (P8-3) |
 | H7 | Analyse-skip reuses unset configuration | platform reset uses an illegal timing | power-on default is separate from retained Analyse-reset state | Analyse-skip test (P8-3) |
 | H8 | Early vs late write | wrong strobe window; memory latches the wrong data | config field 13 selects the T3 strobe; test both | early/late tests (P8-2) |
-| H9 | Refresh vs DMA ordering | grant before the outstanding refresh corrupts DRAM | refresh completes before `MemGranted`; `RefreshPending` never tristated | DMA/refresh test (P8-5) |
+| H9 | Refresh vs DMA ordering | initial grant overtakes refresh, or new debt revokes an active owner | outstanding refresh completes before first grant; new debt waits for release; RefreshPending stays driven | DMA/refresh test (P8-5) |
 | H10 | `DisableIntRAM` remap | a stale decode sends internal addresses to coupled RAM | audit all RAM selects and reserved-state accesses; hold selection stable after Reset goes low | decode test (P8-6) |
 | H11 | ROM boot jump contents | wrong entry/byte order ⇒ core executes garbage at `#7FFFFFFC` | assert the first fetch word and the `#7FFFFFFE` jump encoding | BootFromROM test (P8-4) |
 | H12 | PLL/tick ratio | real tick is 1µs; sim tick must match the speed grade | tie the SoC divider to `ProcSpeedSelect`; keep `tick_i` the only timer input | `tests/test_timer_rate.py`-style ratio test (P8-6) |
@@ -652,7 +653,7 @@ table 5.9 presets. Zero S2–S4 implements table 5.3 note 7 and figure 5.19,
 correcting the conflicting §5.2 prose. Idle/reset high is an explicit portable
 convention. Preset refresh fields now control periodic operation when the board
 supplies reference ticks. The attached scheduler supplies pin/ROM configuration, initialisation and
-Analyse retention. DMA and physical board qualification remain later stages.
+Analyse retention. External DMA is implemented; physical board qualification remains a later stage.
 The production T425 backend remains unavailable, and native bus timing is
 unchanged. See the HDL user guide for the standalone selection interface.
 
@@ -677,7 +678,8 @@ ten-bit row wrap and increment at completion. A deadline coinciding with T1
 is consumed by that cycle. The source does not quantify those internals.
 Captured normal requests complete first; later external requests wait with
 stable payloads, and refresh creates no normal ready or read-data update.
-The initial eight-cycle block, reset sequencing, DMA and board timing remain
+The attached scheduler supplies the initial eight-cycle block and reset
+sequencing. Board timing remains
 unqualified by this milestone.
 
 ## Attached reset and boot integration
@@ -697,5 +699,29 @@ ownership. ROM execution begins at byte7ffffffe only after readiness. Direct
 presets skip scans but retain initial8. POST_CONFIG_CLOCKIN_PERIODS default0
 is a declared model convention because no quantitative post-delay is available.
 The [HDL user guide](../hdl-user-guide.md#attach-the-physical-memory-controller)
-describes the clock and status crossings. DMA and physical board acceptance
-remain outside this integration milestone.
+describes the clock and status crossings. External DMA is implemented;
+physical board acceptance remains outside this integration milestone.
+
+## External DMA implementation
+
+The standalone bus and explicit attached wrapper now implement external
+MemReq/MemGranted ownership. `dma_req_i` is distinct from native `mem_req_i`.
+Configuration and initial eight-cycle ownership finish before the attachment
+enables DMA; a held-reset request then precedes bootstrap (figure5.14).
+Runtime DMA leaves CPU-domain memory readiness asserted, so internal memory
+cycles continue.
+
+Let F0 be the falling edge immediately after the sampling aperture. Idle HIGH
+grants at F2 (+4Tm). The source specifies pad release at R1 (+3Tm); the
+attachment already releases idle pads and does not reflect internal addresses. LOW removes grant at F1
+(+2Tm), with activity resuming at R1 (+3Tm). F0 counts as the first falling edge
+following the aperture. The advance guarantee requires HIGH at least4Tm before
+endT6; an appended E does not extend that deadline. Late samples and recovery
+reassertion are deterministic model choices, not fully specified silicon
+timing. See [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf), §5.6/table5.8 and
+figures5.12–5.16, printed pages28–31.
+
+Grant never truncates a cycle. Pending refresh completes before initial grant;
+refresh becoming due during grant stays pending and cannot force revocation.
+All pad OEs and Rd/WrB/S/Rf are inactive during grant/recovery. RefreshPending
+stays driven and must not be included in a blanket tristate rule.

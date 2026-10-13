@@ -16,6 +16,7 @@ module mem_t425_zero_case #(parameter integer ZERO_MASK=7,T6=1,WAITED=0,EARLY=0)
         .manual_refresh_count_i(4'd1), .periodic_enable_i(1'b0),
         .config_ready_o(), .config_loaded_o(), .config_error_o(),
         .refresh_done_o(), .manual_refresh_error_o(),
+        .dma_req_i(1'b0), .dma_enable_i(1'b0), .dma_granted_o(), .dma_pending_o(),
         .clk_i(clk),.rst_i(rst),.clockin_tick_i(1'b0),.not_mem_rf_o(),.refresh_pending_o(),.mem_wait_i(memwait),.req_i(req),.wr_i(wr),
  .addr_i(32'h1000),.wbe_i(be),.wdata_i(32'habcdef01),.ready_o(ready),
  .rdata_o(rdata),.pad_data_i(32'h12345678),.pad_data_o(),.pad_oe_o(),

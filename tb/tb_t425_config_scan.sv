@@ -30,6 +30,7 @@ module tb_t425_config_scan;
     wire not_rd, not_rf, mem_config;
     integer scan_reads, native_pin_starts;
     t425_memory #(.POST_CONFIG_CLOCKIN_PERIODS(POST_DELAY)) dut (
+        .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
         .cpu_clk_i(cpu_clk), .tm_clk_i(tm_clk), .clockin_ce_i(clockin_ce),
         .power_rst_i(power_rst), .rst_i(rst), .analyse_i(analyse),
         .mem_req_i(req), .mem_addr_i(addr), .mem_wr_i(wr), .mem_wbe_i(be),

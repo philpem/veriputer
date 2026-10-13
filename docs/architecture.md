@@ -39,8 +39,8 @@ guide](hdl-user-guide.md).
   its payload and exposes a stable external request until completion.
   `t425_hw` selects this interface by default. `t425_top` defaults to
   `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
-  and stores no data. An explicit attached wrapper provides the configuration/pin path; DMA and
-  physical board qualification remain Phase8 work.
+  and stores no data. An explicit attached wrapper provides the configuration/pin path and external DMA ownership;
+  physical board qualification remains Phase8 work.
   A routed store retains its request, data and byte mask while background
   prefetch occupies the sequencer. The pending request stalls further FSM
   work and coupled decode accesses until capture; architectural write
@@ -211,7 +211,7 @@ The first bus read fetches the aligned word at `0x7FFFFFFC`; execution starts
 at its byte offset 2. The two entry bytes normally contain a backward jump
 into ROM. A native backend can supply ROM contents through the public external
 ports. The explicit attached wrapper supplies pin configuration and the bus
-controller; DMA and physical board qualification remain open.
+controller with external DMA; physical board qualification remains open.
 
 ## Hardware event guards
 
@@ -1071,7 +1071,7 @@ constraints and physical clock-domain review.
 
 Existing t425_top/t425_hw wrappers still reject MEMORY_T425=0. The explicit
 t425_memory_top attaches configuration and the initial refresh/quiet block
-through native ports. DMA remains unimplemented. Periodic refresh is supported by the standalone
+through native ports. External DMA ownership is implemented. Periodic refresh is supported by the standalone
 controller when supplied with reference ticks. S1=0 is inactive;
 S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
 the first actual T6 Tm, then low through remaining T6/E. This corrects the
@@ -1132,8 +1132,8 @@ Synchronous reset cancels pending work and restores both counter seeds.
 The controller has no CPU or internal-RAM stall control. Only an external
 request waits for refresh ownership. The standalone bus does not automatically
 start the initial eight refresh/dummy cycles. Its attached owner supplies that
-burst, configuration sequencing and Analyse retention. DMA and board validation
-remain separate work.
+burst, configuration sequencing and Analyse retention. External DMA ownership
+is implemented; physical board validation remains separate work.
 
 ## Attached memory configuration and boot
 
@@ -1201,3 +1201,28 @@ normal execution, timer rates or native memory timing.
 Datasheet §3.8 explicitly delays ROM bootstrap until Analyse falls. Treating
 that interval as non-executing process time follows the existing idle/boot
 slice contract; it is not a claim about a recovered silicon counter seed.
+
+### External DMA ownership
+
+External DMA now owns the physical address/data pins through `dma_req_i` and
+`dma_granted_o`. It is separate from the existing CPU/link-engine memory
+transfers. The controller finishes an accepted cycle and outstanding refresh
+before granting the external requester. During grant, byte output enables are
+zero and Rd, WrB, S0–S4 and Rf remain inactive. RefreshPending stays driven:
+refresh due during grant waits for release and never forces revocation.
+
+The controller samples the request on its local processor falling boundary,
+modelling the aperture immediately before that edge. An idle HIGH sample
+grants at +4Tm. The source specifies idle address release at +3Tm; this
+attachment already releases idle pads and does not reflect internal addresses. A LOW sample removes grant at +2Tm;
+external activity can resume at +3Tm. The four-Tm advance guarantee is measured
+before endT6, even when an E interval follows. Later samples and recovery
+reassertion use the documented model policy rather than an exact silicon
+latency claim. These requirements follow [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+§§5.5–5.6, printed pages26 and29–31.
+
+The attachment keeps DMA disabled during configuration and the eight-cycle
+initialisation burst. It then holds startup memory readiness while a sampled
+request or grant is pending, so held-reset DMA precedes bootstrap. Once normal
+Run ownership starts, runtime DMA does not lower memory readiness: internal
+CPU/link work continues and only external transactions wait.

@@ -7,7 +7,7 @@ A standalone normal-cycle T425 pin sequencer and clock bridge are implemented;
 the production wrappers still reject `MEMORY_T425=0`. Periodic refresh is
 implemented in the standalone sequencer. An attached scheduler now provides
 pin/ROM configuration, initial eight-cycle refresh/quiet bursts and Analyse
-configuration retention; DMA and board validation remain planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
+configuration retention and external DMA; board validation remains planned. The [HDL user guide](../hdl-user-guide.md#native-external-memory)
 describes the native handshake.
 
 
@@ -60,7 +60,7 @@ Zero S2–S4 follows table 5.3 note 7 and figure 5.19, correcting §5.2: low
 through T1–T5, high for the first actual T6 Tm, then low through remaining
 T6/E. Idle/reset high is a documented portable convention. S1=0 is inactive.
 MemWait/EW, direct fields, presets, periodic refresh and the attached
-configuration/initialisation owner are implemented. DMA remains separate. Resolve
+configuration/initialisation owner and external DMA are implemented. Resolve
 the quantitative post-config delay before claiming authentic reset timing.
 
 ## Next controller integration
@@ -254,3 +254,25 @@ from the source-backed interval fields and pin windows. The attached scheduler
 supplies the initial eight physical/quiet cycles and reset configuration.
 Existing wrapper backend0 remains rejected; the explicit composed wrapper uses
 its native attachment instead.
+
+## External DMA attachment
+
+External DMA is implemented by the same pin controller; it does not enable
+the original wrappers' reserved backend0. The explicit attachment exports
+`dma_req_i`, `dma_granted_o` and driven `refresh_pending_o`. Configuration and
+the initial eight-cycle burst keep controller `dma_enable_i` LOW. Startup
+handover then waits while latest sampled request OR grant is pending before
+entering Run. Runtime grants leave memory readiness and internal execution
+unchanged; queued native payloads wait without fabricated completion.
+
+Idle HIGH sampling at F0 gives grant +4Tm. The source specifies address
+release +3Tm; the attachment already releases idle pads, with no internal
+address reflection. LOW sampling
+gives grant removal +2Tm and possible activity +3Tm. The board must satisfy
+the aperture immediately before F0 and external driver turnaround. Four-Tm
+advance notice is measured before endT6 even with E; later samples use the
+model's conservative recovery policy. Outstanding refresh precedes initial
+grant; newly due refresh stays driven and pending during grant and cannot
+force revocation. Rd/WrB/S/Rf and all pad OEs remain inactive while granted.
+These rules follow [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf), §§5.5–5.6 and
+figures5.12–5.16, printed pages26 and28–31; they do not qualify board timing.
