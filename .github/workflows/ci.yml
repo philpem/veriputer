@@ -1,50 +1,87 @@
 name: ci
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main, work/t425-release-qualification]
+  workflow_dispatch:
+    inputs:
+      validation:
+        description: Select checks to run
+        type: choice
+        options: [quick, regression, synthesis, packaging, full]
+        default: quick
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  python-tests:
-    runs-on: ubuntu-latest
+  quick:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.validation == 'quick' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: make lint test
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - name: Smoke and change-selected instruction checks
+        env:
+          QUICK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make quick-check QUICK_ARGS="--base $QUICK_BASE"
+      - name: Publish selected coverage
+        if: always()
+        run: cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quick-check-selection
+          path: sim/build/quick-check/results.*
+          if-no-files-found: warn
 
   # Full regression incl. the Verilator corpus (installs the same tools as dev)
   verilator:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'regression' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
       - run: sudo apt-get update && sudo apt-get install -y verilator
       - run: verilator --version
       - run: make test
 
   # Synthesizability gate: the RTL must survive yosys generic synth (Phase 2a+)
   yosys-synth:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'synthesis' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
       - run: sudo apt-get update && sudo apt-get install -y yosys
       - run: make synth-check
 
   # Production boundary and BRAM inference; independent of generic synth.
   fpga-bram:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'synthesis' || inputs.validation == 'full') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -82,12 +119,14 @@ jobs:
 
   # Guard the user-facing HDL package, including CAPI2 parameters and backends.
   hdl-package:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'packaging' || inputs.validation == 'full') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

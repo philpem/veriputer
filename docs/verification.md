@@ -1377,14 +1377,15 @@ suite hashes, executable hashes, build time and replay time. Hash checks detect
 source or suite changes during qualification. Partial TVS-only or ISPY-only runs
 are labelled with their scope and do not establish full release qualification.
 
-The manual **TVS hosted pilot** workflow obtains the archive through repository
+The manual **T425 release qualification** workflow obtains the archive through repository
 secret `TVS_ARCHIVE_URL` and verifies repository variable `TVS_ARCHIVE_SHA256`.
 Configure these through GitHub settings or the API; keep the download location
 out of tracked files and command output. The suite stays in runner temporary
 storage. The workflow publishes report matrices in the job summary and uploads
 JSON, Markdown and logs, excluding external suite files and binary test outputs.
-A restricted push trigger also permits the qualification branch to run the pilot
-before the workflow reaches the default branch.
+Full TVS is manual or a release checkpoint, never a routine PR gate. The
+one-off qualification-branch push trigger used to start the pilot was removed
+after launch; no periodic schedule is enabled.
 
 After the pilot completes, measure job and step wall time with:
 
@@ -1395,3 +1396,35 @@ python3 scripts/report_actions_runtime.py --run-id RUN_ID
 The reporter reads `GH_TOKEN` or `GITHUB_TOKEN` for API authentication. Aggregate
 job wall minutes measure runner occupancy; they do not establish billed account
 minutes. Use actual hosted measurements before choosing a regular CI schedule.
+
+## Routine PR checks
+
+`make quick-check QUICK_ARGS="--base BASE_SHA"` runs smoke and lint, then three
+real RTL programs checking primary instructions, arithmetic and RAM ordering.
+The existing golden/RTL comparator checks committed results and memory writes.
+It adds instruction-block unit checks and relevant assembly cases for changed
+multiplier, divider, shift, NORM, BITCNT and CRC files. Optional-instruction cases
+enable the T800 integer group explicitly. Changed test modules run directly;
+full ISPY discovery stays a release gate even when its test code changes.
+
+The selected suites and programs are printed in CI and recorded in the job
+summary. Renames include both old and new paths. Shared-core, memory, link or
+unclassified implementation changes broaden coverage to the existing assembly
+trace corpus, without launching the complete regression. A missing or
+unusable base revision uses the same visible fallback. Use `--smoke-only` for an
+explicit minimal local execution probe.
+
+Routine PR CI targets approximately five minutes. Superseded PR runs are
+cancelled. The `ci` workflow's manual **validation** input selects `quick`,
+`regression`, `synthesis`, `packaging` or `full`. The full choice runs regression,
+generic synthesis, FPGA mapping and HDL packaging jobs in parallel. These
+heavyweight checks are not automatic PR jobs.
+
+Full TVS and the complete ISPY topology matrix are release gates. Their manual
+qualification workflow runs stock and fast profiles as separate parallel jobs,
+with at most three replay workers per runner. The initial measured pilot used
+sequential profiles; no elapsed-time claim is made for the parallel layout until
+it is measured.
+
+Local pre-commit requirements remain `make smoke`, `make test` and
+`make synth-check`. CI's shorter feedback loop does not waive those gates.

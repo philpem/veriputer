@@ -1,16 +1,16 @@
-name: TVS hosted pilot
+name: T425 release qualification
 on:
   workflow_dispatch:
-  push:
-    branches: [work/t425-release-qualification]
-    paths:
-      - .github/workflows/tvs-pilot.yml
 permissions:
   contents: read
 jobs:
   pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [stock, fast]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,8 +55,8 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write(f'TVS_DIR={matches[0].parents[2]}\n')
           PY
-      - name: Run both frozen profiles sequentially
-        run: python3 scripts/run_release_qualification.py --tvs-dir "$TVS_DIR" --profiles stock fast --workers 3 --output-dir sim/build/release-qualification
+      - name: Qualify the ${{ matrix.profile }} profile
+        run: python3 scripts/run_release_qualification.py --tvs-dir "$TVS_DIR" --profiles ${{ matrix.profile }} --workers 3 --output-dir sim/build/release-qualification
       - name: Publish matrices
         if: always()
         run: |
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-qualification-reports
+          name: release-qualification-${{ matrix.profile }}
           path: |
             sim/build/release-qualification/**/*.json
             sim/build/release-qualification/**/*.md

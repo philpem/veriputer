@@ -19,11 +19,15 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (~5 min)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 release-check sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 release-check quick-check sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -v
+
+# Short PR gate; full regression and hardware synthesis remain separate gates.
+quick-check: smoke lint
+	PYTHONPATH=tools $(PYTHON) scripts/run_quick_checks.py $(QUICK_ARGS)
 
 # One targeted module (or a few, space-separated): make test-one T=tests.test_boot
 test-one:
@@ -39,7 +43,7 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py scripts/run_tvs1.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \
