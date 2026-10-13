@@ -124,7 +124,8 @@ def run_case(yosys, config, words, timeout, directory, memory_only=False):
         # Clean memory_map padding before checking detailed RTL connectivity.
         "opt -full;\n"
         "check -assert -force-detailed-loop-check;\n"
-        f'write_json "{netlist}";\n'
+        # Export the selected design; newer device-library models contain processes.
+        f'write_json -selected "{netlist}";\n'
     )
     with log.open("w") as output:
         subprocess.run([yosys, "-Q", "-T", "-s", str(script)], cwd=ROOT,

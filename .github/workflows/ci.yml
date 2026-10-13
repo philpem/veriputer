@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -19,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - run: sudo apt-get update && sudo apt-get install -y verilator
       - run: verilator --version
       - run: make test
@@ -28,20 +32,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - run: sudo apt-get update && sudo apt-get install -y yosys
       - run: make synth-check
 
   # Production boundary and BRAM inference; independent of generic synth.
   fpga-bram:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y yosys
-      - run: make synth-fpga
+      - name: Install pinned FPGA synthesis tools
+        uses: YosysHQ/setup-oss-cad-suite@c7845bc0d335c8076aa22047e85972caa8a916df # v4.1.0
+        with:
+          version: '2026-10-12'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          python-override: false
+      - name: Record Yosys and verify required detailed check
+        shell: bash
+        run: |
+          mkdir -p sim/build/fpga
+          yosys -V | tee sim/build/fpga/toolchain.txt
+          yosys -Q -T -p 'help check' > sim/build/fpga/check-help.log
+          python3 - <<'PY'
+          from pathlib import Path
+          help_text = Path('sim/build/fpga/check-help.log').read_text()
+          if '-force-detailed-loop-check' not in help_text:
+              raise SystemExit('Yosys lacks required detailed loop checking')
+          PY
+      - name: Check FPGA memory mapping
+        run: make synth-fpga
+      - name: Upload FPGA diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fpga-bram-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            sim/build/fpga/*.log
+            sim/build/fpga/*.resources.json
+            sim/build/fpga/toolchain.txt
+          if-no-files-found: warn
+          retention-days: 7
 
   # Guard the user-facing HDL package, including CAPI2 parameters and backends.
   hdl-package:
@@ -49,6 +86,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
