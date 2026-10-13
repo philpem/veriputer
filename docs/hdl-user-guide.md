@@ -296,9 +296,21 @@ make synth-check
 
 `make synth-fpga` checks internal RAM inference on its documented profiles.
 It stops before full logic mapping and does not prove device fit or timing.
-The current FuseSoC descriptor references the removed `t425_ram.v` file and
-omits required modules. It needs updating before it can build the complete
-hierarchy. Use the Makefile gates as the maintained validation path.
+The FuseSoC descriptor is `rtl/t425/t425.core`. Its default target exposes
+`t425_top` with simulation-loader ports and virtual ticks; its `synth` target
+uses the hardware boundary `t425_hw` with external ticks. Both expose all
+public parameters. The synthesis target performs Xilinx 7-series RAM inference
+before full logic mapping; it does not prove device fit or timing.
+
+```sh
+fusesoc --cores-root=rtl/t425 run --target=synth \
+  --build-root=sim/build/fusesoc philpem:t425:top
+```
+
+The `lint` target elaborates the simulation boundary with Verilator.
+Use FuseSoC 2 with the Edalize flow API. `make hdl-check` checks both exported
+targets; install FuseSoC, Verilator and Yosys before running it. The Makefile gates remain the
+maintained regression and generic synthesis path.
 
 Simulation and external TVS builds expose the selections through these options:
 

@@ -1,5 +1,6 @@
 PYTHON ?= python3
 YOSYS  ?= yosys
+FUSESOC ?= fusesoc
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
 CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v \
@@ -18,7 +19,7 @@ C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (~5 min)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga tvs1 sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -112,6 +113,11 @@ synth-check:
 # Kept separate from the generic synthesis/regression gate.
 synth-fpga:
 	$(PYTHON) scripts/check_fpga.py --yosys "$(YOSYS)" $(FPGA_ARGS)
+
+# Exercise the exported HDL package, not the Makefile's independent source list.
+hdl-check:
+	$(FUSESOC) --cores-root=rtl/t425 run --target=lint --setup --build --build-root=sim/build/fusesoc-lint philpem:t425:top
+	$(FUSESOC) --cores-root=rtl/t425 run --target=synth --setup --build --build-root=sim/build/fusesoc-synth philpem:t425:top
 
 # External silicon vectors are optional and never part of the default regression.
 tvs1:

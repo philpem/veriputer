@@ -1,0 +1,148 @@
+CAPI=2:
+name: philpem:t425:top:0.1.0
+description: T425 transputer core (clean-room Verilog-2001)
+filesets:
+  rtl:
+    files:
+      - t425_algorithms.vh: {is_include_file: true}
+      - t425_div.v
+      - t425_mul.v
+      - t425_shift.v
+      - t425_longshift.v
+      - t425_norm.v
+      - t425_bitcnt.v
+      - t425_crc.v
+      - core_regs.v
+      - mem_arb.v
+      - mem_bram.v
+      - mem_core.v
+      - mem_ext.v
+      - link_boot.v
+      - link_port.v
+      - link_engine.v
+      - link_serial.v
+      - t425_core.v
+      - t425_top.v
+      - t425_hw.v
+    file_type: verilogSource
+parameters:
+  ENTRY_WPTR:
+    datatype: int
+    paramtype: vlogparam
+    default: 2147487744
+    description: "Initial workspace pointer"
+  INT_RAM_WORDS:
+    datatype: int
+    paramtype: vlogparam
+    default: 1024
+    description: "CPU-coupled RAM size in 32-bit words"
+  INCLUDE_TEST_OPS:
+    datatype: int
+    paramtype: vlogparam
+    default: 1
+    description: "Include undocumented register-test instructions"
+  INCLUDE_T800_OPS:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Include additional T425 integer instructions"
+  SELF_TICK:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Use instruction-quanta ticks instead of tick_i"
+  SYNC_TICK:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Synchronise external timer ticks"
+  ACCURATE_INSTRUCTION_TIMING:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Apply reference timing to default algorithms"
+  SHIFT_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=serial, 1=barrel"
+  NORM_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=serial, 1=CLZ/barrel"
+  BITCNT_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=serial, 1=parallel"
+  MOVE2D_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=T425, 1=fast"
+  CRC_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=serial, 1=parallel"
+  MUL_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=shift/add, 1=Booth, 2=inferred DSP"
+  DIV_ALGORITHM:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "0=serial, 1=two-bit, 2=four-bit"
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: t425_top
+    parameters:
+      - ENTRY_WPTR
+      - INT_RAM_WORDS
+      - INCLUDE_TEST_OPS
+      - INCLUDE_T800_OPS
+      - SELF_TICK=1
+      - SYNC_TICK
+      - ACCURATE_INSTRUCTION_TIMING
+      - SHIFT_ALGORITHM
+      - NORM_ALGORITHM
+      - BITCNT_ALGORITHM
+      - MOVE2D_ALGORITHM
+      - CRC_ALGORITHM
+      - MUL_ALGORITHM
+      - DIV_ALGORITHM
+  lint:
+    <<: *default
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wno-fatal]
+  synth:
+    <<: *default
+    flow: generic
+    flow_options:
+      tool: yosys
+      arch: xilinx
+      output_format: json
+      yosys_synth_options: [-family, xc7, -run, begin:map_ram]
+    toplevel: t425_hw
+    parameters:
+      - ENTRY_WPTR
+      - INT_RAM_WORDS
+      - INCLUDE_TEST_OPS
+      - INCLUDE_T800_OPS
+      - SELF_TICK
+      - SYNC_TICK
+      - ACCURATE_INSTRUCTION_TIMING
+      - SHIFT_ALGORITHM
+      - NORM_ALGORITHM
+      - BITCNT_ALGORITHM
+      - MOVE2D_ALGORITHM
+      - CRC_ALGORITHM
+      - MUL_ALGORITHM
+      - DIV_ALGORITHM

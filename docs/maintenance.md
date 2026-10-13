@@ -66,6 +66,18 @@ Also remember the trace shows *post*-execution values: for a push (`ldc`,
 `ldlp` or `ldl`), `B` and `C` in the record are the shifted stack, not the
 values before the push. Use the same convention in your expected results.
 
+## Exported HDL package
+
+Keep `rtl/t425/t425.core` in step with the hardware hierarchy and public
+parameters. Its source paths are relative to that directory; the package
+includes the algorithm header and every module required by both wrappers.
+
+Run `make hdl-check` after changing the descriptor. This checks the exported
+source list through FuseSoC rather than relying on the Makefile's separate
+list. The `lint` target elaborates `t425_top`; the `synth` target checks
+`t425_hw` and Xilinx RAM inference before full logic mapping. Packaging was
+verified with FuseSoC 2.4.7 and Edalize 0.6.8.
+
 ## Verilog style: LowRISC, Verilog-2001 subset
 
 The RTL follows the [LowRISC Verilog style
