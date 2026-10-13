@@ -247,7 +247,13 @@ class TestIspyLinkRouting(unittest.TestCase):
     def test_asymmetric_link_ack(self):
         # Preserve the production node interface while replacing its internals.
         with open(os.path.join(ROOT, 'rtl', 't425', 't425_top.v')) as f:
-            header = re.split(r'(?m)^\);$', f.read(), maxsplit=1)[0] + ');\n'
+            source = f.read()
+            header = re.split(r'(?m)^\);$', source, maxsplit=1)[0] + ');\n'
+        # The public loader width depends on this module-local constant function.
+        # Preserve its declaration when extracting the boundary-only stub.
+        width_function = re.search(
+            r'function integer load_index_width;.*?endfunction', source, re.S)
+        self.assertIsNotNone(width_function, 'loader width function missing')
         outputs = re.findall(r'output\s+wire\s*(?:\[[^]]+\]\s*)?(\w+)',
                              header)
         drives = {
@@ -261,7 +267,8 @@ class TestIspyLinkRouting(unittest.TestCase):
                 f'load_data_i[{8 * link + 7}:{8 * link}]')
             drives[f'link{link}_out_valid_o'] = f'load_data_i[{link - 1}]'
             drives[f'link{link}_in_ack_o'] = f'load_data_i[{link + 2}]'
-        stub = header + '`include "t425_algorithms.vh"\n' + '\n'.join(
+        stub = (header + width_function.group(0) + '\n' +
+                '`include "t425_algorithms.vh"\n') + '\n'.join(
             f"assign {port} = {drives.get(port, '0')};" for port in outputs)
         stub += '\nendmodule\n'
         harness = r'''

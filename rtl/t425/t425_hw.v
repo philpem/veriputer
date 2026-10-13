@@ -99,7 +99,7 @@ module t425_hw #(
         .boot_en_i(boot_en_i),
         .bootfromrom_i(bootfromrom_i),
         .load_en_i(1'b0),
-        .load_widx_i(10'b0),
+        .load_widx_i(0),
         .load_data_i(32'b0),
         .trace_valid_o(),
         .trace_pc_o(),

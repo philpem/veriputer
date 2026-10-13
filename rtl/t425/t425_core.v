@@ -295,6 +295,15 @@ module t425_core #(
     input  wire [31:0] reg_load_data_i
 );
 
+    // Keep the exclusive end address representable above MinInt. Valid
+    // configurations remove this branch during elaboration/synthesis.
+    generate
+        if (INT_RAM_WORDS < 0 || INT_RAM_WORDS > 536870911) begin : g_invalid_ram_size
+            invalid_int_ram_words_must_be_0_to_536870911 invalid_configuration();
+        end
+    endgenerate
+
+
     `include "t425_algorithms.vh"
 
     // ------------------------------------------------------------------

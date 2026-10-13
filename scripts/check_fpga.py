@@ -15,9 +15,17 @@ CORE = (
     "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
     "link_boot link_port link_engine link_serial t425_core t425_top t425_hw"
 ).split()
-# Zero-RAM plus power-of-two hardware configurations through 16 KiB.
-# Other depths may elaborate, but are not claimed as validated hardware here.
-RAM_SIZES = (0, 256, 512, 1024, 2048, 4096)
+# Representative zero, odd and power-of-two RAM geometries.
+RAM_SIZES = (0, 1, 29, 257, 1001, 1024, 1537, 4097)
+MAX_RAM_WORDS = 536870911
+
+
+def ram_words(value):
+    """Reject depths whose exclusive end wraps the 32-bit memory map."""
+    words = int(value)
+    if not 0 <= words <= MAX_RAM_WORDS:
+        raise argparse.ArgumentTypeError("RAM words must be in 0..536870911")
+    return words
 CONFIGS = {
     "default": (1, 0, 0, 0),
     "optional": (0, 1, 1, 0),
@@ -49,12 +57,12 @@ def resources(design):
 def validate_resources(counts, words):
     brams = sum(n for kind, n in counts.items()
                 if kind.startswith(("RAMB18", "RAMB36")))
-    if words and not brams:
+    if words >= 256 and not brams:
         raise ValueError("internal RAM did not infer Xilinx block RAM")
     capacity = sum(n * (36864 if kind.startswith("RAMB36") else 18432)
                    for kind, n in counts.items()
                    if kind.startswith(("RAMB18", "RAMB36")))
-    if capacity < words * 32:
+    if brams and capacity < words * 32:
         raise ValueError("inferred BRAM capacity is smaller than internal RAM")
     if not words and brams:
         raise ValueError("zero-RAM configuration unexpectedly retained BRAM")
@@ -68,7 +76,10 @@ def memory_wrapper(words):
     source = (ROOT / "rtl/t425/mem_core.v").read_text()
     header = source[source.index("module mem_core"):source.index("\n);")]
     ports = re.findall(r"(input|output)\s+wire\s*(\[[^]]+\])?\s*(\w+)", header)
-    constants = {"load_en_i": "1'b0", "load_widx_i": "12'b0",
+    ports = [(direction, (f"[{max(12, (words - 1).bit_length()) - 1}:0]"
+                          if name == "load_widx_i" else width), name)
+             for direction, width, name in ports]
+    constants = {"load_en_i": "1'b0", "load_widx_i": "0",
                  "load_data_i": "32'b0"}
     declarations = [f"    {direction} wire {width} {name}"
                     for direction, width, name in ports if name not in constants]
@@ -134,7 +145,7 @@ def main(argv=None):
     parser.add_argument("--yosys", default="yosys")
     parser.add_argument("--memory-only", action="store_true",
                         help="cheap RAM inference probe, not full hardware synthesis")
-    parser.add_argument("--ram-words", nargs="+", type=int, choices=RAM_SIZES,
+    parser.add_argument("--ram-words", nargs="+", type=ram_words,
                         default=None)
     parser.add_argument("--configs", nargs="+", choices=CONFIGS,
                         default=None)

@@ -60,20 +60,34 @@ contain reserved registers and scheduler state; ordinary user RAM begins at
 `0x80000070`. The upper boundary is
 `0x80000000 + 4*INT_RAM_WORDS`.
 
-Memory geometry probes cover zero, 256, 512, 1,024, 2,048 and 4,096 words.
-The whole-wrapper FPGA checks use the default 1,024-word configuration;
-the other sizes have focused memory checks. Other depths may elaborate, but
-are not part of that validated geometry set.
+`INT_RAM_WORDS` accepts any whole number from 0 to 536,870,911. The depth
+need not be a power of two. The upper bound keeps the exclusive end of the
+MinInt-based RAM window within the 32-bit address space; available FPGA RAM
+imposes a much smaller practical limit.
 
-Zero removes user RAM, not the reserved core registers. You need a real
-external backend to use that configuration for an application. If you change
-the RAM size, also review `ENTRY_WPTR` and your program's workspace allocation.
-The default workspace address does not adjust automatically.
+The count includes the reserved 112 bytes below `MemStart`. Thus 28 words
+provide no CPU user RAM, 29 words provide one user word, and 1,537 words
+provide 6,036 bytes of user RAM. Zero retains the separate architectural
+register and link banks. It does not emulate every effect of the physical
+`DisableIntRAM` pin. You need a real external backend to use zero user RAM
+for an application. Review `ENTRY_WPTR` and workspace allocation after
+changing the depth; the workspace address does not adjust automatically.
 
-Control reset preserves memory contents. The loader on `t425_top` has a
-10-bit word index, so it directly addresses only the first 1,024 words even
-when you configure a larger memory. `t425_hw` ties the loader off; use link
-boot for program loading.
+Control reset preserves memory contents. The simulation loader takes an
+offset word index from MinInt. Its width expands with depth, retaining at
+least 10 bits on `t425_top` and 12 bits on `mem_core` for existing harnesses.
+User-RAM writes beyond the configured depth are ignored; reserved-register
+loads remain available independently. `t425_hw` disables this loader; boot
+and engine DMA can access the full configured window.
+
+Focused simulation checks cover zero, tiny sizes around the reserved page,
+odd depths of 257, 1,001 and 1,537 words, the default 1,024 words, and larger
+depths of 4,097 and 8,193 words. Use
+`scripts/check_fpga.py --memory-only --ram-words 257 1001 1537 4097` to
+check representative odd-depth BRAM inference. Tiny arrays may map to
+registers or distributed RAM instead. Whole-wrapper FPGA checks use the
+default 1,024 words. These checks do not establish a placed-and-routed design
+or prove that every addressable depth fits a device.
 
 ### Timer source
 
@@ -299,7 +313,7 @@ It stops before full logic mapping and does not prove device fit or timing.
 The FuseSoC descriptor is `rtl/t425/t425.core`. Its default target exposes
 `t425_top` with simulation-loader ports and virtual ticks; its `synth` target
 uses the hardware boundary `t425_hw` with external ticks. Both expose all
-public parameters. The synthesis target performs Xilinx 7-series RAM inference
+public parameters. The synthesis target performs Xilinx7-series RAM inference
 before full logic mapping; it does not prove device fit or timing.
 
 ```sh
@@ -308,7 +322,7 @@ fusesoc --cores-root=rtl/t425 run --target=synth \
 ```
 
 The `lint` target elaborates the simulation boundary with Verilator.
-Use FuseSoC 2 with the Edalize flow API. `make hdl-check` checks both exported
+Use FuseSoC2 with the Edalize flow API. `make hdl-check` checks both exported
 targets; install FuseSoC, Verilator and Yosys before running it. The Makefile gates remain the
 maintained regression and generic synthesis path.
 

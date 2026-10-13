@@ -49,8 +49,9 @@ faster arithmetic selectors. These checks catch unsynthesisable RTL. `make lint`
 the simulation wrappers (`soc2`, `ispy2`, `ispy_net`) through Verilator elaboration. `t425_hw`
 is the separate hardware integration boundary.
 
-`make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx BRAM mapping for supported RAM geometries (0, 256,
-512, 1024, 2048 and 4096 words) and selected instruction configurations. This
+`make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx memory mapping
+for representative zero, tiny, odd and power-of-two RAM geometries and
+selected instruction configurations. This
 bounded check stops at `map_ffram` before ABC, with logic cells unmapped. It does not
 validate logic area, clock frequency, place-and-route, device fit or physical
 operation. Record which configurations were actually checked with each
@@ -628,14 +629,16 @@ early instructions from passing the wait.
 
 `make synth-fpga` runs a bounded Xilinx xc7 memory-mapping check. Whole-wrapper checks cover
 the default, optional-instruction and synchronised-tick branches at 1024 words.
-Focused memory probes cover the other supported geometries: 0, 256, 512, 2048
-and 4096 words. An explicit `--memory-only` run can also probe 1024 words. `FPGA_ARGS` can request
+Focused memory probes cover 0, 1, 29, 257, 1001, 1537 and 4097 words.
+An explicit `--memory-only` run can also probe 1024 words. `--ram-words`
+accepts any integer depth in the architectural range; `FPGA_ARGS` can request
 a larger configuration matrix.
 
 Post-map optimisation removes unused register-bank read-mux padding. Detailed
 connectivity checks remain asserted and reject combinational loops. The gate
 fails on missing tools, timeouts, unresolved memories, insufficient BRAM
-capacity or absent BRAM in a nonzero-RAM configuration. Reports identify their
+capacity or absent BRAM at depths of 256 words or more. Smaller arrays may
+map to distributed RAM or registers. Reports identify their
 scope and stop before ABC; unmapped logic counts are not LUT estimates or
 timing results. Board placement, routing and external-bus validation remain
 separate work.
@@ -1293,3 +1296,24 @@ on parent revision `8e60e57`. ACWG defines overlap as undefined, so it is exclud
 from this independent defined-behaviour matrix; the existing fallback is
 preserved. External fixtures use the top's zero-read stub and do not establish
 timing for an arbitrary external-memory interface.
+
+## Arbitrary coupled RAM geometry
+
+`tests/test_memory_geometry.py` checks 15 RAM depths from zero through 8,193
+words, including tiny and non-power-of-two arrays. The fixture checks the
+last loader word through coupled CPU, engine and instruction-fetch reads,
+control reset preservation and rejection of invalid loader indices.
+
+A whole-top fixture configures 1,537 words and loads instructions into its
+last word through the public loader. It executes them and observes the next
+fetch through the external path. Separate reset-time combinational probes
+check the last valid byte, the exact external boundary and the reserved
+low-page decode. These probes force addresses only; execution uses ordinary
+loader and fetch transactions. The baseline fails because the old 10-bit
+loader cannot initialise the final word.
+
+Yosys elaboration probes accept zero and odd depths, reject negative and
+overflowing sizes, and check that valid configurations contain no unresolved
+parameter-error module. Focused xc7 mapping at 0, 1, 29, 257, 1,001, 1,537 and
+4,097 words passed; their BRAM counts were respectively 0, 0, 1, 1, 1, 2 and 5.
+The mapping check stops before ABC and does not establish device fit or timing.

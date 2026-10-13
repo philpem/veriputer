@@ -63,7 +63,7 @@ module t425_top #(
 
     // memory image load (sim harness / boot aid; superseded by link boot)
     input  wire        load_en_i,
-    input  wire [9:0]  load_widx_i,
+    input  wire [load_index_width(INT_RAM_WORDS, 10)-1:0] load_widx_i,
     input  wire [31:0] load_data_i,
 
     // instruction-commit trace
@@ -125,6 +125,29 @@ module t425_top #(
     input  wire        link3_in_valid_i,
     output wire        link3_in_ack_o
 );
+
+    // Keep the exclusive end address representable above MinInt. Valid
+    // configurations remove this branch during elaboration/synthesis.
+    generate
+        if (INT_RAM_WORDS < 0 || INT_RAM_WORDS > 536870911) begin : g_invalid_ram_size
+            invalid_int_ram_words_must_be_0_to_536870911 invalid_configuration();
+        end
+    endgenerate
+
+
+    // Preserve legacy loader widths, expanding for larger non-power-of-two RAMs.
+    function integer load_index_width;
+        input integer words;
+        input integer minimum;
+        integer remainder;
+        begin
+            load_index_width = minimum;
+            for (remainder = words - 1; remainder >= (1 << minimum);
+                 remainder = remainder >> 1)
+                load_index_width = load_index_width + 1;
+        end
+    endfunction
+
 
     `include "t425_algorithms.vh"
 
@@ -211,8 +234,8 @@ module t425_top #(
 
     // sim image-load decode: word indices 0..7 are the link pages (#00..#1C),
     // 8..27 the core bank (#20..#6F); 28+ is user RAM. The harness truncates
-    // the absolute address / 4 onto the 10-bit load port, so decode on the
-    // index directly.
+    // Loader indices are offsets from MinInt in words. Port width expands
+    // for larger RAM; the default retains the legacy 10-bit interface.
     wire load_is_core = (load_widx_i >= 10'd8) && (load_widx_i <= 10'd27);
 
     // boot-from-link handshake: the engine releases the CPU hold when the
@@ -486,7 +509,8 @@ module t425_top #(
         .clk_i      (clk_i),
         .rst_i      (rst_i),
         .load_en_i  (load_en_i && !load_is_core),
-        .load_widx_i({2'b00, load_widx_i}),
+        .load_widx_i({{(load_index_width(INT_RAM_WORDS, 12) -
+                         load_index_width(INT_RAM_WORDS, 10)){1'b0}}, load_widx_i}),
         .load_data_i(load_data_i),
         .cpu_ram_addr_i (cpu_ram_addr),
         .cpu_ram_re_i   (cpu_ram_re),
