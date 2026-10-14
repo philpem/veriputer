@@ -1706,6 +1706,11 @@ FF prefills; the four HaltOnError recovery tests have only zero-prefill outputs.
 The runner rejects missing, extra or incorrectly sized references and requires
 complete program/recovery consumption, exactly 512 output bytes, successful
 hardware completion and no unexpected output. Every byte is compared unmasked.
+Generated files are checked against every inventoried program, reference and
+recovery helper, including inputs reached through directory symlinks. The
+simulator executable and its companion build manifest are also protected from
+output aliases before files are created, removed or overwritten. Malformed
+cache manifests trigger rebuilding.
 
 The C++ harness keeps one processor instance for the ordered command-file
 sequence. Each case fills all 128 low-page words through Link0 Poke, waits for

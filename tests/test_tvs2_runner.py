@@ -1,5 +1,6 @@
 """Synthetic external fixtures exercise TVS2 qualification without RTL builds."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -207,6 +208,112 @@ class TVS2RunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'sources changed during build'):
                 runner.build(directory)
         self.assertFalse((directory / 'build-manifest.json').exists())
+
+    def test_cli_protects_inventory_inputs_in_symlinked_corpus_directories(self):
+        for relative in ('two/tbo', 'two/ref/T425C'):
+            original = self.suite / relative
+            relocated = self.root / original.name
+            original.rename(relocated)
+            original.symlink_to(relocated, target_is_directory=True)
+        self.output.mkdir()
+        for relative, destination in (('two/ref/T425C/add_0.out', 'results.json'),
+                                      ('two/tbo/boot_32.tbo', 'session-plan.tsv')):
+            with self.subTest(input=relative):
+                protected = self.suite / relative
+                before = protected.read_bytes()
+                alias = self.output / destination
+                os.link(protected, alias)
+                with patch.object(runner, 'verify_executable') as verify, \
+                     patch.object(runner.subprocess, 'run') as run, patch('builtins.print'):
+                    self.assertEqual(runner.main(['--tvs-dir', str(self.suite), '--cases', 'add',
+                        '--output-dir', str(self.output), '--executable', str(self.root / 'sim')]), 2)
+                    verify.assert_not_called()
+                    run.assert_not_called()
+                self.assertEqual(protected.read_bytes(), before)
+                alias.unlink()
+
+    def test_session_always_protects_explicit_inputs_and_executable_artifacts(self):
+        cases = runner.inventory(self.suite)[:1]
+        self.output.mkdir()
+        executable = self.root / 'sim'
+        manifest = self.root / 'build-manifest.json'
+        executable.write_bytes(b'executable')
+        manifest.write_bytes(b'manifest')
+        for protected in (cases[0]['program'], cases[0]['reference'], executable, manifest):
+            for alias_type in ('symlink', 'hardlink'):
+                with self.subTest(input=protected.name, alias=alias_type):
+                    before = protected.read_bytes()
+                    alias = self.output / 'session-plan.tsv'
+                    if alias_type == 'symlink':
+                        alias.symlink_to(protected)
+                    else:
+                        os.link(protected, alias)
+                    with patch.object(runner, 'verify_executable') as verify, patch('builtins.print'):
+                        self.assertEqual(runner.main(['--tvs-dir', str(self.suite), '--cases', 'add',
+                            '--output-dir', str(self.output), '--executable', str(executable)]), 2)
+                        verify.assert_not_called()
+                    with patch.object(runner.subprocess, 'run') as run:
+                        with self.assertRaisesRegex(ValueError, 'protected corpus'):
+                            runner.run_session(cases, [cases[0]['name']], executable, self.output,
+                                               10, 100, 1000, 20, 500, protected_files=[])
+                        run.assert_not_called()
+                    self.assertEqual(protected.read_bytes(), before)
+                    self.assertFalse((self.output / cases[0]['name']).exists())
+                    alias.unlink()
+
+    def test_cli_and_diagnostic_reject_executable_output_alias_before_writes(self):
+        self.output.mkdir()
+        executable = self.output / 'session-plan.tsv'
+        executable.write_bytes(b'executable')
+        with patch.object(runner, 'verify_executable') as verify, patch('builtins.print'):
+            self.assertEqual(runner.main(['--tvs-dir', str(self.suite), '--cases', 'add',
+                '--output-dir', str(self.output), '--executable', str(executable)]), 2)
+            verify.assert_not_called()
+        self.assertEqual(executable.read_bytes(), b'executable')
+        case = runner.inventory(self.suite)[0]
+        directory = self.output / case['name']
+        directory.mkdir()
+        diagnostic_exe = directory / 'actual.bin'
+        diagnostic_exe.write_bytes(b'diagnostic executable')
+        with self.assertRaisesRegex(ValueError, 'protected corpus'):
+            runner.run_case(case, diagnostic_exe, self.output, 10, 100, 1000, 20)
+        self.assertEqual(diagnostic_exe.read_bytes(), b'diagnostic executable')
+
+    def test_symlinked_executable_protects_resolved_companion_manifest(self):
+        cache = self.root / 'cache'
+        cache.mkdir()
+        executable = cache / 'sim'
+        executable.write_bytes(b'executable')
+        manifest = cache / 'build-manifest.json'
+        manifest.write_bytes(b'companion manifest')
+        linked_executable = self.root / 'linked-sim'
+        linked_executable.symlink_to(executable)
+        self.output.mkdir()
+        os.link(manifest, self.output / 'session-plan.tsv')
+        with patch.object(runner, 'verify_executable') as verify, patch('builtins.print'):
+            self.assertEqual(runner.main(['--tvs-dir', str(self.suite), '--cases', 'add',
+                '--output-dir', str(self.output), '--executable', str(linked_executable)]), 2)
+            verify.assert_not_called()
+        self.assertEqual(manifest.read_bytes(), b'companion manifest')
+
+    def test_nonobject_cache_manifest_is_rebuilt(self):
+        directory = self.root / 'model-build'
+        directory.mkdir()
+        executable = directory / 'tvs2_sim'
+        executable.write_bytes(b'old executable')
+        manifest = directory / 'build-manifest.json'
+        manifest.write_text('[]')
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            runner.verify_executable(executable)
+        def compile_model(*args, **kwargs):
+            executable.write_bytes(b'rebuilt executable')
+        with patch.object(runner, 'model_sources', return_value={'core.v': 'hash'}), \
+             patch.object(runner, 'all_sources', return_value=[]), \
+             patch.object(runner.subprocess, 'run', side_effect=compile_model) as compile_run, \
+             patch.object(runner.subprocess, 'check_output', return_value='Verilator fixture'):
+            self.assertEqual(runner.build(directory), executable)
+            compile_run.assert_called_once()
+            self.assertEqual(runner.verify_executable(executable)['executable_sha256'], runner.digest(executable))
 
     def test_cli_list_and_unknown_cases_without_build(self):
         with patch.object(runner, 'build') as build, patch('builtins.print'):

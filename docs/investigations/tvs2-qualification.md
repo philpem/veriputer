@@ -7,7 +7,7 @@ remains a separate planned phase.
 The [runner instructions](../verification.md#external-tvs2-memory-snapshots)
 explain how to reproduce the comparison with an external suite.
 
-Required code gates pass: `make smoke` (169 tests), `make test` (580 tests) and
+Required code gates pass: `make smoke` (169 tests), `make test` (588 tests) and
 `make synth-check` (all required profiles). Strict MkDocs and diff checks pass.
 Warm-reset fixtures verify retained context alongside their existing startup-hold,
 SRAM, prefetch, configuration-scan and cancelled-write assertions.
@@ -383,3 +383,18 @@ Raw TESTSTS restoration of J0 status and decoded START reset/flag differences
 remain separate reference qualification tasks. Matching TVS2 establishes the
 recorded integer snapshot profile; it does not settle those unexercised paths or
 complete T805/FPU support.
+
+## Landing review corrections
+
+The corrected runner protects inventoried inputs reached through directory
+symlinks and checks every generated destination against the simulator executable
+and resolved companion manifest before writing or removing files. Non-object JSON
+cache manifests trigger rebuilding. Original regressions prove those input files
+remain intact on rejection.
+
+The opt-in golden bootstrap model uses genuine halt-snapshot validity independently
+of TESTPRANAL reporting. Analyse bootstrap followed by STOPP therefore captures
+live idle Iptr/Wdesc, while real Analyse/Error halts retain their saved context.
+Production RTL is unchanged. Both fresh external runs still pass 690/690; the
+[metadata](tvs2-qualification.json) records current runner/source fingerprints and
+references the unchanged corpus hashes from the earlier production runs.

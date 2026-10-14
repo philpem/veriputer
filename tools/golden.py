@@ -454,6 +454,9 @@ class Machine:
         self.error_halt = False
         self._analyse_iptr = 0
         self._analyse_wdesc = 0
+        # TESTPRANAL's reset-mode report is independent of whether a genuine
+        # Analyse/Error halt saved a context for the next bootstrap reset.
+        self._halt_snapshot_valid = False
         # --- hardware event channel (Phase 7c; t425.pdf section 6) ----------
         # `event_req` is the EventReq input level. An `in` on hc 8 parks and
         # raises event_waiting; when event_req is high a RunRequest on hc 8
@@ -774,6 +777,7 @@ class Machine:
                 self._dequeue(1)
                 self._activate()
             else:
+                self._halt_snapshot_valid = False
                 self._update_wdesc(NOT_PROCESS_P | 1)   # idle descriptor
 
     # -- memory -------------------------------------------------------------
@@ -873,6 +877,7 @@ class Machine:
                         # hardware idles; the model halts. A process parked
                         # on the event channel keeps the machine alive.
                         self.halted = True
+                        self._halt_snapshot_valid = False
                         self._writes = []
                         self._carry_writes = []
                     else:
@@ -941,12 +946,14 @@ class Machine:
             self.Iptr = (self.Iptr + 1) & M32
             self._analyse_iptr = self.Iptr
             self._analyse_wdesc = self.WdescReg
+            self._halt_snapshot_valid = True
             self.debug_stopped = True
             self.halted = True
         elif self.analyse and self._is_desched(fn, op):
             self.analysed = True
             self._analyse_iptr = self.Iptr
             self._analyse_wdesc = self.WdescReg
+            self._halt_snapshot_valid = True
             self.debug_stopped = True
             self.halted = True
         return rec
@@ -1576,6 +1583,7 @@ class Machine:
         if bootfromrom is not None:
             self.bootfromrom = bool(bootfromrom)
         self.analysed = self.analyse
+        self._halt_snapshot_valid = False
         self.A = self._analyse_iptr if self.analyse else 0
         self.B = self._analyse_wdesc if self.analyse else 0
         self.C = 0 if boot_c is None else boot_c & M32
@@ -1618,9 +1626,9 @@ class Machine:
             raise ValueError('real bootstrap reset requires bootstrap_polling')
         if self.bootfromrom:
             raise ValueError('real bootstrap reset currently models link boot only')
-        stopped_snapshot = self.halted and (self.analysed or self.error_halt)
+        stopped_snapshot = self.halted and self._halt_snapshot_valid
         context = ((self._analyse_iptr, self._analyse_wdesc)
-                   if analyse and stopped_snapshot else (self.Iptr, self.WdescReg))
+                   if stopped_snapshot else (self.Iptr, self.WdescReg))
         held_registers = (self.A, self.B, self.C, self.WdescReg)
         self.reset(analyse=analyse)
         self._bootstrap_context = context
@@ -1669,6 +1677,7 @@ class Machine:
         EnableJ0Break survive. The committed trace precedes this handoff.
         """
         self._start_trace = (self.A, self.B, self.C, self.Wptr)
+        self._halt_snapshot_valid = False
         self.A, self.B = self.Iptr, self.WdescReg
         if not self.bootfromrom:
             # C is bootstrap scratch while polling; count-load supplies the

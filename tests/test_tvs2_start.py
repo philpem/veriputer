@@ -39,6 +39,7 @@ class StartBootstrapGolden(unittest.TestCase):
                 m.Iptr = 0x80000123
                 m._analyse_iptr, m._analyse_wdesc = 0x80000199, 0x80000501
                 m.halted = m.analysed = stopped
+                m._halt_snapshot_valid = stopped
                 m.A, m.B, m.C = 12, 34, 56
                 m.StatusReg = ERROR_FLAG | HALT_ON_ERROR_BIT
                 m.j0break = True
@@ -66,6 +67,63 @@ class StartBootstrapGolden(unittest.TestCase):
                 self.assertEqual(m.j0break, analyse)
                 m._op_testpranal()
                 self.assertEqual(m.A, int(analyse))
+
+    def test_analyse_boot_report_does_not_make_idle_snapshot_valid(self):
+        m = Machine(iptr=MEM_START, wptr=0x80000300,
+                    bootstrap_polling=True)
+        m.assert_bootstrap_reset(analyse=True)
+        m.release_bootstrap_reset()
+        m.analyse = False
+        m.complete_bootstrap(assemble('stopp\n')[0])
+        m.step()
+        self.assertIsNone(m.step())
+        self.assertTrue(m.halted)
+        self.assertTrue(m.analysed)
+        self.assertFalse(m._halt_snapshot_valid)
+        m.assert_bootstrap_reset(analyse=True)
+        m.release_bootstrap_reset()
+        self.assertEqual((m.A, m.B), (0x80000072, 0x80000001))
+
+    def test_warm_reset_invalidates_previous_analyse_halt_snapshot(self):
+        m = Machine(iptr=MEM_START, wptr=0x80000300,
+                    bootstrap_polling=True)
+        m.analyse = True
+        m.mem.load(MEM_START, assemble('j 0\n')[0])
+        m.step()
+        self.assertTrue(m._halt_snapshot_valid)
+        self.assertEqual(m._analyse_wdesc, 0x80000301)
+        m.assert_bootstrap_reset(analyse=True)
+        self.assertFalse(m._halt_snapshot_valid)
+        m.release_bootstrap_reset()
+        m.analyse = False
+        m.complete_bootstrap(assemble('stopp\n')[0])
+        m.step()
+        m.step()
+        m.assert_bootstrap_reset(analyse=True)
+        m.release_bootstrap_reset()
+        self.assertEqual((m.A, m.B), (0x80000072, 0x80000001))
+
+    def test_error_halt_snapshot_is_valid_without_analyse_report(self):
+        for analyse in (False, True):
+            with self.subTest(analyse=analyse):
+                m = Machine(iptr=MEM_START, wptr=0x80000300,
+                            bootstrap_polling=True)
+                image = assemble('sethalterr\nseterr\n')[0]
+                m.mem.load(MEM_START, image)
+                m.step()
+                m.step()
+                self.assertTrue(m.halted)
+                self.assertFalse(m.analysed)
+                self.assertFalse(m.error_halt)
+                self.assertTrue(m._halt_snapshot_valid)
+                expected = (MEM_START + len(image) + 1, 0x80000301)
+                self.assertEqual((m._analyse_iptr, m._analyse_wdesc), expected)
+                m.assert_bootstrap_reset(analyse=analyse)
+                m.release_bootstrap_reset()
+                self.assertEqual((m.A, m.B), expected)
+                self.assertFalse(m._halt_snapshot_valid)
+                self.assertEqual(m.StatusReg,
+                                 ERROR_FLAG | HALT_ON_ERROR_BIT if analyse else 0)
 
     def test_real_link_reset_rejects_rom_before_changing_context(self):
         m = Machine(iptr=MEM_START, wptr=0x80000300,

@@ -8923,6 +8923,176 @@
       "base_revision": "1ab8a775fa39edf806c1074b0322001eb726ea43",
       "source_dirty_at_run": true,
       "revision_scope": "Pre-commit worktree; recorded source hashes identify the tested implementation."
+    },
+    {
+      "label": "tvs2-review-fixed-t425c",
+      "reference": "T425C",
+      "device_id": 2,
+      "cases": 690,
+      "pass": 690,
+      "comparison": "all 512 bytes, unmasked",
+      "manifest_sha256": "23e8167a9708c2cab89ec58b83b5d43f2893b0081ade4bd4ecd35c9b65cb91a5",
+      "parameters": {
+        "INCLUDE_T800_OPS": 1,
+        "INCLUDE_TEST_OPS": 1,
+        "INT_RAM_WORDS": 1024,
+        "SELF_TICK": 0,
+        "SYNC_TICK": 0,
+        "DEVICE_ID": 2
+      },
+      "sources": {
+        "rtl/adapters/c011_mode1.v": "8fa35ed94e086e6cedaa1e981ce17ca6525fabe72d5ca5d886b15246bfd00994",
+        "rtl/adapters/c011_mode2.v": "b55ff8f7ef4d9026ad3962187ef0790c292cb88c610311a41cd3db9011832c7e",
+        "rtl/adapters/c011_serial.v": "c468acd4759793216958cdbf7c8237ea1192aa49c1df215209fa8e1b07cb9715",
+        "rtl/adapters/c012.v": "0add60ea16ae5e3ed995d7790fb0b9b61c14c8578a90dd9e06b11934954b4ecb",
+        "rtl/simulation/ispy2.v": "4311ad6990333605135b1a8c01a2056be2d846959caac67a8da5cc848c6e267d",
+        "rtl/simulation/ispy_net.v": "1166bbb08281bcd17493e820714c58ca9bb1f30091cfd96209cac70207a75c61",
+        "rtl/simulation/soc2.v": "e67823803264b8636f3b37cb70c889b2b6db4c600be1c037cf0d568de99655b1",
+        "rtl/t425/arithmetic/t425_bitcnt.v": "c4b6dc24343554ccab5f896b715683c72bb319400eddb4727ea435f7cc3c9977",
+        "rtl/t425/arithmetic/t425_crc.v": "c8731884fe7e6127db2972a113ecb408192fd5aea4eade29b9f9df7a24f8ac70",
+        "rtl/t425/arithmetic/t425_div.v": "fc15b961d104c6831e3fefb06030dcb30b3a31693997d9c6d5ee60f13c98431d",
+        "rtl/t425/arithmetic/t425_longshift.v": "ddbb9d5ff45c5cbe1ef537146705be68c61f3ac569a2f290fbd950000229738d",
+        "rtl/t425/arithmetic/t425_mul.v": "dc0c09f3126091e1ecf0a1864f67c1f41cbfb5db7dbf39358d6c0b62b68bbc6f",
+        "rtl/t425/arithmetic/t425_norm.v": "16fae595e23ed637c2c4a85df665760d37503401a652944ca87895e3250a7e9c",
+        "rtl/t425/arithmetic/t425_shift.v": "2ca86d74709835e0ce41e7dc40b135d8f532d66eee1f99afe4abbc284d73005e",
+        "rtl/t425/core/core_regs.v": "193c08beadd0f90489cef6e4f7c9320e050c994841fee1ba107de1c9f7b4f535",
+        "rtl/t425/core/t425_core.v": "9a992cc90eafe6adaf2e600a1d51a8f5995b82bcf5aa61470a028578bde919c8",
+        "rtl/t425/links/link_boot.v": "5b1dd4aa8de4acf75cb0415644c8ed137b4c5b2fb7939b915d638344a1357890",
+        "rtl/t425/links/link_engine.v": "909af1f71db9ab3956afab80a3126a1d6e8df7dbedeaf5865ba36068e18d3449",
+        "rtl/t425/links/link_port.v": "2ebd4a82c9632e86cb7e8450269677cbdb97aff5298f7283ff8a0e8fea31e80b",
+        "rtl/t425/links/link_serial.v": "c8f92fe0b5c077c193f76dea63cfe0c64cb62880741558fdfd7f3c6b0b407826",
+        "rtl/t425/memory/mem_arb.v": "5618d2c788bf6b2ed3d7216c888c4dee9aca321d48df6966ae835e7c5a8617a6",
+        "rtl/t425/memory/mem_bram.v": "8cfff31ae0322ef751f84fda08b555646a600a15e86fa669703d7923376942f0",
+        "rtl/t425/memory/mem_core.v": "34f8ad77b4a28f046fd5c7e003ed2c503225ff41526915f5cfcfe43fad119713",
+        "rtl/t425/memory/mem_ext.v": "d25c20e435b39244ab67c1c1d82f57dc45dcd5ea37563b877eca41a8fe5a0a6a",
+        "rtl/t425/memory/mem_t425_bridge.v": "9c0230f5121de9572b082c5057305f6ab7d87e593dc43a8cee487dfbfc903c2d",
+        "rtl/t425/memory/mem_t425bus.v": "625581b0b7c8e2e1678296408d8fbbb5d0cfa266eaff0c0a9bea7be843c0b281",
+        "rtl/t425/memory/t425_memory.v": "a7fe4aa0b488b9c0e4a3029b77bf337d7df544efb4509f470910e9d0bb882029",
+        "rtl/t425/wrappers/t425_hw.v": "9fdecf163b07d54985e3fa2ef0b47ed0251e8733707f11e8bb85233b90072782",
+        "rtl/t425/wrappers/t425_memory_top.v": "a01d04ba8cae5bca727e4477d80b473e16ead0690c8ff154c697ae585ccd5ee5",
+        "rtl/t425/wrappers/t425_top.v": "695b4c1f50c6a5513d1c671ad33ee3ec8c82516739be46c3350c85184958209c",
+        "rtl/t425/t425_algorithms.vh": "042348f8e1bf8011d532c8c908c3007478e3b1462d64740fab75f763570ecf4b",
+        "rtl/t425/t425_memory_presets.vh": "b916e372b3df580a33a087cb9ebc13d3beabbc60cfb7f1f2a327feb14397436a",
+        "tb/tb_tvs2.cpp": "0d13b39c37e2b378ac619a5e36194efe6dcd1ca3875fc11c6a2bba7f02e920a3",
+        "scripts/rtl_sources.py": "ee546cd675cfa0703ff2caa4e3cad68efbb8608fcfb4340c0efe62702fd4cbd0",
+        "scripts/run_tvs2.py": "3d323651d2e9d57ce9bf030e719b1d0d7ba77558e024043c72cdc0b3868ea17a"
+      },
+      "executable_sha256": "e70b3bb0891408ec1c4c37de19f25c67959dd1e280fb8ffe006b7cc4e3a9f7a9",
+      "runner_sha256": "3d323651d2e9d57ce9bf030e719b1d0d7ba77558e024043c72cdc0b3868ea17a",
+      "execution_mode": "ordered_tboldr_1_1_session",
+      "effective_workers": 1,
+      "run_cycles": 1000000,
+      "max_cycles": 10000000,
+      "clk_mhz": 20,
+      "recovery_wait_cycles": 4000000,
+      "session": {
+        "status": "ok",
+        "session_cases": 690,
+        "planned_cases": 690,
+        "cycles": 18096781
+      },
+      "session_plan_sha256": "a5ee5041192bd92c76c11349cb0bfaff397e29ac9589dc7ea8daebf182375096",
+      "seconds": 32.744,
+      "coverage": "full",
+      "all_metadata_valid": true,
+      "all_dumps_exactly_512_bytes": true,
+      "failures": [],
+      "report_sha256": "42a8b23235af58a690249b4727aa020007c43721f81c58d58fcc7b6a122ac69c",
+      "case_file_hashes_identical_to": "tvs2-production-t425c",
+      "case_file_hashes_sha256": "1c5536faa148ed4346801faf00cb93efddeeb2b5458b12532e63612a6975c033",
+      "base_revision": "6e2ffbc4433d9faa02c4b89f56ab356d9735ed7b",
+      "source_dirty_at_run": true,
+      "revision_scope": "Pre-commit review fixes; source hashes identify the tested implementation.",
+      "host_profile": {
+        "published_loader": "tboldr 1.1.0.0, 26 September 2022",
+        "historical_capture_executable": "not supplied; identity unverified",
+        "evidence": "tvs2-start-resolution.json"
+      }
+    },
+    {
+      "label": "tvs2-review-fixed-t805g",
+      "reference": "T805G",
+      "device_id": 16,
+      "cases": 690,
+      "pass": 690,
+      "comparison": "all 512 bytes, unmasked",
+      "manifest_sha256": "51c7aaa58ca8d82522814f36b34b1f89f52a537c70556e07aa86a390fedd7d16",
+      "parameters": {
+        "INCLUDE_T800_OPS": 1,
+        "INCLUDE_TEST_OPS": 1,
+        "INT_RAM_WORDS": 1024,
+        "SELF_TICK": 0,
+        "SYNC_TICK": 0,
+        "DEVICE_ID": 16
+      },
+      "sources": {
+        "rtl/adapters/c011_mode1.v": "8fa35ed94e086e6cedaa1e981ce17ca6525fabe72d5ca5d886b15246bfd00994",
+        "rtl/adapters/c011_mode2.v": "b55ff8f7ef4d9026ad3962187ef0790c292cb88c610311a41cd3db9011832c7e",
+        "rtl/adapters/c011_serial.v": "c468acd4759793216958cdbf7c8237ea1192aa49c1df215209fa8e1b07cb9715",
+        "rtl/adapters/c012.v": "0add60ea16ae5e3ed995d7790fb0b9b61c14c8578a90dd9e06b11934954b4ecb",
+        "rtl/simulation/ispy2.v": "4311ad6990333605135b1a8c01a2056be2d846959caac67a8da5cc848c6e267d",
+        "rtl/simulation/ispy_net.v": "1166bbb08281bcd17493e820714c58ca9bb1f30091cfd96209cac70207a75c61",
+        "rtl/simulation/soc2.v": "e67823803264b8636f3b37cb70c889b2b6db4c600be1c037cf0d568de99655b1",
+        "rtl/t425/arithmetic/t425_bitcnt.v": "c4b6dc24343554ccab5f896b715683c72bb319400eddb4727ea435f7cc3c9977",
+        "rtl/t425/arithmetic/t425_crc.v": "c8731884fe7e6127db2972a113ecb408192fd5aea4eade29b9f9df7a24f8ac70",
+        "rtl/t425/arithmetic/t425_div.v": "fc15b961d104c6831e3fefb06030dcb30b3a31693997d9c6d5ee60f13c98431d",
+        "rtl/t425/arithmetic/t425_longshift.v": "ddbb9d5ff45c5cbe1ef537146705be68c61f3ac569a2f290fbd950000229738d",
+        "rtl/t425/arithmetic/t425_mul.v": "dc0c09f3126091e1ecf0a1864f67c1f41cbfb5db7dbf39358d6c0b62b68bbc6f",
+        "rtl/t425/arithmetic/t425_norm.v": "16fae595e23ed637c2c4a85df665760d37503401a652944ca87895e3250a7e9c",
+        "rtl/t425/arithmetic/t425_shift.v": "2ca86d74709835e0ce41e7dc40b135d8f532d66eee1f99afe4abbc284d73005e",
+        "rtl/t425/core/core_regs.v": "193c08beadd0f90489cef6e4f7c9320e050c994841fee1ba107de1c9f7b4f535",
+        "rtl/t425/core/t425_core.v": "9a992cc90eafe6adaf2e600a1d51a8f5995b82bcf5aa61470a028578bde919c8",
+        "rtl/t425/links/link_boot.v": "5b1dd4aa8de4acf75cb0415644c8ed137b4c5b2fb7939b915d638344a1357890",
+        "rtl/t425/links/link_engine.v": "909af1f71db9ab3956afab80a3126a1d6e8df7dbedeaf5865ba36068e18d3449",
+        "rtl/t425/links/link_port.v": "2ebd4a82c9632e86cb7e8450269677cbdb97aff5298f7283ff8a0e8fea31e80b",
+        "rtl/t425/links/link_serial.v": "c8f92fe0b5c077c193f76dea63cfe0c64cb62880741558fdfd7f3c6b0b407826",
+        "rtl/t425/memory/mem_arb.v": "5618d2c788bf6b2ed3d7216c888c4dee9aca321d48df6966ae835e7c5a8617a6",
+        "rtl/t425/memory/mem_bram.v": "8cfff31ae0322ef751f84fda08b555646a600a15e86fa669703d7923376942f0",
+        "rtl/t425/memory/mem_core.v": "34f8ad77b4a28f046fd5c7e003ed2c503225ff41526915f5cfcfe43fad119713",
+        "rtl/t425/memory/mem_ext.v": "d25c20e435b39244ab67c1c1d82f57dc45dcd5ea37563b877eca41a8fe5a0a6a",
+        "rtl/t425/memory/mem_t425_bridge.v": "9c0230f5121de9572b082c5057305f6ab7d87e593dc43a8cee487dfbfc903c2d",
+        "rtl/t425/memory/mem_t425bus.v": "625581b0b7c8e2e1678296408d8fbbb5d0cfa266eaff0c0a9bea7be843c0b281",
+        "rtl/t425/memory/t425_memory.v": "a7fe4aa0b488b9c0e4a3029b77bf337d7df544efb4509f470910e9d0bb882029",
+        "rtl/t425/wrappers/t425_hw.v": "9fdecf163b07d54985e3fa2ef0b47ed0251e8733707f11e8bb85233b90072782",
+        "rtl/t425/wrappers/t425_memory_top.v": "a01d04ba8cae5bca727e4477d80b473e16ead0690c8ff154c697ae585ccd5ee5",
+        "rtl/t425/wrappers/t425_top.v": "695b4c1f50c6a5513d1c671ad33ee3ec8c82516739be46c3350c85184958209c",
+        "rtl/t425/t425_algorithms.vh": "042348f8e1bf8011d532c8c908c3007478e3b1462d64740fab75f763570ecf4b",
+        "rtl/t425/t425_memory_presets.vh": "b916e372b3df580a33a087cb9ebc13d3beabbc60cfb7f1f2a327feb14397436a",
+        "tb/tb_tvs2.cpp": "0d13b39c37e2b378ac619a5e36194efe6dcd1ca3875fc11c6a2bba7f02e920a3",
+        "scripts/rtl_sources.py": "ee546cd675cfa0703ff2caa4e3cad68efbb8608fcfb4340c0efe62702fd4cbd0",
+        "scripts/run_tvs2.py": "3d323651d2e9d57ce9bf030e719b1d0d7ba77558e024043c72cdc0b3868ea17a"
+      },
+      "executable_sha256": "7b1072b7a5c14b1f03cd22d039fa3bd6713293be249fad4a4ae5bfaaac24f368",
+      "runner_sha256": "3d323651d2e9d57ce9bf030e719b1d0d7ba77558e024043c72cdc0b3868ea17a",
+      "execution_mode": "ordered_tboldr_1_1_session",
+      "effective_workers": 1,
+      "run_cycles": 1000000,
+      "max_cycles": 10000000,
+      "clk_mhz": 20,
+      "recovery_wait_cycles": 4000000,
+      "session": {
+        "status": "ok",
+        "session_cases": 690,
+        "planned_cases": 690,
+        "cycles": 18096781
+      },
+      "session_plan_sha256": "c8b4cf4733f926f0930ed70a507b1952253698e61154258a77aed5192d11885a",
+      "seconds": 33.308,
+      "coverage": "full",
+      "all_metadata_valid": true,
+      "all_dumps_exactly_512_bytes": true,
+      "failures": [],
+      "report_sha256": "12a139b5372765d5ef8e29ada853fb0bb028b3a1c17c47d9ce38aeedcc831398",
+      "case_file_hashes_identical_to": "tvs2-production-t805g",
+      "case_file_hashes_sha256": "815fc8524a81983602a3accaa2643714c00cc82c80c2bcaaf75ad1b7a2d8a9c1",
+      "base_revision": "6e2ffbc4433d9faa02c4b89f56ab356d9735ed7b",
+      "source_dirty_at_run": true,
+      "revision_scope": "Pre-commit review fixes; source hashes identify the tested implementation.",
+      "host_profile": {
+        "published_loader": "tboldr 1.1.0.0, 26 September 2022",
+        "historical_capture_executable": "not supplied; identity unverified",
+        "evidence": "tvs2-start-resolution.json"
+      }
     }
   ],
   "focused_tvs1": {
@@ -8942,8 +9112,8 @@
     },
     "make_test": {
       "status": "pass",
-      "tests": 580,
-      "seconds": 1264.132
+      "tests": 588,
+      "seconds": 1232.858
     },
     "make_synth_check": {
       "status": "pass",
@@ -8951,6 +9121,28 @@
     },
     "mkdocs_strict": "pass",
     "diff_check": "pass",
-    "code_scope": "Production RTL and runner/harness source hashes match both full external runs; corrected warm-reset fixture expectations included in the passing full regression."
+    "code_scope": "Review-fixed runner and unchanged production RTL match both review-fixed external source manifests; golden halt-validity and alias/cache regressions are included in the passing full regression."
+  },
+  "review_fixes": {
+    "runner": "Explicit inventory input protection through directory symlinks; executable and companion-manifest alias protection; rebuild non-object JSON cache manifests.",
+    "golden": "Explicit genuine-halt snapshot validity independent of Analyse reset-mode reporting.",
+    "golden_sha256": "dcbc653d9db5875084786ca37e0c83a3b7b5be68c18f0aeed7f8d4b04f862527",
+    "focused_tests": {
+      "status": "pass",
+      "count": 76
+    },
+    "repository_gates": {
+      "smoke": {
+        "status": "pass",
+        "tests": 169
+      },
+      "test": {
+        "status": "pass",
+        "tests": 588
+      },
+      "synth_check": "pass",
+      "mkdocs_strict": "pass",
+      "diff_check": "pass"
+    }
   }
 }

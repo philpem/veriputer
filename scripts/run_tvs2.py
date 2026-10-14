@@ -86,7 +86,7 @@ def model_parameters(device_id=2):
 
 def verify_executable(executable, device_id=2):
     stamp = json.loads((executable.parent / 'build-manifest.json').read_text())
-    if (stamp.get('sources') != model_sources() or
+    if (not isinstance(stamp, dict) or stamp.get('sources') != model_sources() or
             stamp.get('parameters') != model_parameters(device_id) or
             stamp.get('executable_sha256') != digest(executable)):
         raise ValueError('TVS2 simulator manifest is stale; rebuild without --executable')
@@ -125,6 +125,8 @@ def build(directory, device_id=2):
 def run_case(case, executable, output_dir, timeout, run_cycles, max_cycles, clk_mhz):
     started = time.monotonic()
     directory = output_dir / case['name']
+    guard_generated_paths([directory / name for name in ('actual.bin', 'run.log', 'result.json')],
+                          case_inputs([case]) + executable_inputs(executable))
     directory.mkdir(parents=True, exist_ok=True)
     for name in ('actual.bin', 'run.log', 'result.json'):
         (directory / name).unlink(missing_ok=True)
@@ -195,7 +197,12 @@ def guard_generated_paths(paths, protected_files, suite=None):
     for path in set(protected_files):
         path = Path(path)
         protected_names.add(path.resolve())
-        stat = path.stat()
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            # Keep lexical protection for inputs not created yet, including
+            # diagnostic fake executables and their absent manifests.
+            continue
         protected_inodes.add((stat.st_dev, stat.st_ino))
     generated_names, generated_inodes = set(), set()
     for path in paths:
@@ -215,6 +222,16 @@ def guard_generated_paths(paths, protected_files, suite=None):
         generated_inodes.add(inode)
 
 
+def case_inputs(cases):
+    return [path for case in cases
+            for path in (case['program'], case['reference'], case['recovery_program']) if path]
+
+
+def executable_inputs(executable):
+    executable = Path(executable)
+    return [executable, executable.resolve().parent / 'build-manifest.json']
+
+
 def session_paths(cases, directory):
     paths = [directory / name for name in ('session-plan.tsv', 'session.log', 'results.json', 'results.md')]
     paths.extend(directory / case['name'] / name for case in cases
@@ -225,8 +242,7 @@ def session_paths(cases, directory):
 def run_session(cases, selected_names, executable, output_dir, timeout, run_cycles,
                 max_cycles, clk_mhz, recovery_wait_cycles, protected_files=None, suite=None):
     """One persistent hardware session; references never enter its TSV plan."""
-    protected = protected_files if protected_files is not None else [
-        path for case in cases for path in (case['program'], case['reference'], case['recovery_program']) if path]
+    protected = list(protected_files or []) + case_inputs(cases) + executable_inputs(executable)
     guard_generated_paths(session_paths(cases, output_dir), protected, suite)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / 'session.log').unlink(missing_ok=True)
@@ -384,14 +400,18 @@ def main(argv=None):
             raise ValueError('output directory must be outside the external suite')
         selected_names = [case['name'] for case in cases]
         prefix = ordered_prefix(inventory_cases, selected_names)
+        # rglob does not descend directory symlinks. Explicit inventory inputs
+        # still protect files reached through a symlinked corpus directory.
         protected_files = [path for path in suite.rglob('*') if path.is_file()]
+        protected_files += case_inputs(inventory_cases) + [suite / 'two/ref' / (args.reference + '.cmd')]
         build_dir = ROOT / f'obj_dir_tvs2_device_{args.device_id}'
         generated = session_paths(prefix, directory)
         if not args.executable:
             generated += [build_dir / name for name in ('build.log', 'build-manifest.json', 'tvs2_sim')]
             # Existing cache artifacts may also be hardlinks into the corpus.
             generated += [path for path in build_dir.rglob('*') if path.is_file() and path not in generated]
-        guard_generated_paths(generated, protected_files, suite)
+        protected_outputs = protected_files + (executable_inputs(args.executable) if args.executable else [])
+        guard_generated_paths(generated, protected_outputs, suite)
         directory.mkdir(parents=True, exist_ok=True)
         exe = args.executable.resolve() if args.executable else build(ROOT / f'obj_dir_tvs2_device_{args.device_id}', args.device_id)
         stamp = verify_executable(exe, args.device_id)

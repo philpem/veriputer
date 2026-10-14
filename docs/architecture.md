@@ -288,7 +288,9 @@ fetching. Ordinary Reset clears Error/HaltOnError and J0-break enable; Analyse
 retains them. Power-on Iptr/Wdesc are unspecified. The legacy simulation image
 entry retains its deterministic constructor reset policy. The internal
 `link_boot_i` input selects this lifecycle from the wrapper's `boot_en_i`;
-ROM entry retains its existing policy. The
+ROM entry retains its existing policy. The opt-in golden bootstrap model
+tracks genuine halt-snapshot validity independently of TESTPRANAL reset-mode
+reporting, so a later scheduler-empty STOPP reset captures live idle context. The
 [TVS2 lifecycle investigation](investigations/tvs2-qualification.md#start-lifecycle-resolution)
 records the reference and published-loader evidence.
 

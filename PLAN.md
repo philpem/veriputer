@@ -2473,3 +2473,35 @@ Next steps after this qualified TVS2 branch milestone:
 - Independently qualify raw TESTSTS J0 restoration and decoded START flag paths;
   TVS2 passes do not settle unexercised microcode differences, physical reset
   timing or the unavailable historical capture executable's exact identity.
+
+### TVS2 landing review — fixes done (2026-10-14)
+
+Landing review of `6e2ffbc` found three P2 defects and a P3 cache issue.
+`scripts/run_tvs2.py` now unions actual inventory paths into corpus protection
+so directory symlinks cannot hide program/reference/recovery inputs; all
+generated destinations are also checked against the simulator executable and
+its resolved companion manifest before any write or unlink. Non-object JSON
+cache manifests raise ValueError and rebuild through the existing cache path.
+Regressions in `tests/test_tvs2_runner.py` prove original bytes survive CLI,
+session and diagnostic alias rejection and exercise a real mocked cache rebuild.
+
+`tools/golden.py` now tracks `_halt_snapshot_valid` independently of the sticky
+TESTPRANAL `analysed` report. Only genuine Analyse/Error halt snapshots set it;
+reset, START and scheduler-empty idle invalidate it. Regressions in
+`tests/test_tvs2_start.py` cover Analyse boot followed by STOPP, stale earlier
+halts and Error halt without an Analyse report. Production RTL is unchanged.
+
+Focused regressions and smoke pass. Fresh T425C and T805G integer external
+sessions both pass 690/690 with valid unmasked 512-byte dumps and 18,096,781
+clocks. Final `make smoke` passes 169 tests, `make test` passes all 588 tests,
+and `make synth-check` passes all required profiles. Strict MkDocs and diff
+checks pass. Updated qualification metadata records both fresh runs and source
+fingerprints, with unchanged corpus hashes referenced to the earlier production
+runs. Independent read-only review confirmed all four findings closed. Keep the
+standalone transport mock sources/notes outside the public repository. Preserve
+all 550 pre-existing local PLAN additions and `.opencode/`; do not merge or push
+as part of these review fixes.
+
+Next step: landing review of the corrected branch. Production RTL is unchanged
+by these fixes; retain the qualified integer baseline when starting the separate
+gated FPU plan.
