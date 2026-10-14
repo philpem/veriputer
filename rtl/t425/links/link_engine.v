@@ -46,6 +46,10 @@
 module link_engine (
     input  wire        clk_i,
     input  wire        rst_i,   // synchronous, active-high
+    // T425 3.8/3.9: Analyse inhibits new output data reads. An issued
+    // transaction and its buffered byte retain ownership through ready/ACK;
+    // input writes continue. HaltOnError does not inhibit the link engine.
+    input  wire        analyse_i,
 
     // CPU -> engine token channel
     input  wire        cmd_valid_i,
@@ -405,7 +409,7 @@ module link_engine (
     always @* begin
         send_valid = 1'b0; send_sel = 2'd0;
         for (k = 3; k >= 0; k = k - 1)
-            if (lp_send_req[k]) begin
+            if (lp_send_req[k] && !analyse_i) begin
                 send_valid = 1'b1;
                 send_sel   = k[1:0];
             end

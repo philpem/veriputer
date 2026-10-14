@@ -108,6 +108,7 @@ module boot_handover_dut (
 );
 link_engine u (
     .clk_i(clk_i),
+    .analyse_i(1'b0),
     .rst_i(rst_i),
     .cmd_valid_i(cmd_valid_i),
     .cmd_hc_i(cmd_hc_i),

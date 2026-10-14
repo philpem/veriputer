@@ -7,15 +7,36 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <cassert>
 int main(int argc,char**argv){
  Verilated::commandArgs(argc,argv);if(argc<4)return 2;
  std::ifstream f(argv[1],std::ios::binary),g(argv[2],std::ios::binary);
  std::vector<unsigned char> initial((std::istreambuf_iterator<char>(f)),{}),boot((std::istreambuf_iterator<char>(g)),{});
- bool rom=atoi(argv[3]);Vanalyse_bootstrap_dut m;
+ bool rom=atoi(argv[3]);
+ bool output_error=argc>4 && !strcmp(argv[4],"output_error");
+ bool input_error=argc>4 && !strcmp(argv[4],"input_error");
+ bool error_mode=output_error || input_error || (argc>4 && !strcmp(argv[4],"error"));
+ Vanalyse_bootstrap_dut m;
  m.boot_iptr_i=0x80000070;m.boot_en_i=0;m.bootfromrom_i=0;m.analyse_i=0;m.errorin_i=0;m.eventreq_i=0;m.tick_i=0;
  m.link0_in_valid_i=0;m.link1_in_valid_i=0;m.link2_in_valid_i=0;m.link3_in_valid_i=0;
  m.link0_out_ack_i=0;m.link1_out_ack_i=0;m.link2_out_ack_i=0;m.link3_out_ack_i=0;
- auto cycle=[&](){m.clk_i=0;m.eval();m.clk_i=1;m.eval();m.clk_i=0;m.eval();};
+ unsigned dma_reads=0, dma_writes=0, input_acks=0;
+ auto cycle=[&](){
+  m.clk_i=0;m.eval();
+  if(!m.rst_i && m.debug_dma_read_o && m.debug_dma_ready_o) dma_reads++;
+  if(!m.rst_i && m.e_we_o && m.debug_dma_ready_o) {
+   if(input_error) {
+    assert(m.e_waddr_o==0x80000c00u+dma_writes);
+    assert(m.e_wdata_o==((0x50u+dma_writes)<<(8*dma_writes)));
+   }
+   dma_writes++;
+  }
+  if(input_error && m.link0_in_ack_o) {
+   input_acks++;m.link0_in_valid_i=0;m.eventreq_i=1;
+  }
+  m.clk_i=1;m.eval();m.clk_i=0;m.eval();
+ };
  m.rst_i=1;m.load_en_i=0;cycle();
  auto load=[&](uint32_t a,uint32_t d){m.load_en_i=1;m.load_widx_i=(a/4)&1023;m.load_data_i=d;cycle();};
  // Deliberately non-empty, inert timer heads. Reset must retain these words.
@@ -25,12 +46,66 @@ int main(int argc,char**argv){
  bool raised=false;
  for(int c=0;c<3000;c++){
   cycle();
-  if(m.trace_valid_o&&m.trace_fn_o==15&&m.trace_op_o==0xb3){m.analyse_i=1;raised=true;}
+  if(m.trace_valid_o&&m.trace_fn_o==15&&m.trace_op_o==0xb3){if(!error_mode)m.analyse_i=1;raised=true;}
+  if(input_error && raised && !input_acks) {m.link0_in_valid_i=1;m.link0_in_d_i=0x50;}
+  if(output_error && m.link0_out_valid_o) m.eventreq_i=1;
   if(raised&&m.halted_o)break;
  }
- if(!raised||!m.halted_o)return 3;
+ if(!raised||!m.halted_o){fprintf(stderr,"state=%u raised=%d analyse=%d\n",m.debug_state_o,raised,m.analyse_i);return 3;}
  printf("HALT %08x %08x\n",m.debug_i_o,m.debug_w_o);
- m.bootfromrom_i=rom;m.boot_en_i=!rom;m.rst_i=1;
+ if(input_error) {
+  if(input_acks!=1 || dma_writes!=1 || !(m.debug_status_o & 0x80000000u)) return 20;
+  for(unsigned b=1;b<3;b++) {
+   m.link0_in_valid_i=1;m.link0_in_d_i=0x50+b;
+   int n=0;
+   while(input_acks<=b && n++<3000) { cycle(); if(m.trace_valid_o) return 21; }
+   if(n>=3000) return 22;
+   m.link0_in_valid_i=0;cycle();
+  }
+  for(int c=0;c<20;c++) {cycle();if(m.trace_valid_o)return 23;}
+  printf("INPUT_ERROR %u %u\n",dma_writes,input_acks);
+  return dma_writes==3 && input_acks==3 ? 0 : 24;
+ }
+ if(output_error) {
+  // The high-priority controller halted CPU while the low sender's first
+  // byte awaited ACK. Every later byte must be fetched and transmitted.
+  if(!m.link0_out_valid_o || m.link0_out_d_o!=0x41 || !(m.debug_status_o & 0x80000000u)) {fprintf(stderr,"out=%u byte=%x error=%u status=%x reads=%u\n",m.link0_out_valid_o,m.link0_out_d_o,m.error_o,m.debug_status_o,dma_reads);return 12;}
+  for(int c=0;c<20;c++) { cycle(); if(m.trace_valid_o || !m.link0_out_valid_o || m.link0_out_d_o!=0x41) return 13; }
+  unsigned acks=0;
+  for(unsigned b=0;b<3;b++) {
+   int n=0;
+   while(!m.link0_out_valid_o && n++<3000) { cycle(); if(m.trace_valid_o) return 14; }
+   if(n>=3000 || m.link0_out_d_o!=0x41+b) return 15;
+   for(int c=0;c<7;c++) { cycle(); if(m.trace_valid_o || !m.link0_out_valid_o || m.link0_out_d_o!=0x41+b) return 16; }
+   m.link0_out_ack_i=1; cycle(); acks++; m.link0_out_ack_i=0; cycle();
+   if(m.trace_valid_o) return 17;
+  }
+  for(int c=0;c<20;c++) { cycle(); if(m.trace_valid_o || m.link0_out_valid_o) return 18; }
+  printf("OUTPUT_ERROR %u %u\n",dma_reads,acks);
+  return dma_reads==3 && acks==3 ? 0 : 19;
+ }
+
+ if(argc>4 && !strcmp(argv[4],"input")) {
+  // An outstanding three-byte input must continue after Analyse halts CPU.
+  unsigned writes=0, acks=0;
+  for(unsigned b=0;b<3;b++) {
+   m.link0_in_d_i=0x50+b; m.link0_in_valid_i=1; m.eval();
+   bool ack=false;
+   for(int c=0;c<3000;c++) {
+    m.clk_i=0; m.eval();
+    if(m.e_we_o && m.debug_dma_ready_o) writes++;
+    if(m.link0_in_ack_o) { acks++; ack=true; }
+    cycle();
+    if(ack) break;
+   }
+   if(!ack) { fprintf(stderr,"halted input stalled: writes=%u acks=%u\n",writes,acks); return 10; }
+   m.link0_in_valid_i=0; cycle();
+  }
+  printf("INPUT %u %u\n",writes,acks);
+  return writes==3 && acks==3 ? 0 : 11;
+ }
+
+ m.analyse_i=1;m.bootfromrom_i=rom;m.boot_en_i=!rom;m.rst_i=1;
  for(int c=0;c<6;c++)cycle(); // repeated reset must not overwrite snapshots
  m.rst_i=0;
  for(int c=0;c<100;c++){

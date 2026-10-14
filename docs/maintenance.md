@@ -109,6 +109,18 @@ non-blocking in sequential ones. The RTL uses these documented deviations:
 
 ## Code conventions
 
+When changing debugger paths, keep final-opcode acceptance, instruction commit
+and next target acceptance distinct. Breakpoint clock counts include target
+refill; flag/control execution counts exclude sequential refill and prefixes.
+Guard side effects in shared execution states with both function and operand;
+an EQC operand equal to a secondary opcode must not trigger that opcode.
+
+Standalone `link_engine` instances must connect `analyse_i`, or tie it low
+when Analyse is unused. Analyse blocks new output-read admission without
+cancelling an issued memory request or offered byte. `t425_top` supplies
+independent link service after CPU halt. Keep scheduler idle distinct from
+architectural stop in both RTL integration and the golden model.
+
 - Comments explain *why* and *where the semantics come from* (cite the
   `.occ` procedure), not what the Verilog does mechanically. A reader who
   knows the transputer should be able to check an implementation against

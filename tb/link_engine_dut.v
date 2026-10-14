@@ -2,6 +2,7 @@
 module link_engine_dut (
     input  wire        clk_i,
     input  wire        rst_i,
+    input  wire        analyse_i,
 
 
     input  wire        cmd_valid_i,
@@ -105,6 +106,7 @@ module link_engine_dut (
 );
 link_engine u (
     .clk_i(clk_i),
+    .analyse_i(analyse_i),
     .rst_i(rst_i),
     .cmd_valid_i(cmd_valid_i),
     .cmd_hc_i(cmd_hc_i),

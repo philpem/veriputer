@@ -31,3 +31,6 @@ class TestLink(unittest.TestCase):
 
     def test_completion(self):
         self.run_mode(["completion"])
+
+    def test_analyse_dma_admission_and_drain(self):
+        self.run_mode(["analyse"])

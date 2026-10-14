@@ -30,7 +30,49 @@ loop: j loop
 '''
 
 
+# These expected snapshots qualify the repository's post-instruction policy;
+# T425 3.9 does not resolve branch/scheduler ordering against its +1 wording.
+def control_flow_cases():
+    prefix='ajw -16\nldc 0\nteststs\n'
+    cases=[]
+    source=prefix+'setj0break\nj 4\nafter:\n'
+    _,labels=assemble(source)
+    cases.append(('single-byte-j',source,0x80000070+labels['after']+4,0x80000fc1))
+    for backward in (False,True):
+        body='setj0break\n'+('j -32' if backward else 'j target')+'\nafter:\n'
+        if not backward: body+='.org 0x190\ntarget: ldc 99\n'
+        source=prefix+body
+        _,labels=assemble(source)
+        expected=0x80000070+(labels['after']-32 if backward else labels['target'])
+        cases.append(('prefixed-j-back' if backward else 'prefixed-j-forward',source,expected,0x80000fc1))
+    source=prefix+'ldc 2\nldc 0x80000c04\nstnl 0\nsetj0break\nldc 0x80000c00\nldc 32\nlend\nafter:\n'
+    _,labels=assemble(source)
+    cases.append(('taken-lend',source,0x80000070+labels['after']-32,0x80000fc1))
+    source=prefix+'setj0break\nldc 0\nldc 0x80000c00\nstartp\nafter:\n'
+    _,labels=assemble(source)
+    cases.append(('startp-queued-child',source,0x80000070+labels['after'],0x80000fc1))
+    for count in (1,2):
+        source=prefix+f'ldc 0x80000200\nldc 0x80000c00\nstnl 0\nldc {count}\nldc 0x80000c04\nstnl 0\nsetj0break\nldc 0x80000c00\nendp\nafter:\n'
+        _,labels=assemble(source)
+        cases.append((f'endp-count-{count}',source,0x80000200 if count==1 else 0x80000070+labels['after'],0x80000c01 if count==1 else 0x80000fc1))
+    return cases
+
+
 class TestAnalyseGolden(unittest.TestCase):
+    def test_control_flow_snapshot_policy(self):
+        for name,source,expected_i,expected_w in control_flow_cases():
+            with self.subTest(case=name):
+                m=Machine(iptr=0x80000070,wptr=0x80001000)
+                m.mem.load(0x80000070,assemble(source)[0])
+                for _ in range(100):
+                    record=m.step()
+                    if record and record['fn']==15 and record['op']==0xb3:
+                        m.analyse=True
+                    if m.debug_stopped: break
+                self.assertTrue(m.debug_stopped)
+                m.reset(analyse=True,bootfromrom=True)
+                self.assertEqual((m.A,m.B),(expected_i,expected_w))
+
     def test_snapshot_reset_and_flags(self):
         m=Machine(iptr=0x80000070,wptr=0x80001000);blob,_=assemble(INITIAL);m.mem.load(0x80000070,blob)
         m.mem.w32(TIMER_BASE,0x80000b00);m.mem.w32(TIMER_BASE+4,0x80000b80)
@@ -65,11 +107,11 @@ class TestAnalyseRtl(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.exe=build_harness('analyse_bootstrap')
 
-    def run_sequence(self,rom,boot=BOOT):
+    def run_sequence(self,rom,boot=BOOT,initial=INITIAL,mode=None):
         with tempfile.TemporaryDirectory() as d:
             a=Path(d)/'halt.bin';b=Path(d)/'boot.bin'
-            a.write_bytes(assemble(INITIAL)[0]);b.write_bytes(assemble(boot)[0])
-            r=subprocess.run([self.exe,str(a),str(b),str(int(rom))],capture_output=True,text=True)
+            a.write_bytes(assemble(initial)[0]);b.write_bytes(assemble(boot)[0])
+            r=subprocess.run([self.exe,str(a),str(b),str(int(rom)), *([mode] if mode else [])],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             return [s.split() for s in r.stdout.splitlines()]
 
@@ -95,3 +137,105 @@ class TestAnalyseRtl(unittest.TestCase):
         done=next(i for i,s in enumerate(r) if s[0]=='T' and s[3]=='0000005b')
         self.assertLess(tin,done)
         self.assertEqual(r[done][-2:],['80000000','80000000'])
+
+    def test_outstanding_input_continues_after_analyse_halt(self):
+        initial=INITIAL.replace('0x80000090', '0').replace(' ajw -16', ' ajw -16\n ldc 0x80000000\n ldc 0x80000010\n stnl 0').replace('stoperr', 'ldc 0x80000c00\nldc 0x80000010\nldc 3\nin')
+        r=self.run_sequence(False,initial=initial,mode='input')
+        self.assertIn(['INPUT','3','3'],r)
+        h=next(s for s in r if s[0]=='HALT')
+        self.assertEqual(int(h[1],16),0x80000070+len(assemble(initial)[0]))
+        self.assertEqual(int(h[2],16),0x80000fc1)
+
+    def test_error_halt_single_byte_adc_snapshot(self):
+        initial=INITIAL.replace('0x80000090','0x80').replace('stoperr','ldc 0x7fffffff\nadc 1')
+        expected=0x80000070+len(assemble(initial)[0])+1
+        for rom in (False,True):
+            r=self.run_sequence(rom,initial=initial,mode='error')
+            h=next(s for s in r if s[0]=='HALT')
+            q=next(s for s in r if s[0]=='RESET')
+            self.assertEqual(int(h[1],16),expected)
+            self.assertEqual(int(q[1],16),expected)
+            self.assertEqual(q[2],h[2])
+
+    def test_error_halt_prefixed_adc_snapshot(self):
+        initial=INITIAL.replace('0x80000090','0x80').replace('stoperr','ldc 0x7fffffff\nadc 16')
+        expected=0x80000070+len(assemble(initial)[0])+1
+        r=self.run_sequence(False,initial=initial,mode='error')
+        q=next(s for s in r if s[0]=='RESET')
+        self.assertEqual(int(q[1],16),expected)
+        self.assertEqual(int(q[2],16),0x80000fc1)
+
+    def test_analyse_control_flow_snapshot_policy(self):
+        for name,initial,expected_i,expected_w in control_flow_cases():
+            for rom in (False,True):
+                with self.subTest(case=name,rom=rom):
+                    r=self.run_sequence(rom,initial=initial)
+                    q=next(s for s in r if s[0]=='RESET')
+                    self.assertEqual((int(q[1],16),int(q[2],16)),(expected_i,expected_w))
+
+    def test_outstanding_output_completes_after_error_halt(self):
+        initial="""
+ajw -16
+ldc 0x80000000
+ldc 0x80000020
+stnl 0
+ldc 0x00434241
+ldc 0x80000c00
+stnl 0
+ldc controller+0x80000070
+ldc 0x80000cfc
+stnl 0
+setj0break
+ldc 0x80000d00
+runp
+ldc 0x80000c00
+ldc 0x80000000
+ldc 3
+out
+ldc 99
+loop: j loop
+controller:
+ldc 0x80000e00
+ldc 0x80000020
+ldc 1
+in
+sethalterr
+seterr
+ldc 88
+"""
+        r=self.run_sequence(False,initial=initial,mode='output_error')
+        self.assertIn(['OUTPUT_ERROR','3','3'],r)
+        h=next(s for s in r if s[0]=='HALT')
+        self.assertEqual(int(h[2],16),0x80000d00)
+
+    def test_outstanding_input_completes_after_error_halt(self):
+        initial="""
+ajw -16
+ldc 0x80000000
+ldc 0x80000020
+stnl 0
+ldc controller+0x80000070
+ldc 0x80000cfc
+stnl 0
+setj0break
+ldc 0x80000d00
+runp
+ldc 0x80000c00
+ldc 0x80000010
+ldc 3
+in
+ldc 99
+loop: j loop
+controller:
+ldc 0x80000e00
+ldc 0x80000020
+ldc 1
+in
+sethalterr
+seterr
+ldc 88
+"""
+        r=self.run_sequence(False,initial=initial,mode='input_error')
+        self.assertIn(['INPUT_ERROR','3','3'],r)
+        h=next(s for s in r if s[0]=='HALT')
+        self.assertEqual(int(h[2],16),0x80000d00)

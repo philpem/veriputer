@@ -441,6 +441,7 @@ module t425_top #(
 
     link_engine engine (
         .clk_i      (clk_i),
+        .analyse_i  (analyse_i),
         .rst_i      (rst_i),
         .cmd_valid_i(eng_cmd_valid),
         .cmd_hc_i   (eng_cmd_hc),
@@ -450,7 +451,9 @@ module t425_top #(
         .cmd_cnt_i  (eng_cmd_cnt),
         .cmd_done_o (eng_cmd_done),
         .cmd_reply_o(eng_cmd_reply),
-        .step_i     (eng_step),
+        // Links complete outstanding transfers independently of a halted CPU.
+        // Analyse inhibits only new output reads inside the engine.
+        .step_i     (eng_step || halted_o),
         .active_o   (eng_pump_active),
         .dma_idle_o (eng_dma_idle),
         .busy_o     (eng_busy),

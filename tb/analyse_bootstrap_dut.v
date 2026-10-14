@@ -89,6 +89,8 @@ module analyse_bootstrap_dut(
     output wire        link3_in_ack_o,
     output wire [31:0] debug_a_o, debug_b_o, debug_w_o, debug_i_o, debug_status_o,
     output wire debug_j0_o, debug_alarm0_o, debug_alarm1_o, debug_fetch_o,
+    output wire debug_dma_ready_o, debug_dma_read_o,
+    output wire [6:0] debug_state_o,
     output wire [31:0] debug_head0_o, debug_head1_o
 );
  t425_top dut(
@@ -155,10 +157,13 @@ module analyse_bootstrap_dut(
  .link3_in_valid_i(link3_in_valid_i),
  .link3_in_ack_o(link3_in_ack_o)
  );
+ assign debug_dma_read_o = dut.eng_mem_req && !dut.eng_mem_wr;
+ assign debug_dma_ready_o = dut.eng_mem_ready;
+ assign debug_state_o = dut.core.state;
  assign debug_a_o = dut.core.areg;
  assign debug_b_o = dut.core.breg;
  assign debug_w_o = dut.core.wdesc;
- assign debug_i_o = (halted_o || dut.core.state == 0) ? (dut.core.fetch_addr | {30'b0,dut.core.fetch_ibyte}) : dut.core.pc_now;
+ assign debug_i_o = halted_o ? dut.core.analyse_iptr_r : (dut.core.state == 0) ? (dut.core.fetch_addr | {30'b0,dut.core.fetch_ibyte}) : dut.core.pc_now;
  assign debug_status_o = dut.core.status_reg;
  assign debug_j0_o = dut.core.j0break_r;
  assign debug_alarm0_o = dut.core.ten0_r;

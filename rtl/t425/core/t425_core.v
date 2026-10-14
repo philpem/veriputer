@@ -871,6 +871,7 @@ module t425_core #(
     reg [2:0]  lend_pad_r;
     reg        lend_continue_r;
     reg [1:0] control_pad_r;
+    reg [2:0] break_pad_r; // TN61 priority/J0 overhead, accurate mode only
     // S4/F52: the fast load's boundary prefetch is issued on its StRead cycle
     // (the port-A read was fire-and-forget, so the port is free). seq_pf_wait
     // marks the following StFetch as waiting for that sequential prefetch, so
@@ -901,6 +902,13 @@ module t425_core #(
     wire [31:0] next_now  = (ibyte == 2'd3) ? (ibase + 32'd4)
                                             : (ibase + 32'd1 + {30'b0, ibyte});
     wire [31:0] pc_now    = ibase + {30'b0, ibyte};
+    // T425 3.9 specifies error-halt I two bytes beyond the instruction.
+    // For prefixed encodings, this implementation measures from the final
+    // opcode byte; the datasheet does not explicitly distinguish prefixes.
+    // The boundary PC already names the successor byte; add the documented
+    // extra byte without changing the retiring instruction trace.
+    wire [31:0] error_stop_iptr = ((state == StFetch) ?
+        (fetch_addr | {30'b0, fetch_ibyte}) : pc_now) + 32'd1;
     wire [31:0] tgt_now   = next_now + op_now;           // j/cj/call target
     // Phase 7: was the committed instruction one of the t425.pdf 3.8
     // descheduling points (the Analyse halt lands on the next one)?  `j` is the
@@ -908,7 +916,7 @@ module t425_core #(
     wire desched_trace =
         (trace_fn_o == 4'h0) ||
         ((trace_fn_o == 4'hF) &&
-         ((trace_op_o == 32'h03) || (trace_op_o == 32'h0B) ||
+         ((trace_op_o == 32'h03) || (trace_op_o == 32'h07) || (trace_op_o == 32'h0B) ||
           (trace_op_o == 32'h0E) || (trace_op_o == 32'h0F) ||
           (trace_op_o == 32'h0D) || (trace_op_o == 32'h21) ||
           (trace_op_o == 32'h2B) || (trace_op_o == 32'h44) ||
@@ -1646,7 +1654,8 @@ module t425_core #(
     always @* begin
         timed_sec_target = 7'd1;
         case (op_now)
-            SEC_GT, SEC_LADD, SEC_LSUB, SEC_CSUB0: timed_sec_target = 7'd2;
+            SEC_GT, SEC_LADD, SEC_LSUB, SEC_CSUB0, SEC_TESTJ0BREAK: timed_sec_target = 7'd2;
+            SEC_TIMERENABLEH, SEC_TIMERENABLEL: timed_sec_target = 7'd6;
             SEC_LSUM, SEC_LDIFF, SEC_CCNT1: timed_sec_target = 7'd3;
             SEC_TESTERR: timed_sec_target = status_reg[31] ? 7'd3 : 7'd2;
             SEC_MUL: timed_sec_target = 7'd38;
@@ -2313,13 +2322,25 @@ module t425_core #(
         ((state == StCallFast) && (call_idx != 2'd3) && control_port_ok);
     wire lend_fast_write = ((state == StLendCount) ||
                            (state == StLendWrite)) && control_port_ok;
-    wire control_fast_write = call_fast_write || lend_fast_write;
+    // The native swap retains the request/ready write sequencer. Stock
+    // timing uses the existing atomic internal-RAM write port: the two
+    // reads still wait for ready, while two write edges avoid four routed
+    // handshake clocks. TN61 section 4 adds two clocks for low priority
+    // and two for J0; target refill remains part of the basic count.
+    wire break_accurate = (ACCURATE_INSTRUCTION_TIMING != 0) &&
+        (INT_END > MEM_START + 32'd12);
+    wire break_fast_write = break_accurate &&
+        (((state == StBreak2) && (break_pad_r == 3'd0)) ||
+         (state == StBreak3)) && control_port_ok;
+    wire control_fast_write = call_fast_write || lend_fast_write || break_fast_write;
     wire control_fast_read = lend_fast_decode ||
         ((state == StLendIndex) && control_port_ok);
-    wire [31:0] control_fast_addr = call_fast_decode ? wptr - 32'd4 :
+    wire [31:0] control_fast_addr = break_fast_write ?
+        brk_base + ((state == StBreak3) ? 32'd4 : 32'd0) : call_fast_decode ? wptr - 32'd4 :
         (state == StCallFast) ? wptr - (32'd8 + {28'd0, call_idx, 2'b00}) :
         (lend_fast_decode || (state == StLendCount)) ? breg + 32'd4 : breg;
-    wire [31:0] control_fast_data = call_fast_decode ? creg :
+    wire [31:0] control_fast_data = break_fast_write ?
+        ((state == StBreak3) ? exe_next : wptr) : call_fast_decode ? creg :
         (state == StCallFast) ? ((call_idx == 2'd0) ? breg :
                                 (call_idx == 2'd1) ? areg : exe_next) :
         (state == StLendCount) ? cpu_ram_rdata_i - 32'd1 :
@@ -2699,6 +2720,7 @@ module t425_core #(
             lend_pad_r <= 3'd0;
             lend_continue_r <= 1'b0;
             control_pad_r <= 2'd0;
+            break_pad_r <= 3'd0;
             seq_pf_wait  <= 1'b0;
             // link engine interface
             ecmd_wait_r     <= 1'b0;
@@ -2935,6 +2957,12 @@ module t425_core #(
                             analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
                             analyse_wdesc_r <= wdesc;
                         end
+                        if (error_halt_r) begin
+                            analyse_iptr_r <= error_stop_iptr;
+                            analyse_wdesc_r <= wdesc;
+                            fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
+                            fetch_ibyte <= error_stop_iptr[1:0];
+                        end
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
                         state <= StHalt;
@@ -3005,6 +3033,12 @@ module t425_core #(
                             analysed_r <= 1'b1;
                             analyse_iptr_r <= pc_now;
                             analyse_wdesc_r <= wdesc;
+                        end
+                        if (error_halt_r) begin
+                            analyse_iptr_r <= error_stop_iptr;
+                            analyse_wdesc_r <= wdesc;
+                            fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
+                            fetch_ibyte <= error_stop_iptr[1:0];
                         end
                         error_halt_r   <= 1'b0;
                         analyse_halt_r <= 1'b0;
@@ -3147,6 +3181,7 @@ module t425_core #(
                                     if ((op_now == 32'h0) && j0break_r) begin
                                         exe_fn   <= 4'h0;
                                         exe_op   <= 32'h0;
+                                        break_pad_r <= pri ? 3'd4 : 3'd2;
                                         brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         rd_addr  <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         state    <= StBreak0;
@@ -3466,6 +3501,7 @@ module t425_core #(
                                         // break: context swap above MemStart.
                                         exe_fn   <= 4'hF;
                                         exe_op   <= op_now;
+                                        break_pad_r <= pri ? 3'd2 : 3'd0;
                                         brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         rd_addr  <= MEM_START + (pri ? 32'd8 : 32'd0);
                                         state    <= StBreak0;
@@ -4494,6 +4530,10 @@ module t425_core #(
                 StPad: begin
                     if (timing_elapsed_r + 7'd1 >= timing_target_r) begin
                         areg <= pad_a_r; breg <= pad_b_r; creg <= pad_c_r;
+                        // Enable becomes visible at retirement, so a due
+                        // timer cannot divert an unfinished padded opcode.
+                        if ((exe_fn == 4'hF) && (exe_op == SEC_TIMERENABLEH)) tint_en0_r <= 1'b1;
+                        if ((exe_fn == 4'hF) && (exe_op == SEC_TIMERENABLEL)) tint_en1_r <= 1'b1;
                         if (pad_clear_error_r) status_reg[31] <= 1'b0;
                         else if (pad_set_error_r) begin
                             status_reg[31] <= 1'b1;
@@ -5715,34 +5755,40 @@ module t425_core #(
                 end
 
                 StBreak2: begin
-                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                    ram_waddr_o <= brk_base;
-                    wr_addr_o   <= brk_base;
-                    ram_wdata_o <= wptr;
-                    wr_data_o   <= wptr;
-                    state       <= StBreak3;
+                    if (break_accurate && (break_pad_r != 3'd0)) begin
+                        break_pad_r <= break_pad_r - 3'd1;
+                    end else if (!break_accurate || control_port_ok) begin
+                        ram_wr_o    <= !break_accurate;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= brk_base;
+                        wr_addr_o   <= brk_base;
+                        ram_wdata_o <= wptr;
+                        wr_data_o   <= wptr;
+                        state       <= StBreak3;
+                    end
                 end
 
                 StBreak3: begin
-                    ram_wr_o    <= 1'b1;  wr_valid_o <= 1'b1;
-                    ram_waddr_o <= brk_base + 32'd4;
-                    wr_addr_o   <= brk_base + 32'd4;
-                    ram_wdata_o <= exe_next;
-                    wr_data_o   <= exe_next;
-                    // adopt the saved context (priority stays the current one)
-                    wdesc       <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
-                    fetch_addr  <= brk_i & 32'hFFFFFFFC;
-                    fetch_ibyte <= brk_i[1:0];
-                    oreg        <= 32'h0;
-                    insn_first  <= 1'b1;
-                    trace_valid_o <= 1'b1;
-                    trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
-                    trace_a_o   <= areg; trace_b_o <= breg;
-                    trace_c_o   <= creg;
-                    trace_wptr_o<= brk_w & 32'hFFFFFFFE;
-                    state       <= StFetch;
+                    if (!break_accurate || control_port_ok) begin
+                        ram_wr_o    <= !break_accurate;  wr_valid_o <= 1'b1;
+                        ram_waddr_o <= brk_base + 32'd4;
+                        wr_addr_o   <= brk_base + 32'd4;
+                        ram_wdata_o <= exe_next;
+                        wr_data_o   <= exe_next;
+                        // adopt the saved context (priority stays the current one)
+                        wdesc       <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
+                        fetch_addr  <= brk_i & 32'hFFFFFFFC;
+                        fetch_ibyte <= brk_i[1:0];
+                        oreg        <= 32'h0;
+                        insn_first  <= 1'b1;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o  <= insn_pc;
+                        trace_fn_o  <= exe_fn;
+                        trace_op_o  <= exe_op;
+                        trace_a_o   <= areg; trace_b_o <= breg;
+                        trace_c_o   <= creg;
+                        trace_wptr_o<= brk_w & 32'hFFFFFFFE;
+                        state       <= StFetch;
+                    end
                 end
 
                 // engine event handling (HandleChannelRequest, t414b.occ

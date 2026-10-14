@@ -1240,3 +1240,56 @@ initialisation burst. It then holds startup memory readiness while a sampled
 request or grant is pending, so held-reset DMA precedes bootstrap. Once normal
 Run ownership starts, runtime DMA does not lower memory readiness: internal
 CPU/link work continues and only external transactions wait.
+
+## Debugger context exchange and timing
+
+`break` exchanges the current workspace and next-byte instruction pointer
+with MemStart words zero/one at high priority, or two/three at low priority.
+It preserves A, B, C and the running priority. Enabled `j 0` performs the
+same exchange; `break` remains active when J0 breaking is disabled.
+[Inmos (1989)](reference.md#inmos-debug), section 5, defines these effects.
+
+For internal breakpoint banks, accurate mode uses the existing direct RAM
+write port for the two exchange writes. The reads retain their ready
+handshakes. From acceptance of the final opcode byte to acceptance of the
+next target byte, `break` occupies 9 clocks at high priority and 11 at low
+priority; enabled `j 0` occupies 11 and 13 respectively. These counts include
+internal target refill and exclude separately accepted prefixes. They apply to
+clean internal instruction/target fetches without interfering traffic or
+memory waits; external fetch timing is outside this qualification.
+They implement [Inmos (1989)](reference.md#inmos-debug), section 4, and
+[SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425), table 11.20.
+With accurate instruction timing disabled, exchange writes retain their routed
+sequence. Timer-source selection remains independent.
+
+In accurate mode, `testj0break` takes 2 execution clocks and each timer-enable
+instruction takes 6. Timer enable becomes visible when its instruction
+commits. Clear/set J0 and timer-disable instructions retain one execution
+clock. Sequential instruction refill and prefixes are separate from these
+execution counts.
+
+## Debug halt and independent link service
+
+Analyse halts at the next descheduling point, including a blocking `in`.
+Its assertion prevents the link engine from admitting another output data
+read. An already issued memory request completes, and an offered output byte
+remains stable until ACK. Input transfers continue. HaltOnError leaves both
+input and output transfers able to finish. `t425_top` supplies autonomous
+engine steps while the CPU is halted; pending completions cannot resume CPU
+execution. These contracts follow
+[SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425), sections
+3.8 and 3.9.
+
+Error halt retains the workspace descriptor and an instruction pointer two
+bytes beyond the Error-setting opcode for subsequent Analyse bootstrap A/B.
+Prefixed instructions use their final opcode byte as the base. Analyse
+snapshots after branches and process changes follow the qualified
+[control-flow policy](reference-errata.md#analyse-instruction-pointer-snapshots-after-control-flow).
+The golden model's `debug_stopped` distinguishes architectural stop from
+scheduler idle: repeated steps can drain transport, but cannot service CPU
+timers, schedule a process or emit another instruction. Reset and `start`
+clear this stop latch.
+
+Timer-disable instructions gate interrupt delivery independently for high and
+low queues; they leave the timer clocks running and retain pending waiters.
+Enabling one queue releases its due process without enabling the other queue.

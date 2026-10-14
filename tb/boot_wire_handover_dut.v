@@ -52,7 +52,7 @@ module boot_wire_handover_dut (
         );
     end endgenerate
     link_engine engine (
-        .clk_i(clk_i), .rst_i(rst_i),
+        .clk_i(clk_i), .rst_i(rst_i), .analyse_i(1'b0),
         .cmd_valid_i(cmd_valid_i), .cmd_hc_i(cmd_hc_i), .cmd_op_i(cmd_op_i),
         .cmd_pri_i(32'd0), .cmd_ptr_i(cmd_ptr_i), .cmd_cnt_i(cmd_cnt_i),
         .cmd_done_o(cmd_done_o), .cmd_reply_o(cmd_reply_o),

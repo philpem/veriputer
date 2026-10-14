@@ -52,6 +52,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulated host read time | One absolute deadline per ReadLink in nominal processor cycles, including reset edges; partial/zero expiry is a byte count. Separate monotonic wall watchdog guards transport hangs. Negotiated demand reads preserve legacy raw clients; no wall-clock semantic override |
 | Functional-block timing selection | Stock algorithm constants are zero: `SHIFT_ALGORITHM=SHIFTER_SERIAL`, `CRC_ALGORITHM=CRC_SERIAL`; barrel/parallel choices are one and remain faster even in accurate instruction timing mode. Serial SHL/SHR takes n+2 clocks, serial CRC takes 35/11 clocks. This supersedes `CYCLE_ACCURATE_SHIFT`. Timer source remains independent. Whole-processor timing accuracy is in progress. Native external-memory latency may remain two clocks; optional phase 8 supplies T425 external-bus timing. Do not pad the native backend merely to reproduce the T425 three-clock external transfer. |
 | Timer queue heads at reset | Cold-reset values are unspecified; software initializes heads before enabling alarms. Analyse and start preserve low-page memory (T425 3.8/Table 3.3) |
+| Debug halt lifecycle | Analyse includes IN, inhibits new output data reads and preserves issued DMA/offered bytes; halted transport continues independently. Golden architectural stop is distinct from scheduler idle and cannot schedule/fetch until reset/start |
+| Debug snapshot interpretation | Error I is final opcode plus two; Analyse retains I/W after instruction control flow. Prefix and branch/scheduler sampling are qualified compatibility policies, not independently confirmed silicon readings; see `docs/reference-errata.md` |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
 | Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte |
@@ -79,27 +81,36 @@ Web references:
 
 ## 4. Current architecture
 
-The implementation is described in `docs/architecture.md` and the RTL in
-`rtl/t425/`. `t425_core` directly decodes instructions, maintains the A/B/C
-stack and scheduler state, and uses iterative multiply/divide units.
+The implementation is described in `docs/architecture.md`. RTL is grouped into
+`rtl/t425/core/`, `arithmetic/`, `memory/`, `links/` and `wrappers/`; independent
+adaptors and simulation tops live in `rtl/adapters/` and `rtl/simulation/`.
+Headers and the FuseSoC descriptor remain in `rtl/t425/`.
+`scripts/rtl_sources.py` supplies explicit inventories for runners, tests and
+source evidence. `t425_core` directly decodes instructions, maintains the A/B/C
+stack and scheduler state, and uses configurable arithmetic units.
 
 `mem_core` holds parameterized user RAM (1024 words by default). CPU data
 uses port A; instruction fetch and engine DMA share port B with engine
 priority. Conflicting mixed-port writes retry behind CPU data accesses.
 The reserved low page is register storage: eight link words in `link_engine`
-and Event/scheduler words in `core_regs`, not user RAM. External accesses
-use `mem_arb` and `mem_ext`; the latter acknowledges without storing data
-and returns zero on reads. Physical backends remain Phase 8 work.
+and Event/scheduler words in `core_regs`, not user RAM. External accesses use
+`mem_arb` and a selected backend. Hardware defaults to the native request/ready
+interface; the legacy `mem_ext` zero-read stub remains an explicit simulation
+option. `t425_memory_top` attaches configuration, pin timing, refresh and DMA
+through that native interface. Physical board qualification remains open.
 
 Four independent parallel byte lanes carry valid/data/ACK. `link_serial`
 provides physical bit framing. Boot control bytes mean 0=poke, 1=peek,
-greater than 1=count-load. BootFromROM is a separate entry selection;
-executable ROM remains deferred. CPU commands have one outstanding token
+greater than 1=count-load. BootFromROM executes external ROM, through a native
+backend or the attached controller. CPU commands have one outstanding token
 and consume replies only after completion. An offered output byte is
 irrevocable until ACK because the parallel interface has no cancellation.
+Analyse inhibits new output data reads; input and issued transfers can retire
+after CPU halt. Architectural debug stop is distinct from scheduler idle.
 
 `t425_hw` ties off the simulation loader and omits trace fanout. Board
-clock/reset conditioning, serializers and physical memory require integration.
+clock/reset conditioning, serial pin integration and physical memory timing
+require board qualification.
 External tick operation uses a board-supplied microsecond tick; SELF_TICK
 is retained for deterministic virtual-time tests. FPGA checks presently
 establish pre-ABC BRAM mapping only. Historical multi-core LE/LUT budgets
@@ -2072,7 +2083,7 @@ RTL evidence. This audit adds no silicon evidence or full-regression result.
 Documentation gates: strict MkDocs and diff/link/citation/tracked-evidence
 review required. Preserve pre-existing local PLAN addenda and `.opencode/`.
 
-### T425 source organisation and debug qualification — in progress (2026-10-14)
+### T425 source organisation and debug qualification — done (2026-10-14)
 
 User authorised executing source migration and all T425 debugger qualification
 work in docs/design/t425-t805-gap-analysis.md. Tracked todo list is
@@ -2131,3 +2142,72 @@ lint/synthesis/FuseSoC passed, and full regression is running against a frozen
 362-file executable/test/build input snapshot. Install the exact qualified
 changes after this source commit and verify the snapshot and path set before
 committing. Update the checklist and handoff with final cumulative results.
+
+### T425 debugger implementation and qualification — done (2026-10-14)
+
+Source migration committed as `804a9ad`. Reviewed debugger proposals are now
+installed in root, with all 362 executable/test/build inputs and source path
+sets matching the frozen qualification checkout exactly. Parent focused 50,
+smoke 169, lint, synthesis, FuseSoC lint/synthesis and strict MkDocs passed.
+Full cumulative regression passed all 535 tests without skips. Root installation
+sanity checks cover the golden stop lifecycle and source inventory; all qualified
+inputs match the installed tree exactly.
+
+Implemented and tested:
+
+- Breakpoint bank/priority/stack/Iptr ownership: 512 independently scored
+  round trips, all opcode/target byte offsets, disabled J0 versus forced BREAK,
+  internal stalls and genuine native external ready delays. Stock clean
+  internal BREAK occupies 9/11 clocks and enabled J0 11/13. Accurate writes use
+  the existing direct RAM port; external banks and native mode stay routed.
+- Accurate `testj0break` takes two and timer enables six execution clocks.
+  Timer-enable side effects occur at retirement and require OPR function,
+  avoiding EQC124/125 aliasing in the shared padding state.
+- `tests/test_debug_timers.py` arms genuine TIN H/L waiters, advances 1024
+  external ticks and uses Event to enable one overdue queue while the other
+  remains pending for 512 further ticks. Native and accurate modes pass.
+- Analyse now includes IN and inhibits new output DMA reads without cancelling
+  issued requests or offered bytes. `link_engine.analyse_i` is connected in
+  every instance; top supplies autonomous steps after CPU halt. Error-halt
+  input/output fixtures prove three exact DMA transfers/ACKs, stable ordered
+  data and no post-halt CPU trace. Root explicitly initialises the new fixture
+  input. Golden debug stop remains distinct from idle and drains transport
+  without CPU scheduling/fetch; reset/start clear it.
+- Error I/W snapshots survive Analyse reset; single-byte ADC uses opcode+2.
+  Prefixed final-opcode+2 and seven Analyse branch/scheduler cases are tested
+  compatibility policies, with unresolved silicon sampling explicitly recorded
+  in `docs/reference-errata.md`. No new silicon result is claimed.
+
+All checklist work and cumulative gates are complete. Keep the original 549
+local PLAN additions and .opencode uncommitted. Subsequent work is T805 device/opcode
+profiles and TVS2 coverage inventory before FP modelling/RTL; physical board
+qualification and unresolved silicon snapshot timing remain separate scope.
+No merge or push is part of this task.
+
+Final debugger qualification complete: parent-run cumulative full regression
+passed all 535 tests without skips in 1796.133s. Smoke passed 169 tests; focused
+50 passed; generic synthesis, actual FuseSoC lint/synthesis and strict MkDocs
+passed. Root installation sanity checks passed 17 tests. All 362 executable,
+test and build inputs remained frozen and match the installed root tree exactly;
+source path sets match too. Documentation changes after that snapshot do not
+alter executable inputs. Diff, citations, heading anchors and tracked evidence
+review passed. No required gate remains pending for this source/debug scope.
+
+Checklist complete: `docs/design/t425-structure-debug-todo.md`. Source migration
+is its own commit `804a9ad`; final debugger commit contains code, independently
+specified tests, architecture/verification/maintenance updates, qualified source
+interpretations and this handoff. Preserve the original 549 local PLAN additions
+and .opencode. No merge or push performed.
+
+Next separately scoped work:
+
+- Use `docs/design/t425-t805-gap-analysis.md` for T805 device/opcode profiles and
+  an exact FP dispatch/state/concurrency specification. Inventory available
+  TVS2 oracle coverage before adding supplementary vectors or a numerical model.
+- Resolve branch/scheduler Analyse sampling and prefixed Error I against
+  independent silicon/microsequence evidence before replacing the published
+  compatibility policy. Incidental silicon D/E contents and debug timing under
+  asynchronous interference remain unqualified.
+- Continue physical board clock/pad/device-fit/timing qualification independently.
+  CWORD negative-bound and channel/C011 interpretation/coverage questions remain
+  explicit separate repairs; this task has not changed those semantics.

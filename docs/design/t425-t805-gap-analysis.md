@@ -1,13 +1,15 @@
 # T425 gaps and preparation for T805 support
 
-This audit describes the source tree on 14 October 2026. It checks implementation
-and existing test assertions; it does not report a new regression, silicon or
-board qualification run. The directory migration is implemented. Debug
-qualification and T805 support remain separate work, tracked below.
+The baseline audit on 14 October 2026 inspected implementation and existing
+test assertions. The subsequent source migration and debugger qualification
+are recorded in the [source and debug checklist](t425-structure-debug-todo.md)
+and [Verification](../verification.md#debugger-exchange-qualification).
+Neither phase supplies new silicon or physical board evidence.
 
 The T425 integer implementation is substantially complete. Its debugger
-instructions and Analyse lifecycle exist, but several important debug scenarios
-need direct RTL qualification. T805 support requires a hardware floating-point
+instructions, timer controls and halt lifecycle now have direct RTL evidence.
+Branch/scheduler snapshot interpretations and incidental datapath register
+contents remain qualified. T805 support requires a hardware floating-point
 architecture and a device profile; enabling the existing integer extensions is
 only part of that work.
 
@@ -16,8 +18,8 @@ only part of that work.
 | Area | Current implementation | Remaining work |
 | --- | --- | --- |
 | Integer ISA | Direct instructions and documented T425 secondaries; optional graphics, CRC and bit instructions | Audit a per-device opcode matrix. `INCLUDE_T800_OPS=0` omits instructions also present on T425 silicon; enable it for a complete instruction profile |
-| Debugger | Breakpoint context exchange, J0 controls, timer controls, queue saves, identity and Analyse query | Qualify both priorities, due timers, stalled breakpoint memory accesses and debug instruction timing |
-| Analyse and errors | Service inputs, retained halt snapshots, Analyse-aware reset and ROM/link bootstrap | Qualify outstanding link transfers and instruction-pointer wording across halt causes |
+| Debugger | Breakpoint context exchange, J0 and timer controls qualified for both priorities, response stalls and stock internal timing | Asynchronous interference timing and incidental silicon D/E contents remain unqualified |
+| Analyse and errors | Halt points, retained snapshots, independent link completion and Analyse-aware ROM/link bootstrap | Silicon sampling order for branch/scheduler snapshots and the prefixed Error pointer convention remain unresolved |
 | Memory and DMA | Native bus plus an attached T425 pin controller, configuration, refresh and external DMA | Physical clock/pad/device timing qualification and authentic post-configuration delay remain open |
 | Instruction timing | Audited stock paths and configurable faster arithmetic | Whole-ISA cycle accuracy is not established; debug and T805 timing need their own evidence |
 | T425 software floating point | Single-length unpacking, rounding, post-normalisation, infinity and error helpers | Preserve existing T425 semantics and silicon compatibility policies |
@@ -37,7 +39,7 @@ the current feature switches.
 The source tree groups CPU execution, arithmetic, memory and links under
 `rtl/t425/`. Independent adaptors live in `rtl/adapters/`, and simulation tops
 live in `rtl/simulation/`. The migration preserves existing module boundaries
-and leaves the 7,377-line CPU FSM intact. Splitting scheduler, decode or
+and leaves the existing CPU FSM intact. Splitting scheduler, decode or
 retirement logic is a separate architectural decision.
 
 Current layout:
@@ -91,7 +93,7 @@ priority and two/three for low priority. `tests/asm/sec_debug.asm` exercises
 the low-priority swap in the trace corpus; `tests/test_debug_ops.py` checks
 both priorities in the model.
 
-Add direct RTL tests in this order:
+The completed direct RTL work followed this sequence:
 
 1. Check high- and low-priority breakpoint round trips with distinct banks,
    preserved integer stack, exact saved next-byte Iptr, disabled J0 and an
@@ -105,9 +107,10 @@ Add direct RTL tests in this order:
    HaltOnError. Count output DMA reads and delay ACKs. T425 section 3.8
    requires Analyse to drain buffered output without fetching further output
    data, while outstanding input continues. Section 3.9 describes completion
-   of outstanding transfers on error halt. The audit baseline has no direct
-   Analyse input to the engine. Check autonomous transport service after a
-   CPU halt separately from service while the scheduler is idle.
+   of outstanding transfers on error halt. The implementation now inhibits
+   new output-read admission and supplies independent engine steps during CPU
+   halt. These were separate defects in the audit baseline; service while
+   scheduler idle did not establish service after architectural stop.
 4. Check halt snapshots for prefixed overflow and descheduling instructions,
    branches and scheduler transitions. Specify expected bootstrap A/B from
    the reference independently of model/RTL agreement. T425 section 3.9
@@ -121,8 +124,9 @@ ROM/link bootstrap and retained timer heads. `tests/test_analyse_startup_slice.p
 checks that waiting for ROM Analyse release does not consume process slices.
 Extend this evidence rather than replacing it.
 
-`tests/test_branch_timing.py` also checks enabled J0 diversion into the
-breakpoint state; it does not complete or time the high-priority bank swap.
+`tests/test_branch_timing.py` checks enabled J0 diversion into the breakpoint
+state. `tests/test_debug_break_rtl.py` completes both bank swaps and measures
+their stock internal timing, with internal and native external response stalls.
 Undocumented register-test fidelity has a separate limit: D is modelled as
 scratch state changed only by its test store, while E participates in soft-I/O
 continuation and preemption, and Status is live scheduler/error state.
@@ -194,12 +198,9 @@ behaviour. Physical qualification remains a separate board task.
 
 ## Recommended next work
 
-Source migration and T425 debug work are now authorised and tracked in the
-[source and debug checklist](t425-structure-debug-todo.md). The audit above
-describes the baseline; the checklist records subsequent completion evidence.
-
-With the mechanical source migration complete, close the highest-value
-debug qualification gaps. Produce the device/opcode matrix and exact FP
+Source migration and T425 debug work are tracked in the
+[source and debug checklist](t425-structure-debug-todo.md). Produce the
+device/opcode matrix and exact FP
 specification before implementing an FPU. Resolve the existing
 [CWORD negative-bound interpretation](../reference-errata.md#cword-error-condition)
 and channel/status qualification gaps as separately scoped repairs; this audit

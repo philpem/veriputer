@@ -1627,3 +1627,59 @@ configuration, refresh, startup and boot witnesses. Explicit wait/zero/preset
 fixture edits still select their complete modules. The full integration test
 gate takes about 25–32 minutes locally; use the focused suite during development
 and complete the required full gates before committing.
+
+## Debugger exchange qualification
+
+`tests/test_debug_break_rtl.py` and `tb/tb_debug_break.cpp` check breakpoint
+round trips independently of the golden model. Distinct high/low banks,
+stack sentinels and ordered expected writes establish the selected bank,
+preserved priority and exact saved next-byte Iptr. The test covers every final
+opcode and target byte offset, disabled J0 followed by explicit `break`, and
+enabled J0 followed by a returning `break`, in native, accurate and virtual
+modes. A native external-memory build with no internal user RAM checks zero-wait
+and delayed ready responses, stable request payloads and exactly four bank
+reads and four bank writes for each round trip. Separate internal backend
+delays exercise routed native-mode reads and writes; accurate exchange reads
+also wait for the internal response.
+
+The test measures accurate exchange occupancy from the final accepted byte
+to the next accepted target byte, including target refill. Prefixes are
+reported separately. It also checks accepted-byte-to-commit execution clocks
+for the J0 flag and timer controls against [Inmos (1989)](reference.md#inmos-debug),
+section 4. Timer queue delivery and asynchronous debug events need their own
+scheduler and lifecycle tests.
+
+## Debug timers and halt lifecycle
+
+`tests/test_debug_timers.py` uses real `TIN` waiters in both queues, with both
+interrupts disabled before either queue is armed. It supplies 1024 external
+ticks, checks high/low clocks of 1024/16, and wakes a controller through Event.
+Enabling one queue must run its waiter while the other remains pending for a
+further 512 ticks. Native and accurate modes are checked. Primary EQC operands
+124/125 must leave timer interrupts disabled, even though accurate execution
+shares a padding state with secondary timer controls. Removing the disable
+instructions makes the independent overdue-queue scoreboard fail.
+
+`tests/test_link_engine.py` checks Analyse admission during an issued output
+read, stable delayed-ACK output, blocked subsequent reads, continued input and
+reset cancellation. `tests/test_analyse_bootstrap.py` checks blocking input
+as an Analyse point and input DMA completion after the CPU halts. Its
+HaltOnError cases use an Event-woken high-priority controller to halt while a
+low-priority transfer is pending. They require exactly three input writes/ACKs
+or output read completions, ordered bytes, delayed-ACK stability and no later
+CPU instruction record. Disabling autonomous halted transport makes the output
+case fail waiting for byte two.
+
+The bootstrap tests also check Error-setting ADC snapshots for single-byte and
+prefixed instructions, plus independently calculated Analyse targets and
+descriptors for J, LEND, STARTP and both ENDP count paths. ROM/link reset
+retention is covered. The
+[source interpretation](reference-errata.md#analyse-instruction-pointer-snapshots-after-control-flow)
+qualifies branch/scheduler sampling and the prefixed Error pointer convention;
+these cases establish repository policy without new silicon evidence.
+
+`tests/test_analyse_golden.py` checks that repeated model steps after
+architectural stop do not execute instructions or deliver pending timer/event
+services, while independent transport can finish. Reset and `start` must clear
+that stop state. All expected results above are specified independently of
+RTL/model trace agreement.

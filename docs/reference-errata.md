@@ -216,6 +216,43 @@ The fixture includes independent example configurations and preset precedence.
 
 ## Adopted interpretations with unresolved evidence
 
+### Analyse instruction-pointer snapshots after control flow
+
+**Source:** [SGS-Thomson Microelectronics (1996a)](reference.md#sgs-thomson-t425),
+sections 3.8 and 3.9, printed pages 9 and 11. Table 3.3 retains the halted
+instruction pointer in A and the halted workspace descriptor in B.
+
+**Original reading:** section 3.9 describes the Analyse instruction pointer as
+one byte past the executing instruction. Section 3.8 includes J, LEND, STARTP
+and ENDP among the instructions at which Analyse halts the processor. Neither
+section specifies whether this pointer is sampled before or after a taken
+branch or an instruction that installs another process context.
+
+**Adopted policy:** retain the instruction pointer and descriptor after the
+instruction's control-flow action. A taken J or continuing LEND retains its
+branch target. STARTP retains the original process descriptor and sequential
+successor while queuing its child. ENDP with count one retains the continuation
+pointer and record descriptor; ENDP with a larger count retains the ending
+process's descriptor and sequential successor before scheduler dispatch.
+
+**Evidence and qualification:**
+[`tests/test_analyse_bootstrap.py`](https://github.com/philpem/veriputer/blob/main/tests/test_analyse_bootstrap.py)
+checks independently calculated targets and descriptors in
+`TestAnalyseGolden.test_control_flow_snapshot_policy` and
+`TestAnalyseRtl.test_analyse_control_flow_snapshot_policy`. The cases cover
+single-byte J, forward and backward prefixed J, taken prefixed LEND, queued STARTP, both ENDP
+count paths, and retained RTL snapshots after ROM and link bootstrap reset.
+These tests qualify the repository policy. They do not establish which reading
+matches T425 silicon. A literal sequential opcode-plus-one interpretation for
+taken branches remains unresolved; the archived T414 microcode and TN61 do not
+supply an Analyse microsequence that resolves the sampling order.
+
+For error halt, section 3.9 specifies two bytes past the Error-setting
+instruction. The implementation measures from the final opcode byte when
+prefixes are present. Single-byte and prefixed ADC overflow tests in the same
+module check this convention and retained reset snapshots. The prefixed reading
+has not been independently compared with silicon.
+
 ### CWORD error condition
 
 **Source:** [Brüstle (n.d.)](reference.md#inmos-t414-microcode), `Secondary`,

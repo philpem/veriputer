@@ -49,8 +49,8 @@ ERROR_FLAG = 0x80000000
 # The descheduling instructions (t425.pdf 3.8): with Analyse asserted the
 # processor halts at the next one.  These are opr opcodes; `j` is a direct
 # instruction matched on its fn.
-DESCHED_OPS = frozenset({0x03, 0x0B, 0x0E, 0x0F, 0x0D, 0x21, 0x2B, 0x44,
-                         0x51, 0x55})   # endp out outbyte outword startp
+DESCHED_OPS = frozenset({0x03, 0x07, 0x0B, 0x0E, 0x0F, 0x0D, 0x21, 0x2B, 0x44,
+                         0x51, 0x55})   # endp in out outbyte outword startp
                                          # lend tin altwt taltwt stoperr
 
 # workspace slots BELOW Wptr, in words (t414b.occ lines 27-32)
@@ -214,6 +214,10 @@ class HardChan:
                 self.requested = False
                 self.evt = RUN_REQUEST
                 return True
+            # T425 3.8: Analyse prevents further output data accesses;
+            # a byte already handed to the peer can still be consumed/ACKed.
+            if m.analyse:
+                return False
             self.dbuff = m.mem.r8(self.ptr)          # DataReg: byte going out
             self.peer.rx_byte(m.mem.r8(self.ptr))    # LinkOutData ! byte
             self.ptr = (self.ptr + 1) & M32
@@ -369,6 +373,7 @@ class Machine:
         self.bootfromrom = bool(bootfromrom)
         self.Iptr = iptr & M32
         self.halted = False
+        self.debug_stopped = False
         self.trace = []
         self._writes = []
         self._carry_writes = []
@@ -828,6 +833,10 @@ class Machine:
         # RAM writes are invisible and completions only raise pending
         # events, consumed below (like timer fires)
         self.engine.pump()
+        if self.debug_stopped:
+            # Architectural halt stops CPU scheduling and instruction fetch,
+            # while outstanding transport still retires independently.
+            return None
         while True:
             if self.StatusReg & GOTO_SNP_BIT:
                 self._start_next_process()
@@ -916,11 +925,19 @@ class Machine:
         # is emitted; the RTL mirrors this (commit then StHalt).
         if self.error_halt:
             self.error_halt = False
+            # T425 3.9 specifies I two bytes after the Error-setting opcode.
+            # Interpret prefixed encodings relative to their final opcode byte;
+            # this convention is not independently silicon-qualified.
+            self.Iptr = (self.Iptr + 1) & M32
+            self._analyse_iptr = self.Iptr
+            self._analyse_wdesc = self.WdescReg
+            self.debug_stopped = True
             self.halted = True
         elif self.analyse and self._is_desched(fn, op):
             self.analysed = True
             self._analyse_iptr = self.Iptr
             self._analyse_wdesc = self.WdescReg
+            self.debug_stopped = True
             self.halted = True
         return rec
 
@@ -1552,6 +1569,7 @@ class Machine:
             self.j0break = False
         self.error_halt = False
         self.halted = False
+        self.debug_stopped = False
         self.TEnabled = [False, False]
         self.TimerIntEnabled = [True, True]
         self.TNextReg = [0, 0]
@@ -1595,6 +1613,8 @@ class Machine:
         self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
         self.StatusReg = 0
         self.error_halt = False
+        self.debug_stopped = False
+        self.halted = False
         self.TEnabled = [False, False]
         self.TNextReg = [0, 0]
         self.ClockReg = [0, 0]

@@ -15,7 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
-from golden import Machine, ERROR_FLAG, HALT_ON_ERROR_BIT  # noqa: E402
+from golden import Machine, ERROR_FLAG, HALT_ON_ERROR_BIT, PERFORM_IO, TIMER_BASE, TLINK_S, POINTER_S, READY_P, NOT_PROCESS_P  # noqa: E402
 from tpasm import assemble                                  # noqa: E402
 
 MAIN_WPTR = 0x80001000
@@ -48,6 +48,20 @@ class TestTestpranal(unittest.TestCase):
 
 
 class TestAnalyseHalt(unittest.TestCase):
+    def test_analyse_drains_buffered_byte_but_stops_output_reads(self):
+        m=Machine(); m.engine.loopback([0])
+        out=m.engine.chans[0]; incoming=m.engine.chans[4]
+        out.cpu_token(PERFORM_IO,ptr=0x80000c00,cnt=3)
+        m.mem.w32(0x80000c00,0x00332211)
+        self.assertTrue(out.pump_one())  # first byte offered; ACK delayed
+        incoming.cpu_token(PERFORM_IO,ptr=0x80000d00,cnt=3)
+        m.analyse=True; m.engine.pump()
+        self.assertEqual(m.mem.r8(0x80000d00),0x11)
+        self.assertEqual((out.ptr,out.cnt),(0x80000c01,2))
+        self.assertTrue(out.ready)       # offered byte was acknowledged
+        self.assertEqual((incoming.ptr,incoming.cnt),(0x80000d01,2))
+
+
     def test_halts_at_descheduling_j(self):
         m = run_src("        ajw -16\n"
                     "        ldc 1\n"
@@ -76,6 +90,17 @@ class TestAnalyseHalt(unittest.TestCase):
 
 
 class TestHaltOnError(unittest.TestCase):
+    def test_overflow_snapshot_survives_analyse_reset(self):
+        for immediate in (1,16):
+            source=f"ajw -16\nsethalterr\nldc 0x7fffffff\nadc {immediate}\n"
+            expected=0x80000070+len(assemble(source)[0])+1
+            m=run_src(source)
+            self.assertTrue(m.halted)
+            self.assertEqual(m.Iptr,expected)
+            m.reset(analyse=True,bootfromrom=True)
+            self.assertEqual((m.A,m.B),(expected,BASE|1))
+
+
     def test_error_rise_with_halterr_halts(self):
         m = run_src("        ajw -16\n"
                     "        sethalterr\n"
@@ -124,6 +149,41 @@ class TestErrorPin(unittest.TestCase):
         m.error_in = True
         self.assertTrue(m.error_pin)                # ErrorIn alone raises the pin
         self.assertFalse(m.error)                   # ...but not the flag
+
+
+class TestArchitecturalStop(unittest.TestCase):
+    def test_repeated_step_keeps_processor_stopped_with_pending_services(self):
+        for error in (False,True):
+            source='ajw -16\n'+('sethalterr\nseterr' if error else 'j 0')+'\nldc 99\n'
+            m=run_src(source,analyse=not error)
+            self.assertTrue(m.debug_stopped)
+            snapshot=(m.Iptr,m.WdescReg,m.A,m.B,m.C,len(m.trace))
+            m.event_req=True
+            m.TEnabled=[True,True];m.TNextReg=[0,0]
+            for queue in (0,1):
+                front=0x80000b00+queue*0x80
+                m.mem.w32(TIMER_BASE+4*queue,front)
+                m.mem.w32(front+4*TLINK_S,NOT_PROCESS_P)
+                m.mem.w32(front+4*POINTER_S,READY_P)
+            for _ in range(5):
+                self.assertIsNone(m.step())
+                self.assertEqual((m.Iptr,m.WdescReg,m.A,m.B,m.C,len(m.trace)),snapshot)
+            m.reset(analyse=False)
+            self.assertFalse(m.debug_stopped)
+            self.assertIsNotNone(m.step())
+            m.debug_stopped=True;m.halted=True;m._op_start()
+            self.assertFalse(m.debug_stopped);self.assertFalse(m.halted)
+
+    def test_transport_drains_after_error_halt_without_cpu_trace(self):
+        m=run_src('sethalterr\nseterr\nldc 99\n')
+        m.engine.loopback([0]);m.mem.w32(0x80000c00,0x00332211)
+        m.engine.cpu_token(0,PERFORM_IO,ptr=0x80000c00,cnt=3)
+        m.engine.cpu_token(4,PERFORM_IO,ptr=0x80000d00,cnt=3)
+        records=len(m.trace)
+        self.assertIsNone(m.step())
+        self.assertEqual(m.mem.r32(0x80000d00),0x00332211)
+        self.assertEqual(len(m.trace),records)
+        self.assertTrue(m.debug_stopped)
 
 
 if __name__ == '__main__':
