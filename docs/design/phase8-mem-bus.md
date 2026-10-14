@@ -33,7 +33,7 @@ toolchain.
 
 ### 1.1 What already exists
 
-- `t425_top` (`rtl/t425/t425_top.v`) is the synthesis top: `t425_core` + a
+- `t425_top` (`rtl/t425/wrappers/t425_top.v`) is the synthesis top: `t425_core` + a
   dual-port `mem_core` (internal 4KB, coupled CPU port A, engine port B, fetch
   port), one `link_engine`, the service/event pins, and the trace / write
   channels.

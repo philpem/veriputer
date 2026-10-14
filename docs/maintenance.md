@@ -47,7 +47,7 @@ Work in this order; each step has a fast feedback loop:
    instruction trace coverage and a focused Python or harness test when
    pin behaviour, timing or ownership needs a separate check. Confirm that
    it exposes the missing or incorrect behaviour before changing the RTL.
-4. **Implement it in the RTL** (`rtl/t425/t425_core.v`): update the relevant
+4. **Implement it in the RTL** (`rtl/t425/core/t425_core.v`): update the relevant
    decode and execution paths, preserving the trace contract and optional
    instruction gates.
 5. **Run the focused regression, then the commit gates:** `make smoke`,

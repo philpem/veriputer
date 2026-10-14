@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class MemoryClockBridge(unittest.TestCase):
     def run_fixture(self, top, parameters, with_controller=False):
-        files = [ROOT / f"tb/{top}.sv", ROOT / "rtl/t425/mem_t425_bridge.v"]
+        files = [ROOT / f"tb/{top}.sv", ROOT / "rtl/t425/memory/mem_t425_bridge.v"]
         if with_controller:
-            files.append(ROOT / "rtl/t425/mem_t425bus.v")
+            files.append(ROOT / "rtl/t425/memory/mem_t425bus.v")
         with tempfile.TemporaryDirectory(prefix="mem_t425_bridge_") as directory:
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2",

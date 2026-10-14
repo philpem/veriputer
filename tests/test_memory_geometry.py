@@ -1,4 +1,6 @@
 """Arbitrary-depth loader and coupled memory regression."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,7 +17,7 @@ class MemoryGeometry(unittest.TestCase):
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "--top-module", "tb_memory_geometry", "--Mdir", directory,
-                str(ROOT / "rtl/t425/mem_core.v"),
+                str(ROOT / "rtl/t425/memory/mem_core.v"),
                 str(ROOT / "tb/tb_memory_geometry.sv"),
             ], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -29,7 +31,7 @@ class MemoryGeometry(unittest.TestCase):
 @unittest.skipUnless(shutil.which("yosys"), "Yosys required")
 class MemoryParameterBounds(unittest.TestCase):
     def run_geometry(self, value):
-        source = ROOT / "rtl/t425/mem_core.v"
+        source = ROOT / "rtl/t425/memory/mem_core.v"
         return subprocess.run([
             "yosys", "-Q", "-T", "-p",
             f'read_verilog "{source}"; chparam -set INT_RAM_WORDS {value} '
@@ -55,7 +57,7 @@ class MemoryParameterBounds(unittest.TestCase):
 class TopMemoryGeometry(unittest.TestCase):
     def test_public_loader_and_exact_boundary(self):
         with tempfile.TemporaryDirectory(prefix="top_memory_geometry_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),

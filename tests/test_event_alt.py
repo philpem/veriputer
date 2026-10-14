@@ -1,4 +1,6 @@
 """T425 section 6: ALT readiness does not acknowledge an event input."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import subprocess
 import shutil
@@ -14,7 +16,7 @@ def build_harness(name, genvars=(), tag=''):
     obj = ROOT / ('obj_dir_' + name + tag + '_focused')
     wrapper = ROOT / 'tb' / (name + '_dut.v')
     top = name + '_dut' if wrapper.exists() else 't425_top'
-    inputs = list((ROOT / 'rtl/t425').glob('*.v')) + [ROOT / 'rtl/t425/t425_algorithms.vh'] + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
+    inputs = list(all_sources(ROOT)) + [ROOT / 'rtl/t425/t425_algorithms.vh'] + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
     if wrapper.exists(): inputs.append(wrapper)
     if (obj / name).exists() and (obj / name).stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
         return str(obj / name)
@@ -22,7 +24,7 @@ def build_harness(name, genvars=(), tag=''):
            '--top-module', top, '--Mdir', str(obj), '-o', name,
            '-CFLAGS', '-std=c++17']
     cmd += list(genvars)
-    cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+    cmd += [str(p) for p in sorted(all_sources(ROOT))]
     if wrapper.exists(): cmd.append(str(wrapper))
     cmd += [str(ROOT / 'tb' / ('tb_' + name + '.cpp'))]
     r = subprocess.run(cmd, capture_output=True, text=True)

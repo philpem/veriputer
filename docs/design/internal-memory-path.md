@@ -273,7 +273,7 @@ Each stage is independently gate-green (`make smoke`, `make test`,
 implementation session: **S0, S1, S2, S3, S4, S5 DONE.**
 
 - **S0: extract the coupled port, timing-neutral. DONE.** New
-  `rtl/t425/mem_core.v` (a true dual-port RAM: port A = the coupled
+  `rtl/t425/memory/mem_core.v` (a true dual-port RAM: port A = the coupled
   `cpu_ram_*` interface, port B = the engine 2-cycle `memif`), wired into
   `t425_top.v` in place of `mem_bram`; the CPU's internal traffic moved off the
   arbiter onto port A while keeping the same request/ready sequencing.
@@ -441,18 +441,18 @@ external `memif` interface frozen so Phase 8 can proceed in parallel.
 
 The RTL pointers describe the pre-coupling baseline analysed in sections 1–4.
 Their line numbers are historical; use the named symbols in later revisions.
-The implemented coupled RAM is in `rtl/t425/mem_core.v`.
+The implemented coupled RAM is in `rtl/t425/memory/mem_core.v`.
 
-- `rtl/t425/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the
+- `rtl/t425/memory/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the
   baseline backend, arbiter, external stub and register bank.
-- `rtl/t425/t425_top.v:143`–`152`, `:401`–`428`: internal/external decode and
+- `rtl/t425/wrappers/t425_top.v:143`–`152`, `:401`–`428`: internal/external decode and
   the `mem_bram`/`mem_ext` wiring.
-- `rtl/t425/t425_core.v:1562`, `:1594`–`1649`: `use_rd_addr`, `rd_act`/
+- `rtl/t425/core/t425_core.v:1562`, `:1594`–`1649`: `use_rd_addr`, `rd_act`/
   `wr_act`, `mem_start`, `read_phase`/`write_phase`, `body_en`.
-- `rtl/t425/t425_core.v:1985`–`2038`: the single-outstanding memory sequencer.
-- `rtl/t425/t425_core.v:3069` (`StRead`), `:4343` (`StWrite`): the memory-op
+- `rtl/t425/core/t425_core.v:1985`–`2038`: the single-outstanding memory sequencer.
+- `rtl/t425/core/t425_core.v:3069` (`StRead`), `:4343` (`StWrite`): the memory-op
   commit sites; `:1280`–`1421`: the M1–M3 prefetch and precise invalidation.
-- `rtl/t425/link_engine.v:399`–`411`, `:566`: the engine `memif` and its
+- `rtl/t425/links/link_engine.v:399`–`411`, `:566`: the engine `memif` and its
   low-page decode.
 - [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425) §5 (EMI; internal access reflects the address, strobes inactive)
   and Table 11.9 (function-code cycles: `ldl` 2, `ldnl` 2, `stl` 1, `stnl` 2).

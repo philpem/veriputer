@@ -161,7 +161,7 @@ The project models the timer behaviour used by the later `pahihu/t4` emulator:
 `update_time()` increments the counter once per 1024 high-priority ticks, and
 a process deschedules at its next `j`/loop-continue `lend` once the counter
 reaches 2. The golden (`tools/golden.py`) and the RTL
-(`rtl/t425/t425_core.v`) both implement this, ticking the divider only while
+(`rtl/t425/core/t425_core.v`) both implement this, ticking the divider only while
 a process is running (idle-loop ticks are transport-timing dependent and
 invisible to the trace). The microcode above
 reaches `TimeSlice()` from `lend` on **both** branches, whereas the emulator

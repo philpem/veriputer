@@ -1,4 +1,6 @@
 """Independent CPU startup hold; engine and link front ends stay live."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class StartupHold(unittest.TestCase):
     def test_rom_link_and_engine_registers(self):
         with tempfile.TemporaryDirectory(prefix="memory_startup_hold_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),

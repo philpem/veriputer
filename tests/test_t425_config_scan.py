@@ -21,9 +21,9 @@ class ConfigScan(unittest.TestCase):
                         f"-GALL_CASES={all_cases}", f"-GDECISION_TICK={decision_tick}", "-I" + str(ROOT / "rtl/t425"),
                         str(ROOT / "tb/tb_t425_config_scan.sv"),
                         str(ROOT / "tb/config_board_model.sv"),
-                        str(ROOT / "rtl/t425/t425_memory.v"),
-                        str(ROOT / "rtl/t425/mem_t425_bridge.v"),
-                        str(ROOT / "rtl/t425/mem_t425bus.v"),
+                        str(ROOT / "rtl/t425/memory/t425_memory.v"),
+                        str(ROOT / "rtl/t425/memory/mem_t425_bridge.v"),
+                        str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
                     ], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     result = subprocess.run([str(Path(directory) / "Vtb_t425_config_scan")],

@@ -19,7 +19,7 @@ implies is not needed for the target, and is not worth building.
 
 ## 1. What the core does per instruction today
 
-The core is a single FSM (`rtl/t425/t425_core.v`, states at
+The core is a single FSM (`rtl/t425/core/t425_core.v`, states at
 `t425_core.v:247`..`t425_core.v:381`). There is no pipeline: fetch, decode and
 execute are disjoint steps, and one instruction occupies the machine at a time.
 
@@ -41,7 +41,7 @@ The relevant structure:
 - **Memory sequencer** (`t425_core.v:1797`..`t425_core.v:1829`): exactly one
   transfer is outstanding; while it runs, `body_en` is low
   (`t425_core.v:1476`) so the FSM body is frozen.
-- **Backend** (`rtl/t425/mem_bram.v:84`): a request is registered on the cycle
+- **Backend** (`rtl/t425/memory/mem_bram.v:84`): a request is registered on the cycle
   `mem_req_i` rises and `mem_ready_o` asserts **the following cycle** with the
   data. It is a 2-cycle req→ready shape.
 
@@ -367,7 +367,7 @@ performance track. Do not build the full pipeline.
 implemented and passed the gates.
 M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 at `6945273`; M5 was implemented
 at that checkpoint; its divider is now tracked in
-`rtl/t425/t425_div.v`. M4 (full pipeline) remains deferred; it is the only way to push
+`rtl/t425/arithmetic/t425_div.v`. M4 (full pipeline) remains deferred; it is the only way to push
 `ldl`/`stl` below the ~3.25/3.50 Option-A floor.
 
 ## Sources
@@ -376,8 +376,8 @@ RTL line numbers in this note describe its historical baseline. Use the named
 files and signals in later revisions; sections 5–6 distinguish the subsequent
 implementation milestones.
 
-- `rtl/t425/t425_core.v`: FSM, sequencer, commit sites.
-- `rtl/t425/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the 2-cycle
+- `rtl/t425/core/t425_core.v`: FSM, sequencer, commit sites.
+- `rtl/t425/memory/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the 2-cycle
   backend and the shared port.
 - `tb/tb_t425.cpp:271`: the `TB_TIMING` diagnostic.
 - [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425) tables 11.9/11.11/11.21; page 3 (25 MIPS peak, 12 MIPS sustained).

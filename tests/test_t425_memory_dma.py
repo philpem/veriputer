@@ -1,4 +1,6 @@
 """Attached external DMA startup ordering and continued internal execution."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class AttachedDma(unittest.TestCase):
     def test_boot_and_internal_execution(self):
         with tempfile.TemporaryDirectory(prefix="t425_memory_dma_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-PINMISSING",
                 "--top-module", "tb_memory_dma_boot", "--Mdir", directory,

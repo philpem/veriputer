@@ -1,6 +1,6 @@
 """Parameterised ispy topology regression harness.
 
-`rtl/t425/ispy_net.v` instantiates 1..3 ``t425_top`` cores and cross-wires
+`rtl/simulation/ispy_net.v` instantiates 1..3 ``t425_top`` cores and cross-wires
 their link lanes per a build-time ``TOPOLOGY``; `tb/tb_ispy_net.cpp` exposes
 node 0's Link0 over the same AF_UNIX host-link socket `tb/tb_ispy.cpp` uses.
 This module builds one model per topology, runs INMOS-ispy's ``check`` against
@@ -247,7 +247,7 @@ class TestIspyLinkRouting(unittest.TestCase):
 
     def test_asymmetric_link_ack(self):
         # Preserve the production node interface while replacing its internals.
-        with open(os.path.join(ROOT, 'rtl', 't425', 't425_top.v')) as f:
+        with open(os.path.join(ROOT, 'rtl', 't425', 'wrappers', 't425_top.v')) as f:
             source = f.read()
             header = re.split(r'(?m)^\);$', source, maxsplit=1)[0] + ');\n'
         # The public loader width depends on this module-local constant function.
@@ -346,7 +346,7 @@ int main(int argc, char **argv) {
                         ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                          '-Wno-fatal', '--top-module', 'ispy_net', '--Mdir', obj,
                          f'-GTOPOLOGY={code}', f'-GNODES={nodes}',
-                         os.path.join(ROOT, 'rtl', 't425', 'ispy_net.v'),
+                         os.path.join(ROOT, 'rtl', 'simulation', 'ispy_net.v'),
                          stub_path, harness_path, '-CFLAGS',
                          f'-std=c++17 -DNET_TOPOLOGY={code}'],
                         capture_output=True, text=True)

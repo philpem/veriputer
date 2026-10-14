@@ -14,7 +14,7 @@ class TestDivBlock(unittest.TestCase):
                 command = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wall',
                            '--top-module', 't425_div', '-I' + str(ROOT / 'rtl/t425'), '--Mdir', tmp,
                            f'-GDIV_ALGORITHM={algorithm}',
-                           str(ROOT / 'rtl/t425/t425_div.v'), str(ROOT / 'tb/tb_t425_div.cpp'),
+                           str(ROOT / 'rtl/t425/arithmetic/t425_div.v'), str(ROOT / 'tb/tb_t425_div.cpp'),
                            '-CFLAGS', f'-std=c++17 -DDIV_ALGORITHM_TEST={algorithm}', '-o', 'check']
                 build = subprocess.run(command, capture_output=True, text=True, timeout=120)
                 self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

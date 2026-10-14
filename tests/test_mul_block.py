@@ -21,7 +21,7 @@ class TestMulBlock(unittest.TestCase):
                 '--top-module', 't425_mul', '--Mdir', tmp,
                 '-I' + str(ROOT / 'rtl/t425'),
                 f'-GMUL_ALGORITHM={algorithm}',
-                str(ROOT / 'rtl/t425/t425_mul.v'),
+                str(ROOT / 'rtl/t425/arithmetic/t425_mul.v'),
                 str(ROOT / 'tb/tb_t425_mul.cpp'),
                 '-CFLAGS', f'-std=c++17 -DMUL_ALGORITHM={algorithm}', '-o', 'check',
             ]

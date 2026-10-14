@@ -19,13 +19,13 @@ class TestBootSerialRetirement(unittest.TestCase):
         build = ROOT / 'sim' / 'build' / tag
         build.mkdir(parents=True, exist_ok=True)
         boot = Path(os.environ.get('T425_BOOT_RETIREMENT_RTL',
-                                   ROOT / 'rtl/t425/link_boot.v'))
+                                   ROOT / 'rtl/t425/links/link_boot.v'))
         result = subprocess.run([
             'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
             '--top-module', 'boot_serial_retirement_dut', '--Mdir', str(build),
             '-o', 'retirement_sim', f'-GSERIAL={serial}',
             f'-GCLKS_PER_BIT={c}', f'-GOVERSAMPLE={o}', str(boot),
-            str(ROOT / 'rtl/t425/link_serial.v'),
+            str(ROOT / 'rtl/t425/links/link_serial.v'),
             str(ROOT / 'tb/boot_serial_retirement_dut.v'),
             str(ROOT / 'tb/tb_boot_serial_retirement.cpp'),
             '-CFLAGS', '-O2 -std=c++17'], capture_output=True, text=True,

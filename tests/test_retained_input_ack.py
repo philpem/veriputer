@@ -1,4 +1,6 @@
 """Retained bytes ACK once via normal input or a later START boot control."""
+from scripts.rtl_sources import source_path
+
 import pathlib
 import shutil
 import subprocess
@@ -16,7 +18,7 @@ class TestRetainedInputAck(unittest.TestCase):
                        "-Wno-fatal", "-DLINK_BYTE_ENABLE", "--top-module",
                        "boot_handover_dut", "--Mdir", build,
                        str(ROOT / "tb/boot_handover_dut.v"),
-                       *[str(ROOT / "rtl/t425" / (name + ".v"))
+                       *[str(source_path(name + ".v", ROOT))
                          for name in ("link_engine", "link_port", "link_boot")],
                        str(ROOT / "tb/tb_retained_input_ack.cpp")]
             result = subprocess.run(command, capture_output=True, text=True)

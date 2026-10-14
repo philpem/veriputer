@@ -5,6 +5,8 @@ datasheet 3.5 requires losing-link bytes to stay unacknowledged during the
 current bootstrap. START polls already-received inputs in order (Instruction
 Set Appendix): a still-held wire byte is eligible as the next boot control.
 """
+from scripts.rtl_sources import source_path
+
 import pathlib
 import shutil
 import subprocess
@@ -25,7 +27,7 @@ class TestBootHandover(unittest.TestCase):
                    "-Wno-fatal", "-DLINK_BYTE_ENABLE", "--top-module",
                    "boot_handover_dut", "--Mdir", build,
                    str(ROOT / "tb/boot_handover_dut.v"),
-                   *[str(ROOT / "rtl/t425" / (name + ".v"))
+                   *[str(source_path(name + ".v", ROOT))
                      for name in ("link_engine", "link_port", "link_boot")],
                    str(ROOT / "tb/tb_boot_handover.cpp")]
         result = subprocess.run(command, capture_output=True, text=True)

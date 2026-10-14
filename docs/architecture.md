@@ -6,6 +6,20 @@ module ports, parameters and integration examples, see the [HDL user
 guide](hdl-user-guide.md). Source citations link to [References](reference.md);
 [Source errata](reference-errata.md) explains corrected readings and evidence.
 
+## Source organisation
+
+`rtl/t425/core/` contains the CPU FSM and registers. Arithmetic units,
+memory controllers and links have separate `arithmetic/`, `memory/` and
+`links/` directories. Public T425 tops live in `rtl/t425/wrappers/`.
+`rtl/adapters/` contains independent C011/C012 adaptors, and `rtl/simulation/`
+contains simulation tops. The headers and FuseSoC manifest remain in
+`rtl/t425/`, so the include directory stays `-Irtl/t425`.
+
+The directory layout preserves module names, ports and parameters.
+`scripts/rtl_sources.py` supplies explicit source inventories for Python
+runners and regression builds; `Makefile` and `rtl/t425/t425.core` retain
+explicit hardware source lists.
+
 ## Block diagram
 
 ```text

@@ -56,7 +56,7 @@ int main() {
             obj = root/'obj'
             command = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                        '--top-module', 'ispy_lane_delay', '-Wno-fatal',
-                       '--Mdir', str(obj), str(ROOT/'rtl/t425/ispy_net.v'),
+                       '--Mdir', str(obj), str(ROOT/'rtl/simulation/ispy_net.v'),
                        str(harness), '-o', 'check']
             built = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

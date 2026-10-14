@@ -3,6 +3,8 @@
 The shared C++ scoreboard checks external ticks, unchanged pending registers,
 retirement traces, error flags, halt-on-error and reset before completion.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import random
 import shutil
@@ -99,7 +101,7 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                     '--top-module', 't425_top', '-GSELF_TICK=0',
                     f'-GDIV_ALGORITHM={algorithm}', f'-GACCURATE_INSTRUCTION_TIMING={mode}',
                     '--Mdir', str(obj), '-o', 'check', '-CFLAGS', '-std=c++17',
-                    *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                    *map(str, sorted(all_sources(ROOT))),
                     str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
                 ]
                 result = subprocess.run(command, capture_output=True, text=True)

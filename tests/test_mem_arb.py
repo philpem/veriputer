@@ -1,7 +1,7 @@
 """Stage B2 gate: mem_arb CPU/engine arbitration.
 
 Builds the self-checking Verilator harness (tb/tb_mem_arb.cpp +
-tb/tb_mem_arb.v) against rtl/t425/mem_arb.v and runs it. The harness asserts
+tb/tb_mem_arb.v) against rtl/t425/memory/mem_arb.v and runs it. The harness asserts
 the contract the t425_top integration tests cannot reach, because inside
 t425_top the CPU freezes while it pumps the engine so the two masters never
 contend: CPU priority on a tie, no starvation, and no preemption of an

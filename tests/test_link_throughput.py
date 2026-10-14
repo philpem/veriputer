@@ -20,7 +20,7 @@ class TestLinkThroughput(unittest.TestCase):
             "-DLINK_DMA_CAPTURE", "-DLINK_BYTE_ENABLE",
             "--top-module", "link_engine_dut", "--Mdir", cls.build_dir.name,
             str(ROOT / "tb/link_engine_dut.v"),
-            *map(str, sorted((ROOT / "rtl/t425").glob("link*.v"))),
+            *map(str, sorted((ROOT / 'rtl').rglob('link*.v'))),
             str(ROOT / "tb/tb_link_throughput.cpp"),
         ], check=True, capture_output=True, text=True)
 

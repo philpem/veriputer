@@ -14,7 +14,7 @@ class TestNormBlock(unittest.TestCase):
                 build = subprocess.run(['verilator', '--cc', '--exe', '--build', '-j', '2',
                     '-I'+str(ROOT/'rtl/t425'), '-Wall', '--top-module', 't425_norm',
                     f'-GNORM_ALGORITHM={algorithm}', '--Mdir', str(obj),
-                    str(ROOT/'rtl/t425/t425_norm.v'), str(ROOT/'tb/tb_t425_norm.cpp'),
+                    str(ROOT/'rtl/t425/arithmetic/t425_norm.v'), str(ROOT/'tb/tb_t425_norm.cpp'),
                     '-CFLAGS', f'-std=c++17 -DNORM_SERIAL={1-algorithm}', '-o', 'check'],
                     capture_output=True, text=True)
                 self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

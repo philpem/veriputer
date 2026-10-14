@@ -11,16 +11,19 @@ t425 mode (Phase 2a gate; golden model is the oracle):
 """
 
 import argparse
-import glob
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.rtl_sources import sources_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
-# ispy_net topology name -> (TOPOLOGY code, NODES), matching rtl/t425/ispy_net.v.
+# ispy_net topology name -> (TOPOLOGY code, NODES), matching rtl/simulation/ispy_net.v.
 TOPO_NET = {
     'single': (0, 1),
     'line':   (1, 2),
@@ -90,13 +93,13 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
     cflags = '-O2 -std=c++17'
     modname = top
     if top == 'tb_stub':
-        rtl = [os.path.join(ROOT, 'rtl', 'tb_stub.v')]
+        rtl = [os.path.join(ROOT, 'rtl', 'simulation', 'tb_stub.v')]
         main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
     elif top == 'ispy':
         # Phase 7f: the Unix-socket host-link transport. Same RTL as t425_top
         # (the core's Link0 parallel lane), harness tb/tb_ispy.cpp. Fixed
         # object dir/executable name so the transport test can spawn it.
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy.cpp')
         modname = 't425_top'
         obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy' + tag)
@@ -105,80 +108,80 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         # tmr_step_o fed back for the fast mode), so disable the top's self-tick.
         genvars = list(genvars or []) + ['-GSELF_TICK=0']
     elif top == 'ispy2':
-        # Phase 7f step 2: routed two-node network. rtl/t425/ispy2.v wraps two
+        # Phase 7f step 2: routed two-node network. rtl/simulation/ispy2.v wraps two
         # t425_top (node0.Link0 -> host socket, node0.Link1 <-> node1.Link1);
         # harness tb/tb_ispy2.cpp is the socket host + node0 Link0 lane driver.
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy2.cpp')
         modname = 'ispy2'
         obj = os.path.join(ROOT, 'obj_dir_ispy2' + tag)
         exe_name = 'ispy2_sim'
     elif top == 'ispy_net':
-        # Parameterised 1..3-node network. rtl/t425/ispy_net.v selects the
+        # Parameterised 1..3-node network. rtl/simulation/ispy_net.v selects the
         # topology via -GTOPOLOGY/-GNODES; harness tb/tb_ispy_net.cpp is the
         # socket host + node0 Link0 lane driver. Each topology builds into a
         # distinct obj_dir (obj_dir_ispy_net_<name>) via the tag below.
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy_net.cpp')
         modname = 'ispy_net'
     elif top == 't425_top':
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')
     elif top == 'boot':
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_boot.cpp')
         modname = 't425_top'
     elif top == 'timer':
         # Phase 7 rate check: the same t425_top RTL, but SELF_TICK=0 so an
         # external tick_i (pulsed by tb/tb_timer.cpp) drives the timer clocks.
         # Prints a TIMER line for tests/test_timer_rate.py to assert on.
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_timer.cpp')
         modname = 't425_top'
         obj = os.path.join(ROOT, 'obj_dir_t425_top_timer' + tag)
         exe_name = 'timer_sim'
         genvars = list(genvars or []) + ['-GSELF_TICK=0']
     elif top == 'soc2':
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
     elif top == 'soc2_boot':
         # same two-core SoC RTL; the harness (tb_soc2.cpp --boot-core1) boots
         # core1 from core0's Link1 via the engine boot receiver.
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_soc2.cpp')
         modname = 'soc2'
     elif top == 'boot_serial':
-        rtl = sorted(glob.glob(os.path.join(ROOT, 'rtl', 't425', '*.v')))
+        rtl = list(map(str, sources_for(top, ROOT)))
         rtl.append(os.path.join(ROOT, 'tb', 'tb_boot_serial.v'))
         main = os.path.join(ROOT, 'tb', 'tb_boot_serial.cpp')
         modname = 'tb_boot_serial'
     elif top == 'mem_arb':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'mem_arb.v'),
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'memory', 'mem_arb.v'),
                os.path.join(ROOT, 'tb', 'tb_mem_arb.v')]
         main = os.path.join(ROOT, 'tb', 'tb_mem_arb.cpp')
         modname = 'tb_mem_arb'
     elif top == 'link_serial_dut':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'links', 'link_serial.v'),
                os.path.join(ROOT, 'tb', 'link_serial_dut.v')]
         main = os.path.join(ROOT, 'tb', 'tb_link_serial.cpp')
     elif top == 'link_serial_pair':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'links', 'link_serial.v'),
                os.path.join(ROOT, 'tb', 'link_serial_pair.v')]
         main = os.path.join(ROOT, 'tb', 'tb_link_serial.cpp')
         cflags += ' -DLS_TOP_PAIR'
     elif top == 'c011_mode1':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'c011_mode1.v')]
+        rtl = [os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode1.v')]
         main = os.path.join(ROOT, 'tb', 'tb_c011.cpp')
         cflags += ' -DC011_MODE1'
     elif top == 'c011_mode2':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'c011_mode2.v')]
+        rtl = [os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode2.v')]
         main = os.path.join(ROOT, 'tb', 'tb_c011.cpp')
         cflags += ' -DC011_MODE2'
     elif top == 'c011_pair':
-        rtl = [os.path.join(ROOT, 'rtl', 't425', 'link_serial.v'),
-               os.path.join(ROOT, 'rtl', 't425', 'c011_mode1.v'),
-               os.path.join(ROOT, 'rtl', 't425', 'c011_mode2.v'),
-               os.path.join(ROOT, 'rtl', 't425', 'c011_serial.v'),
+        rtl = [os.path.join(ROOT, 'rtl', 't425', 'links', 'link_serial.v'),
+               os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode1.v'),
+               os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode2.v'),
+               os.path.join(ROOT, 'rtl', 'adapters', 'c011_serial.v'),
                os.path.join(ROOT, 'tb', 'c011_pair.v')]
         main = os.path.join(ROOT, 'tb', 'tb_c011_pair.cpp')
     else:

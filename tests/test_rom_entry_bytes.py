@@ -1,4 +1,6 @@
 """ROM starts at byte FE; aligned word FC must not imply execution at FC."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,7 +57,7 @@ class TestRomEntryGolden(unittest.TestCase):
 class TestRomEntryRtl(unittest.TestCase):
     def test_reset_start_analyse_link_and_algorithm_profiles(self):
         with tempfile.TemporaryDirectory(prefix="rom_entry_") as directory:
-            sources = [p for p in sorted((ROOT / "rtl/t425").glob("*.v"))
+            sources = [p for p in sorted(all_sources(ROOT))
                        if p.name != "mem_ext.v"]
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",

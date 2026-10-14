@@ -20,7 +20,7 @@ class PeriodicMemoryRefresh(unittest.TestCase):
                 '--top-module', 'tb_mem_t425_refresh',
                 '-I' + str(ROOT / 'rtl/t425'), '--Mdir', directory,
                 str(ROOT / 'tb/tb_mem_t425_refresh.sv'),
-                str(ROOT / 'rtl/t425/mem_t425bus.v'),
+                str(ROOT / 'rtl/t425/memory/mem_t425bus.v'),
             ], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(Path(directory) / 'Vtb_mem_t425_refresh')],

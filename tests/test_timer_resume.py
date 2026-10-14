@@ -8,6 +8,8 @@ Real-clock trace writes may precede a high-process commit while the original
 low timer instruction remains uncommitted. Virtual-clock golden traces retain
 atomic timer instructions and are covered by the existing timer corpus.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,7 +17,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / 'tb' / 'tb_timer_resume.sv'
-CORE = ROOT / 'rtl' / 't425' / 't425_core.v'
+CORE = ROOT / 'rtl' / 't425' / 'core' / 't425_core.v'
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
@@ -25,7 +27,7 @@ class TestTimerResume(unittest.TestCase):
         cls.build = ROOT / 'sim' / 'build' / 'timer_resume_e2e'
         cls.build.mkdir(parents=True, exist_ok=True)
         rtl = [str(CORE if p.name == 't425_core.v' else p)
-               for p in sorted((ROOT / 'rtl' / 't425').glob('*.v'))]
+               for p in sorted(all_sources(ROOT))]
         result = subprocess.run([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
             '-Wno-PINMISSING', '-I' + str(ROOT / 'rtl' / 't425'),

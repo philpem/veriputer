@@ -5501,7 +5501,7 @@ module t425_core #(
                 // ------------------------------------------------------
                 // hard channels / link engine (Phase 4b). The transport is
                 // a second RAM master; only the CPU writes below appear in
-                // the commit trace. See rtl/t425/link_engine.v.
+                // the commit trace. See rtl/t425/links/link_engine.v.
 
                 // hard park (HardChannelInputOutputAction, t414b.occ 986):
                 // channel word := Wdesc, then Iptr.s := next and a PerformIO

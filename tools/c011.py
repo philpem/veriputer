@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """c011.py - cycle-accurate golden model of the IMS C011/C012 adaptor.
 
-Independent oracle for rtl/t425/c011_mode1.v and rtl/t425/c011_mode2.v (the
+Independent oracle for rtl/adapters/c011_mode1.v and rtl/adapters/c011_mode2.v (the
 parallel front ends of the C011/C012 clone, Phase 5). It is written from the
 behavioural contract in c011.pdf rather than by copying the RTL, so a
 cycle-for-cycle diff against the RTL is meaningful.

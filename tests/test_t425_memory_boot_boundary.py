@@ -1,4 +1,6 @@
 """Public-link bootstrap crosses from internal RAM to actual T425 SRAM pins."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class BootBoundary(unittest.TestCase):
     def test_internal_to_pin_sram_bootstrap(self):
         with tempfile.TemporaryDirectory(prefix="t425_boot_boundary_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),

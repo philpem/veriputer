@@ -5,6 +5,8 @@ Reference: Transputer Instruction Set Appendix section 2, printed pages 5-6,
 through Link3 for an already received byte. Datasheet 3.5 retention applies
 until input; START's own bootstrap input is an eligible consumer.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,7 +30,7 @@ class TestStartBufferedInput(unittest.TestCase):
                    '-Wno-fatal', '--top-module', 't425_top',
                    '--Mdir', str(cls.work / 'obj'), '-o', 'start_buffer_sim',
                    '-CFLAGS', '-std=c++17',
-                   *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                   *map(str, sorted(all_sources(ROOT))),
                    str(ROOT / 'tb/tb_start_buffer.cpp')]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:

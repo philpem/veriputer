@@ -10,6 +10,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.rtl_sources import all_sources
+
 ROOT = Path(__file__).resolve().parents[1]
 EXTENDED = {'bitcnt', 'bitrevnbits', 'bitrevword', 'crcbyte', 'crcword', 'dup', 'wsubdb'}
 
@@ -60,7 +63,7 @@ def sample_indices(total, requested):
 
 
 def model_sources():
-    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted((ROOT/'rtl/t425').glob('*.v')), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp']}
+    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted(all_sources(ROOT)), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py']}
 
 
 def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial'):
@@ -138,7 +141,7 @@ def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial',
            f'-GCRC_ALGORITHM={parameters["CRC_ALGORITHM"]}',
            f'-GBITCNT_ALGORITHM={parameters["BITCNT_ALGORITHM"]}',
            '--Mdir', str(executable_dir), '-o', 'tvs1_sim', '-CFLAGS', '-O2 -std=c++17']
-    cmd += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+    cmd += [str(p) for p in sorted(all_sources(ROOT))]
     cmd += [str(ROOT / 'tb/tb_tvs1.cpp')]
     with (executable_dir / 'build.log').open('w') as log:
         subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -332,7 +335,7 @@ def main(argv=None):
                 'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                 'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
-                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*(ROOT/'rtl/t425').glob('*.v'), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/run_tvs1.py']},
+                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*all_sources(ROOT), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py', ROOT/'scripts/run_tvs1.py']},
                 'accurate_instruction_timing':args.accurate_instruction_timing,
                 'mul_algorithm':args.mul_algorithm,
                 'div_algorithm':args.div_algorithm,

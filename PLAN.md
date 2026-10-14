@@ -28,6 +28,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
+| RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -2070,3 +2071,63 @@ in `docs/reference-errata.md`, with the conditional reading and tracked model/
 RTL evidence. This audit adds no silicon evidence or full-regression result.
 Documentation gates: strict MkDocs and diff/link/citation/tracked-evidence
 review required. Preserve pre-existing local PLAN addenda and `.opencode/`.
+
+### T425 source organisation and debug qualification — in progress (2026-10-14)
+
+User authorised executing source migration and all T425 debugger qualification
+work in docs/design/t425-t805-gap-analysis.md. Tracked todo list is
+`docs/design/t425-structure-debug-todo.md`. Mechanical migration is isolated from
+behavioral repairs; preserve module/API/FSM/trace/native-bus contracts. Root
+reviews agent proposals and runs mandatory smoke/full/synthesis before commits.
+Three independent tasks: root source migration, isolated breakpoint/timing
+qualification, isolated due-timer/link-halt/snapshot qualification. Root owns
+integration, documentation, PLAN, gates and commits. Pre-existing local PLAN
+addenda and .opencode remain untouched and excluded from staged changes.
+
+User clarified TVS2 is available as the FPU oracle. Future FP preparation must
+inventory its coverage before adding supplementary vectors/models; FPU/T805
+implementation is outside the current source/debug task. Do not vendor external
+TVS suites or publish private source locations. Record discriminating red/green
+evidence for any repairs; qualify unresolved source interpretations explicitly.
+
+Source migration implemented and frozen for root gates: all 31 Verilog files
+moved, both headers retained, only core/stub source-path comments changed.
+`scripts/rtl_sources.py` supplies explicit inventories; Makefile/FuseSoC/test
+paths and quick old/new rename selection are updated. TVS/release hashes cover
+moved adaptor/simulation sources and the inventory helper. Root reviewed HDL
+content diffs. The 75 focused checks, strict lint and strict MkDocs passed;
+FuseSoC lint, memory-attached-lint and root `make hdl-check` lint/synthesis
+passed. Root smoke (165 tests) and synthesis passed; full `make test` is still
+running. No debug changes were installed in root during these gates.
+
+Isolated debug proposals qualify 512 breakpoint round trips including native
+external-ready stalls; accurate BREAK is 9/11 and enabled J0 is 11/13 clocks;
+`testj0break` takes two and timer enables six execution clocks. Root due-timer
+RTL tests arm real H/L TIN queues, advance 1024 external ticks (hi 1024/lo 16),
+then wake a controller through Event to enable only one queue. The other stays
+pending. Native and accurate modes pass, including primary EQC124/125 namespace
+protection; removing the disable instructions fails the independent scoreboard.
+The halt proposal fixes missing IN as an Analyse point, inhibits new output
+DMA reads, services links autonomously after CPU halt, retains error I/W
+snapshots and separates golden architectural stop from scheduler idle.
+End-to-end error-halt input/output tests qualify three DMA transfers/ACKs,
+ordered stable bytes and no CPU trace. Branch/scheduler Analyse snapshots are
+tested as the existing policy after instruction control flow, with silicon
+sampling-order ambiguity explicitly published; prefixed error I uses a final
+opcode plus two convention. Root integration, review, gates and commit remain
+pending.
+
+Source migration qualification complete: root smoke 165 tests passed; full
+`make test` passed all 518 tests without skips in 1928.825s; `make synth-check`
+passed. Root actual FuseSoC `make hdl-check` lint/synthesis and focused
+memory-attached-lint passed. Strict MkDocs and diff checks passed; source
+inventory/rename/hash evidence and all live references reviewed. This milestone
+contains no RTL execution change. Commit it with its own PLAN update while
+preserving the 549 pre-existing local PLAN additions.
+
+Next debug stage is already assembled and reviewed in an isolated qualification
+checkout. Parent-run focused 50 tests passed in 136.764s, smoke 169 passed,
+lint/synthesis/FuseSoC passed, and full regression is running against a frozen
+362-file executable/test/build input snapshot. Install the exact qualified
+changes after this source commit and verify the snapshot and path set before
+committing. Update the checklist and handoff with final cumulative results.

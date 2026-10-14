@@ -4,6 +4,8 @@ t414b.occ: j/cj update IptrReg (1166-1177); Run saves that register
 (560-576, 479-490); the main loop accepts high channel tokens at boundaries
 (2176-2182). Real input-lane arrivals exercise RunRequest and ReadyRequest.
 """
+from scripts.rtl_sources import all_sources
+
 import os
 from pathlib import Path
 import shutil
@@ -87,7 +89,7 @@ class TestEngineWakePcRtl(unittest.TestCase):
         cls.addClassCleanup(cls.build.cleanup)
         wd = Path(cls.build.name)
         rtl = wd / 'rtl'; rtl.mkdir()
-        for src in (ROOT / 'rtl/t425').glob('*.v'):
+        for src in all_sources(ROOT):
             shutil.copy2(src, rtl / src.name)
         if os.environ.get('T425_ENGINE_WAKE_CORE'):
             shutil.copy2(os.environ['T425_ENGINE_WAKE_CORE'], rtl / 't425_core.v')

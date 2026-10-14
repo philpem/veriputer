@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """serial_link.py - bit-level golden model of the Phase 4c link_serial RTL.
 
-This is the independent oracle for rtl/t425/link_serial.v: a cycle-accurate
+This is the independent oracle for rtl/t425/links/link_serial.v: a cycle-accurate
 model of the Inmos link serializer at bit resolution. It is deliberately
 written from the *wire-protocol contract* (frame layout, ack/backpressure
 rules, per-token resync, parameterised bit rate and oversampling) rather than

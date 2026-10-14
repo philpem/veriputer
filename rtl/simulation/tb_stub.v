@@ -2,7 +2,7 @@
 //
 // Exercises the harness plumbing (clocking, memory-backend handshake,
 // instruction-commit trace) before the real core exists. Replaced by
-// rtl/t425/t425_top.v in Phase 2a; the trace interface ports are the
+// rtl/t425/wrappers/t425_top.v in Phase 2a; the trace interface ports are the
 // contract the real core will keep:
 //
 //   trace_valid: pulse for one cycle per committed instruction/transaction

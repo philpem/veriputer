@@ -336,16 +336,16 @@ RTL line numbers below refer to the S5 checkpoint `7147164`, not current
 line positions. Use the named files and signals to find the corresponding
 logic in later revisions.
 
-- `rtl/t425/mem_core.v`: the two physical ports; port A data (`:53`–`70`), port
+- `rtl/t425/memory/mem_core.v`: the two physical ports; port A data (`:53`–`70`), port
   B engine (`:72`–`81`), the fetch port (`:83`–`93`), the mux (`:147`–`160`).
-- `rtl/t425/t425_core.v`: `fetch_ram_*` (`:184`–`187`); the `pf_*` buffer
+- `rtl/t425/core/t425_core.v`: `fetch_ram_*` (`:184`–`187`); the `pf_*` buffer
   (`:550`–`560`); `mem_xpf` (`:741`), `fast_ld_r` (`:748`), `seq_pf_wait` (`:754`);
   `pf_issue` (`:1495`–`1511`); `dec_ld_fast` (`:1478`–`1480`); `dec_fast_we`
   (`:1843`); `fetch_rd_act` (`:1706`); `x_fetch` (`:1759`); the coupled-port
   assigns (`:1869`, `:1878`–`1891`).
-- `rtl/t425/t425_top.v`: internal/external decode and the `mem_core` wiring
+- `rtl/t425/wrappers/t425_top.v`: internal/external decode and the `mem_core` wiring
   (`:119`–`166`, `:453`–`470`).
-- `rtl/t425/mem_arb.v`: the external-bus arbiter (CPU wins ties).
+- `rtl/t425/memory/mem_arb.v`: the external-bus arbiter (CPU wins ties).
 - [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425): §4 internal
   memory; §5 internal-access reflection and
   `ProcClockOut`/`Tm`; §3.2 derived clocks; §1 peak/sustained rates;

@@ -1,7 +1,7 @@
 """Phase 4b gate: two-core SoC trace-equivalence.
 
 Assembles the two soc2_exchange images, runs the cross-wired two-core RTL
-(rtl/t425/soc2.v) and the two-core golden co-simulation, and asserts both
+(rtl/simulation/soc2.v) and the two-core golden co-simulation, and asserts both
 per-core commit traces agree record-for-record. Also checks the payload
 actually crossed the link: core1's trace must contain the write of the
 sender's first source word.

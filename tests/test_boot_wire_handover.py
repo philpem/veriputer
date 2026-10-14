@@ -5,6 +5,8 @@ must stay held through its ACK. A software rearm is not a physical serializer
 reset. Per-port ownership must survive that boundary, independently of boot
 input and other ports, including when the offer has not yet been captured.
 """
+from scripts.rtl_sources import source_path
+
 import pathlib
 import shutil
 import subprocess
@@ -24,7 +26,7 @@ class TestBootWireHandover(unittest.TestCase):
             ["verilator", "--cc", "--exe", "--build", "-j", "1", "-Wno-fatal",
              "--top-module", "boot_wire_handover_dut", "--Mdir", cls.build_dir.name,
              str(ROOT / "tb/boot_wire_handover_dut.v"),
-             *[str(ROOT / "rtl/t425" / (name + ".v"))
+             *[str(source_path(name + ".v", ROOT))
                for name in ("link_engine", "link_port", "link_boot", "link_serial")],
              str(ROOT / "tb/tb_boot_wire_handover.cpp")],
             capture_output=True, text=True)

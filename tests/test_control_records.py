@@ -5,6 +5,8 @@ Check both final-decode-to-commit and final-decode-to-next-byte separately.
 External memory in t425_top is the read-zero stub; its fallback must not be
 compared with a golden model that stores external RAM.
 """
+from scripts.rtl_sources import all_sources
+
 
 from pathlib import Path
 import json
@@ -35,7 +37,7 @@ class ControlRecordsTest(unittest.TestCase):
         )
         for mode in range(3):
             obj = BUILD / f"obj{mode}"
-            sources = sorted((ROOT / "rtl/t425").glob("*.v"))
+            sources = sorted(all_sources(ROOT))
             audit = ROOT / "tb/tb_control_records.cpp"
             probe = ROOT / "tb/tb_control_record_probe.cpp"
             cmd = [

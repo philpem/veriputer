@@ -2,8 +2,8 @@
 
 This audit describes the source tree on 14 October 2026. It checks implementation
 and existing test assertions; it does not report a new regression, silicon or
-board qualification run. The proposed changes below are preparation work, not
-completed features.
+board qualification run. The directory migration is implemented. Debug
+qualification and T805 support remain separate work, tracked below.
 
 The T425 integer implementation is substantially complete. Its debugger
 instructions and Analyse lifecycle exist, but several important debug scenarios
@@ -28,19 +28,19 @@ The opcode and hardware boundaries come from
 section 11, and
 [SGS-Thomson Microelectronics (1996b)](../reference.md#sgs-thomson-t805),
 sections 3 and 12. Existing implementations are in `tools/tp_isa.py`,
-`tools/golden.py` and `rtl/t425/t425_core.v`. The
+`tools/golden.py` and `rtl/t425/core/t425_core.v`. The
 [HDL user guide](../hdl-user-guide.md#common-configuration-parameters) explains
 the current feature switches.
 
 ## Organise the Verilog by responsibility
 
-The current `rtl/t425/` contains CPU execution, arithmetic units, memory,
-links, independent adaptors and simulation tops. Existing module boundaries
-support a mechanical directory change. The 7,377-line CPU FSM should remain
-intact during that change; splitting scheduler, decode or retirement logic is
-a separate architectural decision.
+The source tree groups CPU execution, arithmetic, memory and links under
+`rtl/t425/`. Independent adaptors live in `rtl/adapters/`, and simulation tops
+live in `rtl/simulation/`. The migration preserves existing module boundaries
+and leaves the 7,377-line CPU FSM intact. Splitting scheduler, decode or
+retirement logic is a separate architectural decision.
 
-Recommended layout:
+Current layout:
 
 ```text
 rtl/
@@ -77,12 +77,10 @@ This move affects more than build commands:
 | `scripts/run_quick_checks.py` | Exact path rules, arithmetic selection and old/new rename handling |
 | Roughly 60 test modules, documentation and harness comments | Embedded source paths, include paths, commands and live source references |
 
-First record the source inventory for each top and remove the fragile flat
-globs. A small source-list helper may serve Python runners and tests; a new
-build framework is unnecessary. Then move files and update all consumers in
-one mechanical change. Review source inventories and evidence hashes before
-and after, exercise affected FuseSoC targets, and run the required code gates.
-Keep FPU integration and CPU refactoring in later changes.
+`scripts/rtl_sources.py` defines explicit source inventories for runners and
+regression builds. TVS and release evidence includes relocated sources and the
+inventory helper itself. Quick checks accept both old and new paths during
+renames. Keep FPU integration and CPU refactoring in later changes.
 
 ## Qualify the T425 debugger
 
@@ -107,9 +105,9 @@ Add direct RTL tests in this order:
    HaltOnError. Count output DMA reads and delay ACKs. T425 section 3.8
    requires Analyse to drain buffered output without fetching further output
    data, while outstanding input continues. Section 3.9 describes completion
-   of outstanding transfers on error halt. The current engine has no direct
-   Analyse/error-halt input and the halted core still services it; that is an
-   integration risk requiring a discriminating test, not a confirmed defect.
+   of outstanding transfers on error halt. The audit baseline has no direct
+   Analyse input to the engine. Check autonomous transport service after a
+   CPU halt separately from service while the scheduler is idle.
 4. Check halt snapshots for prefixed overflow and descheduling instructions,
    branches and scheduler transitions. Specify expected bootstrap A/B from
    the reference independently of model/RTL agreement. T425 section 3.9
@@ -169,7 +167,10 @@ Prepare the FPU in stages:
    12.23–12.29. Record integer/FP stack effects, tags, memory accesses,
    rounding lifetime, FP_Error, synchronisation and preemption state.
    Reconcile questionable selector listings before coding them.
-2. Build a numerical oracle using integer bit patterns and exact arithmetic.
+2. Inventory the available TVS2 oracle and its operation, rounding, exception
+   and state coverage. Use its reference results to qualify the FPU model and
+   RTL, adding supplementary vectors for uncovered cases. Build the executable
+   numerical model using integer bit patterns and exact arithmetic.
    Host floating-point arithmetic alone cannot specify all target rounding,
    NaN, conversion or exception behaviour. Cover signed zero, subnormals,
    halfway results, overflow/underflow, infinities and NaNs.
@@ -193,7 +194,11 @@ behaviour. Physical qualification remains a separate board task.
 
 ## Recommended next work
 
-Complete the mechanical source migration first, then close the highest-value
+Source migration and T425 debug work are now authorised and tracked in the
+[source and debug checklist](t425-structure-debug-todo.md). The audit above
+describes the baseline; the checklist records subsequent completion evidence.
+
+With the mechanical source migration complete, close the highest-value
 debug qualification gaps. Produce the device/opcode matrix and exact FP
 specification before implementing an FPU. Resolve the existing
 [CWORD negative-bound interpretation](../reference-errata.md#cword-error-condition)

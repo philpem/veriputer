@@ -106,7 +106,7 @@ discovery never picks one up on its own:
 - `tests/channels/soc2_exchange/core0.asm` sends 8 bytes on Link1.
 - `tests/channels/soc2_exchange/core1.asm` receives them on Link2.
 
-`rtl/t425/soc2.v` joins the two cores port-to-port (core0 Link1 to core1 Link2) with no glue,
+`rtl/simulation/soc2.v` joins the two cores port-to-port (core0 Link1 to core1 Link2) with no glue,
 and `tb/tb_soc2.cpp` records one trace per core. Assemble both images, then run the
 pair on a shared clock and compare each trace against `tools/golden_trace2.py`:
 
@@ -171,7 +171,7 @@ a granted engine transfer.
 
 ## Serial link tests
 
-`rtl/t425/link_serial.v` (Phase 4c) implements the serialiser that converts between the core's
+`rtl/t425/links/link_serial.v` (Phase 4c) implements the serialiser that converts between the core's
 parallel link lane and the Inmos bit-serial wire. Its framing, acknowledgement,
 and backpressure rules are checked at bit resolution against an independent
 Python oracle, `tools/serial_link.py`, rather than at instruction level.
@@ -220,10 +220,10 @@ parameter set under `obj_dir_*`.
 The Phase 5 adaptor wraps the Phase 4c serialiser in an IMS C011/C012 link
 adaptor. The C011 has two modes, and the C012 is the C011 in Mode 2. Mode is a
 static pin on the real part, so the design chooses it when elaborated, not at
-run time. `rtl/t425/c011_serial.v` is the complete adaptor: it instantiates `link_serial` and one of two front
-ends, selected by its `MODE` parameter. `rtl/t425/c011_mode1.v` is the Mode 1 peripheral interface
-(I0-7/IValid/IAck and Q0-7/QValid/QAck); `rtl/t425/c011_mode2.v` is the Mode 2 bus interface (the
-register file, D0-7, RS0-1, RnotW, notCS and the two interrupts). `rtl/t425/c012.v` is a thin
+run time. `rtl/adapters/c011_serial.v` is the complete adaptor: it instantiates `link_serial` and one of two front
+ends, selected by its `MODE` parameter. `rtl/adapters/c011_mode1.v` is the Mode 1 peripheral interface
+(I0-7/IValid/IAck and Q0-7/QValid/QAck); `rtl/adapters/c011_mode2.v` is the Mode 2 bus interface (the
+register file, D0-7, RS0-1, RnotW, notCS and the two interrupts). `rtl/adapters/c012.v` is a thin
 pin wrapper over the Mode 2 core that adds the bidirectional D0-7 bus and the
 LinkSpeed pin.
 
@@ -265,13 +265,13 @@ gtkwave sim/build/smoke_direct/waves.fst
 
 The boot tests (Phase 4d) check boot-from-link over the parallel link interface
 and, from Phase 4d-2, end to end over the bit-serial wire. The boot receiver
-lives in the link engine, not in CPU microcode: `rtl/t425/link_boot.v` is instantiated inside `rtl/t425/link_engine.v`
+lives in the link engine, not in CPU microcode: `rtl/t425/links/link_boot.v` is instantiated inside `rtl/t425/links/link_engine.v`
 and owns a link's RX lane, the peek-reply TX lane, and the engine RAM port
 until the load completes. `t425_top` holds the core in its fetch state while boot
 reception is in progress and releases it at MemStart (0x80000070) once the
 engine signals completion.
 
-The link engine is split into two levels. `rtl/t425/link_port.v` is one physical link: its TX/RX
+The link engine is split into two levels. `rtl/t425/links/link_port.v` is one physical link: its TX/RX
 lanes plus the DMA state and handshakes for its two hard channels (out channel
 `hc = LINK_IDX`, in channel `hc = 4 + LINK_IDX`), with the channel numbers and ALT scan positions derived
 from its `LINK_IDX` parameter. `link_engine` instantiates four of them and keeps only the

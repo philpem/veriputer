@@ -1,7 +1,7 @@
 // tb_ispy_net.cpp - Unix-socket host-link transport for a PARAMETERISED T425
 // network (ispy topology regression).
 //
-// rtl/t425/ispy_net.v wraps 1..3 t425_top cores selected by the build-time
+// rtl/simulation/ispy_net.v wraps 1..3 t425_top cores selected by the build-time
 // TOPOLOGY/NODES parameters. Node 0's Link0 parallel byte lane is exposed on
 // the AF_UNIX socket ispy speaks; the network links are wired inside the
 // wrapper. Node 0 count-loads its bootstrap from the host; nodes 1 and 2

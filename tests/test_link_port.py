@@ -15,11 +15,11 @@ class TestLink(unittest.TestCase):
         cls.addClassCleanup(cls.build_dir.cleanup)
         build = cls.build_dir.name
         subprocess.run(["verilator", "--cc", "--exe", "--build", "-Wno-fatal",
-                        *( ["-DLINK_DMA_CAPTURE"] if "send_start_i" in (ROOT / "rtl/t425/link_port.v").read_text() else []),
-                        *( ["-DLINK_BYTE_ENABLE"] if "reg_wbe_i" in (ROOT / "rtl/t425/link_engine.v").read_text() else []),
+                        *( ["-DLINK_DMA_CAPTURE"] if "send_start_i" in (ROOT / "rtl/t425/links/link_port.v").read_text() else []),
+                        *( ["-DLINK_BYTE_ENABLE"] if "reg_wbe_i" in (ROOT / "rtl/t425/links/link_engine.v").read_text() else []),
                         "--top-module", "link_port_dut", "--Mdir", build,
                         str(ROOT / "tb/link_port_dut.v"),
-                        *map(str, (ROOT / "rtl/t425").glob("link*.v")),
+                        *map(str, (ROOT / 'rtl').rglob('link*.v')),
                         str(ROOT / "tb/tb_link_port.cpp")],
                        check=True, capture_output=True, text=True)
 

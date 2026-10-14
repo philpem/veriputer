@@ -3,6 +3,8 @@
 MOVE uses a canonical valid 1D save bank. Timer cases interrupt actual running
 walks with high timer/Event service through ordinary memory responses.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,7 +22,7 @@ class TestSchedulerResumeTiming(unittest.TestCase):
         return result.stdout
 
     def test_saved_move_checkpoints_native_and_accurate(self):
-        rtl = [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+        rtl = [str(p) for p in sorted(all_sources(ROOT))]
         for accurate in (0, 1):
             with self.subTest(accurate=accurate):
                 build = ROOT / 'sim/build' / ('scheduler_move_resume%d' % accurate)
@@ -38,7 +40,7 @@ class TestSchedulerResumeTiming(unittest.TestCase):
     def test_real_interrupted_timer_checkpoints_and_safety(self):
         build = ROOT / 'sim/build/scheduler_resume_timing'
         build.mkdir(parents=True, exist_ok=True)
-        rtl = [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+        rtl = [str(p) for p in sorted(all_sources(ROOT))]
         self.run_checked([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
             '-Wno-PINMISSING', '-I' + str(ROOT / 'rtl/t425'), '--top-module',

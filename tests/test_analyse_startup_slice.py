@@ -1,4 +1,6 @@
 """Valid Analyse ROM wait must not consume the bootstrap process's slice."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,7 +17,7 @@ class AnalyseRomStartupSlice(unittest.TestCase):
         build_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='analyse_startup_slice_',
                                          dir=build_root) as directory:
-            rtl = sorted((ROOT / 'rtl/t425').glob('*.v'))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
                 '-Wno-PINMISSING', '--top-module', 'tb_analyse_startup_slice',

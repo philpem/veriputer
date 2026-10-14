@@ -1,4 +1,6 @@
 """Routed STL/SB writes cannot be discarded by background prefetch."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class NativeStoreOrdering(unittest.TestCase):
     def run_case(self, store_case):
         with tempfile.TemporaryDirectory(prefix="native_store_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             command = [
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),

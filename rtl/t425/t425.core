@@ -5,55 +5,55 @@ filesets:
   rtl:
     files:
       - t425_algorithms.vh: {is_include_file: true}
-      - t425_div.v
-      - t425_mul.v
-      - t425_shift.v
-      - t425_longshift.v
-      - t425_norm.v
-      - t425_bitcnt.v
-      - t425_crc.v
-      - core_regs.v
-      - mem_arb.v
-      - mem_bram.v
-      - mem_core.v
-      - mem_ext.v
+      - arithmetic/t425_div.v
+      - arithmetic/t425_mul.v
+      - arithmetic/t425_shift.v
+      - arithmetic/t425_longshift.v
+      - arithmetic/t425_norm.v
+      - arithmetic/t425_bitcnt.v
+      - arithmetic/t425_crc.v
+      - core/core_regs.v
+      - memory/mem_arb.v
+      - memory/mem_bram.v
+      - memory/mem_core.v
+      - memory/mem_ext.v
       - t425_memory_presets.vh: {is_include_file: true}
-      - mem_t425bus.v
-      - mem_t425_bridge.v
-      - link_boot.v
-      - link_port.v
-      - link_engine.v
-      - link_serial.v
-      - t425_core.v
-      - t425_top.v
-      - t425_hw.v
+      - memory/mem_t425bus.v
+      - memory/mem_t425_bridge.v
+      - links/link_boot.v
+      - links/link_port.v
+      - links/link_engine.v
+      - links/link_serial.v
+      - core/t425_core.v
+      - wrappers/t425_top.v
+      - wrappers/t425_hw.v
     file_type: verilogSource
   memory_attached:
     files:
       - t425_algorithms.vh: {is_include_file: true}
       - t425_memory_presets.vh: {is_include_file: true}
-      - t425_div.v
-      - t425_mul.v
-      - t425_shift.v
-      - t425_longshift.v
-      - t425_norm.v
-      - t425_bitcnt.v
-      - t425_crc.v
-      - core_regs.v
-      - mem_arb.v
-      - mem_bram.v
-      - mem_core.v
-      - mem_ext.v
-      - link_boot.v
-      - link_port.v
-      - link_engine.v
-      - link_serial.v
-      - t425_core.v
-      - t425_top.v
-      - mem_t425bus.v
-      - mem_t425_bridge.v
-      - t425_memory.v
-      - t425_memory_top.v
+      - arithmetic/t425_div.v
+      - arithmetic/t425_mul.v
+      - arithmetic/t425_shift.v
+      - arithmetic/t425_longshift.v
+      - arithmetic/t425_norm.v
+      - arithmetic/t425_bitcnt.v
+      - arithmetic/t425_crc.v
+      - core/core_regs.v
+      - memory/mem_arb.v
+      - memory/mem_bram.v
+      - memory/mem_core.v
+      - memory/mem_ext.v
+      - links/link_boot.v
+      - links/link_port.v
+      - links/link_engine.v
+      - links/link_serial.v
+      - core/t425_core.v
+      - wrappers/t425_top.v
+      - memory/mem_t425bus.v
+      - memory/mem_t425_bridge.v
+      - memory/t425_memory.v
+      - wrappers/t425_memory_top.v
     file_type: verilogSource
 parameters:
   ENTRY_WPTR:

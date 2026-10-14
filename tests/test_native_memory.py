@@ -1,4 +1,6 @@
 """Functional external memory through the public native top ports."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class NativeMemory(unittest.TestCase):
     def run_native_memory(self, ram_words):
         with tempfile.TemporaryDirectory(prefix="native_memory_") as directory:
-            rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+            rtl = sorted(all_sources(ROOT))
             result = subprocess.run([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
@@ -39,7 +41,7 @@ class NativeMemory(unittest.TestCase):
 @unittest.skipUnless(shutil.which("yosys"), "Yosys required")
 class NativeBackendSelection(unittest.TestCase):
     def test_backend_selector_elaboration(self):
-        rtl = sorted((ROOT / "rtl/t425").glob("*.v"))
+        rtl = sorted(all_sources(ROOT))
         files = " ".join(f'"{path}"' for path in rtl)
         for backend in (0, 1, 2, 99):
             with self.subTest(backend=backend):

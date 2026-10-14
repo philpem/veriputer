@@ -320,7 +320,7 @@ because an output link has no buffered input byte to report.
 [`tests/test_channels_golden.py`](https://github.com/philpem/veriputer/blob/main/tests/test_channels_golden.py)
 checks that the enquiry returns false and clears the channel word. The RTL
 `OP_STATUS` branch in
-[`rtl/t425/link_port.v`](https://github.com/philpem/veriputer/blob/main/rtl/t425/link_port.v)
+[`rtl/t425/links/link_port.v`](https://github.com/philpem/veriputer/blob/main/rtl/t425/links/link_port.v)
 uses the same reply. This fills a gap in the executable transcription; it is
 an adopted defensive reply, not an independently measured silicon guarantee
 for an output guard.
@@ -360,7 +360,7 @@ with count zero therefore waits without a byte; if a byte arrives, the
 **Evidence and qualification:** the current `HardChan.pump_one` in
 [`tools/golden.py`](https://github.com/philpem/veriputer/blob/main/tools/golden.py)
 and transport paths in
-[`rtl/t425/link_port.v`](https://github.com/philpem/veriputer/blob/main/rtl/t425/link_port.v)
+[`rtl/t425/links/link_port.v`](https://github.com/philpem/veriputer/blob/main/rtl/t425/links/link_port.v)
 retain this asymmetry. No dedicated tracked zero-count hard-input regression
 was found. The `test_zero_length` case in
 [`tests/test_channels_golden.py`](https://github.com/philpem/veriputer/blob/main/tests/test_channels_golden.py)

@@ -4,6 +4,8 @@ All cycle observations start at accepted FINAL opcode and end at accepted FIRST
 successor byte. Prefix clocks and refill variation are exported separately.
 The recovered reference budgets belong to individual paths, not every opcode.
 """
+from scripts.rtl_sources import all_sources
+
 import json
 from pathlib import Path
 import shutil
@@ -13,7 +15,7 @@ import unittest
 from golden import Machine, GOTO_SNP_BIT
 
 ROOT = next(p for p in Path(__file__).resolve().parents
-            if (p / 'rtl/t425/t425_core.v').is_file())
+            if (p / 'rtl/t425/core/t425_core.v').is_file())
 
 
 def accurate_budget(case):
@@ -127,7 +129,7 @@ class TestSchedulerMatrix(unittest.TestCase):
                     '--Mdir', str(obj), '-o', 'scheduler-matrix',
                     '-CFLAGS', '-std=c++17',
                 ]
-                command += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+                command += [str(p) for p in sorted(all_sources(ROOT))]
                 command += [str(ROOT / 'tb/tb_scheduler_matrix.cpp')]
                 compiled = subprocess.run(command, cwd=ROOT, capture_output=True,
                                           text=True, timeout=180)

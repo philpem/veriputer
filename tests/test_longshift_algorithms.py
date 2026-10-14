@@ -5,6 +5,8 @@ and n-28 for 32..64. BARREL retires in the ordinary decode edge. The
 measured silicon register contract is A=low and B=C=high in both directions,
 including all-zero output for unsigned counts above 64.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -34,7 +36,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                        '-Wall', '-I' + str(ROOT / 'rtl/t425'),
                        '--top-module', 't425_longshift',
                        f'-GSHIFT_ALGORITHM={algorithm}', '--Mdir', str(unit),
-                       str(ROOT / 'rtl/t425/t425_longshift.v'),
+                       str(ROOT / 'rtl/t425/arithmetic/t425_longshift.v'),
                        str(ROOT / 'tb/tb_t425_longshift.cpp'),
                        '-CFLAGS', f'-std=c++17 -DSHIFT_SERIAL={1-algorithm}',
                        '-o', 'longshift_unit']
@@ -49,7 +51,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                            f'-GACCURATE_INSTRUCTION_TIMING={timing}', '-GSELF_TICK=0',
                            '--Mdir', str(obj), '-o', 'longshift_core',
                            '-CFLAGS', '-std=c++17',
-                           *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                           *map(str, sorted(all_sources(ROOT))),
                            str(ROOT / 'tb/tb_t425_instruction_timing.cpp')]
                 cls.build(command)
                 cls.executables[(algorithm, timing)] = obj / 'longshift_core'

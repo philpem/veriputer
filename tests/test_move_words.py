@@ -4,6 +4,8 @@ Both timer policies are built separately. The accepted-final-opcode through
 commit metric excludes prefixes and fetch refill. Unaligned +1 overlap is a
 separate pre-existing golden/RTL discrepancy, outside this word-path repair.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import sys, subprocess, json, re, unittest, shutil
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +30,7 @@ class MoveWordsTest(unittest.TestCase):
         (D / 'tb_probe.cpp').write_text(s)
         for virtual in [False, True]:
             name = 'virtual' if virtual else 'real'
-            cmd = ['verilator', '--cc', '--exe', '--build', '--public-flat-rw', '-j', '1', '-Wno-fatal', '-I' + str(S / 'rtl/t425'), '--top-module', 't425_top', f'-GSELF_TICK={int(virtual)}', '--Mdir', str(D / ('obj_' + name)), '-o', 'probe_sim', *[str(p) for p in sorted((S / 'rtl/t425').glob('*.v'))], str(D / 'tb_probe.cpp'), '-CFLAGS', '-O2 -std=c++17']
+            cmd = ['verilator', '--cc', '--exe', '--build', '--public-flat-rw', '-j', '1', '-Wno-fatal', '-I' + str(S / 'rtl/t425'), '--top-module', 't425_top', f'-GSELF_TICK={int(virtual)}', '--Mdir', str(D / ('obj_' + name)), '-o', 'probe_sim', *[str(p) for p in sorted(all_sources(S))], str(D / 'tb_probe.cpp'), '-CFLAGS', '-O2 -std=c++17']
             (D / ('build-' + name + '-command.json')).write_text(json.dumps(cmd, indent=2) + '\n')
             with (D / ('build-' + name + '.log')).open('w') as f:
                 subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, check=True)

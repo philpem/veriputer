@@ -1,6 +1,6 @@
 """Phase 7f step 2 gate: routed two-node transputer network discovery.
 
-`rtl/t425/ispy2.v` wires node 0's Link1 to node 1's Link1 and exposes node 0's
+`rtl/simulation/ispy2.v` wires node 0's Link1 to node 1's Link1 and exposes node 0's
 Link0 over the same AF_UNIX host-link socket `tb/tb_ispy.cpp` uses (harness
 `tb/tb_ispy2.cpp`). Node 0 count-loads its bootstrap from the host; node 1
 count-loads its bootstrap from node 0 over the network link and joins the

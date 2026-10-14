@@ -41,7 +41,7 @@ external-memory backends, and board bring-up.
 The tables list each pin with the module that owns it. “Now” describes the
 RTL before Phase 7.
 
-### 2.1 Core (`rtl/t425/t425_core.v`)
+### 2.1 Core (`rtl/t425/core/t425_core.v`)
 
 | Pin | Role (datasheet) | Now | Phase 7 |
 |---|---|---|---|

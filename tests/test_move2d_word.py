@@ -4,6 +4,8 @@ The timing claim covers complete aligned internal rows only (T425 table 11.21).
 FAST removes MOVE2D padding even with accurate instruction timing enabled.
 Partial, overlapping and external rows retain the existing forward byte semantics.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import json
 import shutil
@@ -37,7 +39,7 @@ class Move2DWordTest(unittest.TestCase):
                        f"-GMOVE2D_ALGORITHM={algorithm}",
                        "--Mdir", str(obj), "-o", "move2d_word_sim",
                        "-CFLAGS", "-std=c++17",
-                       *map(str, sorted((ROOT / "rtl/t425").glob("*.v"))),
+                       *map(str, sorted(all_sources(ROOT))),
                        str(ROOT / "tb/tb_t425_move2d_word.cpp")]
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode:

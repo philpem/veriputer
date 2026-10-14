@@ -7,6 +7,8 @@ this isolates the CPU API from transport arbitration rather than proving DMA.
 An unrelated held output keeps the engine busy without pump progress, a legal
 condition that prevents background prefetch from obscuring the command test.
 """
+from scripts.rtl_sources import source_path
+
 import pathlib
 import shutil
 import subprocess
@@ -29,7 +31,7 @@ class TestCoreLinkCommands(unittest.TestCase):
                    '-Wno-fatal', '--top-module', 'core_link_commands_dut',
                    '--Mdir', cls.build_dir.name,
                    str(ROOT / 'tb/core_link_commands_dut.v'),
-                   *[str(ROOT / 'rtl/t425' / (name + '.v'))
+                   *[str(source_path(name + ".v", ROOT))
                      for name in ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_longshift', 't425_norm', 't425_bitcnt', 't425_crc')],
                    str(ROOT / 'tb/tb_core_link_commands.cpp')]
         result = subprocess.run(command, capture_output=True, text=True)

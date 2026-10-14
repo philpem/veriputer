@@ -1,4 +1,6 @@
 """NORM selector x timing tests: independent results, retire budgets and flags."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,7 +41,7 @@ class TestNormCore(unittest.TestCase):
                     '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',
                     '--Mdir', str(obj), '-o', 'instruction_timing_sim',
                     '-CFLAGS', '-std=c++17',
-                    *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                    *map(str, sorted(all_sources(ROOT))),
                     str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
                 ]
                 result = subprocess.run(command, capture_output=True, text=True)

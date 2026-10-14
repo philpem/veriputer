@@ -1,5 +1,5 @@
 // tb_c011.cpp - cycle-level Verilator harness for the Phase 5 C011/C012
-// adaptor front ends (rtl/t425/c011_mode1.v and c011_mode2.v).
+// adaptor front ends (rtl/adapters/c011_mode1.v and c011_mode2.v).
 //
 // Build selects the mode:
 //   -DC011_MODE1 : top = c011_mode1, stimulus row "ivalid id qack ltack lrv lrd"

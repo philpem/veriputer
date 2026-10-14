@@ -1,4 +1,6 @@
 """ENDP record/code aliases preserve semantics through early reads and padding."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import json
 import shutil
@@ -8,7 +10,7 @@ import unittest
 from tests.test_scheduler_matrix import check_semantics
 
 ROOT = next(p for p in Path(__file__).resolve().parents
-            if (p / 'rtl/t425/t425_core.v').is_file())
+            if (p / 'rtl/t425/core/t425_core.v').is_file())
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
@@ -28,7 +30,7 @@ class TestSchedulerAlias(unittest.TestCase):
                     '--Mdir', str(obj), '-o', 'scheduler-alias',
                     '-CFLAGS', '-std=c++17',
                 ]
-                command += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+                command += [str(p) for p in sorted(all_sources(ROOT))]
                 command += [str(ROOT / 'tb/tb_scheduler_alias.cpp')]
                 result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                         text=True, timeout=180)

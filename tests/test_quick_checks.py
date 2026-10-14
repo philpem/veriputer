@@ -19,19 +19,19 @@ class QuickSelection(unittest.TestCase):
         self.assertIn('tests.test_memory_geometry', environment['tests'])
 
     def test_multiplier_change_checks_unit_and_core_long_result(self):
-        plan = quick.plan_changes(['rtl/t425/t425_mul.v', 'tb/tb_t425_mul.cpp'])
+        plan = quick.plan_changes(['rtl/t425/arithmetic/t425_mul.v', 'tb/tb_t425_mul.cpp'])
         self.assertIn('tests.test_mul_block', plan['tests'])
         self.assertIn('asm/sec_long.asm', plan['programs'])
         self.assertNotIn('asm/sec_t800_alu.asm', plan['programs'])
         self.assertFalse(plan['broad_trace'])
 
     def test_optional_instruction_selects_enabled_core_case(self):
-        plan = quick.plan_changes(['rtl/t425/t425_crc.v'])
+        plan = quick.plan_changes(['rtl/t425/arithmetic/t425_crc.v'])
         self.assertIn('tests.test_crc_block', plan['tests'])
         self.assertIn('asm/sec_t800_alu.asm', plan['programs'])
 
     def test_shared_core_change_cannot_silently_pass_only_smoke(self):
-        plan = quick.plan_changes(['rtl/t425/t425_core.v'])
+        plan = quick.plan_changes(['rtl/t425/core/t425_core.v'])
         self.assertTrue(plan['broad_trace'])
         self.assertIn('sched/sched_runp.asm', plan['programs'])
         self.assertIn('timer/timer_tin_preempt.asm', plan['programs'])
@@ -43,7 +43,7 @@ class QuickSelection(unittest.TestCase):
         self.assertIsNone(quick.changed_paths('0' * 40))
 
     def test_rename_and_deleted_paths_remain_in_scope(self):
-        data = b'R100\0rtl/t425/t425_mul.v\0rtl/t425/multiplier.v\0D\0rtl/t425/t425_crc.v\0'
+        data = b'R100\0rtl/t425/arithmetic/t425_mul.v\0rtl/t425/multiplier.v\0D\0rtl/t425/arithmetic/t425_crc.v\0'
         paths = quick.parse_changes(data)
         plan = quick.plan_changes(paths)
         self.assertTrue(plan['broad_trace'])
@@ -57,7 +57,7 @@ class QuickSelection(unittest.TestCase):
         self.assertTrue(plan['reasons'])
 
     def test_repeated_block_changes_do_not_repeat_selected_suites(self):
-        plan = quick.plan_changes(['rtl/t425/t425_crc.v'] * 2 + ['rtl/t425/t425_bitcnt.v'])
+        plan = quick.plan_changes(['rtl/t425/arithmetic/t425_crc.v'] * 2 + ['rtl/t425/arithmetic/t425_bitcnt.v'])
         self.assertEqual(plan['programs'].count('asm/sec_t800_alu.asm'), 1)
         self.assertEqual(plan['tests'].count('tests.test_crc_block'), 1)
 
@@ -80,7 +80,7 @@ class QuickSelection(unittest.TestCase):
                 self.assertIn(module, quick.plan_changes([path])['tests'])
 
     def test_shared_core_keeps_trace_fallback_plus_startup_regressions(self):
-        for path in ('rtl/t425/t425_core.v', 'rtl/t425/t425_top.v'):
+        for path in ('rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v'):
             plan = quick.plan_changes([path])
             self.assertTrue(plan['broad_trace'])
             self.assertIn('sched/sched_runp.asm', plan['programs'])

@@ -1,6 +1,6 @@
 // tb_ispy2.cpp - Unix-socket host-link transport for a routed TWO-node T425.
 //
-// Two t425_top cores are wrapped by rtl/t425/ispy2.v: node 0's Link0 parallel
+// Two t425_top cores are wrapped by rtl/simulation/ispy2.v: node 0's Link0 parallel
 // byte lane is exposed on the AF_UNIX socket ispy speaks, and node 0's Link1
 // is cross-wired to node 1's Link1. Node 0 count-loads its bootstrap from the
 // host; node 1 count-loads its bootstrap from node 0 over the network link.

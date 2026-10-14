@@ -13,6 +13,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.rtl_sources import all_sources
+
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = {
     'stock': dict(shift_algorithm='serial', norm_algorithm='serial',
@@ -169,7 +172,7 @@ def validate_tvs_report(tvs, expected_cases, expected_parameters, revision, sour
     # Missing expected build-source evidence is as invalid as altered evidence.
     build_sources=tvs.get('build_manifest',{}).get('sources',{})
     expected_build_sources={path:digest for path,digest in sources.items()
-                           if path.startswith('rtl/t425/') or path=='tb/tb_tvs1.cpp'}
+                           if path.startswith('rtl/') or path in ('tb/tb_tvs1.cpp', 'scripts/rtl_sources.py')}
     if build_sources!=expected_build_sources:
         return False
     expected_report_sources={**expected_build_sources,'scripts/run_tvs1.py':sources['scripts/run_tvs1.py']}
@@ -226,10 +229,10 @@ def main():
         parser.error('Use a fresh output directory; existing qualification results are never reused')
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    files = [*sorted((ROOT/'rtl/t425').glob('*.v')), *sorted((ROOT/'rtl/t425').glob('*.vh')),
+    files = [*sorted(all_sources(ROOT)), *sorted((ROOT/'rtl/t425').glob('*.vh')),
              *sorted((ROOT/'tb').glob('tb_ispy*.cpp')), ROOT/'tb/tb_tvs1.cpp',
              ROOT/'tb/verilatorlink.c', ROOT/'tb/ispy_read_protocol.h',
-             ROOT/'scripts/run_sim.py', ROOT/'scripts/run_tvs1.py', Path(__file__),
+             ROOT/'scripts/run_sim.py', ROOT/'scripts/run_tvs1.py', ROOT/'scripts/rtl_sources.py', Path(__file__),
              *sorted((ROOT/'third_party/INMOS-ispy').glob('*.c')),
              *sorted((ROOT/'third_party/INMOS-ispy').glob('*.h'))]
     report = dict(revision=subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),

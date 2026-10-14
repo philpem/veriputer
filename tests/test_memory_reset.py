@@ -1,4 +1,6 @@
 """Standalone reset and mixed-port collision tests without image initialization."""
+from scripts.rtl_sources import source_path
+
 import pathlib
 import shutil
 import subprocess
@@ -16,7 +18,7 @@ class TestMemoryReset(unittest.TestCase):
         cls.addClassCleanup(cls.build_dir.cleanup)
         build = cls.build_dir.name
         sources = [ROOT / "tb/memory_reset_dut.v"]
-        sources += [ROOT / "rtl/t425" / (name + ".v")
+        sources += [source_path(name + ".v", ROOT)
                     for name in ("mem_core", "mem_bram", "mem_ext")]
         subprocess.run([
             "verilator", "--cc", "--exe", "--build", "-Wno-fatal",

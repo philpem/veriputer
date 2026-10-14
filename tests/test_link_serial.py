@@ -1,7 +1,7 @@
 """Phase 4c gate: link_serial bit-level protocol conformance.
 
 Builds the bit-level Verilator harness (tb/tb_link_serial.cpp) against
-rtl/t425/link_serial.v and diffs it against the Python golden model
+rtl/t425/links/link_serial.v and diffs it against the Python golden model
 (tools/serial_link.py) cycle-for-cycle at bit resolution. Covers:
 
   * framing round-trip: DATA frames on ser_in -> bytes delivered to the

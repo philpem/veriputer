@@ -4,6 +4,8 @@ ACWG 8.2/F.4: process data MSB first using generator feedback from the
 accumulator's high bit. Serial basic operation takes 35/11 processor cycles;
 parallel mode commits at decode. Prefix/fetch overhead is excluded.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,7 +43,7 @@ class TestCrcCore(unittest.TestCase):
                        '-GSHIFT_ALGORITHM=1', '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',
                        '--Mdir', str(obj), '-o', 'crc_core_sim',
                        '-CFLAGS', f'-std=c++17 -DCRC_TEST_ALGORITHM={algorithm}',
-                       *map(str, sorted((ROOT/'rtl/t425').glob('*.v'))),
+                       *map(str, sorted(all_sources(ROOT))),
                        str(ROOT/'tb/tb_t425_crc_core.cpp')]
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode:

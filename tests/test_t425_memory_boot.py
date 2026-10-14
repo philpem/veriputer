@@ -1,4 +1,6 @@
 """Attached pad-ROM boot and early internal link loading before memory readiness."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import os
 import shutil
@@ -14,7 +16,7 @@ class TestAttachedMemoryBoot(unittest.TestCase):
     def test_pad_rom_and_early_internal_link_load(self):
         excluded = {'t425_hw', 'soc2', 'ispy2', 'ispy_net', 'c011_mode1',
                     'c011_mode2', 'c011_serial', 'c012'}
-        rtl = [p for p in sorted((ROOT / 'rtl/t425').glob('*.v'))
+        rtl = [p for p in sorted(all_sources(ROOT))
                if p.stem not in excluded]
         build_root = ROOT / 'sim/build'
         build_root.mkdir(parents=True, exist_ok=True)

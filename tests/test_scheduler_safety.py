@@ -6,6 +6,8 @@ late requests finish an already-started dispatch with the original context.
 The C++ probe also resets on the selected END count-write edge and holds a
 selected opcode for80 clocks to exercise elapsed-counter saturation.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,7 +30,7 @@ class TestSchedulerSafety(unittest.TestCase):
             '--Mdir', str(obj), '-o', 'scheduler-safety',
             '-CFLAGS', '-std=c++17',
         ]
-        command += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+        command += [str(p) for p in sorted(all_sources(ROOT))]
         command += [str(ROOT / 'tb/tb_scheduler_safety.cpp')]
         result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                 text=True, timeout=180)

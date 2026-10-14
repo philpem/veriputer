@@ -15,7 +15,7 @@ class TestBitcntBlock(unittest.TestCase):
                        '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_bitcnt',
                        f'-GBITCNT_ALGORITHM={algorithm}', '--Mdir', tmp, '-o', 'check',
                        '-CFLAGS', f'-std=c++17 -DBITCNT_ALGORITHM={algorithm}',
-                       str(ROOT/'rtl/t425/t425_bitcnt.v'), str(ROOT/'tb/tb_t425_bitcnt.cpp')]
+                       str(ROOT/'rtl/t425/arithmetic/t425_bitcnt.v'), str(ROOT/'tb/tb_t425_bitcnt.cpp')]
                 r = subprocess.run(cmd, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
                 r = subprocess.run([str(Path(tmp)/'check')], capture_output=True, text=True)

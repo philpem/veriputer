@@ -4,6 +4,8 @@ T425 datasheet 11.1.3/Table 11.11: basic operation takes n+2 processor
 cycles; prefixes cost additional cycles. t414b.occ 1375-1399 defines logical
 zero-fill and zero results for counts at least the word width.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,7 +41,7 @@ class TestShiftCore(unittest.TestCase):
                    '-GSHIFT_ALGORITHM=0', '-GSELF_TICK=0',
                    '--Mdir', str(cls.work / 'obj'), '-o', 'shift_core_sim',
                    '-CFLAGS', '-std=c++17',
-                   *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+                   *map(str, sorted(all_sources(ROOT))),
                    str(ROOT / 'tb/tb_t425_shift_core.cpp')]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:

@@ -17,7 +17,7 @@ class TestMemT425Zero(unittest.TestCase):
             command = ["verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                        "--top-module", "tb_mem_t425_zero",
                        "-I" + str(ROOT / "rtl/t425"), "--Mdir", directory,
-                       str(ROOT / "rtl/t425/mem_t425bus.v"),
+                       str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
                        str(ROOT / "tb/tb_mem_t425_zero.sv"),
                        str(ROOT / "tb/mem_t425_zero_case.sv")]
             result = subprocess.run(command, capture_output=True, text=True)

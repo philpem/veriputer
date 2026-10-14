@@ -6,6 +6,8 @@ DMA independently of the virtual golden's atomic pump policy. Virtual mode
 executes both handler markers only after DMA drains. Stalled external memory
 adds its response latency to the bounds demonstrated by these finite fixtures.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import re
 import shutil
@@ -35,7 +37,7 @@ class TestTransportFairness(unittest.TestCase):
                     '--Mdir', str(obj), '-o', 'transport-fairness',
                     '-CFLAGS', '-std=c++17',
                 ]
-                command += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+                command += [str(p) for p in sorted(all_sources(ROOT))]
                 command += [str(ROOT / 'tb/tb_transport_fairness.cpp')]
                 result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                         text=True, timeout=180)

@@ -1,7 +1,7 @@
 """Phase 5 gate: IMS C011/C012 link adaptor conformance.
 
 Builds the cycle-level Verilator harness (tb/tb_c011.cpp) against the C011
-front-end RTL (rtl/t425/c011_mode1.v / c011_mode2.v) and diffs it against the
+front-end RTL (rtl/adapters/c011_mode1.v / c011_mode2.v) and diffs it against the
 independent Python oracle (tools/c011.py) cycle-for-cycle, then runs a
 Mode 1 <-> Mode 2 round trip over a real Phase 4c bit-serial engine
 (tb/c011_pair.v). Behaviours are traced to c011.pdf:

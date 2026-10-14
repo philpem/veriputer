@@ -5,6 +5,8 @@ ACWG 11.1 (printed p91) documents silicon prefetch but does not define its
 self-modifying-code interlock. These tests establish project-model parity,
 not an independently measured silicon timing or self-modification guarantee.
 """
+from scripts.rtl_sources import all_sources
+
 import json
 import os
 from pathlib import Path
@@ -67,7 +69,7 @@ class TestCurrentWordCoherence(unittest.TestCase):
         # fixture connects an always-busy engine observation to the core only,
         # selecting its existing routed-store path without changing that core.
         rtl=wd/'rtl';rtl.mkdir()
-        for src in (ROOT/'rtl/t425').glob('*.v'):shutil.copy2(src,rtl/src.name)
+        for src in all_sources(ROOT):shutil.copy2(src,rtl/src.name)
         selected=os.environ.get('T425_CURRENT_CORE')
         if selected:shutil.copy2(selected,rtl/'t425_core.v')
         cls.exes={}

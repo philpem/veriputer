@@ -3,16 +3,16 @@ YOSYS  ?= yosys
 FUSESOC ?= fusesoc
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
-CORE_RTL = rtl/t425/t425_div.v rtl/t425/t425_mul.v \
-           rtl/t425/t425_shift.v rtl/t425/t425_longshift.v rtl/t425/t425_norm.v rtl/t425/t425_bitcnt.v rtl/t425/t425_crc.v rtl/t425/core_regs.v \
-           rtl/t425/mem_arb.v rtl/t425/mem_bram.v rtl/t425/mem_core.v \
-           rtl/t425/mem_ext.v \
-           rtl/t425/link_boot.v rtl/t425/link_port.v rtl/t425/link_engine.v \
-           rtl/t425/link_serial.v rtl/t425/t425_core.v rtl/t425/t425_top.v
-T425_BUS_RTL = rtl/t425/mem_t425bus.v rtl/t425/mem_t425_bridge.v
-MEMORY_ATTACHED_RTL = $(CORE_RTL) $(T425_BUS_RTL) rtl/t425/t425_memory.v rtl/t425/t425_memory_top.v
-C011_RTL = rtl/t425/link_serial.v rtl/t425/c011_mode1.v rtl/t425/c011_mode2.v \
-           rtl/t425/c011_serial.v
+CORE_RTL = rtl/t425/arithmetic/t425_div.v rtl/t425/arithmetic/t425_mul.v \
+           rtl/t425/arithmetic/t425_shift.v rtl/t425/arithmetic/t425_longshift.v rtl/t425/arithmetic/t425_norm.v rtl/t425/arithmetic/t425_bitcnt.v rtl/t425/arithmetic/t425_crc.v rtl/t425/core/core_regs.v \
+           rtl/t425/memory/mem_arb.v rtl/t425/memory/mem_bram.v rtl/t425/memory/mem_core.v \
+           rtl/t425/memory/mem_ext.v \
+           rtl/t425/links/link_boot.v rtl/t425/links/link_port.v rtl/t425/links/link_engine.v \
+           rtl/t425/links/link_serial.v rtl/t425/core/t425_core.v rtl/t425/wrappers/t425_top.v
+T425_BUS_RTL = rtl/t425/memory/mem_t425bus.v rtl/t425/memory/mem_t425_bridge.v
+MEMORY_ATTACHED_RTL = $(CORE_RTL) $(T425_BUS_RTL) rtl/t425/memory/t425_memory.v rtl/t425/wrappers/t425_memory_top.v
+C011_RTL = rtl/t425/links/link_serial.v rtl/adapters/c011_mode1.v rtl/adapters/c011_mode2.v \
+           rtl/adapters/c011_serial.v
 
 # Test tiers, fastest to slowest:
 #   make smoke       pure-Python golden/unit tests, no Verilator   (~seconds)
@@ -45,21 +45,21 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/link_serial.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/links/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c011_mode1 rtl/t425/c011_mode1.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c011_mode1 rtl/adapters/c011_mode1.v; \
 	    echo "verilator lint OK (c011_mode1)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c011_mode2 rtl/t425/c011_mode2.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c011_mode2 rtl/adapters/c011_mode2.v; \
 	    echo "verilator lint OK (c011_mode2)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c011_serial $(C011_RTL); \
 	    echo "verilator lint OK (c011_serial)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/t425/c012.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/adapters/c012.v; \
 	    echo "verilator lint OK (c012)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, -Wall)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module t425_hw $(CORE_RTL) rtl/t425/t425_hw.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module t425_hw $(CORE_RTL) rtl/t425/wrappers/t425_hw.v; \
 	    echo "verilator lint OK (t425_hw, -Wall)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
@@ -71,21 +71,21 @@ lint:
 	    echo "verilator lint OK (t425_top, MUL_ALGORITHM=2, ACCURATE_INSTRUCTION_TIMING=1)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GSELF_TICK=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, SELF_TICK=0)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/t425/soc2.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module soc2 $(CORE_RTL) rtl/simulation/soc2.v; \
 	    echo "verilator lint OK (soc2, -Wall)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/t425/ispy2.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module ispy2 $(CORE_RTL) rtl/simulation/ispy2.v; \
 	    echo "verilator lint OK (ispy2, -Wall)"; \
-	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/t425/ispy_net.v; \
+	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GTOPOLOGY=3 -GNODES=3 --top-module ispy_net $(CORE_RTL) rtl/simulation/ispy_net.v; \
 	    echo "verilator lint OK (ispy_net ring3, -Wall)"; \
-	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus rtl/t425/mem_t425bus.v; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus rtl/t425/memory/mem_t425bus.v; \
 	    echo "verilator lint OK (standalone mem_t425bus)"; \
-	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=0 rtl/t425/mem_t425bus.v; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=0 rtl/t425/memory/mem_t425bus.v; \
 	    echo "verilator lint OK (mem_t425bus preset0 periodic refresh)"; \
-	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=8 rtl/t425/mem_t425bus.v; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425bus -GMEMORY_CONFIG_SOURCE=1 -GMEMORY_PRESET=8 rtl/t425/memory/mem_t425bus.v; \
 	    echo "verilator lint OK (mem_t425bus preset8 refresh disabled)"; \
-	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425_bridge rtl/t425/mem_t425_bridge.v; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module mem_t425_bridge rtl/t425/memory/mem_t425_bridge.v; \
 	    echo "verilator lint OK (standalone mem_t425_bridge)"; \
-	    verilator -Irtl/t425 --lint-only -Wall --top-module t425_memory $(T425_BUS_RTL) rtl/t425/t425_memory.v; \
+	    verilator -Irtl/t425 --lint-only -Wall --top-module t425_memory $(T425_BUS_RTL) rtl/t425/memory/t425_memory.v; \
 	    echo "verilator lint OK (attached t425_memory)"; \
 	    verilator -Irtl/t425 --lint-only -Wall -Wno-UNUSEDSIGNAL -Wno-BLKSEQ --top-module t425_memory_top $(MEMORY_ATTACHED_RTL); \
 	    echo "verilator lint OK (composed t425_memory_top; established core warning exclusions)"; \
@@ -110,7 +110,7 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/wrappers/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
 	@echo "yosys t425_hw native memory synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check; stat"
 	@echo "yosys standalone mem_t425bus default periodic refresh synth-check OK"
@@ -122,11 +122,11 @@ synth-check:
 	@echo "yosys mem_t425bus custom18-ClockIn early zero-strobe odd-E synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425_bridge; synth -top mem_t425_bridge; check; stat"
 	@echo "yosys standalone mem_t425_bridge synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/t425_memory.v; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/memory/t425_memory.v; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
 	@echo "yosys t425_memory PINS runtime configuration synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(MEMORY_ATTACHED_RTL); hierarchy -check -top t425_memory_top; synth -top t425_memory_top; check -assert; stat"
 	@echo "yosys t425_memory_top PINS composed hardware synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/t425_memory.v; chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 8 t425_memory; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/memory/t425_memory.v; chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 8 t425_memory; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; stat"
 	@echo "yosys t425_memory direct preset8 SRAM synth-check OK"
 	@for move2d_algorithm in 0 1; do \
 	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat" || exit $$?; \
@@ -134,15 +134,15 @@ synth-check:
 	done
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL) rtl/t425/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL) rtl/adapters/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; stat"
 	@echo "yosys c012 (MODE 2) synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/t425_crc.v; hierarchy -check -top t425_crc; proc; opt; synth -top t425_crc; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/arithmetic/t425_crc.v; hierarchy -check -top t425_crc; proc; opt; synth -top t425_crc; stat"
 	@echo "yosys t425_crc (serial) synth-check OK"
 
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/t425_div.v; chparam -set DIV_ALGORITHM 2 t425_div; hierarchy -check -top t425_div; proc; opt; synth -top t425_div; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/arithmetic/t425_div.v; chparam -set DIV_ALGORITHM 2 t425_div; hierarchy -check -top t425_div; proc; opt; synth -top t425_div; stat"
 	@echo "yosys t425_div (DIV_ALGORITHM=2) synth-check OK"
 
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/t425_mul.v; chparam -set MUL_ALGORITHM 2 t425_mul; hierarchy -check -top t425_mul; proc; opt; synth -top t425_mul; stat"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/arithmetic/t425_mul.v; chparam -set MUL_ALGORITHM 2 t425_mul; hierarchy -check -top t425_mul; proc; opt; synth -top t425_mul; stat"
 	@echo "yosys t425_mul (inferred DSP pipeline) synth-check OK"
 
 # Bounded hardware gate: Xilinx BRAM mapping, before expensive ABC.

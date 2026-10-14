@@ -1,4 +1,6 @@
 """Independent native multiply integration values, inclusive edges and external ticks."""
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -57,7 +59,7 @@ class TestMulCore(unittest.TestCase):
             'check',
             '-CFLAGS',
             f'-std=c++17 -DMUL_CORE_STEPS={(32, 17, 3)[algorithm]}',
-            *map(str, sorted((ROOT / 'rtl/t425').glob('*.v'))),
+            *map(str, sorted(all_sources(ROOT))),
             str(ROOT / 'tb/tb_t425_mul_core.cpp'),
         ]
         r = subprocess.run(command, capture_output=True, text=True)

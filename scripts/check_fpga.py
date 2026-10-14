@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.rtl_sources import source_path
+
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (
     "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
@@ -73,7 +76,7 @@ def validate_resources(counts, words):
 
 def memory_wrapper(words):
     """Focused RAM geometry probe; reset and every real memory port stay live."""
-    source = (ROOT / "rtl/t425/mem_core.v").read_text()
+    source = (ROOT / "rtl/t425/memory/mem_core.v").read_text()
     header = source[source.index("module mem_core"):source.index("\n);")]
     ports = re.findall(r"(input|output)\s+wire\s*(\[[^]]+\])?\s*(\w+)", header)
     ports = [(direction, (f"[{max(12, (words - 1).bit_length()) - 1}:0]"
@@ -102,10 +105,10 @@ def run_case(yosys, config, words, timeout, directory, memory_only=False):
     if memory_only:
         wrapper = directory / "memory_hw.v"
         wrapper.write_text(memory_wrapper(words))
-        read = f'read_verilog -Irtl/t425 rtl/t425/mem_core.v "{wrapper}";\n'
+        read = f'read_verilog -Irtl/t425 rtl/t425/memory/mem_core.v "{wrapper}";\n'
         parameters = ""
     else:
-        read = "read_verilog -Irtl/t425 " + " ".join(f"rtl/t425/{n}.v" for n in CORE) + ";\n"
+        read = "read_verilog -Irtl/t425 " + " ".join(str(source_path(n + ".v").relative_to(ROOT)) for n in CORE) + ";\n"
         parameters = (
             f"chparam -set INT_RAM_WORDS {words} -set INCLUDE_TEST_OPS {test} "
             f"-set INCLUDE_T800_OPS {t800} -set SELF_TICK {self_tick} "

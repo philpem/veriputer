@@ -6,6 +6,8 @@ pad synchronization is outside their scope. Final decode, commit and handler
 entry are measured separately so preemption cannot hide an incorrect result.
 Existing move-resume corpus tests cover the complete resumed memory copy.
 """
+from scripts.rtl_sources import all_sources
+
 from pathlib import Path
 import re
 import shutil
@@ -37,7 +39,7 @@ class TestSchedulerOverhead(unittest.TestCase):
                     '--Mdir', str(obj), '-o', 'scheduler-overhead',
                     '-CFLAGS', '-std=c++17',
                 ]
-                command += [str(p) for p in sorted((ROOT / 'rtl/t425').glob('*.v'))]
+                command += [str(p) for p in sorted(all_sources(ROOT))]
                 command += [str(ROOT / 'tb/tb_scheduler_overhead.cpp')]
                 result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                         text=True, timeout=180)

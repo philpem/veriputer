@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Compare standalone arithmetic FPGA mappings; no physical timing estimate."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.rtl_sources import source_path
 import argparse
 import collections
 import concurrent.futures
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import subprocess
 
@@ -29,7 +32,7 @@ def main():
     source.mkdir(exist_ok=True)
     hashes = {}
     for name in ('t425_mul.v', 't425_div.v', 't425_longshift.v', 't425_norm.v', 't425_bitcnt.v', 't425_algorithms.vh'):
-        data = (root / 'rtl/t425' / name).read_bytes()
+        data = (source_path(name, root) if name.endswith(".v") else root / "rtl/t425" / name).read_bytes()
         (source / name).write_bytes(data)
         hashes[name] = hashlib.sha256(data).hexdigest()
     found = shutil.which(args.yosys)

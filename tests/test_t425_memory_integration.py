@@ -1,3 +1,4 @@
+from scripts.rtl_sources import all_sources
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ class ControllerIntegration(unittest.TestCase):
     def test_rom_public_top_to_pins(self):
         with tempfile.TemporaryDirectory(prefix='t425_integration_') as directory:
             files = [ROOT / 'tb/tb_t425_memory_integration.sv']
-            files.extend(sorted((ROOT / 'rtl/t425').glob('*.v')))
+            files.extend(sorted(all_sources(ROOT)))
             result = subprocess.run([
                 'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
                 '-Wno-PINMISSING', '-I' + str(ROOT / 'rtl/t425'),

@@ -17,7 +17,7 @@ class TestMemT425Presets(unittest.TestCase):
             command = ["verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                        "--top-module", "tb_mem_t425_presets",
                        "-I" + str(ROOT / "rtl/t425"), "--Mdir", directory,
-                       str(ROOT / "rtl/t425/mem_t425bus.v"),
+                       str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
                        str(ROOT / "tb/tb_mem_t425_presets.sv"),
                        str(ROOT / "tb/mem_t425_preset_case.sv")]
             result = subprocess.run(command, capture_output=True, text=True)
@@ -35,7 +35,7 @@ class TestMemT425Presets(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 command = ["verilator", "--lint-only", "--top-module", "mem_t425bus",
                            "-I" + str(ROOT / "rtl/t425"), "-GMEMORY_CONFIG_SOURCE=1",
-                           f"-G{field}={value}", str(ROOT / "rtl/t425/mem_t425bus.v")]
+                           f"-G{field}={value}", str(ROOT / "rtl/t425/memory/mem_t425bus.v")]
                 result = subprocess.run(command, capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("invalid_t425_bus_timing_configuration", result.stdout + result.stderr)

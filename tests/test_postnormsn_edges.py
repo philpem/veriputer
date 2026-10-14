@@ -1,4 +1,6 @@
 """Literal post-normalization RTL results and workspace preservation."""
+from scripts.rtl_sources import source_path
+
 from tests.core_edge_utils import BaseCoreRtl
 from tests.postnormsn_vectors import VECTORS, source
 
@@ -36,7 +38,7 @@ class TestPostnormsnStall(unittest.TestCase):
         cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '1', '-Wno-fatal',
                '--top-module', 'postnormsn_stall_dut', '--Mdir', cls.build.name,
                str(ROOT/'tb/postnormsn_stall_dut.v')]
-        cmd += [str(ROOT/'rtl/t425'/f'{name}.v') for name in
+        cmd += [str(source_path(f'{name}.v', ROOT)) for name in
                 ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_longshift', 't425_norm', 't425_bitcnt', 't425_crc')]
         cmd += [str(ROOT/'tb/tb_postnormsn_stall.cpp')]
         result = subprocess.run(cmd, capture_output=True, text=True)

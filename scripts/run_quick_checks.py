@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 from tests import test_sim_t425 as corpus
+from scripts.rtl_sources import PATHS
 
 SMOKE = ('asm/smoke_direct.asm', 'asm/sec_alu.asm', 'asm/read_after_write.asm')
 BLOCKS = {
@@ -39,9 +40,9 @@ MEMORY_FOCUSED = (
     'tests.test_t425_memory_dma',
 )
 MEMORY_OPTIONAL_FILES = {
-    'rtl/t425/mem_t425bus.v', 'rtl/t425/mem_t425_bridge.v',
-    'rtl/t425/t425_memory_presets.vh', 'rtl/t425/t425_memory.v',
-    'rtl/t425/t425_memory_top.v',
+    'rtl/t425/memory/mem_t425bus.v', 'rtl/t425/memory/mem_t425_bridge.v',
+    'rtl/t425/t425_memory_presets.vh', 'rtl/t425/memory/t425_memory.v',
+    'rtl/t425/wrappers/t425_memory_top.v',
 }
 MEMORY_SHORT_FIXTURES = {
     'tb/tb_mem_t425_refresh.sv', 'tb/tb_t425_config_scan.sv',
@@ -100,7 +101,10 @@ def plan_changes(paths):
     if broad:
         reasons.append('No usable base revision: include the complete assembly trace corpus.')
     for path in paths or ():
+        # Canonicalise deleted/old rename paths from the former flat tree.
         name = Path(path).name
+        if path == 'rtl/t425/' + name and name in PATHS:
+            path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
         if path in MEMORY_FULL_FIXTURES:
             tests.add(MEMORY_FULL_FIXTURES[path])
@@ -108,12 +112,12 @@ def plan_changes(paths):
         elif path in MEMORY_OPTIONAL_FILES or path in MEMORY_SHORT_FIXTURES:
             tests.update(MEMORY_FOCUSED)
             reasons.append(f'{path}: short optional-memory pin and startup witnesses')
-        elif path == 'rtl/t425/t425_core.v':
+        elif path == 'rtl/t425/core/t425_core.v':
             tests.update(('tests.test_memory_startup_hold',
                           'tests.test_analyse_startup_slice'))
             broad = True
             reasons.append(f'{path}: shared core trace coverage plus startup hold')
-        elif path in ('rtl/t425/mem_core.v', 'rtl/t425/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.update(MEMORY_FOCUSED)
             tests.add('tests.test_memory_geometry')
             broad = True
@@ -128,7 +132,7 @@ def plan_changes(paths):
                 tests.update(selected)
                 programs.update(cases)
             reasons.append(f'{path}: all selectable instruction blocks')
-        elif path in ('rtl/t425/mem_core.v', 'rtl/t425/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.add('tests.test_memory_geometry')
             broad = True
             reasons.append(f'{path}: RAM geometry and shared trace coverage')
@@ -141,7 +145,7 @@ def plan_changes(paths):
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
         elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
-        elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py'):
+        elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py', 'scripts/rtl_sources.py'):
             tests.update(RUNNER_TESTS)
         elif path in ('tb/verilatorlink.c', 'tb/ispy_read_protocol.h'):
             tests.update(TRANSPORT_TESTS)
