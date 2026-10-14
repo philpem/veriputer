@@ -102,6 +102,16 @@ checking explicit FP target selection or capability discovery rather than
 assuming it follows from the generic identity. The FPU is not implemented,
 so that qualification remains pending. Use the family fallback if required.
 
+**Open question: dynamic configuration.** Software that chooses between FPU
+and non-FPU program images from the reported processor type needs separate
+qualification. Establish how the intended configurator handles generic T32:
+whether it selects a non-FPU image, rejects the processor, or supports an
+explicit capability override. Exercise image selection and loading on both
+hardware configurations, then execute a representative selected payload. No
+dynamic configurator has been qualified by the current ISPY and serial-boot
+checks. If family recognition is required, qualify the 9/19 fallback policy
+with that configurator before choosing deployment defaults.
+
 ## FTEST applicability
 
 The original [Inmos functional test sources](../reference.md#inmos-ftest-source)

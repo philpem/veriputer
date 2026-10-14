@@ -2576,3 +2576,22 @@ and FP payloads through intended loaders/tools and verify FP target selection
 or capability discovery. Use 9/19 if family recognition is required. MAX
 constants already exist for RTL/Python; runner CLI currently takes numeric
 9/19, not MAX aliases. Run the full code-change gates for those future changes.
+
+
+## Device identity landing — complete (2026-10-14)
+
+Land `work/device-identity` on `main` with the symbolic constants, runner
+plumbing, qualification evidence and conditional identity policy. Code gates
+for implementation commit `10e36d5` passed: smoke 169, regression 597 (no
+skips), synthesis profiles. Subsequent changes are documentation only, checked
+with strict MkDocs and `git diff --check`; no executable changes since those
+code gates. Preserve existing defaults and local uncommitted PLAN notes.
+
+Open compatibility question: dynamic configuration software may choose FPU or
+non-FPU images from processor identity. Before adopting generic T32 defaults,
+identify the intended configurator, determine its generic-ID handling and any
+explicit capability override, and verify image selection, loading and payload
+execution with FPU absent/present. Qualify family fallbacks 9/19 if required.
+Current ISPY discovery and serial boot checks do not resolve this question.
+Track this in `docs/design/device-identity.md` and phase 1 of
+`docs/design/t805-fpu-plan.md`; do not block landing the configurable ID plumbing.

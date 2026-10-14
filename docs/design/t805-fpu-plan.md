@@ -177,7 +177,10 @@ remains a separate reference and qualification task.
    proposed generic identity alias, exact selector/stack specification and TVS
    schemas. Qualify representative integer/FP payloads through the intended
    loaders and verify explicit FP target selection or capability discovery
-   before changing identity defaults. Add synthetic harness tests without
+   before changing identity defaults. Include dynamic configurators that
+   choose FPU/non-FPU program images from the reported processor type; record
+   generic-T32 handling and validate selected payloads on both configurations.
+   Add synthetic harness tests without
    vendoring TVS. Run TVS2 under
    the profile as soon as it can execute the existing integer corpus; classify
    T805-versus-T425 differences before changing semantics.
