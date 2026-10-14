@@ -9,6 +9,8 @@
 
 module t425_top #(
     parameter ENTRY_WPTR = 32'h8000_1000,
+    // Product identity returned by lddevid; retain the historical default.
+    parameter [31:0] DEVICE_ID = 32'h0000_0000,
     // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
     // addresses then fall through to the external stub). See PLAN.md 4.1.
     parameter integer INT_RAM_WORDS = 1024,
@@ -335,6 +337,7 @@ module t425_top #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
+        .DEVICE_ID        (DEVICE_ID),
         .SYNC_TICK  (SYNC_TICK),
         .INT_RAM_WORDS (INT_RAM_WORDS),
         .VIRTUAL_TICK (SELF_TICK),
@@ -361,6 +364,7 @@ module t425_top #(
         .start_rst_o(core_start_rst),
         .boot_iptr_i (core_boot_iptr),
         .boot_hold_i (core_boot_hold),
+        .link_boot_i (boot_en_i),
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
         .bootfromrom_i (bootfromrom_i),

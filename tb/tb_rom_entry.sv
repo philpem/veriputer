@@ -36,7 +36,7 @@ module rom_entry_case #(
     reg rx_valid = 0;
     wire rx_ack;
     wire trace_valid;
-    wire [31:0] pc, op, a, c, wptr;
+    wire [31:0] pc, op, a, b, c, wptr;
     wire [3:0] fn;
     reg saw_fetch_word = 0;
     integer n;
@@ -54,7 +54,7 @@ module rom_entry_case #(
         .boot_iptr_i(32'h80000070), .boot_en_i(boot),
         .load_en_i(load), .load_widx_i(load_index), .load_data_i(load_data),
         .trace_valid_o(trace_valid), .trace_pc_o(pc), .trace_fn_o(fn),
-        .trace_op_o(op), .trace_a_o(a), .trace_c_o(c), .trace_wptr_o(wptr),
+        .trace_op_o(op), .trace_a_o(a), .trace_b_o(b), .trace_c_o(c), .trace_wptr_o(wptr),
         .link0_in_d_i(rx_data), .link0_in_valid_i(rx_valid), .link0_in_ack_o(rx_ack),
         .link0_out_ack_i(1'b0), .link1_out_ack_i(1'b0),
         .link1_in_d_i(8'b0), .link1_in_valid_i(1'b0),
@@ -100,8 +100,9 @@ module rom_entry_case #(
     endtask
 
     task rom_jump;
+        input [31:0] expected_a;
         begin
-            next_trace(32'h7ffffffe, 32'hffffff00, 0, 32'h80000070, 0);
+            next_trace(32'h7ffffffe, 32'hffffff00, expected_a, 32'h80000070, 0);
             if (!saw_fetch_word) $fatal(1, "ROM entry did not fetch aligned FC word");
         end
     endtask
@@ -135,16 +136,24 @@ module rom_entry_case #(
 
         rom = 1;
         reset_cpu();
-        rom_jump();
+        rom_jump(0);
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 
         // START must re-enter byte FE, as must a subsequent external reset.
         dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 1;
         reset_cpu();
-        rom_jump();
+        rom_jump(0);
         next_trace(32'h7fffff00, 32'h1ff, 0, 32'h80000070, 4'hf);
         dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 0;
-        rom_jump();
+        // START hands caller Iptr/Wdesc to A/B; the backward ROM-entry
+        // jump preserves those registers (Harriman appendix, section 6).
+        rom_jump(32'h7fffff03);
+        if (b !== 32'h80000071 || c !== 0)
+            $fatal(1, "ROM START caller Wdesc/C handoff changed");
+        next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
+
+        reset_cpu();
+        rom_jump(0);
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 
         // Analyse reset holds the ROM entry; dropping Analyse releases FE.
@@ -155,7 +164,7 @@ module rom_entry_case #(
             if (trace_valid || dut.bus_req) $fatal(1, "Analyse ROM hold escaped");
         end
         analyse = 0;
-        rom_jump();
+        rom_jump(0);
 
         // Genuine link bootstrap still selects MemStart, image-top W and C.
         rom = 0;
@@ -169,7 +178,10 @@ module rom_entry_case #(
         send_byte(8'hf0); send_byte(8'h22); send_byte(8'h4a);
         send_byte(8'h60); send_byte(8'h0e);
         // REV leaves C untouched, exposing the boot channel before LDC pops it.
-        next_trace(32'h80000070, 0, 0, 32'h80000078, 4'hf);
+        // This is a warm hardware reset into link boot. Reset invokes START
+        // with the previous ROM I/W; REV exposes the retained Wdesc in A.
+        next_trace(32'h80000070, 0, 32'h80000071, 32'h80000078, 4'hf);
+        if (b !== 32'h7fffff00) $fatal(1, "ROM-to-link reset lost live Iptr");
         if (c !== 32'h80000010) $fatal(1, "link bootstrap C changed");
         next_trace(32'h80000071, 42, 42, 32'h80000078, 4);
         $display("ROM entry fast%0d accurate%0d reset/start/Analyse/link PASS", Fast, Accurate);

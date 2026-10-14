@@ -7,6 +7,8 @@
 `default_nettype none
 module t425_memory_top #(
     parameter ENTRY_WPTR = 32'h8000_1000,
+    // Product identity returned by lddevid; retain the historical default.
+    parameter [31:0] DEVICE_ID = 32'h0000_0000,
     parameter integer INT_RAM_WORDS = 1024,
     parameter integer INCLUDE_TEST_OPS = 1,
     parameter integer INCLUDE_T800_OPS = 0,
@@ -176,6 +178,7 @@ module t425_memory_top #(
         .INT_RAM_WORDS(INT_RAM_WORDS),
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .DEVICE_ID(DEVICE_ID),
         .SELF_TICK(SELF_TICK),
         .SYNC_TICK(SYNC_TICK),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),

@@ -99,7 +99,9 @@ non-blocking in sequential ones. The RTL uses these documented deviations:
    `always @*`.
 - **Reset is synchronous, active-high (`rst_i`)**: not the guide's
    asynchronous active-low default. This keeps register initialisation compatible
-   with block RAM inference on the target FPGAs.
+   with block RAM inference on the target FPGAs. Real Link bootstrap retains
+   architectural Iptr/Wdesc across Reset; release captures that context into
+   A/B once. Control and pending-operation state still reset synchronously.
 - **Existing parameter names**: public parameters use `ALL_CAPS`, retaining
   the established HDL interface instead of renaming it to the guide's
   `UpperCamelCase` convention.
@@ -144,7 +146,8 @@ undocumented test instructions follow their elaboration parameters.
 | Native and attached T425 memory paths are available | Board clocks/pads and physical timing qualification |
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
-| T805 floating-point instructions are absent | Optional future FPU work |
+| TVS2 startup context | Preserve ordered loader Reset/Analyse, retained I/W, held-reset capture and final Poke drain; both integer sets pass 690/690 |
+| T805 floating-point instructions are absent | Deferred until TVS2 qualification; then follow the gated FPU plan |
 
 Bounded BRAM checks establish memory inference only. Separate arithmetic
 mapping reports count resources for standalone units; neither check establishes

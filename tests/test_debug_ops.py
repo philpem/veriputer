@@ -424,8 +424,8 @@ class TestXwordCword(unittest.TestCase):
 
 
 class TestStart(unittest.TestCase):
-    """start (0x1FF): processor soft reset (t425.pdf 3.5/3.7). Reuses the
-    reset state without clearing RAM or the low-page register banks. The
+    """START (0x1FF): bootstrap handoff (Harriman appendix, section 6).
+    Preserves caller context and flags without clearing RAM/register banks. The
     corpus tests/asm/sec_start.asm trace-diffs the full reboot against the
     RTL; here the individual state resets are checked directly."""
 
@@ -435,7 +435,10 @@ class TestStart(unittest.TestCase):
 
     def test_start_restores_entry_and_workspace(self):
         m = self.machine()
-        # dirty scheduler/timer/status state that start must clear
+        # Legacy file-image abstraction enters its loaded image immediately;
+        # explicit host-bootstrap polling is covered by test_tvs2_start.
+        self.assertFalse(m.bootstrap_polling)
+        # START clears service state while preserving documented status flags.
         m.FptrReg = [0x1111, 0x2222]
         m.BptrReg = [0x3333, 0x4444]
         m.StatusReg = 0x80000080
@@ -453,16 +456,17 @@ class TestStart(unittest.TestCase):
         self.assertEqual(m.Priority, 1)                # low priority
         self.assertEqual(m.FptrReg, [NOT_PROCESS_P, NOT_PROCESS_P])
         self.assertEqual(m.BptrReg, [NOT_PROCESS_P, NOT_PROCESS_P])
-        self.assertEqual(m.StatusReg, 0)
+        self.assertEqual(m.StatusReg, 0x80000080)
         self.assertEqual(m.TEnabled, [False, False])
         self.assertEqual(m.TNextReg, [0, 0])
         self.assertEqual(m.ClockReg, [0, 0])
         self.assertEqual(m._phase, 0)
         self.assertEqual(m.SliceCount, 0)
         self.assertEqual(m._slice_ticks, 0)
-        # the handler leaves A/B/C for the trace record (the RTL clears them
-        # on the following cycle); the corpus arranges A=B=C=0 before start.
-        self.assertEqual((m.A, m.B, m.C), (1, 2, 3))
+        # The handoff transfers the caller context; the saved trace is the
+        # pre-bootstrap register state (Harriman appendix, section 6).
+        self.assertEqual((m.A, m.B, m.C), (0xDEADBEEF, 0x80001001, 0x80000010))
+        self.assertEqual(m._start_trace, (1, 2, 3, 0x80001000))
 
     def test_start_bootfromrom_entry(self):
         m = self.machine(bootfromrom=True)

@@ -4,7 +4,7 @@ module tb_memory_startup_hold;
     reg valid = 0, tx_ack = 0;
     wire ack, req, wr, ready, trace, boot_done, tx_valid;
     wire [7:0] tx_data;
-    wire [31:0] addr, wdata, rdata, pc, a, c, wptr;
+    wire [31:0] addr, wdata, rdata, pc, a, b, c, wptr;
     wire [3:0] be, lanes;
     wire full_write;
     integer completed;
@@ -18,7 +18,7 @@ module tb_memory_startup_hold;
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),
         .memory_init_hold_i(hold),
         .trace_wptr_o(wptr), .trace_c_o(c), .boot_done_o(boot_done),
-        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a),
+        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a), .trace_b_o(b),
         .link0_in_d_i(rx), .link0_in_valid_i(valid), .link0_in_ack_o(ack),
         .link0_out_d_o(tx_data), .link0_out_valid_o(tx_valid),
         .link0_out_ack_i(tx_ack), .link1_out_ack_i(1'b0),
@@ -99,7 +99,11 @@ module tb_memory_startup_hold;
         repeat (30) held_tick();
         if (!boot_done) $fatal(1, "internal link image did not complete while held");
         hold = 0;
-        next_trace(32'h80000070, 0);
+        // Warm ROM-to-link Reset invokes START with the actual prior I/W.
+        // REV exposes the retained Wdesc in A and the ROM successor in B;
+        // the independent startup hold must preserve that bootstrap context.
+        next_trace(32'h80000070, 32'h80000071);
+        if (b !== 32'h7fffff02) $fatal(1, "startup hold lost retained ROM Iptr %h", b);
         if (wptr !== 32'h80000078 || c !== 32'h80000010)
             $fatal(1, "independent hold changed link W/C release");
         next_trace(32'h80000071, 42);

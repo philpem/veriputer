@@ -38,8 +38,8 @@ outside the evidence supplied by these tasks.
 
 ## FPU handoff
 
-TVS2 is available as an oracle for the later FPU phase. Inventory its operation,
-rounding, exceptional-result and state coverage before designing supplementary
-vectors or an executable numerical model. Its availability does not yet establish
-complete CPU/FPU concurrency, preemption or memory-order coverage. FPU/T805
-implementation is outside this checklist.
+The available TVS1 T805G corpus supplies FP numerical references. TVS2 supplies
+integer memory snapshots and contains no FP tests. Use both with independent
+FP state, CPU/FPU concurrency and preemption fixtures, following the
+[T805 FPU implementation plan](t805-fpu-plan.md). FPU/T805 implementation is
+outside this checklist.

@@ -121,8 +121,14 @@ int main(int argc, char **argv) {
         assert(bytes.size() == 16);
         for (unsigned i = 0; i < 16; i++)
           assert(bytes[dst + i] == (unaligned == 2 ? 0 : i + unaligned));
+        // Completion publishes the measured T425C destroyed B/C tails,
+        // independently of the private cursors restored above. Sixteen bytes
+        // touch the final word at +12 when aligned and +16 at offsets one/two.
+        // The external source in case two is aligned despite its destination.
+        const unsigned dst_tail = dst + (unaligned != 0 ? 16u : 12u);
+        const unsigned src_tail = src + (unaligned == 1 ? 16u : 12u);
         assert(r->core__DOT__wdesc == 0x80000601 && r->core__DOT__areg == 16 &&
-               r->core__DOT__breg == dst && r->core__DOT__creg == src &&
+               r->core__DOT__breg == dst_tail && r->core__DOT__creg == src_tail &&
                r->core__DOT__status_reg == carry);
         if (accurate && unaligned != 2) {
           assert(entry - accepted + 1 == 20 + end);

@@ -13,7 +13,8 @@ CASES = (
     (0x80, 0x12345680, 0xffffff80),
     (0x80000000, 0x7fffffff, 0x7fffffff),
     (0x80000000, 0x80000001, 0x80000001),
-    (10, 25, 0xffffffff),
+    # TVS2 T425C/T805G snapshot xword: noncanonical bound compatibility.
+    (0x0c0b0a09, 0x100f0e0d, 0xf7efefef),
 )
 
 

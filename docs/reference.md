@@ -29,6 +29,23 @@ Available at: [Centre for Computing History
 catalogue](https://www.computinghistory.org.uk/det/34494/Acorn-Technical-Publications-Style-Guide/).
 The original prose guide behind the documentation skill.
 
+<a id="brustle-linkusb"></a>
+
+Brüstle, M. (2014) *LINKUSB hardware description: a device driver writer's guide*.
+Mike's Technical Note 3, April; revision 7 January 2025. Available at:
+[author's hardware guide](https://www.transputer.net/tn/m03/mbtch003.html).
+Sections 2.3.1 and 4.2.4 identify subsystem Reset/Analyse pins and distinguish
+external Reset control from interface initialisation.
+
+<a id="brustle-host-tools"></a>
+
+Brüstle, M. (2022) *Transputer host utilities*. Software build 26 September;
+`tboldr` version 1.1.0.0 and Peek/Poke version 1.0.0.6. Available at:
+[author's binary archive](https://bin.transputer.net/bin2/bin.zip).
+The pinned archive and binary hashes, mocked API observations and source-ROM
+audits are recorded in [START resolution evidence](investigations/tvs2-start-resolution.json).
+This identifies the inspected release, not the unavailable original capture executable.
+
 <a id="inmos-t414-microcode"></a>
 <a id="inmos-microcode"></a>
 
@@ -49,6 +66,13 @@ microcode analysis.
 Crate, G. (n.d.-b) *T425 uCode complete listing decoded*. Available at: [decoded
 listing](https://sites.google.com/site/transputeremulator/Home/t425-ucode-complete-listing-decoded).
 Secondary reference for microinstruction sequencing.
+
+<a id="crate-t425-columns"></a>
+
+Crate, G. (n.d.-c) *T425 uCode magic*. Available at:
+[author's analysis and column definitions](https://sites.google.com/site/transputeremulator/Home/t425-ucode-magic).
+Register-write, shift and feedback control definitions for cross-checking the
+recovered CPU ROM; no ROM contents are used as RTL implementation code.
 
 <a id="dg1vs-tangnano"></a>
 

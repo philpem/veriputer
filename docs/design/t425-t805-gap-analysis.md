@@ -147,8 +147,9 @@ physical pin compatibility. Each needs its own acceptance evidence.
 The existing `INCLUDE_T800_OPS` implements `dup`, `wsubdb`, MOVE2D, CRC and bit
 operations. A T805 profile should enable and validate that group, provide the
 documented product identity range 10–19, and define opcode availability through
-the assembler, model, RTL, wrappers and runners. The public wrappers currently
-do not expose the core's `DEVICE_ID` parameter.
+the assembler, model, RTL, wrappers and runners. TVS2 integration now exposes
+`DEVICE_ID` through public wrappers and FuseSoC; complete profile and runner
+integration remains future work.
 
 T805 section 3 requires a three-entry floating-point stack, precision tags for
 single and double values, four rounding modes, subnormal support, CPU/FPU
@@ -171,9 +172,10 @@ Prepare the FPU in stages:
    12.23–12.29. Record integer/FP stack effects, tags, memory accesses,
    rounding lifetime, FP_Error, synchronisation and preemption state.
    Reconcile questionable selector listings before coding them.
-2. Inventory the available TVS2 oracle and its operation, rounding, exception
-   and state coverage. Use its reference results to qualify the FPU model and
-   RTL, adding supplementary vectors for uncovered cases. Build the executable
+2. Use the TVS1 T805G FP oracle and review its operation, rounding, exception
+   and state coverage. TVS2 contains integer memory snapshots and no FP tests.
+   The [T805 FPU plan](t805-fpu-plan.md) records the assessed inventory and
+   harness tasks. Add supplementary vectors for uncovered cases. Build the executable
    numerical model using integer bit patterns and exact arithmetic.
    Host floating-point arithmetic alone cannot specify all target rounding,
    NaN, conversion or exception behaviour. Cover signed zero, subnormals,

@@ -99,6 +99,7 @@ module tb_memory_boot_boundary;
     end endgenerate
 
     integer commits = 0;
+    reg [31:0] held_iptr_before_reset, held_wdesc_before_reset;
     reg boundary_byte = 0, native_pending = 0;
     reg [68:0] native_payload;
     always @(negedge cpu_clk) begin
@@ -122,7 +123,9 @@ module tb_memory_boot_boundary;
                 if (dut.u_top.trace_wptr_o !== 32'h8000007c)
                     $fatal(1, "boundary bootstrap workspace incorrect");
                 case (commits)
-                    0: if (dut.u_top.trace_pc_o !== 32'h80000070 || dut.u_top.trace_a_o !== 0 ||
+                    0: if (dut.u_top.trace_pc_o !== 32'h80000070 ||
+                           dut.u_top.trace_a_o !== held_wdesc_before_reset ||
+                           dut.u_top.trace_b_o !== held_iptr_before_reset ||
                            dut.u_top.trace_c_o !== 32'h80000010)
                            $fatal(1, "REV did not expose preserved boot C/W");
                     1: if (dut.u_top.trace_pc_o !== 32'h80000071 || dut.u_top.trace_a_o !== 42)
@@ -180,6 +183,14 @@ module tb_memory_boot_boundary;
         if(ack || effects != 0 || scan_reads != 0 || !dut.mem_req ||
            dut.mem_addr !== 32'h80000078 || dut.mem_wdata !== 32'h99)
             $fatal(1,"old boundary byte was not pending for cancellation");
+        // The CPU is still in bootstrap polling; cancelling the engine
+        // request invokes START with that live I/W on Reset release. Capture
+        // the actual held context, rather than prescribing a cold Iptr value.
+        held_iptr_before_reset = dut.u_top.core.fetch_addr |
+                                 {30'b0, dut.u_top.core.fetch_ibyte};
+        held_wdesc_before_reset = dut.u_top.core.wdesc;
+        if (held_wdesc_before_reset !== 32'h80000071)
+            $fatal(1, "bootstrap polling workspace changed before cancellation");
         rst=1;valid=0;rx=0;
         repeat(6)@(negedge cpu_clk);
         native_pending=0;

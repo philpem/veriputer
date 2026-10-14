@@ -146,11 +146,13 @@ duplicates the high result in `B`; the original `C` remains the input addend.
 External TVS1 comparisons cover 204,800 records.
 
 `xword` extends a part-word sign bit: when `B & A` is nonzero it returns
-`B | ~(A-1)` in `A`; otherwise it returns `B` unchanged. It pops the previous
+`B | ~((2*A)-1)` in `A`; otherwise it returns `B` unchanged. It pops the previous
 `C` into `B`, preserves `C`, and leaves Error unchanged. In the defined
 domain, `A` is a positive power-of-two sign-bit bound and `B` is the unsigned
 part-word value. The bit-fill policy also matches all 40,960 external TVS1
-records, including high bits outside the part word. Evidence for negative `A`
+records, including high bits outside the part word. TVS2 further discriminates
+the mask with a non-power-of-two input; see
+[TVS2 qualification](investigations/tvs2-qualification.md). Evidence for negative `A`
 covers #80000000 only. The microcode's `UnSign` operation reinterprets an
 unsigned value; it does not compute an absolute value.
 
@@ -246,6 +248,22 @@ Context save records the cursor before running the high-priority process;
 the interrupted process resumes at the first byte still to copy.
 A soft-channel peer becomes runnable only after the copy finishes.
 
+### Observed discarded-register values
+
+The core and golden model reproduce measured T425C register tails exposed by
+TVS2 memory snapshots. STNL copies the old C into both A and B. SB leaves
+A=old C, B=the stored byte address and C=0. Completed scalar MOVE retains A
+and advances B/C independently to their final touched words: for positive
+count, each advance is `(count - 1 + (pointer & 3)) & ~3`. Copy cursors and
+interruption checkpoints remain separate. Ready ALTWT preserves A/B/C.
+These discarded values are compatibility policies, not additional live-stack
+guarantees. Original discriminating tests and qualification limits are listed
+in [TVS2 qualification](investigations/tvs2-qualification.md).
+
+TESTLDS exposes the measured J0-break enable pattern `0x7f800000` while keeping
+that representation separate from internal scheduler flags. Raw TESTSTS
+restoration of the J0 flag is not qualified.
+
 ## Analyse bootstrap state
 
 Analyse retains the halted Iptr and workspace descriptor for bootstrap A/B
@@ -257,6 +275,22 @@ low; link bootstrap can proceed while it remains high.
 Analyse and `start` preserve low-page memory. Cold timer-head values are not
 specified; software initialises both heads before using timer queues. Reset
 disables alarms so stale heads do not trigger a timer walk during bootstrap.
+
+START preserves the caller context for bootstrap A/B, the Error/HaltOnError
+flags and J0-break enable, following
+[Harriman (1988)](reference.md#harriman), section 6. Its commit record precedes
+the handoff; link count-load supplies C with the input-channel identity.
+In genuine boot-from-link mode, external Reset holds the live Iptr/Wdesc;
+release copies them into A/B once and installs polling Wdesc `MemStart | 1`.
+The instruction pointer remains the retained caller pointer during polling;
+count-load completion installs MemStart and the first-free workspace before
+fetching. Ordinary Reset clears Error/HaltOnError and J0-break enable; Analyse
+retains them. Power-on Iptr/Wdesc are unspecified. The legacy simulation image
+entry retains its deterministic constructor reset policy. The internal
+`link_boot_i` input selects this lifecycle from the wrapper's `boot_en_i`;
+ROM entry retains its existing policy. The
+[TVS2 lifecycle investigation](investigations/tvs2-qualification.md#start-lifecycle-resolution)
+records the reference and published-loader evidence.
 
 ## Link commands and ownership
 

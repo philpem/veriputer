@@ -1,0 +1,2735 @@
+{
+  "date": "2026-10-14",
+  "scope": "Conditional loader-entry investigation using isolated RTL copies; not production TVS2 acceptance or a capture of the historical loader. No external corpus payload is included. This preserves the historical isolated experiment; later production 690/690 runs are recorded separately in tvs2-qualification.json.",
+  "hypothesis": "Sequential retained context plus ordinary Reset before each load reproduces the startup snapshots when bootstrap holds live Iptr/Wdesc.",
+  "limits": [
+    "The prototype is restricted to reset while waiting after START; it does not implement general reset during running or halted execution.",
+    "The prototype warm marker assumes Verilator zero initialization and lacks production treatment of cold state and simulation-only boot modes.",
+    "The TVS2 START/CLRHALTERR snapshots cannot distinguish ordinary Reset from Analyse/reset by A/B/C alone; original flag probes distinguish the modes.",
+    "At this historical experiment milestone full production qualification remained incomplete; later production 690/690 runs are separate. The historical capture executable and pin activity were not supplied."
+  ],
+  "parameters": {
+    "INCLUDE_T800_OPS": 1,
+    "INCLUDE_TEST_OPS": 1,
+    "INT_RAM_WORDS": 1024,
+    "SELF_TICK": 0,
+    "SYNC_TICK": 0,
+    "DEVICE_ID": 2
+  },
+  "toolchain": "Verilator 5.032 2025-01-01 rev (Debian 5.032-1+b2)",
+  "production_sources": {
+    "rtl/adapters/c011_mode1.v": "8fa35ed94e086e6cedaa1e981ce17ca6525fabe72d5ca5d886b15246bfd00994",
+    "rtl/adapters/c011_mode2.v": "b55ff8f7ef4d9026ad3962187ef0790c292cb88c610311a41cd3db9011832c7e",
+    "rtl/adapters/c011_serial.v": "c468acd4759793216958cdbf7c8237ea1192aa49c1df215209fa8e1b07cb9715",
+    "rtl/adapters/c012.v": "0add60ea16ae5e3ed995d7790fb0b9b61c14c8578a90dd9e06b11934954b4ecb",
+    "rtl/simulation/ispy2.v": "4311ad6990333605135b1a8c01a2056be2d846959caac67a8da5cc848c6e267d",
+    "rtl/simulation/ispy_net.v": "1166bbb08281bcd17493e820714c58ca9bb1f30091cfd96209cac70207a75c61",
+    "rtl/simulation/soc2.v": "e67823803264b8636f3b37cb70c889b2b6db4c600be1c037cf0d568de99655b1",
+    "rtl/t425/arithmetic/t425_bitcnt.v": "c4b6dc24343554ccab5f896b715683c72bb319400eddb4727ea435f7cc3c9977",
+    "rtl/t425/arithmetic/t425_crc.v": "c8731884fe7e6127db2972a113ecb408192fd5aea4eade29b9f9df7a24f8ac70",
+    "rtl/t425/arithmetic/t425_div.v": "fc15b961d104c6831e3fefb06030dcb30b3a31693997d9c6d5ee60f13c98431d",
+    "rtl/t425/arithmetic/t425_longshift.v": "ddbb9d5ff45c5cbe1ef537146705be68c61f3ac569a2f290fbd950000229738d",
+    "rtl/t425/arithmetic/t425_mul.v": "dc0c09f3126091e1ecf0a1864f67c1f41cbfb5db7dbf39358d6c0b62b68bbc6f",
+    "rtl/t425/arithmetic/t425_norm.v": "16fae595e23ed637c2c4a85df665760d37503401a652944ca87895e3250a7e9c",
+    "rtl/t425/arithmetic/t425_shift.v": "2ca86d74709835e0ce41e7dc40b135d8f532d66eee1f99afe4abbc284d73005e",
+    "rtl/t425/core/core_regs.v": "193c08beadd0f90489cef6e4f7c9320e050c994841fee1ba107de1c9f7b4f535",
+    "rtl/t425/core/t425_core.v": "830eda33f2886c4d31cf51719d572eed03fc2c6491d4f5de289b23ea41b6c789",
+    "rtl/t425/links/link_boot.v": "5b1dd4aa8de4acf75cb0415644c8ed137b4c5b2fb7939b915d638344a1357890",
+    "rtl/t425/links/link_engine.v": "909af1f71db9ab3956afab80a3126a1d6e8df7dbedeaf5865ba36068e18d3449",
+    "rtl/t425/links/link_port.v": "2ebd4a82c9632e86cb7e8450269677cbdb97aff5298f7283ff8a0e8fea31e80b",
+    "rtl/t425/links/link_serial.v": "c8f92fe0b5c077c193f76dea63cfe0c64cb62880741558fdfd7f3c6b0b407826",
+    "rtl/t425/memory/mem_arb.v": "5618d2c788bf6b2ed3d7216c888c4dee9aca321d48df6966ae835e7c5a8617a6",
+    "rtl/t425/memory/mem_bram.v": "8cfff31ae0322ef751f84fda08b555646a600a15e86fa669703d7923376942f0",
+    "rtl/t425/memory/mem_core.v": "34f8ad77b4a28f046fd5c7e003ed2c503225ff41526915f5cfcfe43fad119713",
+    "rtl/t425/memory/mem_ext.v": "d25c20e435b39244ab67c1c1d82f57dc45dcd5ea37563b877eca41a8fe5a0a6a",
+    "rtl/t425/memory/mem_t425_bridge.v": "9c0230f5121de9572b082c5057305f6ab7d87e593dc43a8cee487dfbfc903c2d",
+    "rtl/t425/memory/mem_t425bus.v": "625581b0b7c8e2e1678296408d8fbbb5d0cfa266eaff0c0a9bea7be843c0b281",
+    "rtl/t425/memory/t425_memory.v": "a7fe4aa0b488b9c0e4a3029b77bf337d7df544efb4509f470910e9d0bb882029",
+    "rtl/t425/wrappers/t425_hw.v": "9fdecf163b07d54985e3fa2ef0b47ed0251e8733707f11e8bb85233b90072782",
+    "rtl/t425/wrappers/t425_memory_top.v": "a01d04ba8cae5bca727e4477d80b473e16ead0690c8ff154c697ae585ccd5ee5",
+    "rtl/t425/wrappers/t425_top.v": "9e1ad077077e72564b5c7fadc4a555c675a105ef03252612d2f290d5ff302d9a",
+    "rtl/t425/t425_algorithms.vh": "042348f8e1bf8011d532c8c908c3007478e3b1462d64740fab75f763570ecf4b",
+    "rtl/t425/t425_memory_presets.vh": "b916e372b3df580a33a087cb9ebc13d3beabbc60cfb7f1f2a327feb14397436a",
+    "tb/tb_tvs2.cpp": "7dc59e1b47f21d74dcab237295d7f67ea6255550c8a465f2e38d670312d4a03d",
+    "scripts/rtl_sources.py": "ee546cd675cfa0703ff2caa4e3cad68efbb8608fcfb4340c0efe62702fd4cbd0"
+  },
+  "prototype_changes": {
+    "rtl/t425/core/t425_core.v": {
+      "base_sha256": "830eda33f2886c4d31cf51719d572eed03fc2c6491d4f5de289b23ea41b6c789",
+      "prototype_sha256": "d55f371cff521d0714ecd2dd3f9c9d67f65f80d8d29c007037777dc4e6500faa",
+      "patch": "--- rtl/t425/core/t425_core.v\n+++ t425_core.v\n@@ -849,6 +849,7 @@\n     // START's bootstrap handoff retains the caller's next Iptr and Wdesc\n     // independently of the Analyse/reset service snapshot (appendix \u00a76).\n     reg [31:0] start_iptr_r, start_wdesc_r;\n+    reg boot_poll_context_valid_r;\n \n     // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is\n     // outstanding at a time across the whole FSM. rd_act/wr_act are\n@@ -2116,7 +2117,7 @@\n     wire fetch_pf_buffered = pf_valid && (pf_addr == fetch_addr);\n     wire fetch_pf_owned = fetch_pf_pending ||\n                           ((br_pf || seq_pf_wait) && fetch_pf_buffered);\n-    wire fetch_rd_act = (state == StFetch && !boot_hold_i &&\n+    wire fetch_rd_act = (state == StFetch && !boot_hold_i && !boot_poll_context_valid_r &&\n                          !memory_init_hold_i &&\n                          !analyse_rom_wait && !fetch_pf_owned);\n     wire rd_act = use_rd_addr ||\n@@ -2577,12 +2578,19 @@\n         if (rst_i || start_rst_r) begin\n             act_fast_r <= 1'b0;\n             state       <= StFetch;\n-            fetch_addr  <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :\n-                           (boot_iptr_i & 32'hFFFFFFFC);\n-            fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];\n+            fetch_addr <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :\n+                ((soft_reset_active || boot_poll_context_valid_r) ?\n+                 (start_iptr_r & 32'hFFFFFFFC) : (boot_iptr_i & 32'hFFFFFFFC));\n+            fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] :\n+                ((soft_reset_active || boot_poll_context_valid_r) ?\n+                 start_iptr_r[1:0] : boot_iptr_i[1:0]);\n+            if (soft_reset_active && !bootfromrom_i)\n+                boot_poll_context_valid_r <= 1'b1;\n+            else if (!boot_poll_context_valid_r || bootfromrom_i)\n+                boot_poll_context_valid_r <= 1'b0;\n             insn_first  <= 1'b1;\n-            areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);\n-            breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);\n+            areg <= soft_reset_active ? start_iptr_r : (boot_poll_context_valid_r ? (fetch_addr | {30'b0, fetch_ibyte}) : (analyse_i ? analyse_iptr_r : 32'h0));\n+            breg <= soft_reset_active ? start_wdesc_r : (boot_poll_context_valid_r ? wdesc : (analyse_i ? analyse_wdesc_r : 32'h0));\n             // ROM START leaves C untouched; link bootstrap supplies C when\n             // count-load completes (Harriman appendix \u00a76).\n             if (!soft_reset_active || !bootfromrom_i) creg <= 32'h0;\n@@ -2594,7 +2602,7 @@\n             // boot descriptor: entry workspace, LOW priority (matches the\n             // t4 emulator loader convention Wptr | LoPriority; BootFromROM\n             // uses MemStart per t425.pdf table 3.3).\n-            wdesc       <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;\n+            wdesc <= ((bootfromrom_i || soft_reset_active || boot_poll_context_valid_r) ? MEM_START : ENTRY_WPTR) | 32'h1;\n             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;\n             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;\n             status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;\n@@ -2857,6 +2865,9 @@\n             // wdesc in the same cycle (the core is still in StFetch).\n             boot_hold_r <= boot_hold_i;\n             if (!boot_hold_i && boot_hold_r) begin\n+                boot_poll_context_valid_r <= 1'b0;\n+                fetch_addr <= boot_iptr_i & 32'hFFFFFFFC;\n+                fetch_ibyte <= boot_iptr_i[1:0];\n                 act_fast_r <= 1'b0;\n                 wdesc <= boot_wptr_i | 32'h1;\n                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)\n@@ -2986,7 +2997,7 @@\n                         error_halt_r   <= 1'b0;\n                         analyse_halt_r <= 1'b0;\n                         state <= StHalt;\n-                    end else if (memory_init_hold_i ||\n+                    end else if (memory_init_hold_i || boot_poll_context_valid_r ||\n                                  (boot_hold_i && !bootfromrom_i) || analyse_rom_wait) begin\n                         // Startup memory hold applies to both boot modes. Link\n                         // hold preserves its separate W/C adoption contract.\n"
+    },
+    "tb/tb_tvs2.cpp": {
+      "base_sha256": "7dc59e1b47f21d74dcab237295d7f67ea6255550c8a465f2e38d670312d4a03d",
+      "prototype_sha256": "a230ac850be304af96bf67deb29866a14f7082d0e8b52bcd755f80eb579625fa",
+      "patch": "--- tb/tb_tvs2.cpp\n+++ tb_tvs2.cpp\n@@ -219,6 +219,7 @@\n     Verilated::commandArgs(argc, argv);\n     const char *program = nullptr, *output = nullptr, *recovery = nullptr, *trace = nullptr;\n     const char *predecessor = nullptr;\n+    const char *predecessor_reentry = \"none\", *recovery_reentry = \"auto\";\n     uint64_t fill = 0, max_cycles = 20000000, run_cycles = 200000, clk_mhz = 20;\n     uint64_t analyse_boot = 0;\n     uint64_t predecessor_fill = 0;\n@@ -230,6 +231,8 @@\n         else if (!strcmp(arg, \"--recovery-program\")) recovery = value;\n         else if (!strcmp(arg, \"--trace-out\")) trace = value;\n         else if (!strcmp(arg, \"--predecessor-program\")) predecessor = value;\n+        else if (!strcmp(arg, \"--predecessor-reentry\")) predecessor_reentry = value;\n+        else if (!strcmp(arg, \"--recovery-reentry\")) recovery_reentry = value;\n         else {\n             uint64_t *dest = nullptr;\n             if (!strcmp(arg, \"--fill\")) dest = &fill;\n@@ -298,6 +301,15 @@\n             if (h.unexpected_output) throw \"unexpected_link_output\";\n         }\n         for (uint32_t a = 0x80000000u; a < 0x80000200u; a += 4) h.poke(a, fill);\n+        if (predecessor && strcmp(predecessor_reentry, \"none\")) {\n+            // Input ACK accepts the last poke data byte before the boot\n+            // receiver's pending RAM write has completed. Let that bounded\n+            // legacy-RAM transaction drain before asserting either pin.\n+            h.run(32);\n+            bool an = !strcmp(predecessor_reentry, \"analyse\");\n+            if (an) { h.m.analyse_i = 1; h.run(32); }\n+            h.reset(an);\n+        }\n         h.load(boot, h.program_bytes);\n         if (recovery) {\n             // The command file waits before loading boot_32. START already\n@@ -307,10 +319,11 @@\n             // This service lifecycle is inferred from the captured outputs;\n             // the original tboldr implementation is unavailable.\n             h.run(run_cycles);\n-            if (!h.boot_rearmed) {\n-                h.m.analyse_i = 1;\n-                h.run(32);\n-                h.reset(true);\n+            if ((!strcmp(recovery_reentry, \"auto\") && !h.boot_rearmed) ||\n+                !strcmp(recovery_reentry, \"reset\") || !strcmp(recovery_reentry, \"analyse\")) {\n+                bool an = strcmp(recovery_reentry, \"reset\") != 0;\n+                if (an) { h.m.analyse_i = 1; h.run(32); }\n+                h.reset(an);\n             }\n             h.load(recovery_boot, h.recovery_bytes);\n             h.wait_rearm(run_cycles);\n"
+    }
+  },
+  "prototype_matrix": {
+    "executable_sha256": "f4ede0af14117dd2c6856dcd8c919fecfb215030a7706d5345d2f67940e8666d",
+    "rows": [
+      {
+        "case": "clrhalterr0_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000097",
+          "800000ad",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "1f2acd375dc02794ce5eeccbb8aed55160c2f843753949bc0d954848ce4c629c",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 173,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr0_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "clrhalterr0_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000099",
+          "800000b1",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "6c3b6f698201b85349ddeb13c1611b9de9e9d6fc77d94797cb4170f3d6570ef9",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 177,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start0_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000080",
+          "800000a9",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "dbc8b90a2e7929e0c065283a10490cb9140f6cacbf2b3dbbc4311b03392b2c1b",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 169,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start0_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start0_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "8bcaf8fe12e66243e01f703b536a07a037620b3e106a939d3684e0371cc62d7b",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start0_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start1_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "260cbaf1ae2865229014235da23f80460c92fd7afa790df84c488df09cc0a517",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start1_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start1_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "e872f4ff3ec6d073ae9eb418610b134405958504e0444674b9da38394903bea9",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start1_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start2_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "403645b6c7a7afa6a333f8c5625d498e4ed7a4b93b5e2aa04e99523c587b8b3a",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start2_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start2_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "16b23c7835d3750e993743ff6f93c29e95e2ce74ced5fce741700669c407f7cb",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start2_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start3_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d9f10bd04955522d72eb0a81956bd0a58569c4f5605a2c47913c0b2f60a67164",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start3_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start3_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5b5bd91a8a2cafcc13caa3f6fa2b75ec73ac143c5af4c736cc02e58600672398",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start3_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start4_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "7d1783ebe7947a0ff820a6603a434b840413340f231a4443c7b931fe38a7e88c",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start4_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start4_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "49b2b137d62404e77e2329a6fce237a099070d6ec560e6d2cf05fa4035288917",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [],
+        "pass": true
+      },
+      {
+        "case": "start4_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [],
+        "pass": true
+      }
+    ],
+    "summary": {
+      "none": {
+        "passes": 0,
+        "cases": 12
+      },
+      "reset": {
+        "passes": 12,
+        "cases": 12
+      },
+      "analyse": {
+        "passes": 12,
+        "cases": 12
+      }
+    }
+  },
+  "control_matrix": {
+    "executable_sha256": "503200d7ffcb6bb8c3b9e0978298b7b9933b3c50531b97e5424ef583ada013d5",
+    "rows": [
+      {
+        "case": "clrhalterr0_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000097",
+          "800000ad",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "1f2acd375dc02794ce5eeccbb8aed55160c2f843753949bc0d954848ce4c629c",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 173,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr0_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "90841adc2a7d5007afcf30fb0378a62a8e075f3b5bdd6a2530da090febd3ccaa",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 151
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr0_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000097",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "90841adc2a7d5007afcf30fb0378a62a8e075f3b5bdd6a2530da090febd3ccaa",
+        "reference_sha256": "e72ce0020180d98b6ae0366b279d3a2ba4481a2c07c6c3e5b93d3e2a90feef02",
+        "program_sha256": "91fedcea5134ae0852fcf188f2f2cfd0749c37041bf5815d4df7377672f91b34",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 151
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000099",
+          "800000b1",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "6c3b6f698201b85349ddeb13c1611b9de9e9d6fc77d94797cb4170f3d6570ef9",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 177,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "0ee9a86ed4eb53b367d89a085fff7d8257c9eff865c92651cd816ecb3bec362a",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 153
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "clrhalterr1_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000099",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "0ee9a86ed4eb53b367d89a085fff7d8257c9eff865c92651cd816ecb3bec362a",
+        "reference_sha256": "ec8a760fa40e0d10df1f5042e2b747d6a0fb3927d0ab0d1868190d09e3390cd1",
+        "program_sha256": "d181cb032d7a4dd02357548f814ff19d496b037c3254d33757e8bf60387f7cab",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 153
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000080",
+          "800000a9",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "dbc8b90a2e7929e0c065283a10490cb9140f6cacbf2b3dbbc4311b03392b2c1b",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 169,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "65ccdceef5705a7f97ef4a721ab3a92b5178b407476ec7f12e6fa88d197d21de",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000080",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "65ccdceef5705a7f97ef4a721ab3a92b5178b407476ec7f12e6fa88d197d21de",
+        "reference_sha256": "65278ea8fbb9be8570b09241df634a9ae20fcd65419d98b50052449845348f44",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "8bcaf8fe12e66243e01f703b536a07a037620b3e106a939d3684e0371cc62d7b",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ed7447f59d3123452a2e734379ffeb075b5e4a1d8cf9cb08cf07d816b4d8ea34",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start0_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ed7447f59d3123452a2e734379ffeb075b5e4a1d8cf9cb08cf07d816b4d8ea34",
+        "reference_sha256": "47dd6cc1619357ee1d2636ac8c6aa9f27d6e6dee0588cdb6d8c5bc8c060a5c84",
+        "program_sha256": "b13d76756aea767a0253a018dd97543e11b2e5f72812c2fbfb370482ac4e85ca",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "260cbaf1ae2865229014235da23f80460c92fd7afa790df84c488df09cc0a517",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "3aebef666bcb246508940fd4184c394e7bb6fe7c6f02cbbe9df1eb4d0a684663",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "3aebef666bcb246508940fd4184c394e7bb6fe7c6f02cbbe9df1eb4d0a684663",
+        "reference_sha256": "d1768dadaa6f2bdff16790d07c135fef298f05e02d40f909b1d1e9ceeab80ad7",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "e872f4ff3ec6d073ae9eb418610b134405958504e0444674b9da38394903bea9",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d92d8acfb27b43bbea956d9e9523fb2f592826ef9fd089c4098c12cdb7b1e1c7",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start1_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d92d8acfb27b43bbea956d9e9523fb2f592826ef9fd089c4098c12cdb7b1e1c7",
+        "reference_sha256": "ed1fc9050fffdca2fa8e7e90a78d59f9cc73755493877e7b67efadd41ee8f567",
+        "program_sha256": "91e7dd609ff46d77db5e2eadbda585217bcfcaf88d72c2b274403fb3cef6043d",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "403645b6c7a7afa6a333f8c5625d498e4ed7a4b93b5e2aa04e99523c587b8b3a",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "1612706e86b5704b4c98bf6078a433d6a475996f93ace517102aa6d625c090ed",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "1612706e86b5704b4c98bf6078a433d6a475996f93ace517102aa6d625c090ed",
+        "reference_sha256": "ee8f08014a1629c4b0a9ba9cef99d23acc7dd6dda5df0006c0a70d335ce81cdf",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "16b23c7835d3750e993743ff6f93c29e95e2ce74ced5fce741700669c407f7cb",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ae78b76e38f6d8328434f9f028d5f308d21856ec0e8813fc4205a2b4fe097099",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start2_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "ae78b76e38f6d8328434f9f028d5f308d21856ec0e8813fc4205a2b4fe097099",
+        "reference_sha256": "9f6bf5fac51366ae61dfb44c9124d7c92d1f096f0f7b06858814de3a1a819727",
+        "program_sha256": "c40d9a28ff81c17696c674a3d4cd6c4a360f15f9be3d18951ff49f1409f8956f",
+        "differing_bytes": [
+          {
+            "offset": 124,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 127,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "80000079",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "d9f10bd04955522d72eb0a81956bd0a58569c4f5605a2c47913c0b2f60a67164",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 121,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "be67c5b37d33083af4fc3bb9f42e1524eb172462385a4eff155b12d18ad378c1",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "be67c5b37d33083af4fc3bb9f42e1524eb172462385a4eff155b12d18ad378c1",
+        "reference_sha256": "c1da3698ab144ccebd6b4e31ca3328b42b4e7a2503a8e86d20a646ec083d0eec",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5b5bd91a8a2cafcc13caa3f6fa2b75ec73ac143c5af4c736cc02e58600672398",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "53fe80c76382b668e3807b313f446fa2f139a63f01e65238d73252e255eea90a",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start3_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "53fe80c76382b668e3807b313f446fa2f139a63f01e65238d73252e255eea90a",
+        "reference_sha256": "5f8516c39aba5e2c02a54b4692d3a59b55e5ff7cc70937012aaff0af5992e42f",
+        "program_sha256": "f46dc29068184adb62b8ae68a600b30bc978b8bec6d1e9944bc5e0e22527e658",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_0",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "7d1783ebe7947a0ff820a6603a434b840413340f231a4443c7b931fe38a7e88c",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_0",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5d17cb570e299c48d903cefeb8ccb66043e8d766285248b21655e08ee5047853",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_0",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "5d17cb570e299c48d903cefeb8ccb66043e8d766285248b21655e08ee5047853",
+        "reference_sha256": "84f117f423faba3e7f18bac94471db887b7df1e031fabd839ee8e89a945b784e",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_F",
+        "mode": "none",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "80000076",
+          "8000007d",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "49b2b137d62404e77e2329a6fce237a099070d6ec560e6d2cf05fa4035288917",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 132,
+            "actual": 125,
+            "expected": 113
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_F",
+        "mode": "reset",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "89375e50b0f99a771f2edd9483872d9e3b59b68fa42096e7dd530891aeeb8d2c",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      },
+      {
+        "case": "start4_F",
+        "mode": "analyse",
+        "returncode": 0,
+        "actual_bytes": 512,
+        "actual_abc": [
+          "00000000",
+          "00000000",
+          "80000010"
+        ],
+        "expected_abc": [
+          "80000076",
+          "80000071",
+          "80000010"
+        ],
+        "actual_sha256": "89375e50b0f99a771f2edd9483872d9e3b59b68fa42096e7dd530891aeeb8d2c",
+        "reference_sha256": "ae6d07ac6cc5db03e9863c8e7844677baacdcc35a53f2d07a6c96255254147ca",
+        "program_sha256": "4c28b92a5a42945032b39767a9d130b99a065847074ff84817546c317cc312e0",
+        "differing_bytes": [
+          {
+            "offset": 128,
+            "actual": 0,
+            "expected": 118
+          },
+          {
+            "offset": 131,
+            "actual": 0,
+            "expected": 128
+          },
+          {
+            "offset": 132,
+            "actual": 0,
+            "expected": 113
+          },
+          {
+            "offset": 135,
+            "actual": 0,
+            "expected": 128
+          }
+        ],
+        "pass": false
+      }
+    ],
+    "summary": {
+      "none": {
+        "passes": 0,
+        "cases": 12
+      },
+      "reset": {
+        "passes": 0,
+        "cases": 12
+      },
+      "analyse": {
+        "passes": 0,
+        "cases": 12
+      }
+    }
+  },
+  "t805g_comparison": "All 36 prototype dumps produce the same exact-byte comparison outcome against T805G references; these cases have identical T425C/T805G reference payloads.",
+  "authored_probes": {
+    "scope": "Original, reference-independent discriminators on isolated prototype",
+    "executable_sha256": "f4ede0af14117dd2c6856dcd8c919fecfb215030a7706d5345d2f67940e8666d",
+    "rows": [
+      {
+        "caller_asm": "ajw -8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": -8,
+        "mode": "none",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8.tbo",
+          "--predecessor-reentry",
+          "none",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_none.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_none.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5684,
+          "program_bytes": 16,
+          "predecessor_bytes": 16,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007f",
+          "80000061",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000000"
+        ],
+        "expected_capture": [
+          "8000007f",
+          "80000061",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000000"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483745,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483775
+            ]
+          ]
+        },
+        "pass": true
+      },
+      {
+        "caller_asm": "ajw -8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": -8,
+        "mode": "reset",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8.tbo",
+          "--predecessor-reentry",
+          "reset",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_reset.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_reset.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5747,
+          "program_bytes": 16,
+          "predecessor_bytes": 16,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007f",
+          "80000071",
+          "80000010",
+          "00000000",
+          "00000000",
+          "00000000"
+        ],
+        "expected_capture": [
+          "8000007f",
+          "80000071",
+          "80000010",
+          "00000000",
+          "00000000",
+          "00000000"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483761,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483775
+            ]
+          ]
+        },
+        "pass": true
+      },
+      {
+        "caller_asm": "ajw -8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": -8,
+        "mode": "analyse",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8.tbo",
+          "--predecessor-reentry",
+          "analyse",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_analyse.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_-8_analyse.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5779,
+          "program_bytes": 16,
+          "predecessor_bytes": 16,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007f",
+          "80000071",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000001"
+        ],
+        "expected_capture": [
+          "8000007f",
+          "80000071",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000001"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483761,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483775
+            ]
+          ]
+        },
+        "pass": true
+      },
+      {
+        "caller_asm": "ajw 8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": 8,
+        "mode": "none",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8.tbo",
+          "--predecessor-reentry",
+          "none",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_none.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_none.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5681,
+          "program_bytes": 16,
+          "predecessor_bytes": 15,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007e",
+          "800000a1",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000000"
+        ],
+        "expected_capture": [
+          "8000007e",
+          "800000a1",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000000"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483809,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483774
+            ]
+          ]
+        },
+        "pass": true
+      },
+      {
+        "caller_asm": "ajw 8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": 8,
+        "mode": "reset",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8.tbo",
+          "--predecessor-reentry",
+          "reset",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_reset.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_reset.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5744,
+          "program_bytes": 16,
+          "predecessor_bytes": 15,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007e",
+          "80000071",
+          "80000010",
+          "00000000",
+          "00000000",
+          "00000000"
+        ],
+        "expected_capture": [
+          "8000007e",
+          "80000071",
+          "80000010",
+          "00000000",
+          "00000000",
+          "00000000"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483761,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483774
+            ]
+          ]
+        },
+        "pass": true
+      },
+      {
+        "caller_asm": "ajw 8\nseterr\nsethalterr\nsetj0break\nldc 17\nldc 34\nstart\n",
+        "probe_asm": "stl 1\nstl 2\nstl 3\ntestlds\nstl 4\ntestj0break\nstl 5\ntestpranal\nstl 6\nstart\n",
+        "caller_adjustment_words": 8,
+        "mode": "analyse",
+        "command": [
+          "/tmp/tvs2-warmstart/obj/tvs2_sim",
+          "--program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/probe.tbo",
+          "--predecessor-program",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8.tbo",
+          "--predecessor-reentry",
+          "analyse",
+          "--output",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_analyse.bin",
+          "--trace-out",
+          "/workspace/transputer/sim/build/tvs2-reset-authored-root/caller_8_analyse.jsonl",
+          "--max-cycles",
+          "20000",
+          "--run-cycles",
+          "1000"
+        ],
+        "metadata": {
+          "status": "ok",
+          "cycles": 5776,
+          "program_bytes": 16,
+          "predecessor_bytes": 15,
+          "recovery_bytes": 0,
+          "output_bytes": 512,
+          "unexpected_output_bytes": 0
+        },
+        "actual_capture": [
+          "8000007e",
+          "80000071",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000001"
+        ],
+        "expected_capture": [
+          "8000007e",
+          "80000071",
+          "80000010",
+          "ff800080",
+          "00000001",
+          "00000001"
+        ],
+        "capture_fields": [
+          "A",
+          "B",
+          "C",
+          "TESTLDS",
+          "TESTJ0BREAK",
+          "TESTPRANAL"
+        ],
+        "first_probe_instruction": {
+          "pc": 2147483760,
+          "fn": 13,
+          "op": 1,
+          "A": 2147483761,
+          "B": 2147483664,
+          "C": 2147483664,
+          "Wptr": 2147483776,
+          "writes": [
+            [
+              2147483780,
+              0,
+              2147483774
+            ]
+          ]
+        },
+        "pass": true
+      }
+    ]
+  },
+  "reproducer_sources": {
+    "matrix_driver.py": "\"\"\"Investigation driver: references are read only after genuine hardware execution.\"\"\"\nimport argparse, hashlib, json, pathlib, struct, subprocess, sys\nsys.path.insert(0, '/workspace/transputer')\nfrom scripts.run_tvs2 import inventory\n\ndef sha(path):\n return hashlib.sha256(path.read_bytes()).hexdigest()\n\np=argparse.ArgumentParser();p.add_argument('--executable',type=pathlib.Path,required=True);p.add_argument('--output-dir',type=pathlib.Path,required=True)\na=p.parse_args();a.output_dir.mkdir(parents=True,exist_ok=True)\nexecutable_hash=sha(a.executable)\ncases=inventory('/workspace/brustle-tvs'); rows=[]\nfor i,c in enumerate(cases):\n if c['program_name'] not in {*(f'start{j}' for j in range(5)), 'clrhalterr0', 'clrhalterr1'}:continue\n for mode in ['none','reset','analyse']:\n  output=a.output_dir/(c['name']+'-'+mode+'.bin')\n  command=[str(a.executable),'--program',str(c['program']),'--output',str(output),'--fill','0' if c['fill']=='0' else '0xffffffff','--max-cycles','10000000','--run-cycles','1000000']\n  if c['program_name'].startswith('start'):\n   pred=cases[i-1]\n   command+=['--predecessor-program',str(pred['program']),'--predecessor-fill','0' if pred['fill']=='0' else '0xffffffff','--predecessor-reentry',mode]\n  else:\n   command+=['--recovery-program',str(c['recovery_program']),'--recovery-reentry',mode]\n  result=subprocess.run(command,capture_output=True,text=True,timeout=60)\n  actual=output.read_bytes() if output.exists() else b''\n  expected=c['reference'].read_bytes()\n  differences=[{'offset':j,'actual':x,'expected':y} for j,(x,y) in enumerate(zip(actual,expected)) if x!=y]\n  off=0x80 if c['program_name'].startswith('clrhalterr') else ((0x70+c['program'].read_bytes()[0]+3)&~3)+4\n  row={'case':c['name'],'mode':mode,'command':command,'returncode':result.returncode,'status':result.stdout.strip(),'stderr':result.stderr,'actual_bytes':len(actual),'reference_sha256':sha(c['reference']),'program_sha256':sha(c['program']),'actual_sha256':sha(output) if output.exists() else None,'actual_abc':[f'{x:08x}' for x in struct.unpack_from('<3I',actual,off)] if len(actual)>=off+12 else None,'expected_abc':[f'{x:08x}' for x in struct.unpack_from('<3I',expected,off)],'differing_bytes':differences,'pass':result.returncode==0 and actual==expected}\n  rows.append(row); print(c['name'],mode,result.returncode,'PASS' if row['pass'] else 'FAIL',row['actual_abc'],len(differences),flush=True)\nif sha(a.executable)!=executable_hash: raise RuntimeError('Executable changed during matrix; discard this run')\nreport={'scope':'Conditional loader-entry experiment on isolated RTL; no production acceptance or historical loader proof. Expected output read only after execution.','executable_sha256':executable_hash,'rows':rows}\n(a.output_dir/'matrix.json').write_text(json.dumps(report,indent=2)+'\\n')\n",
+    "authored_probe.py": "import hashlib,json,pathlib,struct,subprocess,sys\nsys.path.insert(0,'/workspace/transputer/tools')\nfrom tpasm import assemble\nbase=pathlib.Path('/workspace/transputer/sim/build/tvs2-reset-authored-root');base.mkdir(parents=True,exist_ok=True)\nexe=pathlib.Path('/tmp/tvs2-warmstart/obj/tvs2_sim'); frozen=hashlib.sha256(exe.read_bytes()).hexdigest()\nprobe_source='stl 1\\nstl 2\\nstl 3\\ntestlds\\nstl 4\\ntestj0break\\nstl 5\\ntestpranal\\nstl 6\\nstart\\n'\nprobe=assemble(probe_source)[0];probe_path=base/'probe.tbo';probe_path.write_bytes(bytes([len(probe)])+probe)\noffset=((0x70+len(probe)+3)&~3)+4;rows=[]\nfor adjustment in [-8,8]:\n source=f'ajw {adjustment}\\nseterr\\nsethalterr\\nsetj0break\\nldc 17\\nldc 34\\nstart\\n'\n code=assemble(source)[0];caller=base/f'caller_{adjustment}.tbo';caller.write_bytes(bytes([len(code)])+code)\n caller_iptr=0x80000070+len(code);caller_wdesc=(((0x80000070+len(code)+3)&~3)+4*adjustment)|1\n for mode in ['none','reset','analyse']:\n  output=base/f'caller_{adjustment}_{mode}.bin';trace=output.with_suffix('.jsonl')\n  cmd=[str(exe),'--program',str(probe_path),'--predecessor-program',str(caller),'--predecessor-reentry',mode,'--output',str(output),'--trace-out',str(trace),'--max-cycles','20000','--run-cycles','1000']\n  result=subprocess.run(cmd,capture_output=True,text=True,timeout=30);data=output.read_bytes();status=json.loads(result.stdout)\n  expected=[caller_iptr,caller_wdesc if mode=='none' else 0x80000071,0x80000010,0 if mode=='reset' else 0xff800080,0 if mode=='reset' else 1,1 if mode=='analyse' else 0]\n  actual=list(struct.unpack_from('<6I',data,offset)) if len(data)>=offset+24 else []\n  records=[json.loads(l) for l in trace.read_text().splitlines()];pred_start=next(r for r in records if r['fn']==15 and r['op']==511)\n  first_probe=records[records.index(pred_start)+1]\n  passed=result.returncode==0 and status['status']=='ok' and len(data)==512 and status['unexpected_output_bytes']==0 and actual==expected and first_probe['pc']==0x80000070 and first_probe['fn']==13 and first_probe['op']==1\n  rows.append({'caller_asm':source,'probe_asm':probe_source,'caller_adjustment_words':adjustment,'mode':mode,'command':cmd,'metadata':status,'actual_capture':[f'{v:08x}' for v in actual],'expected_capture':[f'{v:08x}' for v in expected],'capture_fields':['A','B','C','TESTLDS','TESTJ0BREAK','TESTPRANAL'],'first_probe_instruction':first_probe,'pass':passed})\n  print(adjustment,mode,'PASS' if passed else 'FAIL',rows[-1]['actual_capture'],flush=True)\nif hashlib.sha256(exe.read_bytes()).hexdigest()!=frozen:raise RuntimeError('executable changed')\n(base/'results.json').write_text(json.dumps({'scope':'Original, reference-independent discriminators on isolated prototype','executable_sha256':frozen,'rows':rows},indent=2)+'\\n')\nassert all(r['pass'] for r in rows)\n"
+  },
+  "build_method": "In a temporary checkout of the tracked production sources, apply baseline_reconstruction patches and verify every production_sources hash. For the prototype build, apply prototype_changes patches to that reconstructed baseline and verify prototype_sha256; for the control build use the reconstructed core with the prototype harness. Use scripts.rtl_sources.all_sources to build t425_top with recorded parameters. Reproducer paths assume /workspace/transputer and an external /workspace/brustle-tvs; generated paths are temporary outputs. No historical local build or uncommitted baseline file is required.",
+  "reset_quiescence": "After target prefill, run 32 idle clocks before asserting Reset or Analyse. The final input ACK precedes its Poke RAM write in link_boot; immediate reset can cancel that write. This bound applies to the recorded internal-RAM profile.",
+  "first_fetch": "Gate demand fetch and the StFetch body until count-load adoption has installed MemStart and cleared the held-context marker. Without that edge, the prototype can fetch from the caller cursor and skip the first instruction.",
+  "baseline_reconstruction": {
+    "rtl/t425/core/t425_core.v": {
+      "tracked_source_sha256": "9a992cc90eafe6adaf2e600a1d51a8f5995b82bcf5aa61470a028578bde919c8",
+      "baseline_sha256": "830eda33f2886c4d31cf51719d572eed03fc2c6491d4f5de289b23ea41b6c789",
+      "patch": "--- rtl/t425/core/t425_core.v\n+++ rtl/t425/core/t425_core.v\n@@ -137,10 +137,6 @@\n     // complete) the core adopts boot_wptr_i as its workspace descriptor and\n     // begins executing at boot_iptr_i (MemStart), low priority.\n     input  wire        boot_hold_i,\n-    // Select the genuine link-bootstrap lifecycle, rather than the legacy\n-    // simulation constructor entry. Wired from the wrapper's existing boot\n-    // enable; it is independent of the receiver's changing hold signal.\n-    input  wire        link_boot_i,\n     // Startup-only memory configuration hold, independent of link W/C release.\n     // Assert from reset through controller initialization; do not reassert\n     // after execution starts. Engine reserved-register accesses remain live.\n@@ -448,10 +444,9 @@\n                      StTsIptr  = 7'd107, // save resume Iptr, clear SliceCount\n                      StTsEnq   = 7'd108, // append Wptr to the low queue\n                      StTsCommit= 7'd109, // commit the trace + GotoSNP\n-                     // START commits before its one-cycle soft-reset pulse.\n-                     // External link Reset also holds this state while high;\n-                     // reset_boot_pending_r transfers I/W on release, before\n-                     // any instruction body can execute.\n+                     // start (0x1FF): one-cycle soft-reset hold. The reset\n+                     // branch (start_rst_r) fires on the next edge, so this\n+                     // state never executes a body while start_rst_r is high.\n                      StStart   = 7'd110,\n                      StShift   = 7'd111, // serial shift/normalize/bit-count completion\n                      StCrc     = 7'd112, // CRC: serial feedback + commit\n@@ -854,11 +849,6 @@\n     // START's bootstrap handoff retains the caller's next Iptr and Wdesc\n     // independently of the Analyse/reset service snapshot (appendix \u00a76).\n     reg [31:0] start_iptr_r, start_wdesc_r;\n-    // Reset initializes these control latches; no power-on context-valid\n-    // marker is needed. Architectural Iptr/Wdesc themselves are unspecified\n-    // at power-on and are retained while Reset repeats START's first word.\n-    reg reset_boot_pending_r, boot_entry_pending_r;\n-    reg halt_snapshot_valid_r;\n \n     // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is\n     // outstanding at a time across the whole FSM. rd_act/wr_act are\n@@ -925,15 +915,6 @@\n     wire [31:0] next_now  = (ibyte == 2'd3) ? (ibase + 32'd4)\n                                             : (ibase + 32'd1 + {30'b0, ibyte});\n     wire [31:0] pc_now    = ibase + {30'b0, ibyte};\n-    // Normalize the live architectural instruction pointer on the first\n-    // asserted Reset edge. Multi-cycle instructions already latched their\n-    // successor in exe_next; a halted Analyse/Error context has its explicit\n-    // snapshot. Once held in StStart, the normalized fetch cursor is stable.\n-    wire [31:0] reset_live_iptr = start_rst_r ? start_iptr_r :\n-        (state == StHalt) ? (halt_snapshot_valid_r ? analyse_iptr_r : exe_next) :\n-        ((state == StFetch) || (state == StStart)) ?\n-            (fetch_addr | {30'b0, fetch_ibyte}) :\n-        (state == StDecode) ? pc_now : exe_next;\n     // T425 3.9 specifies error-halt I two bytes beyond the instruction.\n     // For prefixed encodings, this implementation measures from the final\n     // opcode byte; the datasheet does not explicitly distinguish prefixes.\n@@ -1668,7 +1649,6 @@\n                 analyse_halt_r <= 1'b1;\n                 sched_analyse_r <= 1'b1;\n                 analysed_r <= 1'b1;\n-                halt_snapshot_valid_r <= 1'b1;\n                 analyse_iptr_r <= ((state == StRead) && endp_phase) ? body_rdata :\n                     ((state == StActR) && act_from_op) ? body_rdata : sched_iptr_r;\n                 analyse_wdesc_r <= ((state == StRead) && endp_phase) ?\n@@ -1924,8 +1904,7 @@\n                               (pf_issue_addr >= MEM_START) &&\n                               (pf_issue_addr < INT_END) &&\n                               !rd_act && !wr_act && eng_idle;\n-    wire        pf_any = !memory_init_hold_i && !reset_boot_pending_r &&\n-                         !boot_entry_pending_r && (pf_issue || pf_issue_ld);\n+    wire        pf_any = !memory_init_hold_i && (pf_issue || pf_issue_ld);\n \n     // Precise store invalidation (M2). Moved below (with the fast-store\n     // decode) so it can also cover the decode-issued direct store; see the\n@@ -2138,7 +2117,6 @@\n     wire fetch_pf_owned = fetch_pf_pending ||\n                           ((br_pf || seq_pf_wait) && fetch_pf_buffered);\n     wire fetch_rd_act = (state == StFetch && !boot_hold_i &&\n-                         !reset_boot_pending_r && !boot_entry_pending_r &&\n                          !memory_init_hold_i &&\n                          !analyse_rom_wait && !fetch_pf_owned);\n     wire rd_act = use_rd_addr ||\n@@ -2598,28 +2576,13 @@\n     always @(posedge clk_i) begin\n         if (rst_i || start_rst_r) begin\n             act_fast_r <= 1'b0;\n-            reset_boot_pending_r <= rst_i && link_boot_i && !bootfromrom_i;\n-            boot_entry_pending_r <= link_boot_i && !bootfromrom_i;\n-            halt_snapshot_valid_r <= 1'b0;\n-            state <= (rst_i && link_boot_i && !bootfromrom_i) ? StStart : StFetch;\n-            if (link_boot_i && !bootfromrom_i) begin\n-                // Freeze once at reset assertion, not again on every held\n-                // edge. The release transfers this actual I/W to bootstrap\n-                // A/B, then installs the bootstrap polling workspace.\n-                if (soft_reset_active || state != StStart || start_rst_r) begin\n-                    fetch_addr <= reset_live_iptr & 32'hFFFFFFFC;\n-                    fetch_ibyte <= reset_live_iptr[1:0];\n-                end\n-            end else begin\n-                fetch_addr <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :\n-                              (boot_iptr_i & 32'hFFFFFFFC);\n-                fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];\n-            end\n+            state       <= StFetch;\n+            fetch_addr  <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :\n+                           (boot_iptr_i & 32'hFFFFFFFC);\n+            fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];\n             insn_first  <= 1'b1;\n-            if (soft_reset_active || !link_boot_i || bootfromrom_i) begin\n-                areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);\n-                breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);\n-            end\n+            areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);\n+            breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);\n             // ROM START leaves C untouched; link bootstrap supplies C when\n             // count-load completes (Harriman appendix \u00a76).\n             if (!soft_reset_active || !bootfromrom_i) creg <= 32'h0;\n@@ -2631,10 +2594,7 @@\n             // boot descriptor: entry workspace, LOW priority (matches the\n             // t4 emulator loader convention Wptr | LoPriority; BootFromROM\n             // uses MemStart per t425.pdf table 3.3).\n-            if (soft_reset_active && link_boot_i && !bootfromrom_i)\n-                wdesc <= MEM_START | 32'h1;\n-            else if (!link_boot_i || bootfromrom_i)\n-                wdesc <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;\n+            wdesc       <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;\n             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;\n             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;\n             status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;\n@@ -2808,16 +2768,6 @@\n             testchan_sel_r  <= 3'd0;\n             testchan_push_r <= 32'h0;\n         end else begin\n-            if (reset_boot_pending_r) begin\n-                // Reset repeats START's first microword. On release, capture\n-                // the held live context once (BC/87 in decoded T425C START),\n-                // then enter the link poll with Wdesc = MemStart | low priority.\n-                areg <= fetch_addr | {30'b0, fetch_ibyte};\n-                breg <= wdesc;\n-                wdesc <= MEM_START | 32'h1;\n-                reset_boot_pending_r <= 1'b0;\n-                state <= StFetch;\n-            end\n             // Phase 7: free-running timer-clock advance. Whenever the tick\n             // source is high this cycle, the hi clock ticks and the 6-bit\n             // phase divider advances; the lo clock ticks on every 64th\n@@ -2908,11 +2858,6 @@\n             boot_hold_r <= boot_hold_i;\n             if (!boot_hold_i && boot_hold_r) begin\n                 act_fast_r <= 1'b0;\n-                boot_entry_pending_r <= 1'b0;\n-                if (link_boot_i && !bootfromrom_i) begin\n-                    fetch_addr <= boot_iptr_i & 32'hFFFFFFFC;\n-                    fetch_ibyte <= boot_iptr_i[1:0];\n-                end\n                 wdesc <= boot_wptr_i | 32'h1;\n                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)\n             end\n@@ -3007,9 +2952,8 @@\n                 sched_analyse_r <= 1'b1;\n             if (sched_live_r && sched_elapsed_r != 6'd63)\n                 sched_elapsed_r <= sched_elapsed_r + 6'd1;\n-            if (!reset_boot_pending_r && !boot_entry_pending_r &&\n-                (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||\n-                 (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv)))) begin\n+            if (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||\n+                (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv))) begin\n             case (state)\n                 // ------------------------------------------------------\n                 // A pending deschedule request (GotoSNP) is serviced before\n@@ -3030,12 +2974,10 @@\n                         if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&\n                             !sched_analyse_r) begin\n                             analysed_r <= 1'b1;\n-                            halt_snapshot_valid_r <= 1'b1;\n                             analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};\n                             analyse_wdesc_r <= wdesc;\n                         end\n                         if (error_halt_r) begin\n-                            halt_snapshot_valid_r <= 1'b1;\n                             analyse_iptr_r <= error_stop_iptr;\n                             analyse_wdesc_r <= wdesc;\n                             fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;\n@@ -3109,12 +3051,10 @@\n                         if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&\n                             !sched_analyse_r) begin\n                             analysed_r <= 1'b1;\n-                            halt_snapshot_valid_r <= 1'b1;\n                             analyse_iptr_r <= pc_now;\n                             analyse_wdesc_r <= wdesc;\n                         end\n                         if (error_halt_r) begin\n-                            halt_snapshot_valid_r <= 1'b1;\n                             analyse_iptr_r <= error_stop_iptr;\n                             analyse_wdesc_r <= wdesc;\n                             fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;\n@@ -6140,10 +6080,6 @@\n                                 deq_level <= 1'b1;\n                                 state     <= StSnpD;\n                             end else begin\n-                                // An empty scheduler is not an Analyse/Error\n-                                // halt. Its live instruction successor is\n-                                // exe_next; do not reuse a service snapshot.\n-                                halt_snapshot_valid_r <= 1'b0;\n                                 wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor\n                                 // idle: wait for timers/transport if pending\n                                 sched_enter_idle((ten0_r | ten1_r | eng_busy_i |\n"
+    },
+    "tb/tb_tvs2.cpp": {
+      "tracked_source_sha256": "0d13b39c37e2b378ac619a5e36194efe6dcd1ca3875fc11c6a2bba7f02e920a3",
+      "baseline_sha256": "7dc59e1b47f21d74dcab237295d7f67ea6255550c8a465f2e38d670312d4a03d",
+      "patch": "--- tb/tb_tvs2.cpp\n+++ tb/tb_tvs2.cpp\n@@ -16,10 +16,6 @@\n #include <limits>\n #include <filesystem>\n #include <system_error>\n-#include <sstream>\n-#include <algorithm>\n-#include <cctype>\n-#include <set>\n \n struct Trace {\n     std::map<uint32_t, uint32_t> mirror;   // software RAM image (old values)\n@@ -185,16 +181,6 @@\n     void poke(uint32_t address, uint32_t value) {\n         send(0); word(address); word(value);\n     }\n-    void drain_poke() {\n-        // The final data ACK enters BsPoke. The public engine write request\n-        // stays asserted until mem_ready completes that write (link_boot).\n-        if (!m.e_we_o || m.e_waddr_o != 0x800001fcu) throw \"poke_drain_missing\";\n-        while (m.e_we_o) clock();\n-    }\n-    void prefill(uint32_t fill) {\n-        for (uint32_t a = 0x80000000u; a < 0x80000200u; a += 4) poke(a, fill);\n-        drain_poke();\n-    }\n     void dump(FILE *out) {\n         capture = true;\n         for (uint32_t address = 0x80000000u; address < 0x80000200u; address += 4) {\n@@ -229,162 +215,17 @@\n     return std::filesystem::equivalent(a, b, equivalent_error) && !equivalent_error;\n }\n \n-struct SessionCase {\n-    std::string name, program, output, recovery, metadata;\n-    uint64_t fill = 0, analyse = 0, selected = 0;\n-    std::vector<uint8_t> boot, recovery_boot;\n-};\n-\n-static bool read_plan(const char *path, std::vector<SessionCase> &cases) {\n-    std::ifstream file(path);\n-    if (!file) return false;\n-    std::string line;\n-    while (std::getline(file, line)) {\n-        if (line.empty() || line.find('\\r') != std::string::npos) return false;\n-        std::vector<std::string> fields;\n-        std::istringstream row(line);\n-        std::string field;\n-        while (std::getline(row, field, '\\t')) fields.push_back(field);\n-        if (fields.size() != 8) return false;\n-        SessionCase c;\n-        c.name = fields[0]; c.program = fields[1]; c.output = fields[2];\n-        c.recovery = fields[5] == \"-\" ? \"\" : fields[5]; c.metadata = fields[6];\n-        if (c.name.empty() || !std::all_of(c.name.begin(), c.name.end(),\n-            [](unsigned char ch) { return std::isalnum(ch) || ch == '_'; }) ||\n-            c.program.empty() || c.output.empty() || c.metadata.empty() ||\n-            !number(fields[3].c_str(), c.fill) || (c.fill != 0 && c.fill != 0xffffffffu) ||\n-            !number(fields[4].c_str(), c.analyse) || c.analyse > 1 ||\n-            !number(fields[7].c_str(), c.selected) || c.selected > 1 ||\n-            !read_binary(c.program.c_str(), c.boot) || c.boot.empty() ||\n-            (!c.recovery.empty() && (!read_binary(c.recovery.c_str(), c.recovery_boot) || c.recovery_boot.empty())))\n-            return false;\n-        for (const auto &previous : cases) if (previous.name == c.name) return false;\n-        cases.push_back(std::move(c));\n-    }\n-    return !cases.empty();\n-}\n-\n-static int session_main(const char *plan, const char *trace_path, uint64_t max_cycles,\n-                        uint64_t run_cycles, uint64_t recovery_wait, uint64_t clk_mhz) {\n-    std::vector<SessionCase> cases;\n-    if (!read_plan(plan, cases)) { fprintf(stderr, \"invalid session plan\\n\"); return 2; }\n-    std::vector<std::string> inputs{plan}, outputs;\n-    if (trace_path) outputs.push_back(trace_path);\n-    for (const auto &c : cases) {\n-        inputs.push_back(c.program);\n-        if (!c.recovery.empty()) inputs.push_back(c.recovery);\n-        outputs.push_back(c.output); outputs.push_back(c.metadata);\n-    }\n-    try {\n-        // Canonicalise once: a full plan has >1,000 destinations. Repeating\n-        // weakly_canonical for every pair needlessly performs millions of stats.\n-        std::set<std::filesystem::path> input_paths, output_paths;\n-        std::vector<std::string> existing_inputs, existing_outputs;\n-        for (const auto &input : inputs) {\n-            std::error_code error;\n-            auto normal = std::filesystem::weakly_canonical(input, error);\n-            if (error) throw \"cannot normalise input/output paths\";\n-            input_paths.insert(normal);\n-            if (std::filesystem::exists(input, error)) existing_inputs.push_back(input);\n-            if (error) throw \"cannot inspect input/output paths\";\n-        }\n-        for (const auto &output : outputs) {\n-            std::error_code error;\n-            auto normal = std::filesystem::weakly_canonical(output, error);\n-            if (error) throw \"cannot normalise input/output paths\";\n-            if (input_paths.count(normal) || !output_paths.insert(normal).second)\n-                throw \"input/output paths must be distinct\";\n-            if (std::filesystem::exists(output, error)) {\n-                for (const auto &input : existing_inputs)\n-                    if (same_path(output.c_str(), input.c_str())) throw \"input/output paths must be distinct\";\n-                for (const auto &prior : existing_outputs)\n-                    if (same_path(output.c_str(), prior.c_str())) throw \"input/output paths must be distinct\";\n-                existing_outputs.push_back(output);\n-            }\n-            if (error) throw \"cannot inspect input/output paths\";\n-        }\n-    } catch (const char *error) { fprintf(stderr, \"%s\\n\", error); return 2; }\n-    if (cases.size() > std::numeric_limits<uint64_t>::max() / max_cycles) {\n-        fprintf(stderr, \"session cycle limit overflow\\n\"); return 2;\n-    }\n-    const uint64_t total_limit = cases.size() * max_cycles;\n-    Host h; h.max_cycles = total_limit; h.clk_mhz = clk_mhz;\n-    if (trace_path) {\n-        h.trace.tr = fopen(trace_path, \"w\");\n-        if (!h.trace.tr) { perror(trace_path); return 2; }\n-    }\n-    try { h.initialise(false); }\n-    catch (const char *error) {\n-        fprintf(stderr, \"%s\\n\", error);\n-        if (h.trace.tr) fclose(h.trace.tr);\n-        return 3;\n-    }\n-    int failed = 0;\n-    uint64_t completed_cases = 0;\n-    for (const auto &c : cases) {\n-        const uint64_t began = h.cycles;\n-        h.max_cycles = max_cycles > total_limit - began ? total_limit : began + max_cycles;\n-        h.program_bytes = h.recovery_bytes = h.unexpected_output = 0;\n-        h.capture = false; h.response.clear();\n-        const char *status = \"ok\";\n-        uint64_t output_bytes = 0;\n-        FILE *out = fopen(c.output.c_str(), \"wb\");\n-        if (!out) { perror(c.output.c_str()); failed = 2; break; }\n-        try {\n-            h.prefill(c.fill);\n-            // tboldr 1.1 resets normally before loading, or asserts Analyse\n-            // with -a. Reset does not refill RAM or invent bootstrap registers.\n-            h.reset(c.analyse);\n-            h.load(c.boot, h.program_bytes);\n-            if (!c.recovery.empty()) {\n-                h.run(recovery_wait);\n-                h.reset(false);\n-                h.load(c.recovery_boot, h.recovery_bytes);\n-            }\n-            h.wait_rearm(run_cycles);\n-            h.dump(out); h.run(32);\n-            output_bytes = 512;\n-            if (h.unexpected_output) throw \"unexpected_link_output\";\n-        } catch (const char *error) {\n-            status = error; failed = 1;\n-            long size = ftell(out); output_bytes = size > 0 ? size : 0;\n-        }\n-        if (fclose(out)) { status = \"output_error\"; failed = 1; }\n-        FILE *metadata = fopen(c.metadata.c_str(), \"w\");\n-        if (!metadata) { perror(c.metadata.c_str()); failed = 2; break; }\n-        fprintf(metadata, \"{\\\"case\\\":\\\"%s\\\",\\\"status\\\":\\\"%s\\\",\\\"cycles\\\":%llu,\"\n-            \"\\\"program_bytes\\\":%llu,\\\"recovery_bytes\\\":%llu,\\\"output_bytes\\\":%llu,\"\n-            \"\\\"unexpected_output_bytes\\\":%llu,\\\"selected\\\":%llu}\\n\",\n-            c.name.c_str(), status, (unsigned long long)(h.cycles-began),\n-            (unsigned long long)h.program_bytes, (unsigned long long)h.recovery_bytes,\n-            (unsigned long long)output_bytes, (unsigned long long)h.unexpected_output,\n-            (unsigned long long)c.selected);\n-        if (fclose(metadata)) { failed = 2; break; }\n-        ++completed_cases;\n-        // A transport failure makes subsequent hardware history unqualified.\n-        // Stop rather than fabricating dependent snapshots after a failed row.\n-        if (failed) break;\n-    }\n-    h.m.final();\n-    if (h.trace.tr && fclose(h.trace.tr)) failed = 2;\n-    printf(\"{\\\"status\\\":\\\"%s\\\",\\\"session_cases\\\":%llu,\\\"planned_cases\\\":%llu,\\\"cycles\\\":%llu}\\n\",\n-        failed ? \"error\" : \"ok\", (unsigned long long)completed_cases,\n-        (unsigned long long)cases.size(), (unsigned long long)h.cycles);\n-    return failed;\n-}\n-\n int main(int argc, char **argv) {\n     Verilated::commandArgs(argc, argv);\n     const char *program = nullptr, *output = nullptr, *recovery = nullptr, *trace = nullptr;\n-    const char *predecessor = nullptr, *session_plan = nullptr;\n+    const char *predecessor = nullptr;\n     uint64_t fill = 0, max_cycles = 20000000, run_cycles = 200000, clk_mhz = 20;\n     uint64_t analyse_boot = 0;\n-    uint64_t predecessor_fill = 0, no_loader_reset = 0, recovery_wait = 0;\n+    uint64_t predecessor_fill = 0;\n     for (int i = 1; i < argc; ++i) {\n         if (i + 1 >= argc) { fprintf(stderr, \"missing option value\\n\"); return 2; }\n         const char *arg = argv[i], *value = argv[++i];\n-        if (!strcmp(arg, \"--session-plan\")) session_plan = value;\n-        else if (!strcmp(arg, \"--program\")) program = value;\n+        if (!strcmp(arg, \"--program\")) program = value;\n         else if (!strcmp(arg, \"--output\")) output = value;\n         else if (!strcmp(arg, \"--recovery-program\")) recovery = value;\n         else if (!strcmp(arg, \"--trace-out\")) trace = value;\n@@ -397,26 +238,13 @@\n             else if (!strcmp(arg, \"--run-cycles\")) dest = &run_cycles;\n             else if (!strcmp(arg, \"--clk-mhz\")) dest = &clk_mhz;\n             else if (!strcmp(arg, \"--analyse-boot\")) dest = &analyse_boot;\n-            else if (!strcmp(arg, \"--no-loader-reset\")) dest = &no_loader_reset;\n-            else if (!strcmp(arg, \"--recovery-wait-cycles\")) dest = &recovery_wait;\n             if (!dest || !number(value, *dest)) {\n                 fprintf(stderr, \"invalid option: %s %s\\n\", arg, value); return 2;\n             }\n         }\n     }\n-    if (!recovery_wait) {\n-        if (clk_mhz > std::numeric_limits<uint64_t>::max() / 200000) return 2;\n-        recovery_wait = clk_mhz * 200000; // sleep.exe 0.2 at clocks per microsecond\n-    }\n-    if (session_plan) {\n-        if (program || output || recovery || predecessor || analyse_boot || no_loader_reset ||\n-            !max_cycles || !run_cycles || !clk_mhz) {\n-            fprintf(stderr, \"invalid session options\\n\"); return 2;\n-        }\n-        return session_main(session_plan, trace, max_cycles, run_cycles, recovery_wait, clk_mhz);\n-    }\n     if (!program || !output || !max_cycles || !run_cycles || !clk_mhz ||\n-        analyse_boot > 1 || no_loader_reset > 1 || (fill != 0 && fill != 0xffffffffu) ||\n+        analyse_boot > 1 || (fill != 0 && fill != 0xffffffffu) ||\n         (predecessor_fill != 0 && predecessor_fill != 0xffffffffu) ||\n         (predecessor && analyse_boot)) {\n         fprintf(stderr, \"usage: tvs2_sim --program PATH --output PATH \"\n@@ -453,10 +281,10 @@\n     int result = 0;\n     uint64_t output_bytes = 0;\n     try {\n-        h.initialise(no_loader_reset ? analyse_boot : false);\n+        h.initialise(analyse_boot);\n         if (predecessor) {\n-            h.prefill(predecessor_fill);\n-            if (!no_loader_reset) h.reset(false);\n+            for (uint32_t a = 0x80000000u; a < 0x80000200u; a += 4)\n+                h.poke(a, predecessor_fill);\n             h.load(predecessor_boot, h.predecessor_bytes);\n             h.wait_rearm(run_cycles);\n             // Replay the preceding physical-board case through its real peek\n@@ -469,15 +297,21 @@\n             if (fclose(discard)) throw \"output_error\";\n             if (h.unexpected_output) throw \"unexpected_link_output\";\n         }\n-        h.prefill(fill);\n-        if (!no_loader_reset) h.reset(analyse_boot);\n+        for (uint32_t a = 0x80000000u; a < 0x80000200u; a += 4) h.poke(a, fill);\n         h.load(boot, h.program_bytes);\n         if (recovery) {\n-            // TVS2 sleeps 0.2 seconds before boot_32. Public tboldr 1.1\n-            // performs an ordinary reset before this recovery stream too;\n-            // it does not request Analyse for the HaltOnError path.\n-            h.run(recovery_wait);\n-            h.reset(false);\n+            // The command file waits before loading boot_32. START already\n+            // rearms the receiver in cases that clear HaltOnError. Cases\n+            // still halted need Analyse/reset to retain their Iptr/Wdesc\n+            // snapshot while admitting the recovery bootstrap stream.\n+            // This service lifecycle is inferred from the captured outputs;\n+            // the original tboldr implementation is unavailable.\n+            h.run(run_cycles);\n+            if (!h.boot_rearmed) {\n+                h.m.analyse_i = 1;\n+                h.run(32);\n+                h.reset(true);\n+            }\n             h.load(recovery_boot, h.recovery_bytes);\n             h.wait_rearm(run_cycles);\n         } else {\n"
+    },
+    "rtl/t425/wrappers/t425_top.v": {
+      "tracked_source_sha256": "695b4c1f50c6a5513d1c671ad33ee3ec8c82516739be46c3350c85184958209c",
+      "baseline_sha256": "9e1ad077077e72564b5c7fadc4a555c675a105ef03252612d2f290d5ff302d9a",
+      "patch": "--- rtl/t425/wrappers/t425_top.v\n+++ rtl/t425/wrappers/t425_top.v\n@@ -364,7 +364,6 @@\n         .start_rst_o(core_start_rst),\n         .boot_iptr_i (core_boot_iptr),\n         .boot_hold_i (core_boot_hold),\n-        .link_boot_i (boot_en_i),\n         .boot_wptr_i (eng_boot_wptr),\n         .boot_c_i    (eng_boot_c),\n         .bootfromrom_i (bootfromrom_i),\n"
+    }
+  }
+}

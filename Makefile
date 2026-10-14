@@ -21,7 +21,7 @@ C011_RTL = rtl/t425/links/link_serial.v rtl/adapters/c011_mode1.v rtl/adapters/c
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (full regression plus synthesis)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 release-check quick-check sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 tvs2 release-check quick-check sim-stub docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -45,7 +45,7 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_tvs2.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/links/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \
@@ -159,6 +159,10 @@ hdl-check:
 tvs1:
 	@test -n "$(TVS_DIR)" || { echo "Set TVS_DIR to the unpacked external TVS directory" >&2; exit 1; }
 	$(PYTHON) scripts/run_tvs1.py --tvs-dir "$(TVS_DIR)" $(TVS_ARGS)
+
+tvs2:
+	@test -n "$(TVS_DIR)" || { echo "Set TVS_DIR to the unpacked external TVS directory" >&2; exit 1; }
+	$(PYTHON) scripts/run_tvs2.py --tvs-dir "$(TVS_DIR)" $(TVS_ARGS)
 
 # Frozen stock/fast profiles with full TVS matrices and exact ISPY maps.
 release-check:

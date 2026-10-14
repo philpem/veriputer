@@ -356,7 +356,7 @@ class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
                  include_test_ops=True, include_t800_ops=False,
                  analyse=False, error_in=False, event_req=False,
-                 bootfromrom=False):
+                 bootfromrom=False, bootstrap_polling=False):
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -371,6 +371,11 @@ class Machine:
         self._reset_iptr = iptr & M32
         self._reset_wptr = wptr & M32
         self.bootfromrom = bool(bootfromrom)
+        # Opt-in real bootstrap lifecycle. Legacy image/corpus callers enter
+        # their already-loaded image directly, without a host count-load.
+        self.bootstrap_polling = bool(bootstrap_polling)
+        self.bootstrap_waiting = False
+        self._bootstrap_reset_held = False
         self.Iptr = iptr & M32
         self.halted = False
         self.debug_stopped = False
@@ -822,6 +827,8 @@ class Machine:
         (instruction-accurate simplification of the microcode's mid-op
         preemption - see PLAN.md).
         """
+        if self.bootstrap_waiting or self._bootstrap_reset_held:
+            return None
         if self.bootfromrom and self.analysed and self.analyse:
             return None
         self._writes = self._carry_writes
@@ -918,6 +925,9 @@ class Machine:
             'Wptr': self.Wptr, 'Iptr': self.Iptr,
             'writes': self._writes,
         }
+        if fn == F_OPR and op == 0x1FF:
+            # START's record commits before its bootstrap handoff, as in RTL.
+            rec.update(zip(('A', 'B', 'C', 'Wptr'), self._start_trace))
         self.trace.append(rec)
         self._tick_clocks()
         # Phase 7 halts: HaltOnError (Error rose while HaltOnError set) and the
@@ -980,7 +990,8 @@ class Machine:
             self.A = self.rword(self.A + 4 * op)
         elif fn == F['stnl']:
             self.wword(self.A + 4 * op, self.B)
-            self.A = self.C
+            # T425C TVS2: discarded B duplicates C; microcode leaves B.
+            self.A = self.B = self.C
         elif fn == F['ldnlp']:
             self.A = (self.A + 4 * op) & M32
         elif fn == F['eqc']:
@@ -1084,7 +1095,9 @@ class Machine:
 
     def _op_sb(self):
         self.wbyte(self.A, self.B)
-        self.A = self.C
+        # T425C TVS2 captures discarded tails B=old address, C=0.
+        # Only A is live after the two-operand store in the ISA contract.
+        self.A, self.B, self.C = self.C, self.A, 0
 
     def _op_and(self):
         self.A &= self.B
@@ -1235,7 +1248,9 @@ class Machine:
         # unsigned, not absolute value. Measured T425A uses this bit-fill
         # behavior also for noncanonical B; negative A evidence is MININT.
         a, b = self.A & M32, self.B & M32
-        self.A = (b | (~(a - 1) & M32)) if (b & a) else b
+        # T425C TVS2 noncanonical A captures a -2*A fill mask.
+        # This is unchanged for power-of-two bounds with their sign bit set.
+        self.A = (b | ((-2 * a) & M32)) if (b & a) else b
         self.B = self.C
 
     def _op_cword(self):
@@ -1373,10 +1388,17 @@ class Machine:
             self._run(self.Ereg)
         else:
             self.StatusReg &= ~MOVE_BIT & M32
+            # T425C MOVE scratch-register compatibility, outside the defined
+            # instruction results. Publish only after the copy completes,
+            # including a resumed copy; private byte cursors stay unchanged.
+            if s32(self.A) > 0:
+                self.B = (self.B + ((self.A - 1 + (self.B & 3)) & ~3)) & M32
+                self.C = (self.C + ((self.A - 1 + (self.C & 3)) & ~3)) & M32
 
     def _op_move(self):
-        # copy A bytes from B to C; A/B/C unchanged (params by value; the
-        # pahihu emulator's `move` leaves A/B and matches this corpus).
+        # Copy A bytes from C to B. Completion publishes measured T425C B/C
+        # scratch tails; A stays unchanged. These are compatibility outcomes,
+        # not additional guarantees for programs using destroyed registers.
         # The copy is interruptible: `_block_move_run` journals the cursor in
         # bm_* and suspends on a hi-priority event, resuming via
         # StartNextProcess (BlockMoveFirstStep). Byte-sequential; overlapping
@@ -1583,35 +1605,91 @@ class Machine:
         self.event_notified = False
         self.event_req_seen_low = not self.event_req
 
+    def assert_bootstrap_reset(self, *, analyse=False):
+        """Assert real external reset, capturing context once per assertion.
+
+        An ordinary warm reset captures live I/W and clears flags; Analyse
+        uses the stopped snapshot and preserves Error/HaltOnError/J0Break.
+        Cold power-on snapshots are unspecified and intentionally untested.
+        """
+        if self._bootstrap_reset_held:
+            return
+        if not self.bootstrap_polling:
+            raise ValueError('real bootstrap reset requires bootstrap_polling')
+        if self.bootfromrom:
+            raise ValueError('real bootstrap reset currently models link boot only')
+        stopped_snapshot = self.halted and (self.analysed or self.error_halt)
+        context = ((self._analyse_iptr, self._analyse_wdesc)
+                   if analyse and stopped_snapshot else (self.Iptr, self.WdescReg))
+        held_registers = (self.A, self.B, self.C, self.WdescReg)
+        self.reset(analyse=analyse)
+        self._bootstrap_context = context
+        # Reset assertion freezes the context but does not execute the reset
+        # bootstrap's register transfer. That occurs once on release.
+        self.A, self.B = held_registers[:2]
+        # Match the RTL's link-bootstrap scratch policy; C timing is not a
+        # retained-context guarantee in the source contract.
+        self.C = 0
+        self.Iptr = context[0]
+        self._update_wdesc(held_registers[3])
+        self.bootstrap_waiting = not self.bootfromrom
+        self._bootstrap_reset_held = True
+
+    def release_bootstrap_reset(self):
+        """Release reset; a link-booted processor still waits for count-load."""
+        if not self._bootstrap_reset_held:
+            return
+        self.A, self.B = self._bootstrap_context
+        self.C = 0
+        self._update_wdesc(MEM_START | 1)
+        self._bootstrap_reset_held = False
+
+    def complete_bootstrap(self, image, *, link=0):
+        """Finish a real link count-load without replacing retained A/B.
+
+        Transport performs peek/poke independently; this instruction model
+        models the atomic completed load rather than individual wire bytes.
+        """
+        if not self.bootstrap_waiting or self._bootstrap_reset_held:
+            raise ValueError('processor is not waiting for a released bootstrap')
+        if not 2 <= len(image) <= 255 or not 0 <= link < 4:
+            raise ValueError('invalid bootstrap count or link')
+        self.mem.load(MEM_START, image)
+        self.Iptr = MEM_START
+        self._update_wdesc(((MEM_START + len(image) + 3) & ~3) | 1)
+        self.C = 0x80000010 + 4 * link
+        self.bootstrap_waiting = False
+
     def _op_start(self):
-        """start (0x1FF): reset the processor (t425.pdf 3.5/3.7).
+        """START bootstrap handoff (Harriman appendix, section 6).
 
-        Timer alarms off, timeslice cleared, the scheduler queues emptied, and
-        the link-boot receiver re-armed. RAM and the low-page register banks
-        are preserved. The post-start machine re-fetches from the boot entry
-        (ROM entry #7FFFFFFE with W = MemStart when bootfromrom, else the
-        construction entry/workspace) at low priority. The RTL mirrors this by
-        ORing a one-cycle pulse into its single reset block; here the same
-        state is restored in one step.
-
-        The RTL's reset block clears A/B/C; this handler leaves them unchanged
-        so the `start` trace record shows the pre-reset stack (the corpus
-        arranges A=B=C=0 before `start`). Wptr is reset to the construction
-        workspace, matching the RTL reset (which reloads ENTRY_WPTR)."""
+        The bootstrap inherits the caller's next Iptr and Wdesc in A/B.
+        ROM selects ResetCodePtr/MemStart; link bootstrap selects its entry,
+        loaded workspace and input-channel identity. Error, HaltOnError and
+        EnableJ0Break survive. The committed trace precedes this handoff.
+        """
+        self._start_trace = (self.A, self.B, self.C, self.Wptr)
+        self.A, self.B = self.Iptr, self.WdescReg
+        if not self.bootfromrom:
+            # C is bootstrap scratch while polling; count-load supplies the
+            # selected input channel before the first instruction executes.
+            self.C = 0 if self.bootstrap_polling else 0x80000010
+        if self.bootstrap_polling:
+            self.analysed = self.analyse
         if self.bootfromrom:
             entry = ROM_ENTRY
             desc = MEM_START | 1
         else:
-            entry = self._reset_iptr
-            desc = self._reset_wptr | 1
+            entry = self.Iptr if self.bootstrap_polling else self._reset_iptr
+            desc = MEM_START | 1 if self.bootstrap_polling else self._reset_wptr | 1
+            self.bootstrap_waiting = self.bootstrap_polling
         self._update_wdesc(desc)
         self.Iptr = entry & M32
-        # scheduler queues, timers, timeslice and status all clear, exactly as
-        # the reset block does (the TPtr head words themselves are the loader's
-        # reset-hardware convention and are not touched by the trace).
+        # This model enters the already-loaded image directly. The transport
+        # harness separately exercises polling, peek/poke and count-load.
         self.FptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
         self.BptrReg = [NOT_PROCESS_P, NOT_PROCESS_P]
-        self.StatusReg = 0
+        self.StatusReg &= ERROR_FLAG | HALT_ON_ERROR_BIT
         self.error_halt = False
         self.debug_stopped = False
         self.halted = False
@@ -1649,8 +1727,9 @@ class Machine:
     def _op_altwt(self):
         self.wword(self.Wptr, NONE_SELECTED)
         temp = self.rword(self.Wptr + 4 * STATE_S)
-        self.A = temp
+        # T425C ready-path capture preserves A, unlike T414 pseudo-code.
         if temp != READY_P:
+            self.A = temp
             self._wait()
 
     def _op_altend(self):
@@ -2214,7 +2293,8 @@ class Machine:
 
     def _op_testlds(self):
         """testlds (0x23): C:=B, B:=A, A:=StatusReg."""
-        self.push(self.StatusReg)
+        # TVS2 raw J0-enable readback; internal scheduler bits remain separate.
+        self.push(self.StatusReg | (0x7f800000 if self.j0break else 0))
 
     def _op_teststd(self):
         """teststd (0x28): Dreg:=A, A:=B, B:=C (C unchanged)."""

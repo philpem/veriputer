@@ -137,6 +137,10 @@ module t425_core #(
     // complete) the core adopts boot_wptr_i as its workspace descriptor and
     // begins executing at boot_iptr_i (MemStart), low priority.
     input  wire        boot_hold_i,
+    // Select the genuine link-bootstrap lifecycle, rather than the legacy
+    // simulation constructor entry. Wired from the wrapper's existing boot
+    // enable; it is independent of the receiver's changing hold signal.
+    input  wire        link_boot_i,
     // Startup-only memory configuration hold, independent of link W/C release.
     // Assert from reset through controller initialization; do not reassert
     // after execution starts. Engine reserved-register accesses remain live.
@@ -444,9 +448,10 @@ module t425_core #(
                      StTsIptr  = 7'd107, // save resume Iptr, clear SliceCount
                      StTsEnq   = 7'd108, // append Wptr to the low queue
                      StTsCommit= 7'd109, // commit the trace + GotoSNP
-                     // start (0x1FF): one-cycle soft-reset hold. The reset
-                     // branch (start_rst_r) fires on the next edge, so this
-                     // state never executes a body while start_rst_r is high.
+                     // START commits before its one-cycle soft-reset pulse.
+                     // External link Reset also holds this state while high;
+                     // reset_boot_pending_r transfers I/W on release, before
+                     // any instruction body can execute.
                      StStart   = 7'd110,
                      StShift   = 7'd111, // serial shift/normalize/bit-count completion
                      StCrc     = 7'd112, // CRC: serial feedback + commit
@@ -641,6 +646,14 @@ module t425_core #(
 
     // move (0x4A): copy A bytes from B to C, one byte per cycle
     reg [31:0] mv_src, mv_dst, mv_len;
+    // T425C silicon compatibility: MOVE destroys B/C by whole-word progress
+    // to their final source/destination words. A remains the original count.
+    // These tails are outside the instruction's defined result contract;
+    // keep them separate from the byte cursors used for copying/preemption.
+    wire [31:0] mv_tail_b = (!areg[31] && (areg != 32'h0)) ?
+        breg + ((areg - 32'd1 + {30'h0, breg[1:0]}) & 32'hFFFFFFFC) : breg;
+    wire [31:0] mv_tail_c = (!areg[31] && (areg != 32'h0)) ?
+        creg + ((areg - 32'd1 + {30'h0, creg[1:0]}) & 32'hFFFFFFFC) : creg;
     reg [1:0]  mv_pad;
     reg        mv_resume;                // block move resumed after preemption
     reg [31:0] ereg_r;                   // Ereg: descriptor Run() at move end
@@ -836,6 +849,16 @@ module t425_core #(
     // reset condition, so the reset block re-runs without clearing RAM or the
     // low-page register banks. It self-clears inside the reset block.
     reg        start_rst_r;
+    // An external reset takes priority even when START's pulse is pending.
+    wire       soft_reset_active = !rst_i && start_rst_r;
+    // START's bootstrap handoff retains the caller's next Iptr and Wdesc
+    // independently of the Analyse/reset service snapshot (appendix §6).
+    reg [31:0] start_iptr_r, start_wdesc_r;
+    // Reset initializes these control latches; no power-on context-valid
+    // marker is needed. Architectural Iptr/Wdesc themselves are unspecified
+    // at power-on and are retained while Reset repeats START's first word.
+    reg reset_boot_pending_r, boot_entry_pending_r;
+    reg halt_snapshot_valid_r;
 
     // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is
     // outstanding at a time across the whole FSM. rd_act/wr_act are
@@ -902,6 +925,15 @@ module t425_core #(
     wire [31:0] next_now  = (ibyte == 2'd3) ? (ibase + 32'd4)
                                             : (ibase + 32'd1 + {30'b0, ibyte});
     wire [31:0] pc_now    = ibase + {30'b0, ibyte};
+    // Normalize the live architectural instruction pointer on the first
+    // asserted Reset edge. Multi-cycle instructions already latched their
+    // successor in exe_next; a halted Analyse/Error context has its explicit
+    // snapshot. Once held in StStart, the normalized fetch cursor is stable.
+    wire [31:0] reset_live_iptr = start_rst_r ? start_iptr_r :
+        (state == StHalt) ? (halt_snapshot_valid_r ? analyse_iptr_r : exe_next) :
+        ((state == StFetch) || (state == StStart)) ?
+            (fetch_addr | {30'b0, fetch_ibyte}) :
+        (state == StDecode) ? pc_now : exe_next;
     // T425 3.9 specifies error-halt I two bytes beyond the instruction.
     // For prefixed encodings, this implementation measures from the final
     // opcode byte; the datasheet does not explicitly distinguish prefixes.
@@ -1191,8 +1223,10 @@ module t425_core #(
                 // in the defined domain. t414b.occ UnSign reinterprets as
                 // unsigned, not absolute value. Match measured T425A bit
                 // filling for noncanonical B; negative A evidence is MININT.
+                // TVS2 T425C noncanonical A uses -2*A as the fill mask;
+                // canonical power-of-two A remains identical to -A.
                 sec_a = (|(breg & areg)) ?
-                        (breg | ~(areg - 32'd1)) : breg;
+                        (breg | (~(areg << 1) + 32'd1)) : breg;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_CWORD: begin
@@ -1467,7 +1501,10 @@ module t425_core #(
                 // opcode stays unimplemented (sec_known low -> StError) when
                 // the test group is compiled out.
                 if (INCLUDE_TEST_OPS != 0) begin
-                    sec_c = breg; sec_b = areg; sec_a = status_reg;
+                    // Raw J0 flag readback observed in TVS2 status: this
+                    // maps the separate flag, not scheduler control bits.
+                    sec_c = breg; sec_b = areg;
+                    sec_a = status_reg | (j0break_r ? 32'h7F800000 : 32'd0);
                     sec_known = 1'b1;
                 end
             end
@@ -1631,6 +1668,7 @@ module t425_core #(
                 analyse_halt_r <= 1'b1;
                 sched_analyse_r <= 1'b1;
                 analysed_r <= 1'b1;
+                halt_snapshot_valid_r <= 1'b1;
                 analyse_iptr_r <= ((state == StRead) && endp_phase) ? body_rdata :
                     ((state == StActR) && act_from_op) ? body_rdata : sched_iptr_r;
                 analyse_wdesc_r <= ((state == StRead) && endp_phase) ?
@@ -1886,7 +1924,8 @@ module t425_core #(
                               (pf_issue_addr >= MEM_START) &&
                               (pf_issue_addr < INT_END) &&
                               !rd_act && !wr_act && eng_idle;
-    wire        pf_any = !memory_init_hold_i && (pf_issue || pf_issue_ld);
+    wire        pf_any = !memory_init_hold_i && !reset_boot_pending_r &&
+                         !boot_entry_pending_r && (pf_issue || pf_issue_ld);
 
     // Precise store invalidation (M2). Moved below (with the fast-store
     // decode) so it can also cover the decode-issued direct store; see the
@@ -2099,6 +2138,7 @@ module t425_core #(
     wire fetch_pf_owned = fetch_pf_pending ||
                           ((br_pf || seq_pf_wait) && fetch_pf_buffered);
     wire fetch_rd_act = (state == StFetch && !boot_hold_i &&
+                         !reset_boot_pending_r && !boot_entry_pending_r &&
                          !memory_init_hold_i &&
                          !analyse_rom_wait && !fetch_pf_owned);
     wire rd_act = use_rd_addr ||
@@ -2558,14 +2598,31 @@ module t425_core #(
     always @(posedge clk_i) begin
         if (rst_i || start_rst_r) begin
             act_fast_r <= 1'b0;
-            state       <= StFetch;
-            fetch_addr  <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :
-                           (boot_iptr_i & 32'hFFFFFFFC);
-            fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];
+            reset_boot_pending_r <= rst_i && link_boot_i && !bootfromrom_i;
+            boot_entry_pending_r <= link_boot_i && !bootfromrom_i;
+            halt_snapshot_valid_r <= 1'b0;
+            state <= (rst_i && link_boot_i && !bootfromrom_i) ? StStart : StFetch;
+            if (link_boot_i && !bootfromrom_i) begin
+                // Freeze once at reset assertion, not again on every held
+                // edge. The release transfers this actual I/W to bootstrap
+                // A/B, then installs the bootstrap polling workspace.
+                if (soft_reset_active || state != StStart || start_rst_r) begin
+                    fetch_addr <= reset_live_iptr & 32'hFFFFFFFC;
+                    fetch_ibyte <= reset_live_iptr[1:0];
+                end
+            end else begin
+                fetch_addr <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :
+                              (boot_iptr_i & 32'hFFFFFFFC);
+                fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];
+            end
             insn_first  <= 1'b1;
-            areg <= analyse_i ? analyse_iptr_r : 32'h0;
-            breg <= analyse_i ? analyse_wdesc_r : 32'h0;
-            creg <= 32'h0;
+            if (soft_reset_active || !link_boot_i || bootfromrom_i) begin
+                areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);
+                breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);
+            end
+            // ROM START leaves C untouched; link bootstrap supplies C when
+            // count-load completes (Harriman appendix §6).
+            if (!soft_reset_active || !bootfromrom_i) creg <= 32'h0;
             if (!analyse_i) begin
                 analyse_iptr_r <= 32'h0;
                 analyse_wdesc_r <= 32'h0;
@@ -2574,14 +2631,17 @@ module t425_core #(
             // boot descriptor: entry workspace, LOW priority (matches the
             // t4 emulator loader convention Wptr | LoPriority; BootFromROM
             // uses MemStart per t425.pdf table 3.3).
-            wdesc       <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;
+            if (soft_reset_active && link_boot_i && !bootfromrom_i)
+                wdesc <= MEM_START | 32'h1;
+            else if (!link_boot_i || bootfromrom_i)
+                wdesc <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
-            status_reg <= analyse_i ? (status_reg & 32'h80000080) : 32'h0;
+            status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;
             // Analyse-gated reset (t425.pdf 3.8): Error/HaltOnError (status_reg)
-            // and EnableJ0Break are cleared at reset UNLESS Analyse is asserted,
-            // in which case they are preserved so the halted machine can be
-            // inspected. analysed_r reports the analyse reset to testpranal.
+            // and EnableJ0Break are cleared at external reset unless Analyse
+            // is asserted. START preserves those flags independently (appendix
+            // §6). analysed_r reports the analyse reset to testpranal.
             analysed_r   <= analyse_i;
             error_halt_r <= 1'b0;
             analyse_halt_r <= 1'b0;
@@ -2591,7 +2651,7 @@ module t425_core #(
             // debugger / timer-interrupt flags: reset clears EnableJ0Break
             // (unless Analyse; t425.pdf 3.8) and leaves both timer interrupts
             // enabled (tn61).
-            if (!analyse_i) j0break_r <= 1'b0;
+            if (!analyse_i && !soft_reset_active) j0break_r <= 1'b0;
             tint_en0_r  <= 1'b1; tint_en1_r <= 1'b1;
             brk_base    <= 32'h0; brk_w <= 32'h0; brk_i <= 32'h0;
             save_cnt    <= 4'd0;
@@ -2748,6 +2808,16 @@ module t425_core #(
             testchan_sel_r  <= 3'd0;
             testchan_push_r <= 32'h0;
         end else begin
+            if (reset_boot_pending_r) begin
+                // Reset repeats START's first microword. On release, capture
+                // the held live context once (BC/87 in decoded T425C START),
+                // then enter the link poll with Wdesc = MemStart | low priority.
+                areg <= fetch_addr | {30'b0, fetch_ibyte};
+                breg <= wdesc;
+                wdesc <= MEM_START | 32'h1;
+                reset_boot_pending_r <= 1'b0;
+                state <= StFetch;
+            end
             // Phase 7: free-running timer-clock advance. Whenever the tick
             // source is high this cycle, the hi clock ticks and the 6-bit
             // phase divider advances; the lo clock ticks on every 64th
@@ -2838,6 +2908,11 @@ module t425_core #(
             boot_hold_r <= boot_hold_i;
             if (!boot_hold_i && boot_hold_r) begin
                 act_fast_r <= 1'b0;
+                boot_entry_pending_r <= 1'b0;
+                if (link_boot_i && !bootfromrom_i) begin
+                    fetch_addr <= boot_iptr_i & 32'hFFFFFFFC;
+                    fetch_ibyte <= boot_iptr_i[1:0];
+                end
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)
             end
@@ -2932,8 +3007,9 @@ module t425_core #(
                 sched_analyse_r <= 1'b1;
             if (sched_live_r && sched_elapsed_r != 6'd63)
                 sched_elapsed_r <= sched_elapsed_r + 6'd1;
-            if (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||
-                (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv))) begin
+            if (!reset_boot_pending_r && !boot_entry_pending_r &&
+                (body_en || (state == StShift) || (state == StCrc) || (state == StMul) ||
+                 (state == StPad) || ((ACCURATE_INSTRUCTION_TIMING != 0) && (state == StDiv)))) begin
             case (state)
                 // ------------------------------------------------------
                 // A pending deschedule request (GotoSNP) is serviced before
@@ -2954,10 +3030,12 @@ module t425_core #(
                         if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
+                            halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
                             analyse_wdesc_r <= wdesc;
                         end
                         if (error_halt_r) begin
+                            halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= error_stop_iptr;
                             analyse_wdesc_r <= wdesc;
                             fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
@@ -3031,10 +3109,12 @@ module t425_core #(
                         if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
+                            halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= pc_now;
                             analyse_wdesc_r <= wdesc;
                         end
                         if (error_halt_r) begin
+                            halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= error_stop_iptr;
                             analyse_wdesc_r <= wdesc;
                             fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
@@ -3489,6 +3569,8 @@ module t425_core #(
                                         trace_op_o  <= op_now;
                                         trace_a_o   <= areg; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= wptr;
+                                        start_iptr_r <= pc_now + 32'd1;
+                                        start_wdesc_r <= wdesc;
                                         start_rst_r <= 1'b1;
                                         state       <= StStart;
                                     end else if ((op_now == SEC_SAVEH) ||
@@ -3532,13 +3614,17 @@ module t425_core #(
                                             ram_wdata_o <= breg << (8 * areg[1:0]);
                                             wr_data_o   <= breg << (8 * areg[1:0]);
                                             wr_be_r   <= 4'h1 << areg[1:0];
+                                            // T425C TVS2 discarded tails: B=old address, C=0.
+                                            // ISA leaves only A live after this store.
                                             areg      <= creg;   // sb: A := C
+                                            breg      <= areg;
+                                            creg      <= 32'd0;
                                             oreg      <= 32'h0;
                                             insn_first<= 1'b1;
                                             trace_valid_o <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
                                             trace_fn_o  <= 4'hF; trace_op_o <= op_now;
-                                            trace_a_o   <= creg; trace_b_o <= breg; trace_c_o <= creg;
+                                            trace_a_o   <= creg; trace_b_o <= areg; trace_c_o <= 32'd0;
                                             trace_wptr_o<= wptr;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
@@ -4721,7 +4807,7 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 // move: one byte per cycle from mv_src to mv_dst until
-                // mv_len reaches zero; A/B/C unchanged (params by value).
+                // mv_len reaches zero; publish measured B/C tails on completion.
                 // Interruptible (t425.pdf 11.5): a hi-priority timer that
                 // expires during the copy (the clocks tick per byte) suspends
                 // the move - MoveBit is set, the trace records the bytes so
@@ -4733,6 +4819,10 @@ module t425_core #(
                         sched_move_entry_r <= 1'b0;
                         if (mv_word_ok && mv_len != 32'h0) state <= StMoveRd;
                     end else if (mv_len == 32'h0) begin
+                        if (!status_reg[2]) begin
+                            breg <= mv_tail_b;
+                            creg <= mv_tail_c;
+                        end
                         if (mv_resume && status_reg[2]) begin
                             status_reg[3] <= 1'b0;
                             status_reg[2] <= 1'b0;
@@ -4755,7 +4845,7 @@ module t425_core #(
                             trace_pc_o  <= insn_pc;
                             trace_fn_o  <= 4'hF;
                             trace_op_o  <= exe_op;
-                            trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
+                            trace_a_o   <= areg; trace_b_o <= mv_tail_b; trace_c_o <= mv_tail_c;
                             trace_wptr_o<= wptr;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
@@ -5939,8 +6029,10 @@ module t425_core #(
                         areg <= breg; breg <= creg;
                         trace_a_o <= breg; trace_b_o <= creg; trace_c_o <= creg;
                     end else begin                             // stnl: A := C
-                        areg <= creg;
-                        trace_a_o <= creg; trace_b_o <= breg; trace_c_o <= creg;
+                        // T425C TVS2: discarded B duplicates C. T414
+                        // pseudo-code leaves B; this is silicon compatibility.
+                        areg <= creg; breg <= creg;
+                        trace_a_o <= creg; trace_b_o <= creg; trace_c_o <= creg;
                     end
                     if (ibyte == 2'd3) begin
                         fetch_addr  <= ibase + 32'd4;
@@ -6048,6 +6140,10 @@ module t425_core #(
                                 deq_level <= 1'b1;
                                 state     <= StSnpD;
                             end else begin
+                                // An empty scheduler is not an Analyse/Error
+                                // halt. Its live instruction successor is
+                                // exe_next; do not reuse a service snapshot.
+                                halt_snapshot_valid_r <= 1'b0;
                                 wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
                                 // idle: wait for timers/transport if pending
                                 sched_enter_idle((ten0_r | ten1_r | eng_busy_i |
@@ -6722,8 +6818,10 @@ module t425_core #(
                 // altwt continued: A := the old State.s; if no guard has
                 // fired yet, deschedule via Wait().
                 StAltwt2: begin
-                    areg <= body_rdata;
-                    trace_a_o <= body_rdata;
+                    // T425C ready-path capture retains A (TVS2 altwt0),
+                    // unlike the T414 pseudo-code's scratch-state read.
+                    if (body_rdata != READY_P) areg <= body_rdata;
+                    trace_a_o <= (body_rdata == READY_P) ? areg : body_rdata;
                     if (body_rdata == READY_P) begin
                         // a guard already fired: commit immediately
                         oreg <= 32'h0;

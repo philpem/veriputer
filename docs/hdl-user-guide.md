@@ -38,6 +38,7 @@ The attached physical-memory path and remaining board work are described in the
 | Parameter | Default | Effect and tradeoff |
 | --- | --- | --- |
 | `ENTRY_WPTR` | `32'h8000_1000` | Initial workspace for ordinary entry; choose a suitable address for your memory layout |
+| `DEVICE_ID` | `0` | Product identity returned by `lddevid`; external TVS2 T425C qualification selects `2` |
 | `INT_RAM_WORDS` | `1024` | Internal memory capacity in 32-bit words; increasing it uses more RAM resources |
 | `INCLUDE_TEST_OPS` | `1` | Enables the undocumented register-test instruction group used by diagnostic software |
 | `INCLUDE_T800_OPS` | `0` | Enables additional integer instructions, including MOVE2D, CRC, bit operations and `wsubdb`; does not add a floating-point unit |

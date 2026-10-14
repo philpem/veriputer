@@ -517,3 +517,65 @@ at addresses displaced by `0x28`; it does not read emulator memory.
 This is a difference between reference models and device targets, not a
 claimed T425 data-sheet or silicon error. See
 [Verification](verification.md#boot-from-link-tests) for the cross-check.
+
+
+### TVS2 register and bootstrap observations
+
+**Source readings:** the T414 store sketches update A after SB/STNL while
+leaving discarded registers unchanged; ready ALTWT reads State.s into A.
+[Brüstle (n.d.)](reference.md#inmos-t414-microcode), `o.sb`, direct store and
+`o.altwt`; [Inmos (1988)](reference.md#inmos-acwg), live-stack instruction
+contracts. [Harriman (1988)](reference.md#harriman), section 6, describes START
+bootstrap A/B context and preserved flags.
+
+**Adopted compatibility readings:** measured T425C snapshots instead leave
+STNL B=old C, SB B=the byte address and C=0, and ready ALTWT A unchanged.
+Completed MOVE leaves independent whole-word pointer progress in B/C. XWORD
+uses the revised `B | ~((2*A)-1)` fill policy, discriminated by one noncanonical
+TVS2 input while retaining complete TVS1 XWORD agreement. TESTLDS exposes the
+observed J0 enable mask separately from the scheduler's internal representation.
+These are observed compatibility policies; discarded values and invalid-domain
+inputs do not acquire additional architectural guarantees.
+
+START now captures caller Iptr/Wdesc for bootstrap A/B and uses the appendix's
+preserved-flag rule. Independent original tests distinguish the earlier zeroed
+handoff from the adopted reading. The later loader and ROM audit resolves
+caller-context retention and bootstrap polling. Flag differences between the
+abstract appendix and [Crate (n.d.-b)](reference.md#crate-t425-decoded), the
+decoded Rev C microcode, remain qualified; these tests do not establish every
+reset/Analyse path or cycle.
+
+Section 2 of Harriman's appendix explicitly states that the Reset pin injects
+START into the microcode ROM. The decoded sequence captures Iptr/Wdesc before
+installing the link-poll workspace; Peek/Poke returns restore A without
+recapturing B. A bounded, isolated retained-context prototype plus ordinary
+Reset before loading reproduced all 12 startup snapshots byte-for-byte. Analyse
+also matched those snapshots; independent flag/TESTPRANAL probes distinguished
+the reset modes. See the [loader-reset experiment](investigations/tvs2-qualification.md#loader-reset-experiment-leading-hypothesis-reproduced)
+and its tracked metadata. This is evidence for the proposed lifecycle, not a
+production reset correction or proof of the original host loader's pin activity.
+
+The later [START lifecycle resolution](investigations/tvs2-qualification.md#start-lifecycle-resolution)
+verified that the author's published loader calls ResetLink by default and
+AnalyseLink for `-a`; its LINKUSB backend drives external subsystem Reset.
+The apparent late-B alternative was an incorrect combination of abstraction
+levels. The appendix's link branch keeps the caller workspace until its B copy;
+the ROM saves B before using Wdesc as bootstrap scratch. Both preserve caller B
+without a further START entry. Explicit control-column audits of T425C and T805G
+found only early B capture, with no subsequent B load or shift. The tracked
+[resolution metadata](investigations/tvs2-start-resolution.json) records the
+observations and inspected binary versions. The flag-path qualification above
+remains separate; this is a corrected interpretation, not an appendix erratum.
+
+**Evidence and limits:** original tests in `tests/test_tvs2_register_tails.py`,
+`tests/test_tvs2_move_golden.py`, `tests/test_tvs2_start.py` and
+`tests/test_tvs2_transport.py` discriminate the changes. The tracked
+[TVS2 investigation](investigations/tvs2-qualification.md) and
+[qualification metadata](investigations/tvs2-qualification.json) preserve the
+678/690 isolated baseline and record the production ordered lifecycle at
+690/690 exact matches for both T425C and T805G integer reference sets. The reset
+correction captures live I/W once on release, retains sequential context and
+drains the final Poke write before the next loader reset. Held-reset originals
+in `tests/test_boot_reset_lifecycle.py` distinguish running, stopped, polling
+and scheduler-empty contexts. Matching these snapshots does not add guarantees
+for architecturally discarded values or establish full T805 support.

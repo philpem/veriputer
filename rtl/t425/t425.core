@@ -61,6 +61,11 @@ parameters:
     paramtype: vlogparam
     default: 2147487744
     description: "Initial workspace pointer"
+  DEVICE_ID:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "Product identity returned by lddevid"
   INT_RAM_WORDS:
     datatype: int
     paramtype: vlogparam
@@ -217,6 +222,7 @@ targets:
     toplevel: t425_top
     parameters:
       - ENTRY_WPTR
+      - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
@@ -249,6 +255,7 @@ targets:
     toplevel: t425_hw
     parameters:
       - ENTRY_WPTR
+      - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
@@ -365,6 +372,7 @@ targets:
     toplevel: t425_memory_top
     parameters:
       - ENTRY_WPTR
+      - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
@@ -404,6 +412,7 @@ targets:
     toplevel: t425_memory_top
     parameters:
       - ENTRY_WPTR
+      - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
@@ -444,6 +453,7 @@ targets:
     toplevel: t425_memory_top
     parameters:
       - ENTRY_WPTR
+      - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS

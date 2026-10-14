@@ -20,12 +20,13 @@ class TestRomEntryGolden(unittest.TestCase):
         machine.mem.w32(0x7FFFFF00, 0x0E604A22)
         return machine
 
-    def check_rom_jump(self, machine):
+    def check_rom_jump(self, machine, expected_a=0):
         record = machine.step()
         self.assertEqual((record['pc'], record['fn'], record['op']),
                          (0x7FFFFFFE, 0, 0xFFFFFF00))
         self.assertEqual(machine.Iptr, 0x7FFFFF00)
         self.assertEqual(record['Wptr'], MEM_START)
+        self.assertEqual(record['A'], expected_a)
 
     def test_byte_entry_and_backward_jump(self):
         self.assertEqual(ROM_ENTRY, 0x7FFFFFFE)
@@ -46,7 +47,8 @@ class TestRomEntryGolden(unittest.TestCase):
         record = machine.step()
         self.assertEqual((record['fn'], record['op']), (15, 0x1FF))
         self.assertEqual(machine.Iptr, 0x7FFFFFFE)
-        self.check_rom_jump(machine)
+        self.check_rom_jump(machine, expected_a=0x7FFFFF03)
+        self.assertEqual((machine.B, machine.C), (MEM_START | 1, 0))
         machine.reset(bootfromrom=False, boot_iptr=0x80000070,
                       boot_wptr=0x80000074, boot_c=0x80000010)
         self.assertEqual((machine.Iptr, machine.Wptr, machine.C),

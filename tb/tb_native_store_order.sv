@@ -7,7 +7,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
     reg [7:0] rx = 0;
     reg valid = 0;
     wire ack, req, wr, ready, trace;
-    wire [31:0] addr, wdata, rdata, pc, a;
+    wire [31:0] addr, wdata, rdata, pc, a, b, c;
     wire [3:0] be;
     wire [3:0] lanes;
     wire full_write;
@@ -21,7 +21,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
         .ext_mem_req_o(req), .ext_mem_addr_o(addr), .ext_mem_wr_o(wr),
         .ext_mem_wbe_o(be), .ext_mem_wdata_o(wdata),
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),
-        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a),
+        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a), .trace_b_o(b), .trace_c_o(c),
         .link0_in_d_i(rx), .link0_in_valid_i(valid), .link0_in_ack_o(ack),
         .link0_out_ack_i(1'b0), .link1_out_ack_i(1'b0),
         .link1_in_d_i(8'b0), .link1_in_valid_i(1'b0),
@@ -34,6 +34,15 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             #1; clk = 1;
             #1; clk = 0;
             #1;
+        end
+    endtask
+
+    task first_link_ldc;
+        begin
+            next_trace(32'h80000070, 42);
+            // LDC42 pushes the retained ROM Iptr/Wdesc into B/C.
+            if (b !== 32'h7fffff02 || c !== 32'h80000071)
+                $fatal(1, "native bootstrap lost retained ROM context");
         end
     endtask
 
@@ -108,8 +117,8 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             send_byte(6);
             send_byte(8'h22); send_byte(8'h4a); send_byte(8'hd0);
             send_byte(8'h70); send_byte(8'h21); send_byte(8'hf5);
-            next_trace(32'h80000070, 42);
-            next_trace(32'h80000072, 0);
+            first_link_ldc();
+            next_trace(32'h80000072, 32'h7fffff02);
             next_trace(32'h80000073, 42);
             if (memory.ram[30] !== 42) $fatal(1, "STL store lost during prefetch");
         end else if (STORE_CASE == 1) begin
@@ -119,12 +128,12 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             send_byte(8'h70); send_byte(8'h10); send_byte(8'h81);
             send_byte(8'h23); send_byte(8'hfb); send_byte(8'h70);
             send_byte(8'h21); send_byte(8'hf5);
-            next_trace(32'h80000070, 42);
-            next_trace(32'h80000072, 0);
+            first_link_ldc();
+            next_trace(32'h80000072, 32'h7fffff02);
             next_trace(32'h80000073, 42);
             next_trace(32'h80000074, 32'h8000007c);
             next_trace(32'h80000075, 32'h8000007d);
-            next_trace(32'h80000076, 0);
+            next_trace(32'h80000076, 32'h7fffff02);
             next_trace(32'h80000078, 32'h00002a2a);
             if (memory.ram[31] !== 32'h00002a2a)
                 $fatal(1, "SB store lost during prefetch");
@@ -136,7 +145,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             send_byte(8'h24); send_byte(8'hfe);
             send_byte(8'h21); send_byte(8'hf5);
             for (n = 6; n < 64; n = n + 1) send_byte(0);
-            next_trace(32'h80000070, 42);
+            first_link_ldc();
             next_trace(32'h80000072, 42);
             for (n = 0; n < 100; n = n + 1) tick();
             if (!pending_write_seen) $fatal(1, "missing write/prefetch overlap");

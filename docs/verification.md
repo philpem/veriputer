@@ -1683,3 +1683,65 @@ architectural stop do not execute instructions or deliver pending timer/event
 services, while independent transport can finish. Reset and `start` must clear
 that stop state. All expected results above are specified independently of
 RTL/model trace agreement.
+
+
+## External TVS2 memory snapshots
+
+Run the external TVS2 suite without copying its boot programs or silicon
+outputs into the repository:
+
+```sh
+make tvs2 TVS_DIR=/path/to/unpacked/tvs
+python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs --list
+python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs --cases adc0 lddevid
+python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs \
+  --reference t805g --device-id 16 --output-dir sim/build/tvs2-t805g
+```
+
+The default reference is T425C with `DEVICE_ID=2`. Reference selection does not
+change the processor profile: the T805G command compares the existing integer
+core with identity 16, without adding an FPU or establishing full T805 support.
+Both inventories contain 690 512-byte snapshots. Ordinary tests have zero and
+FF prefills; the four HaltOnError recovery tests have only zero-prefill outputs.
+The runner rejects missing, extra or incorrectly sized references and requires
+complete program/recovery consumption, exactly 512 output bytes, successful
+hardware completion and no unexpected output. Every byte is compared unmasked.
+
+The C++ harness keeps one processor instance for the ordered command-file
+sequence. Each case fills all 128 low-page words through Link0 Poke, waits for
+the final acknowledged RAM write to complete, resets the processor and loads
+the unchanged boot stream. Ordinary loads use Reset; `testpranal0` uses Analyse,
+matching the published loader's `-a` option. HaltOnError cases wait 0.2 simulated
+seconds, then reset normally before loading the recovery helper. Peek and Poke
+commands themselves do not reset the processor. START re-enters bootstrap and
+admits those commands while retaining the live context for the next loader
+reset. See the
+[START lifecycle resolution](investigations/tvs2-qualification.md#start-lifecycle-resolution)
+for the published `tboldr` 1.1.0.0 audit and historical-version limits.
+
+The external command files refer to a nested `two/tbo/tbo` directory; the
+available package uses `two/tbo`. The inventory resolves the available layout
+and reports that discrepancy. The `boot_32.tbo` helper is excluded from test
+counts. Execution uses one persistent session; `--workers` is accepted for
+command compatibility and the report records one effective worker. Filtered
+selection replays the ordered prefix through the last selected snapshot, so
+START cases retain their genuine predecessor context. Preparation rows receive
+complete dumps and validation but are excluded from selected comparison counts.
+Per-case cycle limits and a finite session wall deadline bound all transactions.
+
+Generated `results.json` and `results.md` record selected/full coverage, device
+identity, source/executable/reference hashes and the first differing byte and
+word. Partial case selection cannot establish full acceptance. Current measured
+results and all remaining failures are recorded in the tracked
+[TVS2 investigation](investigations/tvs2-qualification.md) and its tracked
+[qualification metadata](investigations/tvs2-qualification.json).
+
+Normal `make test` uses original fixtures in `tests/test_tvs2_runner.py`,
+`tests/test_tvs2_transport.py`, `tests/test_tvs2_start.py`,
+`tests/test_tvs2_move_golden.py` and `tests/test_tvs2_register_tails.py`.
+These cover inventory and comparison failures, real poke/peek and low-page
+preservation, finite deadlines, incomplete/non-returning boot programs,
+identity propagation, START handoff, external-reset/START collision and observed
+register tails. They do not
+require the external suite. TVS2 has no FP tests; later FP numerical validation
+uses TVS1 T805G, supplemented by independent state and concurrency fixtures.

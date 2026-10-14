@@ -26,6 +26,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Decision | Choice |
 |---|---|
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
+| T805 FPU gate and validation | Separate default-off FPU gate alongside INCLUDE_T800_OPS; preserve T425 defaults. TVS2 qualifies integer memory effects; the available FP numerical references are TVS1 T805G. CPU/FPU concurrency needs independent fixtures. Proposed implementation contract: docs/design/t805-fpu-plan.md |
+| TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
@@ -2211,3 +2213,263 @@ Next separately scoped work:
 - Continue physical board clock/pad/device-fit/timing qualification independently.
   CWORD negative-bound and channel/C011 interpretation/coverage questions remain
   explicit separate repairs; this task has not changed those semantics.
+
+### T805 FPU assessment and implementation plan — assessment done (2026-10-14)
+
+Published assessment: `docs/design/t805-fpu-plan.md`. Implementation has not
+started. Preserve existing T425 defaults; proposed `INCLUDE_T805_FPU=0` is a
+separate gate from `INCLUDE_T800_OPS`. Add an explicit device profile and expose
+`DEVICE_ID` through public wrappers/FuseSoC/runners. Strict T805 availability
+must exclude the five T400/T425 software-floating helpers and replace opcode
+0x9c with the T805 FP error test-and-clear semantics.
+
+Correction to earlier TVS2-oracle handoff: the available `/workspace/brustle-tvs`
+TVS2 contains no FP tests. TVS1 `one/ref/t805g.cmd` supplies 432 FP-related
+programs (392 fp-prefixed + 40 high-level conversions); inspected files exist
+and reference sizes match. TVS2 supplies 690 T805G memory snapshots and should
+be used for integer memory/state compatibility. No TVS execution or new hardware
+qualification is claimed by this assessment.
+
+Next implementation steps:
+1. Extract reviewed ACWG per-opcode/selector stack, rounding, error and sequence
+   semantics; scanned pages need visual reading/OCR. Reconcile clear-error
+   selector (T805 table 12.26 prints 0x9c) before code or published erratum.
+2. Generalise `scripts/run_tvs1.py` reference selection and replace integer-only
+   packet/result assumptions with reviewed FP schemas; stamp profile/FPU gates.
+   Retain the implemented TVS2 ordered Poke/reset/load/START/Peek harness,
+   low-page register handling and ordinary-reset halt recovery. Continue to
+   report the external command-file path mismatch and keep the corpus untracked.
+3. Add exact bit-pattern `tools/fpu.py`, tagged FP state and separate versioned
+   FP issue/completion observations without changing default T425 JSONL records.
+4. Implement gated stack/data movement/errors, conversions/comparisons, arithmetic
+   and iterative remainder/sqrt under proposed `rtl/t805/fpu/`. Preserve module
+   names/core FSM and CPU ownership of FP memory accesses.
+5. Integrate overlap/interlocks and high-priority save/restore; ordinary
+   rescheduling does not automatically save FP state. Add independent fixtures
+   for concurrency, intermediate sequences, memory stalls and reset/Analyse.
+6. Run complete FP TVS1 T805G and applicable TVS2 qualification, plus required
+   code gates; audit interrupted MOVE word-boundary/rewrite, breakpoint mappings,
+   service/link/memory and device timing differences before full T805 claims.
+
+Assessment validation: strict MkDocs and diff/link/tracked-evidence review;
+implementation gates and external acceptance remain future work. Preserve
+pre-existing local PLAN notes and `.opencode/` changes.
+
+
+### TVS2 first — integration and qualification done (2026-10-14)
+
+User prioritised TVS2 integration and corrections before FPU implementation.
+All implementation work is on `work/tvs2-qualification`, created from local main;
+no master/main implementation edits or merge/push are authorised here.
+Build `scripts/run_tvs2.py`, `tb/tb_tvs2.cpp` and original harness/runner tests.
+Use authentic bootstrap poke, raw external boot programs and peek snapshots;
+ordinary programs issue START back to bootstrap. Follow the audited published
+loader lifecycle: each subsequent load pulses ordinary Reset, with Analyse only
+for the command-file `-a` option. HaltOnError recovery loads reset normally after
+the specified wait. Preserve memory across these resets and compare all 512 bytes
+without masks. This supersedes the initial no-extra-reset harness assumption.
+Qualify T425C first; classify T805G separately. Full code gates, source/reference
+hashes and durable discrepancy evidence are required before completion.
+FPU remains deferred until the memory/state baseline is qualified.
+
+
+TVS2 implementation milestone: `scripts/run_tvs2.py`, `tb/tb_tvs2.cpp`, `make tvs2`
+and original fixtures are implemented on the dedicated branch. Public wrappers
+and FuseSoC expose `DEVICE_ID` with unchanged default zero; qualification selects
+T425C identity 2 and T805G identity 16 explicitly. The two reference sets contain
+347 named tests / 690 variants each and differ only in LDDEVID results.
+
+Historical investigation notes below preserve the intermediate 678/690 baseline
+and isolated experiments. The final production milestone at the end of this
+section supersedes their implementation-next-step and open-failure status.
+
+Initial full T425C run 406/690; corrected full T425C and T805G integer comparison
+both 678/690. All outputs remain 512 bytes, unmasked. Corrected observed register
+policies: scalar MOVE pointer tails (payload already correct), SB/STNL tails,
+ready ALTWT retention, XWORD noncanonical fill and TESTLDS J0 representation.
+START captures caller context and appendix-preserved flags; external reset takes
+priority over a coincident soft reset, checked by `tb/tb_start_reset.cpp` and
+`tests/test_tvs2_start.py`. Optional predecessor replay uses actual hardware
+transactions for diagnostics; it does not seed expected registers or change
+normal runner acceptance. Paths that alias suite inputs are rejected before
+opening output/trace files. Invalid metadata/nonfinite deadlines fail.
+
+Tracked evidence and remaining work: `docs/investigations/tvs2-qualification.md`
+and `.json` record exact source/reference/executable hashes and all 12 failures.
+Ten START0–4 snapshots capture initial link-boot A/B context; SHR3 ends at
+Iptr 0x80000080 matching start0_0, subsequent STARTs end 0x80000076 matching later
+captures. CLRHALTERR0/1 recovery B differs: references 0x80000071 versus caller
+0x800000AD / 0x800000B1. Original host loader/reset/probe sequence remains unknown;
+do not replace these with masks or fixture-specific constants. Reconstruct the
+historical lifecycle, then rerun all 690 snapshots before accepting the baseline.
+Raw TESTSTS/J0 restoration and decoded START flag/bootstrap-held Wdesc details
+also need reference reconciliation. FPU modelling/RTL remains deferred.
+
+Validation: root smoke 169 pass; focused tests, complete TVS1 XWORD 40,960 records,
+strict MkDocs/diff checks and FuseSoC 2.4.7 / Edalize 0.6.8 lint with DEVICE_ID=2 pass.
+Final full regression and synthesis gates are recorded below after completion.
+No merge or push; pre-existing local PLAN notes and `.opencode/` stay unstaged.
+
+Available reference material is limited to the supplied Brüstle TVS directory;
+no original host-tool sources or capture logs are available. Next work must use
+bounded predecessor replay (`tb/tb_tvs2.cpp` diagnostic options), the command-file
+ordering, T425 section 3 and Harriman section 6, with decoded Rev C BC/87/2C1
+and START flag branches as cross-checks. Bootstrap-held Wdesc and repeated
+entry into bootstrap need explicit observation before changing the B policy.
+Keep all 12 raw mismatches and FPU deferral visible until independently resolved.
+
+Independent cold-boot audit requested by the user: START0–4 execute the same
+six-byte `stl 1; stl 2; stl 3; start` sequence; padding makes images 6–10 bytes
+and first-free Wptr 0x80000078 / 0x8000007C. CLRHALTERR0/1 payload checks pass (slot 2 = 4);
+only the helper's recovered B differs. T425 sections 3.5/3.7 specify cold link
+entry/workspace/priority but no A/B constants; Table 3.3 is after Analyse only.
+A predecessor-PC correlation does not prove absence of per-load cold reset or
+explain B. Treat historical-context explanation as provisional. START->Peek/Poke
+already uses the genuine receiver with no extra reset and has direct tests.
+
+START bootstrap trace completed (2026-10-14): the decoded BC -> 87 -> 2C1
+sequence captures caller Wdesc into B before setting live Wdesc to 0x80000071.
+Peek/Poke completion returns through 87, restoring A but skipping BC; count
+completion changes Iptr/Wdesc and retains B. Full paths and symbolic transfers
+are tracked in docs/investigations/tvs2-qualification.md. Independent raw-ROM
+cross-check found no additional explicit B write in the reachable bootstrap
+graph. Actual SHR3/FF -> START0/zero and START0/zero -> START0/FF replay matches
+511 of 512 reference bytes, with one byte of caller B versus 0x80000071 different.
+The service path itself does not re-enter BC. All 12 failures remain.
+
+Correction from primary appendix section 2 (2026-10-14): Reset explicitly
+injects START into the microcode ROM; the reset entry point is established.
+Ordinary Reset during bootstrap therefore provides a sourced route back through
+BC/87. The remaining unknown is whether historical tboldr asserts Reset before
+each load, and any separate hardware effects on live Iptr/Wdesc. Sequential
+retained context explains START A values; implicit ordinary loader Reset is the
+strongest B hypothesis and also explains the stopped SETHALTERR versus waiting
+CLRHALTERR recovery split. TESTPRANAL's explicit -a/default results favour ordinary
+Reset over assuming default Analyse. Next compare uninterrupted load, ordinary
+Reset and Analyse/reset, varying caller workspace; first reconcile RTL's
+ordinary-reset A/B clearing and bootstrap-held Iptr/Wdesc policies with the
+reference. The diagnosis and ranked alternatives are in the qualification report.
+
+Leading-hypothesis investigation complete (2026-10-14): isolated retained-context
+RTL plus quiescent ordinary Reset before the next load matches ALL 12 startup
+snapshots byte-for-byte. Analyse/reset also matches all 12; uninterrupted loading
+leaves exactly one differing B byte per case. Root ran 36 prototype plus 36
+unmodified-control comparisons; all produced complete 512-byte responses. The
+same prototype outputs have identical T805G comparisons. Six original two-workspace
+probes checked live context copying, first instruction at MemStart, flags and
+TESTPRANAL (ordinary Reset clears flags/result0, Analyse retains/result1).
+Tracked docs/investigations/tvs2-reset-experiment.json includes hashes, temporary
+patches and reproducer sources; the production core is unchanged by this experiment.
+The final prototype uses actual held fetch cursor/Wdesc as reset A/B sources,
+not reference constants. Its zero-initialised context marker and simulation-entry
+handling are NOT production-ready; it covers only Reset while waiting after START.
+
+Next implementation: rtl/t425/core/t425_core.v must distinguish real link boot
+from simulation entry (existing boot_en_i in wrappers/t425_top.v), retain live
+Iptr during bootstrap and Wdesc=MemStart|1, and capture context once after external
+Reset's first-microword hold. Define cold-state/ordinary/Analyse/pending-START
+priority and general stopped/running/ROM cases; keep flag rules qualified where
+sources disagree. Count-load adoption must precede first fetch (the prototype
+exposed a skipped-first-instruction hazard). tb/tb_tvs2.cpp must drain final Poke
+before resetting: ACK precedes its RAM write; 32 clocks sufficed for the tested
+internal-RAM profile. scripts/run_tvs2.py needs a documented sequential loader
+profile, preserving explicit inference about tboldr's unavailable pin behaviour.
+Update golden reset/START lifecycle and original reset/collision/transport tests,
+then run all 690 snapshots and smoke/test/synth gates before acceptance or commit.
+Existing final-regression fixture failures were corrected by agents and focused
+ROM/scheduler tests passed; the full make test gate still needs a fresh successful
+run. Do not merge prototype patches or claim current 678/690 production baseline
+has passed. Original host reset behaviour remains unverified; FPU stays deferred.
+
+Alternate-hypothesis review (2026-10-14): late B capture at count-load completion
+could also produce all reference triples without loader Reset. Appendix section 6
+places A/B capture after input; decoded T425C BC captures before polling and the
+recovered graph has no late B write. The bootstrap workspace assignment is explicit
+in decoded 2C1 but omitted from the appendix's abstract link routines, so late
+capture is a reconciliation hypothesis, not a complete literal appendix execution.
+Other candidates are omitted latch/channel effects or Peek/Poke-specific recapture;
+a simple injected START helper is weakened by the preserved predecessor Iptr values.
+Do not promote the inferred loader Reset profile to accepted default solely on the
+prototype's 12/12 pass. Next source audit/discriminator: direct count-load after START
+with Reset/Analyse inactive versus one Peek/one Poke before loading, using a
+distinctive caller Wdesc.
+Only independent silicon evidence or a resolved ROM/datapath interpretation can
+choose early/late capture; a prototype configured for either transfer is not proof.
+
+START lifecycle resolved (2026-10-14): found the author's public bin2/bin.zip
+archive and inspected tboldr 1.1.0.0, build 26 September 2022. Root independently
+ran it against authored mock linkio: default calls ResetLink before WriteLink;
+-a substitutes AnalyseLink. Normal Peek/Poke do not call either; the manifest's
+peek -r 0 -n 0 calls ResetLink with no memory traffic. Original LINKUSB ResetLink
+was executed against a mocked libusb provider and produced B3 values 1/F/E/0,
+matching the author's external Reset versus interface-init control definitions.
+No hardware was accessed. Exact original capture executable/backend still absent;
+published-tool profile now verified, with release hashes pinned in metadata.
+
+The late B=MemStart|1 alternative was an invalid mix of abstraction levels, not a
+source contradiction. Appendix link boot leaves caller Wdesc until B:=Wdesc,
+then changes workspace; recovered ROM saves B before polling scratch reuse.
+Raw-header BFS of T425C AND T805G (36 microinstructions each, both boot branches)
+audited ALL direct/slave/shift B controls, finding only early BC/DC capture.
+Corrected a previous bit-label inference: B from A slave is 64, A from B slave 67.
+Both source descriptions preserve caller B without a new START entry. Loader
+Reset supplies that entry and captures live bootstrap Wdesc 0x80000071.
+docs/investigations/tvs2-start-resolution.json holds five root-asserted tool traces,
+four backend USB controls, source/tool hashes and graph audits; transport mock
+implementations and accompanying runner notes are maintained separately.
+The qualification report and source errata reconcile the readings.
+
+Next implementation remains the production reset/boot-context repair described
+above, plus sequential runner integration. Use the verified published loader
+profile rather than a guessed reset by selected case name. Ordinary Reset must
+capture running/stopped/polling I/W consistently; initial power-on values remain
+unspecified. Update the cold/warm collision and golden-model contracts deliberately,
+preserve count-load first-fetch ordering, and keep flag-path differences qualified.
+Then run all 690 snapshots for both reference IDs and smoke/test/synth checks
+before acceptance and commit. Current production baseline is still 678/690;
+the isolated prototype is not a substitute for full production qualification.
+
+
+Production TVS2 lifecycle implemented and externally validated (2026-10-14):
+`rtl/t425/core/t425_core.v` retains actual Link bootstrap Iptr/Wdesc during
+external Reset, captures A/B once on release, polls with Wdesc MemStart|1,
+and delays fetch until count-load adoption. An explicit halt-snapshot-valid
+latch distinguishes Analyse/Error halt from STOPP scheduler idle; STOPP reset
+uses its live successor and idle descriptor, not an old service snapshot.
+Legacy file-image and ROM constructor policies remain separate. The internal
+core `link_boot_i` is wired from the existing top-level `boot_en_i`.
+`tools/golden.py` has opt-in bootstrap polling and held/reset-release APIs;
+its real bootstrap API is Link-only, with ROM reset modelling separately scoped.
+
+`scripts/run_tvs2.py` and `tb/tb_tvs2.cpp` execute a persistent ordered session,
+perform every normal loader Reset and the explicit TESTPRANAL0 Analyse,
+wait for the final Poke write to retire before resetting, and use ordinary Reset
+for all four halt-recovery loads after 0.2 simulated seconds. Case filters replay
+the genuine ordered prefix and record preparation; one effective worker preserves
+context. All outputs and metadata are preflighted against corpus path/inode aliases.
+Transport failure stops the session; following cases are unexecuted. Cache manifests
+reject source changes during compilation and pin runner, RTL and harness inputs.
+
+Full production T425C identity 2 and T805G integer identity 16 comparisons both
+pass 690/690, all 512 bytes unmasked, with valid metadata and 18,096,781 clocks
+per session. `docs/investigations/tvs2-qualification.json` records both runs,
+all program/reference hashes, frozen source/executable hashes and the qualified
+published-loader profile. Original running/Analyse-stopped/polling/STOPP held-reset
+fixtures and START/reset collision pass. Final `make smoke` passes 169 tests;
+`make test` passes all 580 tests; `make synth-check` passes all required profiles.
+Strict MkDocs and diff checks pass. Warm-ROM and partial-bootstrap fixtures in
+`tb/tb_rom_entry.sv`, `tb/tb_memory_startup_hold.sv`, `tb/tb_native_memory.sv`,
+`tb/tb_native_store_order.sv` and `tb/tb_memory_boot_boundary.sv` now verify actual
+retained context while preserving their bus, memory-hold and write-order assertions.
+No FPU implementation is included in this milestone.
+
+Next steps after this qualified TVS2 branch milestone:
+- Start the gated FPU plan at `docs/design/t805-fpu-plan.md`: review ACWG selector,
+  stack, rounding/error and sequence semantics, then generalise TVS1 T805G FP
+  packet schemas and build an exact numerical model before synthesizable RTL.
+- Preserve TVS2 integer acceptance and existing T425 defaults. `DEVICE_ID=16`
+  alone does not establish T805 hardware support; `INCLUDE_T805_FPU=0` remains
+  a proposal separate from `INCLUDE_T800_OPS`.
+- Independently qualify raw TESTSTS J0 restoration and decoded START flag paths;
+  TVS2 passes do not settle unexercised microcode differences, physical reset
+  timing or the unavailable historical capture executable's exact identity.

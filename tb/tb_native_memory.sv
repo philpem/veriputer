@@ -11,7 +11,7 @@ module tb_native_memory #(parameter integer RAM_WORDS = 0);
     reg [7:0] rx = 0;
     reg valid = 0;
     wire ack, req, wr, ready, trace;
-    wire [31:0] addr, wdata, rdata, pc, a;
+    wire [31:0] addr, wdata, rdata, pc, a, b, c;
     wire [3:0] be;
     wire [3:0] lanes;
     wire full_write;
@@ -25,7 +25,7 @@ module tb_native_memory #(parameter integer RAM_WORDS = 0);
         .ext_mem_req_o(req), .ext_mem_addr_o(addr), .ext_mem_wr_o(wr),
         .ext_mem_wbe_o(be), .ext_mem_wdata_o(wdata),
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),
-        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a),
+        .trace_valid_o(trace), .trace_pc_o(pc), .trace_a_o(a), .trace_b_o(b), .trace_c_o(c),
         .link0_in_d_i(rx), .link0_in_valid_i(valid), .link0_in_ack_o(ack),
         .link0_out_ack_i(1'b0), .link1_out_ack_i(1'b0),
         .link1_in_d_i(8'b0), .link1_in_valid_i(1'b0),
@@ -108,7 +108,11 @@ module tb_native_memory #(parameter integer RAM_WORDS = 0);
         send_byte(8'h40); send_byte(8'h40); send_byte(8'h40);
         send_byte(8'h40); send_byte(8'h40); send_byte(8'h21); send_byte(8'hf5);
         next_trace(32'h80000070, 42);
-        next_trace(32'h80000072, 0);
+        // Warm Reset transfers the ROM successor/Wdesc into bootstrap A/B.
+        // LDC42 pushes that context into B/C; STL0 restores the prior Iptr.
+        if (b !== 32'h7fffff02 || c !== 32'h80000071)
+            $fatal(1, "native bootstrap lost retained ROM context");
+        next_trace(32'h80000072, 32'h7fffff02);
         next_trace(32'h80000073, 42);
         if (lanes !== (RAM_WORDS == 30 ? 4'h7 : 4'hf) || !full_write) $fatal(1, "byte/full writes missing");
         if (memory.ram[31] !== 42) $fatal(1, "SRAM full word write failed");
