@@ -14,6 +14,33 @@ full entries in the [bibliography](reference.md).
 
 ## Corrections to published sources
 
+### Error flag retention across reset
+
+**Source:** [SGS-Thomson Microelectronics (1996a)](reference.md#sgs-thomson-t425),
+sections 3.8 and 3.9, printed pages 9 and 11;
+[Inmos (1989)](reference.md#inmos-debug), section 2, printed page 5.
+
+**Original reading:** section 3.9 says processor reset does not clear Error,
+without stating a condition. Section 3.8 instead says ordinary reset clears
+Error, HaltOnError and EnableJ0Break, and retains them when Analyse is asserted.
+
+**Corrected reading:** apply section 3.8's conditional rule. Ordinary reset
+clears the internal Error flag; reset with Analyse asserted retains it.
+TN61 gives the same conditional flag-reset rule. ErrorIn independently affects
+the Error pin, so that pin can remain high after the internal flag clears.
+The separate statement about indeterminate power-up state does not describe
+retention after a valid ordinary reset.
+
+**Evidence and qualification:**
+[`tests/test_analyse_bootstrap.py`](https://github.com/philpem/veriputer/blob/main/tests/test_analyse_bootstrap.py)
+checks both reset readings in `TestAnalyseGolden.test_snapshot_reset_and_flags`:
+Error/HaltOnError and J0 state survive Analyse reset, then ordinary reset
+clears them. `TestAnalyseRtl.test_dynamic_rom_and_link_bootstrap` checks
+Analyse reset retention and bootstrap snapshots in RTL. These assertions
+support the implemented interpretation; they are not new silicon evidence.
+The unconditional wording in section 3.9 omits the Analyse condition supplied
+by section 3.8 and TN61.
+
 ### NFIX sign extension
 
 **Source:** [Brüstle (n.d.)](reference.md#inmos-t414-microcode),

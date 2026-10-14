@@ -26,7 +26,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Decision | Choice |
 |---|---|
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
-| Chip | T425 first; optional FPU phase later ⇒ T805-compatible |
+| Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -2016,3 +2016,57 @@ Next steps, if separately authorised:
   errata page for exact scope; these test/semantic changes need the full gates.
 - Keep public source citations and errata evidence current as features land;
   private scratchpad IDs and ignored logs must not become published dependencies.
+
+### T425 gap analysis and T805 preparation — analysis done (2026-10-14)
+
+Read-only implementation/reference/test audits completed for source organisation,
+T425 debugging and T805/FPU preparation. Published handoff:
+`docs/design/t425-t805-gap-analysis.md`. No RTL, test, build or manifest change;
+no directory migration or FPU implementation is claimed. Phase 6 FPU remains
+deferred pending the exact FP specification; T425 debug qualification and source
+migration are proposed next work. Physical Phase 8 qualification remains open.
+
+Scope decision: preserve T425 behaviour and the existing trace/native-bus/FSM
+contracts. T805 compatibility must distinguish instruction semantics,
+CPU/FPU concurrency, timing and physical interfaces; FPU presence alone is
+insufficient. The suggested directory layout is a proposal, not an implemented
+or locked path migration.
+
+Next steps:
+
+1. Inventory sources per top; replace flat globs in `scripts/run_sim.py` and
+   `scripts/run_tvs1.py`; audit evidence hashes in TVS/release/FPGA scripts.
+   Move files mechanically using the design note's groups, preserving headers,
+   module names and FuseSoC target names. Update `Makefile`,
+   `rtl/t425/t425.core`, `scripts/run_quick_checks.py`, embedded paths in tests
+   and live documentation. Review source inventories and rename diffs; run
+   smoke/full tests/synthesis plus affected FuseSoC and docs checks.
+2. Extend direct RTL debug evidence: high/low breakpoint banks and stalls;
+   independently due H/L timer disable/enable; Analyse versus error-halt link
+   DMA/read/ACK behaviour; precise halt snapshots; stock debug clock counts.
+   Start from `tests/test_debug_ops.py`, `tests/asm/sec_debug.asm`,
+   `tests/test_analyse_bootstrap.py`, `tests/test_branch_timing.py` and
+   `rtl/t425/link_engine.v`. Existing J0 branch tests only enter the swap path;
+   no new link-halt defect is established. D register introspection is scratch
+   state, while E and Status have functional uses; incidental silicon D/E
+   contents remain unqualified.
+3. Define device/opcode/selector profiles in `tools/tp_isa.py` and propagate
+   through model, wrappers and runners. Existing optional T800 integer group
+   is implemented but off by default. T805 identity is 10–19; wrapper identity
+   exposure and device-specific `fptesterr` semantics are required.
+4. Extract exact ACWG/T805 FP semantics before RTL: typed three-entry stack,
+   rounding/FP_Error, memory order, synchronisation and internal preemption
+   save. ACWG PDF is scanned; use page inspection/OCR, not empty text extracts.
+   Reconcile selector-table uncertainties. Add an exact numerical oracle and
+   FP observation/completion contract alongside the unchanged T425 trace.
+   Then stage FP state/load/store/control, conversions/comparisons and
+   arithmetic with concurrency/preemption/reset tests and synthesis/area gates.
+5. Audit T805 interrupted-MOVE word-boundary/rewrite rules and system/memory/
+   link timing separately. Keep CWORD negative-bound and channel/C011
+   qualification questions explicit; do not alter their semantics in this pass.
+
+Published the verified T425 sections 3.8/3.9 Error-reset wording discrepancy
+in `docs/reference-errata.md`, with the conditional reading and tracked model/
+RTL evidence. This audit adds no silicon evidence or full-regression result.
+Documentation gates: strict MkDocs and diff/link/citation/tracked-evidence
+review required. Preserve pre-existing local PLAN addenda and `.opencode/`.

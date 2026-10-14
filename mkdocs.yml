@@ -36,6 +36,7 @@ nav:
       - Serial BITREV area: investigations/bitrev-serial-area.md
       - T425 release qualification: investigations/t425-release-qualification.md
   - Design notes:
+      - T425 and T805 gap analysis: design/t425-t805-gap-analysis.md
       - Scheduler: design/phase3-scheduler.md
       - Internal memory path: design/internal-memory-path.md
       - Fetch-ahead: design/pipelined-core.md
