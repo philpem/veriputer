@@ -1,0 +1,78 @@
+{
+  "assessment_date": "2026-10-14",
+  "implementation_commit": "10e36d59d11481809fe785188515d5b69d6c6de6",
+  "policy": {
+    "preferred_unsigned": "0xffffffc4",
+    "preferred_signed": -60,
+    "conditional_on": "Intended bootloader and FPU-aware tool qualification; current defaults unchanged",
+    "fallback_without_fpu": 9,
+    "fallback_with_fpu": 19,
+    "silicon_reference_ids": {
+      "T425C": 2,
+      "T805G": 16
+    },
+    "fallback_meaning": "Highest allocated family IDs, not evidence of manufactured J steppings"
+  },
+  "host_source_audit": {
+    "url": "https://wotug.org/parallel/vendors/inmos/archive-server/checksrc/ftest.c",
+    "sha256": "3c49047e9f9cc7ad33cdace574cbf620a2e84bd44c06f103e0a7d44795bdbe78",
+    "version": "3.0",
+    "version_date": "25 Jan 1991",
+    "dispatch_lines": [
+      291,
+      381
+    ],
+    "result": "No T32 case or default: all functional routines skipped; processor remains untested, neither OK nor BAD",
+    "qualification": "Source-derived; historical DOS FTEST executables not run"
+  },
+  "ispy_source": {
+    "repository": "https://github.com/philpem/INMOS-ispy",
+    "gitlink": "2edf4edd89ed6346751c74f3a7aaae89a5b8ac0e",
+    "files": {
+      "check.c": "0933b8bd7b3e8b14061130956e9a9a1dd02252eaad6c171e416bc1742af51c68",
+      "cklib.c": "4697062c50a25fdf6732cd6060a2721c7f61cad50999c3144549433097d73732",
+      "cklib.h": "60d364a57531a48785ddced52bb5bea14efd87beaba1a4f7e873a20e3f17ad73",
+      "checklib.h": "7ef35f85908d1367230133b4aef8fc1432cf47d6e165d820ecc2ca10495692d4"
+    },
+    "findings": [
+      "class(-60) = -60",
+      "bpw(-60) = 4",
+      "Generic T32 continues through CHECK32 discovery",
+      "Loader transfers using explicit bytes-per-word; no FPU identity check in load()"
+    ]
+  },
+  "focused_validation": {
+    "ispy": {
+      "version": "3.25 (January 2016)",
+      "top": "ispy_net",
+      "topology": "single",
+      "timer": "external",
+      "device_id": "0xffffffc4",
+      "host_exit": 0,
+      "simulator_exit": 0,
+      "map_row": "0 T32  -20 4.3M 0 [ HOST ... ... ... ]",
+      "result": "Exact single-node map and generic T32 reporting verified",
+      "log_sha256": "9e3c1d05a53c40b9897da6311732dda09f1c12277ccd4d667bdb59f422275f8c"
+    },
+    "serial_boot": {
+      "top": "boot_serial",
+      "device_id": "0xffffffc4",
+      "entry": "0x80000070",
+      "program": [
+        "ldc 34",
+        "ldc 17",
+        "lddevid",
+        "ajw 4",
+        "stopp"
+      ],
+      "result": "PASS: serial boot trace 5 records",
+      "log_sha256": "62ea3f7c24d6c95c8e9af6779d2d8787cd6341b87209576413af8de8d37bb25a"
+    }
+  },
+  "limits": [
+    "FPU not implemented; no FP loader/toolset qualification",
+    "Focused current integer boot checks, not universal loader compatibility",
+    "Generic identity conveys word size without FPU capability",
+    "Family fallback IDs still select FTEST family routines, including microcode-dependent tests"
+  ]
+}

@@ -220,6 +220,13 @@ Occam source directory](https://wotug.org/parallel/vendors/inmos/archive-server/
 `test425a.occ` includes internal microword tests; `checklib.occ` defines
 support tags and constants. The archive date does not establish a release date.
 
+<a id="inmos-ftest-host"></a>
+
+Rabagliati, A. (1991) *FTEST: transputer functional test*. Version 3.0,
+25 January. Inmos. Available at: [archived host source](https://wotug.org/parallel/vendors/inmos/archive-server/checksrc/ftest.c)
+and [supporting source directory](https://wotug.org/parallel/vendors/inmos/archive-server/checksrc/).
+The family dispatcher leaves generic T32 processors untested.
+
 <a id="inmos-customer-update-1987"></a>
 
 Inmos (1987) *Customer technical update*. Issue 1, March, 72-TRN-124-00.

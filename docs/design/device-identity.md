@@ -45,6 +45,63 @@ with different parameters. TVS1 still selects T425A references; identity
 selection does not change its reference corpus. TVS2 reference and identity
 selection also remain independent.
 
+## Recommended identity policy
+
+The preferred compatibility identity is **generic T32**, raw unsigned value
+`0xFFFFFFC4` (signed −60), conditional on qualification with the intended
+bootloaders and FPU-aware software. This is an existing diagnostic software
+tag, not a manufacturer allocation or an FPU capability flag. Numeric CLI
+selection already works; a proposed `DEVICE_ID_GENERIC_T32` alias remains
+future implementation work.
+
+If those compatibility checks require a recognised Inmos family, use the
+highest allocated identity in that family:
+
+| Hardware configuration | Fallback ID | Existing RTL/Python constant |
+| --- | --- | --- |
+| No FPU | 9 | `DEVICE_ID_T425_MAX` |
+| FPU present | 19 | `DEVICE_ID_T805_MAX` |
+
+Use numeric `--device-id 9` or `--device-id 19` with the runners; the `_MAX`
+constants are not CLI aliases. ISPY displays these values as T425j and T805j.
+They are allocation maxima, without evidence of manufactured J revisions or
+any promise to reproduce a particular stepping. Keep IDs 2 and 16 for T425C
+and T805G reference comparisons. Existing implementation defaults remain
+unchanged until the compatibility conditions are resolved.
+
+### ISPY discovery and FTEST selection
+
+The tracked ISPY host source first probes processor word size. Its 32-bit
+identification program then tries `lddevid`, with stack sentinels for older
+processors. Returning −60 preserves the generic T32 identity. The `class(x)`
+macro groups identities by decimal family; `class(-60)` is −60, and
+`bpw(-60)` returns four bytes. ISPY consequently loads its normal `CHECK32`
+discovery program and reports T32. Generic identity does not bypass discovery.
+See `third_party/INMOS-ispy/check.c`, `cklib.c`, `cklib.h` and `checklib.h`.
+
+In [Rabagliati (1991)](../reference.md#inmos-ftest-host), FTEST version 3.0
+dispatches functional routines through `switch (class(p->tptype))`. It has
+neither a T32 case nor a default. Generic T32 therefore skips **all functional
+routines**, leaves the processor untested and prints neither `(OK)` nor
+`(BAD)`. This conclusion comes from source inspection; the historical DOS
+executables have not been exercised. Family IDs 9 and 19 still select their
+respective family tests, including internal microcode tests.
+
+### Bootloader and FPU qualification boundary
+
+The [generic identity evidence record](../investigations/generic-t32-identity.json)
+records successful ISPY 3.25 single-node discovery and a serial-bootstrap
+program whose five committed instructions match the golden trace, both using
+`0xFFFFFFC4`. These checks establish the current integer boot paths only.
+The inspected ISPY loader accepts the generic four-byte word size; its program
+transfer does not require an FPU family identity.
+
+Generic T32 conveys no FPU capability. Before changing defaults, qualify
+representative integer and FP payloads with the intended loaders and tools,
+checking explicit FP target selection or capability discovery rather than
+assuming it follows from the generic identity. The FPU is not implemented,
+so that qualification remains pending. Use the family fallback if required.
+
 ## FTEST applicability
 
 The original [Inmos functional test sources](../reference.md#inmos-ftest-source)

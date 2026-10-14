@@ -27,6 +27,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 |---|---|
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
+| Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
 | T805 FPU gate and validation | Separate default-off FPU gate alongside INCLUDE_T800_OPS; preserve T425 defaults. TVS2 qualifies integer memory effects; the available FP numerical references are TVS1 T805G. CPU/FPU concurrency needs independent fixtures. Proposed implementation contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
@@ -2548,3 +2549,30 @@ semantics and TVS1 FP packet schemas. Reconcile clear-error selector and audit
 T800C/D edge cases against the chosen T805G oracle before locking behaviour.
 Keep stepping-dependent timing/physical claims separate and preserve the
 qualified integer baseline, existing local PLAN notes and .opencode/.
+
+## Device identity recommendation — policy recorded (2026-10-14)
+
+Documentation preparation is done; generic-default adoption and FPU/toolset
+qualification remain deferred until FPU bring-up. The preferred identity is
+raw generic T32 `0xFFFFFFC4` (-60). The user selected highest allocated family
+fallbacks 9/19 for no-FPU/FPU hardware, rather than evidenced revisions 2/16.
+Those maxima do not assert manufactured J steppings. Retain IDs 2/16 for
+T425C/T805G TVS reference comparisons; no implementation default changes here.
+
+`docs/design/device-identity.md` explains ISPY discovery, `class(x)` and the
+FTEST 3.0 dispatcher: generic T32 skips all functional routines, not just STEP
+tests, and remains untested. Historical DOS FTEST binaries were not run.
+`docs/investigations/generic-t32-identity.json` pins source hashes and focused
+checks: actual ISPY 3.25 single-node discovery succeeds with generic identity;
+serial count-load boot matches a five-record RTL/golden trace. These checks
+cover current integer boot paths; they do not qualify future FP software.
+
+Next session: follow `docs/design/t805-fpu-plan.md`. Add the proposed
+`DEVICE_ID_GENERIC_T32` constant in `rtl/t425/t425_device_ids.vh`, check its
+exposure through `tools/device_ids.py` and runner aliases, and implement gated
+FPU/profile support. Keep FPU capability explicit rather than inferring it
+from generic identity. Before switching defaults, run representative integer
+and FP payloads through intended loaders/tools and verify FP target selection
+or capability discovery. Use 9/19 if family recognition is required. MAX
+constants already exist for RTL/Python; runner CLI currently takes numeric
+9/19, not MAX aliases. Run the full code-change gates for those future changes.

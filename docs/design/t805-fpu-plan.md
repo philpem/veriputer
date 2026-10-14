@@ -13,6 +13,12 @@ Unmodified Inmos FTEST contains internal microword tests that this instruction
 FSM cannot execute; review its architectural subsets separately. Use TVS1 for
 numerical acceptance and original fixtures for state and concurrency.
 
+The [identity policy](device-identity.md#recommended-identity-policy) prefers
+generic T32 (`0xFFFFFFC4`), conditional on bootloader and FPU/toolset
+qualification. The secondary recommendation is the highest allocated family
+ID: 9 without an FPU, 19 with an FPU. Neither value claims a manufactured J
+stepping. Keep IDs 2 and 16 for T425C/T805G reference qualification.
+
 ## Current implementation and feature gaps
 
 The assessment inspected `tools/tp_isa.py`, `tools/golden.py`,
@@ -24,7 +30,7 @@ rerun hardware regression or establish a new passing baseline.
 | Feature | Current status | Required T805 work |
 |---|---|---|
 | Additional integer operations | `INCLUDE_T800_OPS=0` by default; implements `dup`, four `move2d*` operations, `crcword`, `crcbyte`, `bitcnt`, `bitrevword`, `bitrevnbits`, `wsubdb` | Enable all 11 in the T805 profile and qualify against T805 references |
-| Device identity | Core/model, public wrappers/FuseSoC, simulation tops and ordinary/TVS runners expose `DEVICE_ID` with symbolic names | Add device-profile consistency checks; use a documented identity in 10–19 |
+| Device identity | Core/model, public wrappers/FuseSoC, simulation tops and ordinary/TVS runners expose `DEVICE_ID` with symbolic names | Qualify generic T32 with FPU-aware tools; retain family fallback and explicit oracle IDs |
 | Opcode availability | T425 decode with optional integer/test operations | Add one shared device inventory for assembler, model, RTL tests and runners |
 | FP stack and execution | Absent; assembler knows `fpentry` but execution does not | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
 | FP errors | `fptesterr` pushes true for T425 | T805 test-error-false and clear; separate FP_Error and explicit CPU Error propagation |
@@ -50,8 +56,9 @@ reference cross-check before adopting a T805 profile.
 Proposed implementation names are `INCLUDE_T805_FPU=0` and
 `DEVICE_PROFILE=T425`. Keep `INCLUDE_T800_OPS` independent so existing builds
 retain their meaning. The T805 profile requires both extension gates enabled
-and a T805 identity; reject inconsistent configurations during model/runner
-setup and RTL elaboration checks. An explicitly experimental T425-plus-FPU
+and a qualified generic T32 or T805-family identity; reject inconsistent
+configurations during model/runner setup and RTL elaboration checks. Generic
+identity must not be used to infer FPU availability. An explicitly experimental T425-plus-FPU
 configuration must be labelled as such rather than advertised as a T805.
 
 Propagate the new gate and profile through `t425_core`, `t425_top`, `t425_hw`,
@@ -167,8 +174,11 @@ constants and completes ordinary runner plumbing; revision-dependent behaviour
 remains a separate reference and qualification task.
 
 1. **Profile and oracle preparation.** Add the shared opcode/profile inventory,
-   wrapper identity propagation, exact selector/stack specification and TVS
-   schemas. Add synthetic harness tests without vendoring TVS. Run TVS2 under
+   proposed generic identity alias, exact selector/stack specification and TVS
+   schemas. Qualify representative integer/FP payloads through the intended
+   loaders and verify explicit FP target selection or capability discovery
+   before changing identity defaults. Add synthetic harness tests without
+   vendoring TVS. Run TVS2 under
    the profile as soon as it can execute the existing integer corpus; classify
    T805-versus-T425 differences before changing semantics.
 2. **Numerical model and observation.** Implement `tools/fpu.py`, model state
