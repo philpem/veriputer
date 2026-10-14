@@ -1,7 +1,7 @@
 # Pipelining the T425 core: fetch-ahead and the 2-cycle fetch floor
 
-This page is the design input for the performance work recorded in
-`FINDINGS.md` F47. It analyses where the core's cycles actually go, proposes an
+This historical page records the fetch-ahead performance design. It analyses where the
+core's cycles actually go, proposes an
 overlapped-fetch architecture, works through the hazards, and stages the change
 so each step preserves the trace-diff corpus. Sections 1–4 and 7 retain the
 original baseline and proposal. Sections 5–6 record implementation decisions
@@ -9,7 +9,7 @@ and M0–M5 results. These historical figures predate the coupled RAM and
 dedicated fetch port described in [Internal memory path](internal-memory-path.md);
 they do not describe current throughput.
 
-In brief: the headline F47 number (2.43 cycles/commit) is dominated by
+the initial measured rate (2.43 cycles/commit) is dominated by
 a fixed startup/shutdown cost on a seven-instruction program. Steady-state
 throughput for straight-line register ops is **1.5 cycles/commit**, not 2.43,
 and the whole gap to the datasheet's 1-cycle peak is the **non-overlapped
@@ -74,8 +74,8 @@ programs, so the fixed startup/shutdown is amortised away.
 | Taken branch | `nfix 0; j -2` | **4.00** | 2 decode + 2 fetch |
 | Prefix chain | `ldc 0x1234567` (8 bytes) | 10.47 | 8 decode + 4 fetch |
 | `mul` | 2×`ldc` + `mul` | mul ≈ 35–37 | `StMul` ≈ 34 (`t425_mul.v:10`) |
-| `div` | 2×`ldc` + `div` | div ≈ 64–70 (pre-M5) | `StDiv` ≈ 64 (`PLAN.md` §Phase 2); **M5: 32** |
-| F47 headline program | `ldc/add ×3, stopp` (7 commits) | **2.43** | 1.5×7 + ≈6.5 fixed |
+| `div` | 2×`ldc` + `div` | div ≈ 64–70 (pre-M5) | `StDiv` ≈ 64; **M5: 32** |
+| Initial short program | `ldc/add ×3, stopp` (7 commits) | **2.43** | 1.5×7 + ≈6.5 fixed |
 
 The model behind the table is simply
 
@@ -86,7 +86,7 @@ cycles ≈ (bytes decoded, 1/byte) + (2 per word fetched, not overlapped)
 
 ### The 2.43 figure, corrected
 
-The F47 program is seven committed instructions in 17 cycles. Six of those 17
+The initial short program is seven committed instructions in 17 cycles. Six of those 17
 cycles are fixed cost, not throughput: the first fetch, the second word fetch
 (the program spans two words), and the scheduler shutdown after `stopp`
 (`StSnp` → idle → `StHalt`, `t425_core.v:4186`). A 1025-commit run converges to
@@ -94,8 +94,9 @@ cycles are fixed cost, not throughput: the first fetch, the second word fetch
 
 This matters for the plan: the core is **1.5× off the datasheet peak**, not
 2.43×, and the datasheet's own *sustained* figure (12 MIPS at 25MHz, page 3 of
-`t425.pdf`) is about 2.08 cycles/instruction. The core already beats the
-datasheet's sustained average. The work below targets the **peak** (1
+[SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)) is about 2.08 cycles/instruction. This register-only benchmark runs faster than the
+datasheet's quoted sustained average; it does not compare equivalent workloads. The work
+below targets the **peak** (1
 cycle/register op), which is the right ambition but must be labelled as peak.
 
 ## 2. Where the cycles go, structurally
@@ -194,7 +195,7 @@ memory, never architectural state.
 
 Worst-case throughput: a taken two-byte branch stays ~4 cycles (datasheet 3);
 with M2 the foreground memory-op figures are `ldl` 3.25, `stl` 3.50 (the note's
-earlier “~3.5 until M2” is superseded: see §6/M2 and `FINDINGS.md` F49). The
+earlier “~3.5 until M2” is superseded: see §6/M2). The
 register-op peak improves to ~1.0. Nothing in Option A makes any instruction
 slower than today.
 
@@ -226,11 +227,11 @@ overlapping fetch could leak into the trace, and how each is kept:
   exactly, so this bookkeeping needs the most care in M1, but it changes
   neither ordering nor values.
 
-**Parameter or replacement?** The plan originally proposed a
+**Fetch-ahead selection.** The plan originally proposed a
 `parameter integer FETCH_AHEAD = 0|1`. On implementation the buffer proved
 small (three registers plus a handful of control wires, no synthesis penalty
 worth a gate), so it is **built unconditionally** rather than behind a
-parameter: the trade-off a parameter would buy (a runtime fallback) is not
+parameter: the trade-off a parameter would buy (an elaboration-time fallback) is not
 worth the extra branch. Correctness is still guarded the same way: the corpus
 must produce byte-identical traces with the buffer present (run against the
 previous revision), and the `TB_TIMING` regression (M0) catches any throughput
@@ -258,7 +259,7 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   **3.50 → 3.25**; `ldc`+`ldl` **2.50 → 2.00**; `stl`+register **2.76 → 2.01**;
   register/`stl`/branch/prefix unchanged. Risk: medium, due to self-modifying-code
   correctness, guarded by `read_after_write.asm`.
-  **Deviation (recorded in `FINDINGS.md` F49):** the note predicted
+  **Deviation:** the note predicted
   `ldl`/`stl` → ~2.5. That is not reachable with Option A. A pure-`ldl` word is
   4 reads (8 bus cycles) + 1 fetch (2) = 10 bus cycles, but the FSM decodes only
   outside a memory state, so four decode cycles are bus-idle and the word costs
@@ -275,8 +276,7 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   `nfix 0; j -2` (the M0 fixture, `loop: j loop`) **4.00 → 3.00**; the
   single-byte forms reach 2.00–3.00 (a same-word target costs one decode plus
   the adoption cycle). `call` is **not** prefetched (see the deviation below).
-  Risk: medium; handled; the corpus is byte-identical (timing only). See
-  `FINDINGS.md` F50.
+  Risk: medium; handled; the corpus is byte-identical (timing only).
   **Deviations (recorded):**
   1. **A look-ahead suppression of the sequential prefetch was required.** The
      self-branch's preceding byte (the `nfix`) issues the ordinary sequential
@@ -288,8 +288,8 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
      changes only timing) and costs nothing on straight-line or prefix code,
      which contains no transfer opcodes.
   2. **`call` is not branch-prefetched.** Its decode arms the first of four
-     pushes, so a prefetch issued then would be mis-serviced as the write (the
-     F48 hazard); and its redirect cycle is always the last push's
+     pushes, so a prefetch issued then would be mis-serviced as the write; its redirect cycle
+     is always the last push's
      write-completion cycle, so no free port cycle exists to issue a target
      read. The design note's `call 7 → ~6` is therefore **not** reached; the
      `call`/`ret` loop does improve (`8.02 → 7.67`) because the `j` beside it
@@ -304,8 +304,8 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
 - **M4: deeper pipeline (deferred).** Only if a >1 IPC requirement appears.
   Not needed for the datasheet peak.
 - **M5: faster division (DONE).** Replaced `t425_div` with the recovered
-  32-step non-restoring divider behind the existing request/done interface
-  (`PLAN.md` §Phase 2). **Measured:** the unit is **64 → 32 cycles**; a `div`/
+  32-step non-restoring divider behind the existing request/done interface.
+  **Measured:** the unit is **64 → 32 cycles**; a `div`/
   `rem`/`ldiv` instruction drops by exactly **32 cycles** (fixtures: `div`
   15598 → 9198, `ldiv` 16548 → 10148 total sim cycles for 200 ops), i.e.
   ~68 → ~37 instruction cycles, meeting the datasheet's div/rem 39/37.
@@ -313,9 +313,10 @@ Each milestone is independently gate-green (`make smoke`, `make test`,
   (verified by a 600k-case direct Verilator unit test plus a Python model
   cross-check); the error paths (divisor 0, ldiv C≥A) are unchanged
   architecturally. Risk: medium; the golden model is the reference, and the
-  interface was already abstracted. See `FINDINGS.md` F51.
+  interface was already abstracted.
 
-Do M1 first. It captures essentially the entire stated target; M2 (done) recovers
+Historical order: M1 was implemented first. It captures essentially the entire stated
+target; M2 (done) recovers
 the memory-op streams that a non-store instruction can prefetch across, M3 (done)
 hides the taken-branch target fetch bar `call`, and M5 is orthogonal. The
 `ldl`/`stl` floor Option A can reach is ~3.25/3.50; going below it needs the
@@ -323,10 +324,10 @@ Option-B pipeline.
 
 ## 7. Feasibility, effort and risk
 
-**Is the datasheet reachable?** The peak (1 cycle per register op) is
+**Peak throughput.** The peak (1 cycle per register op) is
 realistic, because the per-op decode is already 1 cycle and the only budget item
-is the hideable fetch. The datasheet's sustained throughput (12 MIPS at 25MHz,
-~2.08 cycles/instruction) is already beaten. Copying Inmos's exact
+is the hideable fetch. The register-only benchmark is faster than the quoted sustained rate
+(12 MIPS at 25MHz, ~2.08 cycles/instruction), but uses a different workload. Copying Inmos's exact
 microarchitecture is **not** required and not advised: a three-stage pipeline
 would add real hazard machinery for no throughput gain over fetch-ahead.
 
@@ -348,34 +349,38 @@ would add real hazard machinery for no throughput gain over fetch-ahead.
   M1 must start from the word-boundary bookkeeping, not from the buffer.
 - Keeping the background request out of `body_en` and out of the foreground
   busy flags, without disturbing `tests/test_mem_arb.py` and the `StEngPump`
-  corpus quiescence (`FINDINGS` F37).
+  corpus quiescence.
 - The low-page register bank's lack of a ready handshake means the prefetch
   must never target `#80000000..#8000006F`; the address mask must guarantee
   that.
 
 **Risk is bounded by the gate.** Because timing is invisible to the trace, the
 corpus catches only correctness breakage, so M0's throughput regression is what
-keeps M1 honest. Run the corpus under both `FETCH_AHEAD` settings and require
-identical traces.
+keeps M1 honest. Compare the corpus against the pre-fetch-ahead revision and require
+identical traces; the current buffer is unconditional.
 
-**Recommendation.** Proceed with M0 then M1, behind `FETCH_AHEAD`. Stop there
+**Original recommendation.** Proceed with M0 then M1. Stop there
 for the stated target. Treat M2/M3 as follow-ups and M5 as an independent
 performance track. Do not build the full pipeline.
 
 **Status at the end of this design note.** M0, M1, M2, M3 and M5 were
-implemented and passed the gates (`FINDINGS.md` F48/F49/F50/F51; PLAN.md performance addendum).
-M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 at `6945273`; M5 is
-uncommitted. M4 (full pipeline) remains deferred; it is the only way to push
+implemented and passed the gates.
+M0+M1 are committed at `8688035`; M2 at `9d5270c`; M3 at `6945273`; M5 was implemented
+at that checkpoint; its divider is now tracked in
+`rtl/t425/t425_div.v`. M4 (full pipeline) remains deferred; it is the only way to push
 `ldl`/`stl` below the ~3.25/3.50 Option-A floor.
 
 ## Sources
+
+RTL line numbers in this note describe its historical baseline. Use the named
+files and signals in later revisions; sections 5–6 distinguish the subsequent
+implementation milestones.
 
 - `rtl/t425/t425_core.v`: FSM, sequencer, commit sites.
 - `rtl/t425/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the 2-cycle
   backend and the shared port.
 - `tb/tb_t425.cpp:271`: the `TB_TIMING` diagnostic.
-- `FINDINGS.md` F47: the original measurement and its scope.
-- `t425.pdf` tables 11.9/11.11/11.21; page 3 (25 MIPS peak, 12 MIPS sustained).
-  Extracted text in `/tmp/t425.txt`.
-- `docs/external/t414b.occ`: the reference microcode semantics.
+- [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425) tables 11.9/11.11/11.21; page 3 (25 MIPS peak, 12 MIPS sustained).
+  See [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425).
+- [Brüstle (n.d.)](../reference.md#inmos-t414-microcode): the reference microcode semantics.
 - `docs/design/phase3-scheduler.md`: house style for design notes.

@@ -68,8 +68,9 @@ The observed larger-count results do not make them architecturally defined.
 
 The primary references are:
 
-- *IMS T425 transputer data sheet*, table 11.22: 36 clocks and `n+4` clocks.
-- *Transputer instruction set: a compiler writer's guide*, section 8.2 and
+- [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425), table 11.22:
+  36 clocks and `n+4` clocks.
+- [Inmos (1988)](../reference.md#inmos-compiler-guide), section 8.2 and
   appendices D.5.1, F.2 and F.4: count range, timings and register effects.
 
 See [References and acknowledgements](../reference.md) for the documents.
@@ -130,11 +131,12 @@ with the mapped real-time profile above.
 
 ## Evidence and reconsideration
 
-Local assessment sources, hashes, scripts, netlists and logs are retained in
-`sim/build/bitrev-assessment/`. The FPGA report and final counts are in its
-`fpga/` subdirectory. These are ignored development artifacts and are not
-available from a clean checkout. The tables above preserve the measured
-results independently of those local files.
+The tables above preserve the historical measurements. The assessment prototype
+and its logs are not checked in, so a clean checkout cannot reproduce the serial
+comparison. Production behaviour is covered by `tests/test_debug_ops.py` and
+`tests/test_instruction_timing.py`;
+repeat the matched mapping after recreating the prototype before changing the
+area decision.
 
 The historical mapping method was:
 

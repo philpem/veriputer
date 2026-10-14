@@ -68,5 +68,6 @@ Secondary instruction
 pfix / nfix
 :   The prefix instructions. `pfix n`: `Oreg := (Oreg + n) << 4`.
     `nfix n`: `Oreg := ~(((Oreg + n) << 4) | 0xF)`. The sign extension
-    allows negative constants. The project records the correction to the
-    published microcode sketch in `FINDINGS.md`.
+    allows negative constants. The complement precedes the shift;
+    `tools/tp_isa.py` and its independent encoding tests protect this
+    correction to the [published microcode](reference.md#inmos-microcode).

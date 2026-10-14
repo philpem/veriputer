@@ -530,13 +530,13 @@ core backend to `MEMORY_NATIVE`. Existing `t425_top`/`t425_hw` still reject
 | Memory parameter | Default | Contract |
 |---|---|---|
 | `MEMORY_CONFIG_SOURCE` | `MEMORY_CONFIG_PINS=0` | Pin strap/ROM scan in the attached scheduler; `PRESET=1` and `PARAMETERS=2` select direct static fields. The standalone pin controller still rejects PINS0. |
-| `MEMORY_PRESET` | `31` | Named physical preset ID 0–15 or31. Direct invalid selections fail elaboration; invalid physical straps 16–30 select default31. |
+| `MEMORY_PRESET` | `31` | Named physical preset ID 0–15 or 31. Direct invalid selections fail elaboration; invalid physical straps 16–30 select default 31. |
 | `POST_CONFIG_CLOCKIN_PERIODS` | `0` | Explicit unquantified post-delay model default, measured in supplied ClockIn events. |
 | `T1_TM`…`T6_TM` | `4` each | Physical Tm durations 1–4 in PARAMETERS mode. |
 | `S1_TM` | `31` | S1 low duration; zero disables S1. |
 | `S2_DELAY_TM`, `S3_DELAY_TM`, `S4_DELAY_TM` | `30`, `30`, `18` | Leading delays; zero has the qualified first-T6 special waveform. |
 | `EARLY_WRITE` | `0` | Late write by default; direct presets override this field. |
-| `REFRESH_ENABLED`, `REFRESH_CLOCKIN_PERIODS` | `1`, `72` | Selected periodic refresh and one of18/36/54/72 ClockIn periods. Presets8/9 disable refresh. |
+| `REFRESH_ENABLED`, `REFRESH_CLOCKIN_PERIODS` | `1`, `72` | Selected periodic refresh and one of 18, 36, 54 or 72 ClockIn periods. Presets 8 and 9 disable refresh. |
 
 Direct modes skip the strap and 36-read scans, apply their fields together and
 retain the initial eight physical or quiet cycles. They have shorter startup
@@ -563,20 +563,20 @@ the separate processor timer input.
 
 The model's release anchor is the first Tm edge sampling raw reset low. A
 ClockIn event coincident with that edge is ignored; subsequent events start the
-144 count. Strap transitions occur at internal-window events64,66,…126 and
+144 count. Strap transitions occur at internal-window events 64, 66, …, 126 and
 are sampled on the next Tm edge. This digital convention requires board review.
-MemConfig for external reads is sampled directly at actual endT5; an extra
+MemConfig for external reads is sampled directly at actual end of T5; an extra
 synchroniser must not silently move that aperture. The native bridge retains
 its bundled-data clock constraints and adds response latency. Pin-cycle length
 does not establish processor-visible access latency.
 
 The attachment implements logical configuration, normal cycles and refresh.
 External DMA ownership is included. Board PLL/pads/constraints and physical
-timing qualification remain separate work. A configuration read lasting more than14 active ClockIn
+timing qualification remain separate work. A configuration read lasting more than 14 active ClockIn
 events raises `config_wait_limit_o`; it is not clipped and no native success is
 fabricated. The physical bound and its event-phase quantisation require board
-qualification ([datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
-section5.7.2, printed page35).
+qualification ([SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425),
+section 5.7.2, printed page 35).
 
 
 ### Controller ownership API
@@ -660,7 +660,7 @@ After a LOW sample, grant falls at +2Tm and activity resumes at +3Tm. Release yo
 Accepted cycles finish through any E extension. The model grants on the first
 eligible falling boundary after completion, once HIGH has qualified through
 two previous falling samples. The source guarantees immediate takeover with
-four-Tm notice before endT6, but does not define every late-request fallback;
+four-Tm notice before end of T6, but does not define every late-request fallback;
 late requests and short reassertions use this same qualification pipeline.
 Outstanding refresh, including a deadline coincident with an initial grant,
 completes before new DMA ownership.
@@ -673,5 +673,5 @@ A request held through reset is served after configuration and the eight
 physical/quiet initial cycles, before bootstrap. Startup memory readiness
 waits for that owner to release. Runtime grants leave readiness HIGH and do
 not stop internal execution. Reset during external ownership requires your
-board to release its drivers safely. See [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
-§5.6 and figures5.12–5.16, printed pages28–31.
+board to release its drivers safely. See [SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425),
+§5.6 and figures 5.12–5.16, printed pages 28–31.

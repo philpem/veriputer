@@ -27,10 +27,10 @@ The complete local run took 1469.409 s (24.490 min), including model builds and
 ISPY. Concurrent case wall times must not be added to estimate elapsed runtime.
 
 The source tree used for builds was clean. Source, suite and executable hashes
-remained unchanged through the run. Aggregate results and per-case matrices are
-in `sim/build/release-qualification/final/`; this generated evidence is excluded
-from version control. TVS enabled the optional T800 integer group; the production
-ISPY wrappers kept it disabled, as recorded in the report.
+remained unchanged through the run. The tables above preserve the aggregate outcome; the
+local per-case matrices
+are not part of the checkout. TVS enabled the optional T800 integer group;
+the production ISPY wrappers kept it disabled.
 
 ## Hosted pilot
 
@@ -57,10 +57,11 @@ reduce elapsed waiting time, but would not remove their combined compute cost.
 Use hosted job and step timestamps to separate setup, build and replay costs
 before deciding how often to request qualification. Full TVS remains manual or
 a release checkpoint because Actions minutes and developer wait time are limited.
-Do not make this run a required PR gate or enable a periodic schedule by default. The configurable external-memory
-[design plan](../design/configurable-memory-interface.md) remains a proposal.
-Resolve clock topology, reset/link readiness and reserved-state address remapping
-before implementing the T425 pin controller.
+Do not make this run a required PR gate or enable a periodic schedule by default. The
+later [configurable external-memory work](../design/configurable-memory-interface.md)
+implements an attached pin controller, reset/link readiness, refresh and DMA.
+Clock and pad qualification, exact post-configuration delay and reserved-state
+address remapping remain separate work; these qualification results predate it.
 
 ## CI setup findings
 
@@ -70,12 +71,13 @@ pinned ISPY submodule because the host transport tests compile against its
 
 The FPGA gate requires Yosys detailed loop checking. Ubuntu 24.04's packaged
 Yosys 0.33 lacks that option. The FPGA job uses the official
-[OSS CAD Suite release of 12 October 2026](https://github.com/YosysHQ/oss-cad-suite-build/releases/tag/2026-10-12),
+[OSS CAD Suite release of 12 October 2026](https://github.com/YosysHQ/oss-cad-suite-build/releases/tag/2026-10-12)
+,
 with a pinned setup action and an executable capability check. Its Yosys version
 is 0.69+276. The gate exports the selected design to JSON, excluding device-library
 models containing processes, and retains its connectivity and loop assertions.
 The complete pinned-tool local FPGA matrix passed. Failure logs and resource
-reports are retained as hosted artifacts.
+reports are retained as hosted artefacts.
 
 Verilator 5.020 also omitted instrumentation for a forced engine output wire in
 the original RAM-boundary fixture. The replacement sends genuine boot-link peek

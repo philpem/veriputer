@@ -31,6 +31,7 @@ nav:
   - Maintenance: maintenance.md
   - Glossary: glossary.md
   - References: reference.md
+  - Source errata: reference-errata.md
   - Investigations:
       - Serial BITREV area: investigations/bitrev-serial-area.md
       - T425 release qualification: investigations/t425-release-qualification.md

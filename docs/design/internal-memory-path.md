@@ -1,16 +1,16 @@
 # Coupling the internal RAM: a fast CPU port beside the engine DMA port
 
-This historical design note records the F52 proposal to give the core a
+This historical design note records the coupled-memory proposal to give the core a
 coupled, full-speed port to its 4KB on-chip RAM. The goal was to recover the
 datasheet timing for foreground `ldl`/`stl` accesses and make `memif` the
 *external* bus. Sections 1–4 and 6 describe the original baseline, targets
 and recommendation. Section 5 records the completed S0–S5 implementation
 and measurements; its results supersede the earlier estimates. It follows
-`docs/design/pipelined-core.md` (F47–F51), where fetch-ahead and the M2/M3
+  `docs/design/pipelined-core.md` (M0–M5), where fetch-ahead and the M2/M3
 prefetch hid the 2-cycle instruction fetch. This note addressed the larger
 remaining gap: the memory-operation path.
 
-In brief: the gap is **not** the RAM, which is already 1-cycle
+the gap is **not** the RAM, which is already 1-cycle
 latency, and **not** the arbiter, which adds no cycle. It is the core's own
 memory sequencing: every load and store spends a separate *request* cycle
 (`StRead`/`StWrite`'s first cycle) on top of decode, because the generic
@@ -87,7 +87,7 @@ So the transfer itself is 1 cycle (issue→ready), but the core spends a whole
 `cycles = 1 decode + 1 request + 1 ready`. At a word boundary the next word
 must be fetched; the M2 refill hides one of the two fetch cycles for a load
 (`ldl` 3→4) but cannot issue on a store decode without dropping the write pulse
-(`stl` 3→5; `FINDINGS.md` F49).
+(`stl` 3→5).
 
 ### Why `memif` forces the extra cycle
 
@@ -209,11 +209,11 @@ exercises the module standalone, so it stays green unchanged.
 - A same-cycle, same-word collision (CPU writes while the engine writes) is
   resolved in the CPU's favour, and the engine's write is **held, not
   dropped**: `cpu_ram_ready_i` for the engine is withheld that cycle and the
-  engine retries, so a DMA write can never be lost (t425.pdf §5: “DMA does not
+  engine retries, so a DMA write can never be lost ([SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425), §5: “DMA does not
   interfere with internal memory cycles”; a grant is never preempted,
   `mem_arb.v:17`).
 - In practice the existing **engine-pump protocol** (`t425_core.v:2115`,
-  `StEngPump`; F37) already serialises the two masters – the CPU freezes to
+  `StEngPump`) already serialises the two masters – the CPU freezes to
   pump the engine – so collision handling is a safeguard rather than the normal
   path.
 
@@ -256,7 +256,7 @@ per-access count”, not “reach the datasheet stream average”.
 
 | Hazard | Where it bites | Handling |
 |---|---|---|
-| Engine DMA coherence | engine boot-load / hard-channel `in` writes RAM (including code) invisibly to the CPU | Port B is separate; the CPU port A read is coherent with an engine write that *completed* in an earlier cycle. The prefetch buffer is already invalidated on any engine activity (`t425_core.v:1944`, F48); keep that. A same-cycle collision holds the engine write (never drops it), §2. |
+| Engine DMA coherence | engine boot-load / hard-channel `in` writes RAM (including code) invisibly to the CPU | Port B is separate; the CPU port A read is coherent with an engine write that *completed* in an earlier cycle. The prefetch buffer is already invalidated on any engine activity (`t425_core.v:1944`); keep that. A same-cycle collision holds the engine write (never drops it), §2. |
 | Read-before-write within a step | `endp`/`lend` read a count, then write it back; the read must see the pre-write value | Fast-path direct `ldl`/`stl` are single-transfer steps. The read+write steps stay on the existing sequencer, which issues read-then-write with `mem_gap` (`t425_core.v:2011`); the coupled port must preserve the same ordering for them (read cycle, then write cycle). `read_after_write.asm` guards it. |
 | Reserved low page | `#80000000..#8000006F` must never reach the RAM port | The fast port decode is `addr >= MEM_START` (`#80000070`, `t425_core.v:413`); the low page is `< MEM_START` and is caught first by `is_link_adr`/`is_core_adr` (`t425_core.v:1490`). Unchanged. |
 | Self-modifying code | a store writes the word the prefetch holds, or the next instruction fetches it | A store fired in decode is visible to the following decode's read (BRAM write at the decode edge, read address presented the next cycle). Precise prefetch invalidation `wr_hits_pf` (`t425_core.v:1409`) stays. `read_after_write.asm`, `sec_start.asm`. |
@@ -269,7 +269,7 @@ per-access count”, not “reach the datasheet stream average”.
 ## 5. Staged implementation plan
 
 Each stage is independently gate-green (`make smoke`, `make test`,
-`make synth-check`, `make lint`) and useful on its own. Status as of the F54
+`make synth-check`, `make lint`) and useful on its own. Status after the S5
 implementation session: **S0, S1, S2, S3, S4, S5 DONE.**
 
 - **S0: extract the coupled port, timing-neutral. DONE.** New
@@ -342,7 +342,7 @@ implementation session: **S0, S1, S2, S3, S4, S5 DONE.**
   all listed hazard tests green, `make synth-check` 4/4, lint 0 warnings.
   **Deviation from the sketch:** the engine-priority mux is kept as written
   (fetch-priority was not needed), but reaching the integer counts also required
-  the refill widening and the `stl` boundary adopt; see FINDINGS F54. ~200
+  the refill widening and the `stl` boundary adopt. ~200
   lines of RTL.
 
 ### S5 measured table (straight-line 300-commit streams; `TB_TIMING=1`)
@@ -372,7 +372,7 @@ op, which is what `tests/test_throughput.py` now asserts.
 | `adc 0` | 1.00 | 1.00 | 1.00 | 1 |
 
 The `ldl` residual (+0.25) is the word-boundary successor fetch, which a single
-port-A read cannot overlap with the load; S4 halves it (2.50 -> 2.25) by issuing
+  port-A read cannot overlap with the load; S4 halves it (2.50 -> 2.25) by issuing
 the successor prefetch on the load's `StRead` cycle. The per-*access* count is
 datasheet-exact (`ldl` 2, `ldnl` 2); only the straight-line average carries the
 boundary residual.
@@ -394,7 +394,7 @@ one-cycle `StWrite` commit plus the boundary fetch. S4 addresses the boundary.
 
 ## 6. Risk, effort and recommendation
 
-**Is a 1-cycle BRAM CPU port enough?** Yes. A synchronous BRAM has exactly the
+**One-cycle BRAM CPU port.** A synchronous BRAM has exactly the
 1-cycle read latency the datasheet's `ldl` = 2 (decode + 1) needs. Async-read
 **LUTRAM** is not required and would be wrong: it would collapse `ldl` to 1
 unless a pad were added. The project deliberately uses BRAM and targets a
@@ -410,14 +410,14 @@ diff, but two addressing paths into one array). (A) is preferred.
 
 **Effort.** S0–S4 together are roughly **400–600 lines** of RTL across
 `mem_core.v`, `t425_core.v` and `t425_top.v`, plus re-baselined throughput
-ceilings and a FINDINGS entry: on the order of **two to four focused sessions**.
+ceilings and a documented assessment: on the order of **two to four focused sessions**.
 The dominant risk is S3 (issue-in-decode) because the single-outstanding
 sequencer and `body_en` are load-bearing for the low-page register bank, the
 scheduler and the channel paths; the corpus catches correctness breakage but,
 as `pipelined-core.md` §5 notes, it cannot see a timing regression, so S0's
 throughput pin and the per-stage ceilings are what keep the work honest.
 
-**Before or after Phase 8?** Phase 8 is the external bus (`mem_t425bus`),
+**Original scheduling recommendation.** Phase 8 is the external bus (`mem_t425bus`),
 `mem_rom`, BootFromROM and board bring-up: the critical path, and the point at
 which `memif` genuinely becomes the external bus. This note's external side is
 exactly that architecture, so the two fit naturally. But the internal-coupling
@@ -439,8 +439,12 @@ external `memif` interface frozen so Phase 8 can proceed in parallel.
 
 ## Sources
 
+The RTL pointers describe the pre-coupling baseline analysed in sections 1–4.
+Their line numbers are historical; use the named symbols in later revisions.
+The implemented coupled RAM is in `rtl/t425/mem_core.v`.
+
 - `rtl/t425/mem_bram.v`, `mem_arb.v`, `mem_ext.v`, `core_regs.v`: the
-  current backend, arbiter, external stub and register bank.
+  baseline backend, arbiter, external stub and register bank.
 - `rtl/t425/t425_top.v:143`–`152`, `:401`–`428`: internal/external decode and
   the `mem_bram`/`mem_ext` wiring.
 - `rtl/t425/t425_core.v:1562`, `:1594`–`1649`: `use_rd_addr`, `rd_act`/
@@ -450,8 +454,8 @@ external `memif` interface frozen so Phase 8 can proceed in parallel.
   commit sites; `:1280`–`1421`: the M1–M3 prefetch and precise invalidation.
 - `rtl/t425/link_engine.v:399`–`411`, `:566`: the engine `memif` and its
   low-page decode.
-- `t425.pdf` §5 (EMI; internal access reflects the address, strobes inactive)
+- [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425) §5 (EMI; internal access reflects the address, strobes inactive)
   and Table 11.9 (function-code cycles: `ldl` 2, `ldnl` 2, `stl` 1, `stnl` 2).
-  Extracted text `/tmp/t425.txt`.
-- `FINDINGS.md` F47–F51; `tests/test_throughput.py`; `tests/asm/read_after_write.asm`;
+  See [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425).
+- `tests/test_throughput.py`; `tests/asm/read_after_write.asm`;
   `docs/design/pipelined-core.md`: house style and the fetch-ahead context.

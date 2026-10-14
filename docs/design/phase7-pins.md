@@ -4,9 +4,10 @@ This historical design note records the T425 pin inventory before Phase 7,
 the core gaps that phase addressed, and the work deferred to Phase 8.
 The “Now” column and references to “today” describe that earlier baseline,
 not the current implementation. See [Architecture](../architecture.md) and
-`PLAN.md` for the implemented behaviour and current status. The pin list and
-its semantics come from the IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
-Line references to the datasheet text are to the extracted `t425.txt`.
+[HDL user guide](../hdl-user-guide.md) for the implemented behaviour and current status. The pin list and
+its semantics come from sections 3 to 6 of
+[SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425).
+Section and figure references use the published datasheet.
 
 ## 1. Scope
 
@@ -14,8 +15,9 @@ Phase 7 closes the **core** semantic gaps so the T425's system-service and
 event pins behave as the datasheet describes, then uses link boot and the 4KB
 internal RAM to run real multi-transputer code in simulation. Phase 8 is the
 FPGA SoC: the T425 bus interface (`mem_t425bus`), external ROM
-(`mem_rom`/BootFromROM), the clock and PLL wrapper, and board bring-up. See
-`(F27)` and `(F28)` in `FINDINGS.md`.
+(`mem_rom`/BootFromROM), the clock and PLL wrapper, and board bring-up.
+ROM boot executes in place. The implementation covers the T425 integer
+instruction set; T800/T805 floating-point instructions are outside its scope.
 
 The Phase 7 proposal covered:
 
@@ -77,7 +79,7 @@ the core.
 `RefreshPending`, `MemWait`, `MemConfig`, `MemReq`, `MemGranted`,
 `MemnotWrD0`, `MemnotRfD1`, `MemAD2-31`.
 
-The module also owns the post-reset sequence (`t425.txt` 3.7 and figure 3.3):
+The module also owns the post-reset sequence (datasheet §3.7 and figure 3.3):
 a delay of 144 `ClockIn` periods, an external-configuration scan (144 periods),
 36 configuration read cycles on external memory using the default
 configuration, then eight refresh cycles. It holds the core in reset until the
@@ -91,7 +93,7 @@ configuration is reused.
 
 `Analyse` halts the processor at the next descheduling point. The descheduling
 instructions are `out`, `outbyte`, `outword`, `taltwt`, `tin`, `stoperr`,
-`altwt`, `j`, `lend`, `endp` and `startp` (`t425.txt` 3.8). After the halt the
+`altwt`, `j`, `lend`, `endp` and `startp` (datasheet §3.8). After the halt the
 registers hold the values in table 3.3 of the datasheet:
 
 - `I` = `MemStart` when bootstrapping from a link, or the external-memory
@@ -129,7 +131,7 @@ halt, a different signal from the datasheet `Error` pin.
 ### 3.3 BootFromROM
 
 `BootFromROM` is sampled once, before the first instruction after `Reset` goes
-low (`t425.txt` 3.5). With it high the processor starts at the ROM entry:
+low (datasheet §3.5). With it high the processor starts at the ROM entry:
 
 - execution starts at byte `#7FFFFFFE`; the first word fetch is at
   `#7FFFFFFC`, and its upper two bytes contain a backward jump into ROM;
@@ -144,7 +146,7 @@ and the configuration scan that precedes it, are Phase 8 (`mem_t425bus`).
 ### 3.4 Hardware event channel
 
 `EventReq` and `EventAck` form an asynchronous handshake between an external
-event and one internal process (`t425.txt` 6):
+event and one internal process (datasheet §6):
 
 - while `EventReq` is high the event channel is ready to communicate;
 - when a process executes an `in` on the event channel it is parked and
@@ -218,8 +220,7 @@ add, so FTEST is deferred pending a value assessment.
 
 ## 5. References
 
-- IMS T425 datasheet (`docs/external/t425.pdf`), sections 3 to 6.
-- `FINDINGS.md` F27 (BootFromROM is execute-in-place on the memory
-  controller), F28 (T425 instruction-set completion), F31 (undocumented test
-  instructions and the original `start` assessment), F40 (`start` implemented:
-  soft reset + link re-arm, and the ISPY `TYPE32` second-stage loader).
+- [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425): sections 3 to 6.
+- `tests/test_start_buffer.py` and `tests/asm/sec_start.asm`: `start` soft reset,
+  link re-arm and second-stage loading.
+- `tests/test_t425_memory_boot.py`: execute-in-place ROM boot.

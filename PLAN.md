@@ -30,6 +30,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
+| Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
 | Arithmetic hardware | Small iterative units now (t425_div 32-cycle non-restoring per M5, t425_mul ~34-cycle shift-add) — faithful to the T425's historical throughput, not modern DSP speed; request/done interfaces so Phase 6 can substitute faster blocks without touching the core. Phase 6 must deliver **configurable variants** (area-optimised / balanced / performance-optimised) selectable by parameter |
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
@@ -419,8 +420,10 @@ occam programs run on the board.**
 
 ## 6b. Findings / errata
 
-See `FINDINGS.md` (untracked): F1 = t414b.occ nfix microcode line omits the
-low-nibble sign-extension; corrected rule proven against devzendo vectors.
+Published source corrections and interpretation limits are in
+`docs/reference-errata.md`, with Harvard citations in `docs/reference.md` and
+tracked discriminating evidence. `FINDINGS.md` remains an untracked working
+scratchpad; it is not a dependency of the published documentation.
 
 ## 7. Risks
 
@@ -1968,3 +1971,48 @@ paths. For this experiment those five virtual-model paths are explicitly
 rebuilt from candidate RTL before the full gate; the separate accurate matrix
 uses fresh tagged models. Follow up by making that test use the executable
 reported by its build, with an explicit timer policy, in a separate repair.
+
+### Documentation review and published source errata — done (2026-10-14)
+
+Branch: `work/documentation-review`, based on main `2c1c5cc`. Installed and used
+`tech-doc-style` and the Acorn reviewer from philpem's published gist. Harvard
+author-date citations take precedence over the reviewer's bibliography rule.
+
+Published pages now use self-contained findings and tracked tests rather than
+FINDINGS.md, ignored reference downloads, temporary extracts, historical build
+logs or personal workspace paths. Reproducible commands explain generated
+outputs. `docs/reference.md` has verified author/edition metadata and stable
+citation anchors. `docs/reference-errata.md` publishes eight source corrections,
+qualified interpretations, reference gaps and repository reading errors.
+Source mistakes, undefined-result compatibility and recovered timing inference
+remain distinct. Current attached memory/DMA support is documented; physical
+board clock/pad/device-fit/timing qualification remains open.
+
+User requested documentation-specific verification after questioning the full
+regression. `AGENTS.md`, `docs/maintenance.md` and `docs/verification.md` now
+require strict MkDocs, diff/link/citation/tracked-file checks and changed-example
+validation for docs-only commits. Code, test, build, CI and hardware-manifest
+changes retain smoke/test/synthesis gates. The already-running full regression
+was stopped intentionally; no complete regression or synthesis pass is claimed.
+Smoke had passed (165 tests). Final documentation gates passed: strict MkDocs,
+`git diff --check`, citation anchors and tracked evidence links, 15 shell syntax
+examples and assembly of all five newly documented test-image build inputs.
+
+Pre-existing local PLAN addenda and `.opencode/` remain outside the commit.
+Only this review's PLAN decisions and handoff are staged with its documentation.
+No RTL/test/build-script changes, merge or push are part of this work.
+
+Next steps, if separately authorised:
+
+- Qualify board clock/pad constraints and actual physical memory/DMA timing;
+  start with `docs/hdl-user-guide.md` and `docs/design/phase8-mem-bus.md`.
+- Resolve CWORD negative-bound interpretation using independent reference or
+  silicon evidence before changing `tools/golden.py`, `rtl/t425/t425_core.v`
+  or `tests/test_debug_ops.py`.
+- Add discriminating regressions for empty-word ReadyRequest and zero-count
+  hard input in `tests/test_channels_golden.py`, and a zero flag-bit status
+  write preserving an already-set ready flag in `tests/test_c011.py`. Current
+  C011 stimulus 0x03 does not prove its zero-bit assertion. See the published
+  errata page for exact scope; these test/semantic changes need the full gates.
+- Keep public source citations and errata evidence current as features land;
+  private scratchpad IDs and ignored logs must not become published dependencies.

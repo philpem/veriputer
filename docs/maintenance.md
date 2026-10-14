@@ -9,7 +9,8 @@ settings.
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be
   able to build this eventually, so no SystemVerilog constructs.
-- Before committing, run all three gates against the cumulative source:
+- Before committing code, tests or build changes, run all three gates against
+  the cumulative source:
 
   ```
   make smoke         # pure-Python golden/unit tests
@@ -17,18 +18,24 @@ settings.
   make synth-check   # Yosys generic synthesis
   ```
 
-- Semantics come from the T414 high-level microcode
-  (`docs/external/t414b.occ`). When a published source disagrees with the
-  independent assembler test vectors, trust the vectors and record the
-  discrepancy in `FINDINGS.md`, an uncommitted errata scratchpad. See the
-  nfix errata there for the pattern. Keep `PLAN.md` current and follow the
+- Derive semantics from the [T414 high-level microcode](reference.md#inmos-microcode)
+  and instruction manual. When sources disagree, use a discriminating test
+  and document the original reading, corrected behaviour and evidence in
+  [Source errata](reference-errata.md).
+  Independent encoding vectors check `nfix`, for example. Follow the
   repository handoff requirements in `AGENTS.md`.
+
+For documentation-only changes, run strict MkDocs and `git diff --check`.
+Check changed links, citations, tracked evidence and command examples. You do
+not need the hardware regression or synthesis gates for prose, navigation or
+agent-instruction changes. Mixed changes use the code gates above. The complete
+verification policy is in `AGENTS.md`.
 
 ## How to add or correct an instruction
 
 Work in this order; each step has a fast feedback loop:
 
-1. **Read the semantics** in `docs/external/t414b.occ`, in the
+1. **Read the semantics** in the [T414 microcode (Brüstle, n.d.)](reference.md#inmos-microcode), in the
    `Secondary()` procedure. The register conventions matter: for example
    `add` computes `A := B + A` and shifts the stack (`B := C`), while
    `ldnl` overwrites `A` without touching `B` or `C`.
@@ -57,7 +64,7 @@ Every RTL path that finishes an instruction must: clear `oreg`; pulse
 `trace_valid` with *post*-execution register values; set `insn_first <= 1`;
 and advance `ibyte` or restart the fetch. The trace comparison checks these
 requirements against the golden model. If you add a new execution path, check
-all four against the relevant existing path. Interrupted moves follow the F29
+all four against the relevant existing path. Interrupted moves follow the suspension
 exception: emit one record at suspension, resume without a second move record,
 and attach resumed writes to the next emitted instruction record. Scheduler
 switches emit no records.
@@ -80,9 +87,8 @@ verified with FuseSoC 2.4.7 and Edalize 0.6.8.
 
 ## Verilog style: LowRISC, Verilog-2001 subset
 
-The RTL follows the [LowRISC Verilog style
-guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md)'s
-rules that plain Verilog-2001 can express: file headers, `lower_snake_case`
+The RTL follows the rules in [lowRISC (n.d.), *Verilog coding style guide*](reference.md#lowrisc)
+that plain Verilog-2001 can express: file headers, `lower_snake_case`
 signals with `_i` / `_o` port suffixes, `ALL_CAPS` constants, `StX` FSM states,
 explicit literal widths, `default:` in every case, blocking assigns in
 combinational blocks and
@@ -136,7 +142,8 @@ whole-design fit, clock frequency or physical operation. See
 Current ISPY tests require exact full maps for all five topologies. The
 soft-input scheduler repair and START polling restore cyclic discovery with
 the correct hard ALT State.s offset at Wptr - 12. Earlier success with the
-incorrect +12 offset remains historical evidence (FINDINGS F60).
+incorrect +12 offset is superseded and must not be used as validation of the
+current scheduler.
 See [Verification](verification.md) for timing controls and their limits.
 
 ## Reference material
@@ -144,14 +151,13 @@ See [Verification](verification.md) for timing controls and their limits.
 The authoritative source list - with links to every original document - is on
 the [References](reference.md) page: the ISA guide, the T414 occam microcode,
 the datasheets, the TRAM module specification (technical note 29) and the
-microcode listings. `scripts/fetch_docs.sh` mirrors those copyrighted documents
-into the ignored by Git `docs/external/` folder for offline use; it is a
-convenience, not the source of truth.
+microcode listings. `scripts/fetch_docs.sh` optionally downloads copies for
+offline reading. Published documentation cites the public originals.
 
 ## Repair contracts
 
 These entries record the behaviour protected by each repair regression. The
-commit ledger and current handoff are in `PLAN.md`.
+tracked tests provide the executable checks for these contracts.
 
 ### Repair: fetch
 
@@ -167,11 +173,12 @@ Division error detection uses the original signed operands: MinInt / +1 is valid
 
 ### Repair: shr
 
-ACWG 5.3.7 specifies zero-filled shifts. shr is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.
+[Inmos (1988)](reference.md#inmos-acwg), section 5.3.7, specifies zero-filled shifts. `shr` is logical in both model and RTL. Counts at least 32 return zero as the project convention beyond the formally specified range.
 
 ### Repair: lsum
 
-lsum returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the local microcode strict-greater-than transcription is not the ACWG carry semantics.
+`lsum` returns the 33-bit sum carry directly. An exact total of 2^32 has carry 1; the transcription’s strict-greater-than test does not match the carry contract in
+[Inmos (1988)](reference.md#inmos-acwg).
 
 ### Repair: ispy-ack
 
@@ -211,7 +218,7 @@ Deliver the byte, advance its cursor and acknowledge input exactly once.
 
 ### Repair: link-command
 
-`t414b.occ` LinkIn and LinkOut finish a selected memory operation before
+[Brüstle (n.d.)](reference.md#inmos-microcode) LinkIn and LinkOut finish a selected memory operation before
 returning to their PRI ALT. Retain overlapping commands and the DMA payload.
 LinkInData precedes an input command; commands precede new transport work.
 
@@ -222,7 +229,7 @@ A pending ReadyRequest waits for AckReady rather than keeping the pump active. P
 ### Repair: hard-alt
 
 Hard-channel ReadyRequest reads and updates State.s at Wptr - 12, matching
-`t414b.occ` HandleChannelRequest and the other ALT paths. A blocked hard-link
+[Brüstle (n.d.)](reference.md#inmos-microcode) HandleChannelRequest and the other ALT paths. A blocked hard-link
 ALT wakes and selects its input guard.
 
 ### Repair: event-alt
@@ -231,7 +238,7 @@ T425 section 6 requires ALT readiness without acknowledging the event. Keep guar
 
 ### Repair: move-wakes
 
-`t414b.occ` Move, from line 1019, saves the copy cursor for interruption;
+[Brüstle (n.d.)](reference.md#inmos-microcode) Move, from line 1019, saves the copy cursor for interruption;
 FinalStep, lines 847-860, completes a soft rendezvous. Service timer, link and
 event wakeups at copy checkpoints, resume exact bytes and commit IO once.
 
@@ -247,7 +254,7 @@ Adopt a prefetched word only when the current opcode is allowed to execute. An e
 
 ### Repair: diss-fetch-route
 
-`t414b.occ` diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787.
+[Brüstle (n.d.)](reference.md#inmos-microcode) diss, lines 1589-1597, calls IsThisSelectedProcess, lines 775-787.
 Route diss through its selection sequencer before adopting the next word.
 
 ### Repair: serial-retirement
@@ -271,7 +278,7 @@ two-bit index.
 
 ### Repair: boot-handover
 
-A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Keep pending wire data unacknowledged while draining. On explicit START, release the retained port shadow so the next bootstrap can poll the still-held byte, as specified by Instruction Set Appendix section 2.
+A boot re-arm must not replace an outstanding memory request. Stop new launches, retire accepted work once and clear obsolete channel requests. Keep pending wire data unacknowledged while draining. On explicit START, release the retained port shadow so the next bootstrap can poll the still-held byte, as specified by [Harriman (1988)](reference.md#harriman), section 2.
 
 ### Repair: lint-failures
 
@@ -296,15 +303,15 @@ Tie off the image loader at a hardware integration boundary so RAM can infer blo
 
 ### Repair: current-word
 
-`t414b.occ` BuildNextInstruction, lines 1097-1117, reads each instruction byte.
+[Brüstle (n.d.)](reference.md#inmos-microcode) BuildNextInstruction, lines 1097-1117, reads each instruction byte.
 Reload the current buffered word at the next undecoded byte after an aliasing
 store drains. Retain consumed prefix state and prevent stale decode strobes.
-This enforces the project trace model; ACWG 11.1 does not specify a silicon
+This enforces the project trace model; [Inmos (1988)](reference.md#inmos-acwg) 11.1 does not specify a silicon
 self-modification interlock. Nonalias stores retain their cycle counts.
 
 ### Repair: link-reset-wire
 
-`t414b.occ` LinkOut, lines 282-291, resets logical ready/requested state.
+[Brüstle (n.d.)](reference.md#inmos-microcode) LinkOut, lines 282-291, resets logical ready/requested state.
 Preserve the transport ownership of an already offered byte until its ACK. The
 parallel API has no capture or cancellation signal, so offers are irrevocable.
 This is an explicit interface policy, not a measured silicon cancellation
@@ -313,7 +320,7 @@ a new output must survive the old ACK.
 
 ### Repair: engine-wake-pc
 
-`t414b.occ` j/cj update IptrReg (1166-1177); Run saves that register (560-576,
+[Brüstle (n.d.)](reference.md#inmos-microcode) j/cj update IptrReg (1166-1177); Run saves that register (560-576,
 479-490), and the main loop handles channel tokens between instructions
 (2176-2182). Save the actual branch continuation instead of its fallthrough.
 Preserve the saved copy cursor for interrupted moves.
@@ -324,7 +331,7 @@ A link port can defer a CPU token until accepted DMA or input data retires.
 Keep one command outstanding and wait for `cmd_done` before using its reply.
 Submit each token only when its state advances, preventing repeated commands
 while a memory transfer holds that state. Pause decode during the wait and
-allow StatusEnquiry followed by Enable without a spare cycle. `t414b.occ`
+allow StatusEnquiry followed by Enable without a spare cycle. [Brüstle (n.d.)](reference.md#inmos-microcode)
 resetch HandShake (1524-1539), enbc (1617-1629), and disc (1654-1666) require
 the handshake or status reply before continuation.
 
@@ -413,7 +420,7 @@ and preserve the published ENDP 13-clock count versus recovered Rev C
 11/12-clock discrepancy; recovered control paths are reference inference, not a
 silicon timing capture. Keep prefixes, refill, commit and idle entry separate.
 Native mode stays accelerated, and asynchronous callers and resumable contexts
-require their own tests. Record new discrepancies in local `FINDINGS.md` and
+require their own tests. Document new discrepancies with their discriminating tests and
 gate each repair independently. Do not add native external-bus waits to imitate
 the optional physical Phase 8 bus.
 
@@ -463,7 +470,7 @@ when modifying it: resetting every pipeline register can prevent DSP packing.
 Run `python3 scripts/check_arithmetic_fpga.py` to compare standalone multiplier
 and divider mappings for Xilinx 7-series and Lattice ECP5. The script retains
 source snapshots, source/tool hashes, synthesis scripts, logs, mapped netlists
-and Markdown/JSON resource tables. `--output` changes the artifact directory;
+and Markdown/JSON resource tables. `--output` changes the artefact directory;
 `--jobs 1` limits synthesis concurrency. This is a full mapping comparison,
 separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not
 run placement or routing and does not report physical maximum clock frequency.
@@ -549,7 +556,7 @@ FAST uses a separate build cache and TVS replay provenance records the
 selection.
 ## Documentation style
 
-Follow the [Technical Documentation Style Guide](https://gist.github.com/philpem/471686267a8a714cc6aa6c522a55ac6f)
+Follow the [philpem (2026), *Technical documentation style guide*](reference.md#philpem)
 for documentation prose. Use plain active sentences, consistent British
 spelling and sentence-case headings. Keep commands, signal names and quoted
 interfaces unchanged. Preserve incoming section links when you rename a
@@ -559,6 +566,16 @@ Record completed design investigations in `docs/investigations/`, with the
 question, method, measured results, limits and decision. Include the important
 results in the committed note; ignored development logs are supporting
 evidence and may not be available from another checkout.
+
+Use Harvard author–date citations linked to the [References](reference.md)
+page. Give the source section or printed page where it helps locate the
+behaviour. Document source discrepancies in [Source errata](reference-errata.md)
+with the original reading, corrected interpretation and tracked discriminating
+test. Distinguish confirmed errors from undefined results, ambiguous wording
+and implementation policy. Cite public originals and tracked tests; keep local
+scratchpads and historical build-output paths out of published explanations.
+Commands may name generated outputs when the instructions explain how to
+create them.
 
 ## Standalone T425 memory timing modules
 
@@ -661,7 +678,7 @@ Analyse retention and external DMA. Board qualification remains separate work.
 ## Attached configuration ownership
 
 Keep native transaction ownership separate from configuration and refresh.
-The runtime47-bit controller load is accepted only at a fully idle edge; it
+The runtime 47-bit controller load is accepted only at a fully idle edge; it
 suppresses launch on that edge and applies all fields atomically. It belongs
 to the memory scheduler, not a CPU software configuration interface. Normal
 ready, manual refresh done and configuration load status are separate channels.
@@ -672,16 +689,17 @@ selected configuration for Analyse. A partially scanned stream must not replace
 it. Analyse without prior valid configuration leaves readiness low and reports
 a diagnostic. Soft START must not restart physical configuration.
 
-Pin-source configuration must retain the144+144 ClockIn counts, actual driven
-pin transitions, all36 default-timed reads and preset precedence. Capture
-MemConfig at actual endT5, invert each bit and decode LSB first only after the
+Pin-source configuration must retain the 144+144 ClockIn counts, actual driven
+pin transitions, all 36 default-timed reads and preset precedence. Capture
+MemConfig at actual end of T5, invert each bit and decode LSB first only after the
 full stream. ROM high means late write; physical MemConfig high means early.
-This corrects the isolated page35 prose using table5.10, figure5.20 and the
-tied-ground example ([datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
-printed pages34–38). Record this discrepancy in the uncommitted FINDINGS.md.
+This corrects the isolated page 35 prose using table 5.10, figure 5.20 and the
+tied-ground example ([SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425),
+printed pages 34–38). Preserve this corrected reading and its regression
+when changing the scanner.
 
-Initialisation is one held manual count8 request. The controller must start the
-next firstR at the previous terminal processor rising edge, with no native or
+Initialisation is one held manual request for eight cycles. The controller must start the
+next first R interval at the previous terminal processor rising edge, with no native or
 periodic interleaving and one final done. Quiet cycles use the same duration,
 suppress pads/strobes and ignore wait. After the final done, sample request low
 before publishing memory readiness. A series of eight independently rearmed
@@ -698,7 +716,8 @@ pin synchronisers to claim board timing equivalence.
 `POST_CONFIG_CLOCKIN_PERIODS=0` is a documented simulation/model default.
 Neither the datasheet nor the reviewed family references quantify the
 configuration-dependent delay. Keep that limitation, refresh counter model
-conventions and unsupported DMA explicit in documentation and release claims.
+conventions and physical DMA qualification limits explicit in documentation
+and release claims.
 
 ### Analyse ROM wait is boot time
 
@@ -737,12 +756,12 @@ and link transfers remain live. Scope `dma_pending_o` to latest sampled request
 OR grant, independently of a newly offered native transaction.
 
 Keep the F0 aperture model and inclusive edge counts explicit. Four-Tm notice
-is relative to endT6 rather than a following E interval. Late notice and
+is relative to end of T6 rather than a following E interval. Late notice and
 reassertion during recovery need a deterministic documented model policy;
 physical setup/hold and reset-time driver release remain board obligations.
 
-Run smoke, full test, synthesis and strict documentation before a commit. The
-full integration test gate currently takes about26 minutes locally; older
+Before an RTL commit, run smoke, full test, synthesis and strict documentation. The
+full integration test gate currently takes about 26 minutes locally; older
 short timing estimates are not a planning guarantee. Routine CI selects short
 pin/ownership witnesses; full TVS/ISPY and synthesis remain release/on-demand.
 

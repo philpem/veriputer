@@ -2,7 +2,8 @@
 
 This page records the reference semantics used for Phase 3: the scheduler,
 ALT and timers. It extracts them from the T414 high-level microcode
-(`docs/external/t414b.occ`); line numbers refer to that file. Phase 3 implemented
+([Brüstle (n.d.)](../reference.md#inmos-t414-microcode)); line numbers refer to the
+published transcription. Phase 3 implemented
 the golden model first, then the RTL, and checked both with trace diffs of
 deterministic programs that run several processes. The microcode excerpts
 describe the reference, including differences discussed below; they are not
@@ -34,7 +35,7 @@ Every queue/switch op passes descriptors with the priority bit ORed in. This
 microcode uses one priority bit (two levels); the `[2]` register arrays index
 on it.
 
-## 2. Enqueue / Dequeue / Run / StartProcess / StopProcess / EndProcess
+## 2. Queue and process operations
 
 Enqueue appends at the **back**; `Fptr = NotProcess.p` means empty:
 
@@ -162,7 +163,7 @@ a process deschedules at its next `j`/loop-continue `lend` once the counter
 reaches 2. The golden (`tools/golden.py`) and the RTL
 (`rtl/t425/t425_core.v`) both implement this, ticking the divider only while
 a process is running (idle-loop ticks are transport-timing dependent and
-invisible to the trace; see FINDINGS F36). The microcode above
+invisible to the trace). The microcode above
 reaches `TimeSlice()` from `lend` on **both** branches, whereas the emulator
 calls it only on the loop-continue branch; the project follows the emulator.
 
@@ -301,7 +302,7 @@ The exact interrupt conditions, in PRI ALT (priority) order: **(a)**
 **(b)** while at low priority, high-priority timer expiry and high-priority
 link events (guards 4-5) fire **without** `completed` - they interrupt the
 low-priority process immediately, even mid-instruction or mid block-move;
-`HandleChannelRequest` -> `Run()` then performs the inline preemption of
+  `HandleChannelRequest` -> `Run()` then performs the inline preemption of
 section 2; **(c)** everything else (own-priority timers/channels) requires
 `completed`, i.e. fires only at instruction boundaries; **(d)** while at high
 priority, no low-priority guard exists at all. `interruptable` flags mark
@@ -337,4 +338,4 @@ pointer lives in the same slot ALT state uses.
 
 `Range` is declared `#10000000` (line 14, marked “not possible”): a
 transcription artefact; silicon wraps at 2^32. Our implementations use 2^32.
-Recorded as FINDINGS.md F3.
+The model and RTL restore arithmetic results to the 32-bit range.

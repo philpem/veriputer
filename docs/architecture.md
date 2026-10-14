@@ -3,7 +3,8 @@
 This page explains how the core fits together. It assumes you know roughly what
 a transputer is; the [glossary](glossary.md) defines the Inmos terms. For
 module ports, parameters and integration examples, see the [HDL user
-guide](hdl-user-guide.md).
+guide](hdl-user-guide.md). Source citations link to [References](reference.md);
+[Source errata](reference-errata.md) explains corrected readings and evidence.
 
 ## Block diagram
 
@@ -40,7 +41,7 @@ guide](hdl-user-guide.md).
   `t425_hw` selects this interface by default. `t425_top` defaults to
   `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
   and stores no data. An explicit attached wrapper provides the configuration/pin path and external DMA ownership;
-  physical board qualification remains Phase8 work.
+  physical board qualification remains Phase 8 work.
   A routed store retains its request, data and byte mask while background
   prefetch occupies the sequencer. The pending request stalls further FSM
   work and coupled decode accesses until capture; architectural write
@@ -76,31 +77,32 @@ before the next instruction is decoded. The executing store commits once with
 its original operand; its changed bytes are not re-executed. Successor-word
 prefetch invalidation wins over same-cycle prefetch completion. These rules
 follow the project's per-byte fetch model (`BuildNextInstruction` in
-`t414b.occ`, lines 1097–1117). ACWG section 11.1 describes silicon prefetch
+[Brüstle (n.d.)](reference.md#inmos-microcode), lines 1097–1117). [Inmos (1988)](reference.md#inmos-acwg) section 11.1 describes silicon prefetch
 without specifying this interlock; model parity does not establish a measured
 silicon self-modifying-code guarantee.
 
-The encoding ground truth and the nfix subtlety live in `tools/tp_isa.py`
-(and in `FINDINGS.md` - see the errata for the published microcode sketch).
+The encoding rules live in `tools/tp_isa.py`. For `nfix`, complement the
+accumulated operand before shifting it left four bits. Independent assembler
+vectors check this correction to the published microcode sketch.
 
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit
 pattern (#7F800000), moving the previous `A` to `B` and `B` to `C`. It leaves
-the Error flag unchanged and works without an FPU (ACWG section 7.11.3;
-`t414b.occ`, lines 2063–2067).
+the Error flag unchanged and works without an FPU ([Inmos (1988)](reference.md#inmos-acwg) section 7.11.3;
+[Brüstle (n.d.)](reference.md#inmos-microcode), lines 2063–2067).
 
 `cflerr` (#73) checks the packed single-precision value in `A`. Either sign of
 infinity and every NaN set the sticky Error flag; finite values leave it
 unchanged. The instruction preserves `A`, `B`, and `C` and uses the normal
-HaltOnError behaviour (ACWG section 7.11.3; `t414b.occ`, lines 2069–2074).
+HaltOnError behaviour ([Inmos (1988)](reference.md#inmos-acwg) section 7.11.3; [Brüstle (n.d.)](reference.md#inmos-microcode), lines 2069–2074).
 
 `unpacksn` (#63) discards the sign, returns the fraction in `A` and biased
 exponent in `B`, and puts four times the previous `B` plus an operand class in
 `C` (zero 0, finite nonzero 1, infinity 2, NaN 3). A subnormal gets exponent 1;
 a finite normal gets the implied leading fraction bit at bit 31. The Error flag
-is unchanged. This follows `t414b.occ`, lines 1979–2008, and silicon vectors;
-ACWG section 7.11.1 incorrectly omits the implied bit.
+is unchanged. This follows [Brüstle (n.d.)](reference.md#inmos-microcode), lines 1979–2008, and silicon vectors;
+[Inmos (1988)](reference.md#inmos-acwg) section 7.11.1 incorrectly omits the implied bit.
 
 The `unpacksn` sketch shifts the fraction by nine bits. T425A vectors for
 1.0 and the smallest subnormal discriminate an eight-bit shift instead;
@@ -108,8 +110,8 @@ the implementation follows those silicon results.
 
 `roundsn` (#6D) packs an exponent in `C` and fraction in `B`, using `A` as
 guard information. It rounds to nearest with ties to even and returns positive
-infinity for exponents at least 255; the Error flag is unchanged (ACWG section
-7.11.2; `t414b.occ`, lines 2010–2031). Although the formal instruction
+infinity for exponents at least 255; the Error flag is unchanged ([Inmos (1988)](reference.md#inmos-acwg) section
+7.11.2; [Brüstle (n.d.)](reference.md#inmos-microcode), lines 2010–2031). Although the formal instruction
 contract leaves `B` and `C` undefined, their values follow measured T425A
 behaviour for compatibility with the register-test interface.
 
@@ -134,7 +136,7 @@ External TVS1 comparisons cover 204,800 records.
 `C` into `B`, preserves `C`, and leaves Error unchanged. In the defined
 domain, `A` is a positive power-of-two sign-bit bound and `B` is the unsigned
 part-word value. The bit-fill policy also matches all 40,960 external TVS1
-records, including high bits outside the part word. Negative- `A` evidence
+records, including high bits outside the part word. Evidence for negative `A`
 covers #80000000 only. The microcode's `UnSign` operation reinterprets an
 unsigned value; it does not compute an absolute value.
 
@@ -142,9 +144,8 @@ unsigned value; it does not compute an absolute value.
 
 The register-test group (`testlds` / `testlde` / `testldd` #23..#25, `teststs`
 / `testste` / `teststd` #26..#28, `testhardchan` #2D) is present on every
-transputer but is omitted from the `t425.pdf` opcode tables; the authoritative
-source is Guy Harriman's *Transputer Instruction Set Appendix* (see
-`FINDINGS.md` F31). The load forms rotate the stack and push an internal
+transputer but is omitted from the T425 data sheet opcode tables; the authoritative
+source is [Harriman (1988), *Transputer Instruction Set Appendix*](reference.md#harriman). The load forms rotate the stack and push an internal
 register (`StatusReg`, `Ereg`, or `Dreg`); the store forms write `A` into
 the register and pop. `testhardchan` reads and pushes the link engine's
 per-channel `Count` / `Ptr` / `DBuff` stack through a dedicated CPU-to-engine
@@ -189,7 +190,7 @@ comparison checks the resulting instruction record:
 3. Set `insn_first <= 1`, so the next decode latches a fresh `insn_pc`.
 4. Advance `ibyte`, or restart the fetch on a word boundary or jump target.
 
-Interrupted moves follow the F29 trace convention described below: resuming
+Interrupted moves follow the interrupted-move trace convention described below: resuming
 an already recorded move does not emit another instruction record.
 
 ## Architectural state
@@ -290,7 +291,7 @@ The top level exposes two observation channels that the C++ harness records:
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the
 next emitted instruction record. Scheduler switches emit no records. This
-is the project's F29 trace convention, shared by the RTL and golden model.
+is the project's interrupted-move trace convention, shared by the RTL and golden model.
 
 `t425_hw` is the hardware integration boundary. It ties off the simulation
 loader, omits trace fanout, exposes parallel link lanes and core service and
@@ -316,12 +317,12 @@ validated.
 the selected multiplier. It rounds the scaled product to nearest, choosing an
 even result at an exact half-step, then pops B from C. C retains the unrounded
 signed product shifted right by 31, matching the silicon reference outputs even
-though ACWG leaves C undefined. Only MinInt times MinInt overflows; the wrapped
+though [Inmos (1988)](reference.md#inmos-acwg) leaves C undefined. Only MinInt times MinInt overflows; the wrapped
 result is MinInt and Error is set. Existing Error remains sticky, with the
 normal HaltOnError transition rule.
 
-ACWG section 5.3.6 specifies fractional multiplication. The corresponding
-`t414b.occ` sketch uses off-by-one shift constants: the scaling and halfway
+[Inmos (1988)](reference.md#inmos-acwg) section 5.3.6 specifies fractional multiplication. The corresponding
+[Brüstle (n.d.)](reference.md#inmos-microcode) sketch uses off-by-one shift constants: the scaling and halfway
 thresholds are `1 << 31` and `1 << 30`, respectively.
 
 <a id="single-length-post-normalization"></a>
@@ -334,7 +335,7 @@ clear A/B/C; exponents from −23 through zero shift unsigned B:A right by one
 minus the exponent, preserving the original A through an OR with the shifted
 low word. Positive exponents retain A/B and clamp C at 255. W[0] and Error
 remain unchanged. The microcode's sticky representation is kept literally
-rather than replaced by a single sticky bit (`t414b.occ`, lines 2033–2061,
+rather than replaced by a single sticky bit ([Brüstle (n.d.)](reference.md#inmos-microcode), lines 2033–2061,
 with Range interpreted as 2^32).
 
 ## Division compatibility results
@@ -524,8 +525,8 @@ costs plus one clock per prefix; it does not define our trace commit point.
 
 The measurements cover all final-opcode byte alignments and all direct-transfer
 target byte alignments. At that revision, accurate mode left these paths
-unchanged. Raw fixtures, commands and observations are under
-`sim/build/control-timing-review/`; they are local validation artifacts.
+unchanged. These are historical measurements; use the tracked control-timing
+tests to check the current contract.
 
 At that revision, J, CJ and GCALL needed accurate-mode overhead with explicit
 successor-fetch accounting. RET already matched the basic cost when its target
@@ -591,14 +592,13 @@ slices, and correct instruction-prefix adoption when an Event diverts decode.
 The assessment found timing improvements to make, without demonstrating a new
 functional scheduling failure. Long serial shifts still execute the full count;
 these isolated Event samples do not establish a universal interrupt bound.
-Scheduler harness, hashes and raw cycle indices are in
-`sim/build/control-scheduler-assessment/scheduler/`.
+The tracked scheduler timing tests check the current implementation.
 
 The assessment identified two further paths addressed by subsequent repairs. At
 that revision, StEngPump ran transport work to quiescence before timer/Event
 arbitration; sustained traffic was excluded from these measurements. Timer
 insertion (StInsT/StInsC) and deletion (StDistD1) walked linked lists without
-high-priority service checkpoints. The t414b.occ main loop services high
+high-priority service checkpoints. The [Brüstle (n.d.)](reference.md#inmos-microcode) main loop services high
 requests between InsertMiddleStep/DeleteMiddleStep iterations. Reproducing that
 behaviour required a resumable timer-walk context to preserve the cursor.
 Queue-length-sensitive latency tests should distinguish this reference
@@ -628,7 +628,7 @@ A universal Event response bound is still not claimed.
 In real-time mode (`SELF_TICK=0`), low-priority timer insertion and deletion
 now permit high-priority service after an unsuccessful queue comparison. Final
 linking/unlinking and deadline rearming complete atomically. These are the
-InsertMiddleStep/DeleteMiddleStep boundaries of t414b.occ. A/B/C and
+InsertMiddleStep/DeleteMiddleStep boundaries of [Brüstle (n.d.)](reference.md#inmos-microcode). A/B/C and
 TimeIns/TimeDel publish the reference cursor; DIST has already cleared A at
 that boundary. The standard six save words preserve those registers, flags and
 successor Iptr. A private suspended-low frontend bank preserves the initiating
@@ -794,7 +794,7 @@ Published Table 11.18 lists ENDP as 13 without queue-subcase detail. Recovered
 Rev C clean nonlast own-queue paths instead give 11/12, and last gives 7.
 The implementation follows the stated recovered-path contract; it does not
 claim an independently measured correction to the published table. Preserve
-both readings and the calibration discrepancy in local FINDINGS.
+both readings and the calibration discrepancy when documenting timing changes.
 
 Empty-queue STOPP/ENDP enters idle, so there is no finite successor-byte
 budget. Count entry into the first idle state separately: low STOPP 3, low
@@ -938,7 +938,7 @@ Reset cancels pending serial work or padding; ticks continue throughout.
 `NORM_ALGORITHM` selects normalisation of the unsigned double word `B:A`.
 `NORMALIZER_SERIAL` (0) checks the upper word for zero, transfers the lower
 word when needed, then shifts one bit per clock until bit 63 is set. It returns
-the normalized low/high words in A/B and total shift count in C. Zero leaves
+the normalised low/high words in A/B and total shift count in C. Zero leaves
 A/B unchanged and sets C to 64. Error and HaltOnError are unchanged.
 
 Native serial execution takes `n+2` clocks for fewer than 32 shifts, `n-30` for
@@ -1037,7 +1037,7 @@ add time outside these basic execution counts.
 
 `SELF_TICK=1` keeps virtual per-byte timer quanta and the byte path. The timing
 claim covers complete aligned internal rows; partial, unaligned and external
-rows have no new fixed timing guarantee. ACWG leaves overlap undefined. Aligned
+rows have no new fixed timing guarantee. [Inmos (1988)](reference.md#inmos-acwg) leaves overlap undefined. Aligned
 overlap retains the repository's forward-copy convention; the pre-existing
 unaligned overlap behaviour remains unchanged.
 
@@ -1055,7 +1055,7 @@ edge per Tm. Synchronous active-high reset establishes its alternating phase;
 the first controller edge after reset release must correspond to a processor
 rising edge. Board clock and reset logic must preserve that relationship.
 `mem_t425_bridge` carries one request and response between those domains using
-synchronized tokens and held bundled payloads. Both clocks must run during
+synchronised tokens and held bundled payloads. Both clocks must run during
 common reset for at least two edges in each domain. Independent domain reset
 is unsupported; reset aborts pending work.
 
@@ -1069,8 +1069,8 @@ including six clocks of bridge overhead. This is not a processor-visible
 three-clock access claim. Bundled payload paths still need board timing
 constraints and physical clock-domain review.
 
-Existing t425_top/t425_hw wrappers still reject MEMORY_T425=0. The explicit
-t425_memory_top attaches configuration and the initial refresh/quiet block
+Existing `t425_top` and `t425_hw` wrappers still reject `MEMORY_T425=0`. The explicit
+`t425_memory_top` attaches configuration and the initial refresh/quiet block
 through native ports. External DMA ownership is implemented. Periodic refresh is supported by the standalone
 controller when supplied with reference ticks. S1=0 is inactive;
 S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
@@ -1154,7 +1154,7 @@ timing, even when a preset was selected. MemConfig is captured at the actual
 end of T5, inverted to recover the ROM bit, and assembled least-significant bit
 first. A valid preset or default strap result wins over the external stream.
 The complete selected fields are applied atomically before normal traffic.
-These counts and precedence follow the [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
+These counts and precedence follow [SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425),
 sections 3.7 and 5.7, printed pages 9 and 32–38.
 
 After the declared post-configuration delay, one manual request owns eight
@@ -1216,10 +1216,10 @@ modelling the aperture immediately before that edge. An idle HIGH sample
 grants at +4Tm. The source specifies idle address release at +3Tm; this
 attachment already releases idle pads and does not reflect internal addresses. A LOW sample removes grant at +2Tm;
 external activity can resume at +3Tm. The four-Tm advance guarantee is measured
-before endT6, even when an E interval follows. Later samples and recovery
+before end of T6, even when an E interval follows. Later samples and recovery
 reassertion use the documented model policy rather than an exact silicon
-latency claim. These requirements follow [IMS T425 datasheet](https://transputer.net/ibooks/dsheets/t425.pdf),
-§§5.5–5.6, printed pages26 and29–31.
+latency claim. These requirements follow [SGS-Thomson Microelectronics (1996a)](reference.md#inmos-t425),
+§§5.5–5.6, printed pages 26 and 29–31.
 
 The attachment keeps DMA disabled during configuration and the eight-cycle
 initialisation burst. It then holds startup memory readiness while a sampled

@@ -19,9 +19,12 @@ decisions change mid-phase):
 2. Write the next steps in enough detail that a new session could start
    them without archaeology: file names, spec pointers, task breakdown,
    gotchas discovered along the way.
-3. Record new decisions in the locked-decisions section, and any
-   reference-document discrepancies in `FINDINGS.md`.
-4. Commit the PLAN update together with the phase's final code commit.
+3. Record new decisions in the locked-decisions section. Publish verified
+   reference-document discrepancies in `docs/reference-errata.md`, with the
+   source reading, correction and tracked evidence. `FINDINGS.md` remains
+   an uncommitted working scratchpad.
+4. Commit the PLAN update together with the phase's final implementation or
+   documentation commit.
 
 ## Use agents to protect the main context (required)
 
@@ -38,18 +41,46 @@ self-contained work to subagents:
 - **Review:** an agent's output is a proposal. Run the gates yourself,
   review the diff, and commit it yourself.
 
-## Gates before every commit (required)
+## Verification before every commit (required)
+
+### Documentation-only changes
+
+For prose, bibliography, Markdown, MkDocs navigation/theme settings and agent
+instructions only, run:
+
+```
+python3 -m mkdocs build --strict --site-dir /tmp/transputer-docs-check
+git diff --check
+```
+
+Review changed links and heading anchors, Harvard author-date citations and
+source locations. Verify that cited repository files are tracked with
+`git ls-files`; published explanations must not depend on local scratchpads,
+ignored reference downloads, temporary extracts or historical build outputs.
+Generated paths are acceptable in commands that explain how to create them.
+Validate changed command examples with syntax checks and the smallest useful
+execution check; inspect tracked tests when citing their assertions.
+
+Do not run `make smoke`, `make test`, `make synth-check`, ISPY or TVS merely
+for documentation-only changes. Documentation about an existing behaviour
+does not require replaying its hardware validation. Run a focused check only
+when needed to resolve a specific factual uncertainty, and report its scope.
+This exception also covers documentation-only changes to `PLAN.md` and this
+file. If a change touches executable code, RTL, golden models, tests, build
+scripts, hardware manifests or CI behaviour, use the code-change gates below.
+
+### Code, test and build changes
 
 ```
 make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
-make test          # syntax + lint + full unit/corpus regression   (~1.5 min)
+make test          # syntax + lint + full unit/corpus regression   (cache-dependent)
 make synth-check   # minimal covering yosys synthesis              (~3 min)
 ```
 
 `make test` is the everyday gate; `make synth-check` guards that the RTL stays
 synthesisable (it is the slow one, so keep it out of the fast loop). Both must
-pass before a commit. `make check` is syntax + lint + synthesis (the merge
-gate); `make ci` is tests + synthesis. `make test-one T=tests.test_x` runs a
+pass before a code, test or build commit. `make check` is syntax + lint +
+synthesis (the merge gate); `make ci` is tests + synthesis. `make test-one T=tests.test_x` runs a
 single module.
 
 Note: `make synth-check` deliberately covers only modules that go to hardware
@@ -62,8 +93,9 @@ golden-model-only, `make test` still guards the corpus — run it anyway.
 - **Reference-first:** every instruction's behaviour comes from the
   reference corpus (`docs/external/t414b.occ` microcode, transputer.net
   datasheets). When a reference contradicts itself or known silicon,
-  implement the corrected reading and record it in `FINDINGS.md`
-  (original / corrected / evidence), citing the discriminating test.
+  implement the corrected reading and publish it in `docs/reference-errata.md`
+  (original / corrected / evidence), citing the discriminating test. Keep
+  unresolved interpretations and compatibility policies explicitly qualified.
 - **RTL style:** LowRISC Verilog style guide, Verilog-2001-compatible
   subset. The deviations (no SystemVerilog types, synchronous
   active-high `rst_i`, no SVA) are documented in `docs/maintenance.md`
@@ -72,10 +104,11 @@ golden-model-only, `make test` still guards the corpus — run it anyway.
   committed instruction (`pc/fn/op/a/b/c/wptr` + a write channel).
   Golden and RTL must agree record-for-record. Scheduler switches are
   invisible in the trace (no record of their own).
-- **Never commit:** `docs/external/` contents (mirror via
+- **Never commit:** downloaded `docs/external/` contents (mirror via
   `scripts/fetch_docs.sh`; keep copyright out of the repo), `FINDINGS.md`
   (uncommitted errata scratchpad by design), build outputs (`obj_dir*`,
-  `sim/build`).
+  `sim/build`). The tracked `docs/external/README.md` is repository
+  documentation, not a downloaded reference.
 - **Docs:** follow the tech-doc-style skill for prose. Extend
   `docs/architecture.md` / `docs/verification.md` / `docs/maintenance.md`
   when features land — docs ship with the code.

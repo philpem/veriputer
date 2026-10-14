@@ -1,6 +1,6 @@
 # A faithful single-port internal memory path: fetch scheduled by the core
 
-This page specifies the faithful alternative to the committed S5/F54 fetch path
+This page specifies the faithful alternative to the committed S5 fetch path
 (commit `7147164`). It is a design note, not an implementation; no RTL changes
 accompany it. It follows `docs/design/internal-memory-path.md` (the coupled-port
 work, S0–S5) and `docs/design/pipelined-core.md` (fetch-ahead, M0–M5), and it
@@ -13,7 +13,7 @@ The single-port alternatives remain proposals. The current
 so the later recommendation to qualify the silicon claim has been applied
 to that test without changing the fetch architecture.
 
-In brief: the T425 datasheet documents a full-speed internal RAM and an
+The T425 datasheet documents a full-speed internal RAM and an
 overlapped instruction fetch, and S5 reproduces the datasheet's cycle counts
 exactly, but it does so with a **second physical RAM port dedicated to fetch**,
 time-muxed with the idle link engine, rather than with a fetch the core
@@ -28,20 +28,16 @@ path for structural fidelity alone.
 
 ### 1.1 Full-speed, transparent internal RAM
 
-The datasheet is explicit on both the speed and the transparency:
+The T425 contains 4KB of internal static RAM. Each access takes one
+`ProcClockOut` processor cycle ([SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425), §4).
+During internal accesses, the external address/data pins reflect the internal
+word address and read/write direction; `MemnotRfD1` stays high and the control
+strobes stay inactive (§5). This address reflection is not an external memory
+transaction.
 
-> “The IMS T425 has 4 Kbytes of fast internal static memory for high rates of
-> data throughput. Each internal memory access takes one processor cycle
-> ProcClockOut.” (T425 datasheet §4, `/tmp/t425.txt:1154`–`1155`)
-
-> “During an internal memory access cycle the external memory interface bus
-> MemAD2-31 reflects the word address used to access internal RAM, MemnotWrD0
-> reflects the read/write operation and MemnotRfD1 is high; all control strobes
-> are inactive.” (T425 datasheet §5, `/tmp/t425.txt:1379`–`1382`)
-
-So an internal access is one cycle, needs no handshake, and leaves the external
-bus idle (it merely *reflects* the internal word address; the EMI strobes stay
-inactive). The clone is faithful here, and S5 did not change that:
+S5 preserves the one-cycle internal access and avoids external requests.
+It does not reproduce the address reflection on the physical pins, as explained
+in [the external bus design](phase8-mem-bus.md#25-internal-memory-cycles-the-reflection).
 
 - The coupled CPU data port (`cpu_ram_*`) and the fetch port (`fetch_ram_*`) are
   both one-cycle reads/writes with no req/ready handshake on the fast paths. The
@@ -54,19 +50,16 @@ inactive). The clone is faithful here, and S5 did not change that:
 
 ### 1.2 Overlapped fetch via the “prefetch mechanism”
 
-The fetch is not merely fast; it is *hidden*. The Compiler Writer's Guide names
-the mechanism and its purpose:
-
-> “The on-chip RAM on a transputer provides 1 cycle memory… Workspace should be
-> put in on-chip RAM in preference to code as the transputer's prefetch
-> mechanism reduces the delay in 'visible' memory access for code fetching.”
-> (*Transputer Instruction Set – A Compiler Writer's Guide* §11.1,
-> `/tmp/tis-acwg-ocr.txt:6035`–`6042`)
+The compiler writer’s guide recommends placing workspace in on-chip RAM
+before code: internal RAM gives one-cycle data access, while prefetch reduces
+the visible delay for code fetching ([Inmos (1988)](../reference.md#inmos-compiler-guide),
+§11.1). This describes overlap between fetch and execution.
 
 The T805 internal-datapath figure shows the same thing structurally: a separate
 **instruction streamer** with its own *instruction ptr* and *operand reg*, and an
 address-register block containing an **instruction fetch addr** beside the
-channel and data addresses (`/tmp/t805.txt:259`–`310`). The code fetch runs ahead
+channel and data addresses ([SGS-Thomson Microelectronics
+(1996b)](../reference.md#sgs-thomson-t805)). The code fetch runs ahead
 of execution so that only the *data* access is “visible” in the cycle count.
 
 S5 overlaps the fetch, but not this way. It gives the fetch its **own physical
@@ -93,7 +86,9 @@ directly: **how many internal RAM accesses does one processor cycle afford?**
 
 The datasheet's own numbers make the question sharp. `stl` is one byte, so four
 `stl` occupy one instruction word, and the datasheet says `stl` takes **one**
-cycle (Table 11.9, `/tmp/t425.txt:6139`–`6183`). Four stores therefore retire in
+cycle (Table 11.9,
+[SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)). Four stores
+therefore retire in
 four cycles. Each needs a data word-write, and the four-byte word needs one fetch
 read: five RAM accesses in four processor cycles.
 
@@ -117,8 +112,10 @@ The real internal RAM completes an access in less than a processor cycle, so the
 fetch and a data access coexist in one cycle. This is consistent with the
 datasheet's own clocking: `ProcClockOut` is “one internal microcode cycle time”
 and `Tm` is “exactly half the period of one ProcClockOut cycle” (T425 datasheet
-§5, `/tmp/t425.txt:1580`–`1591`), and “high frequency internal clocks are derived
-from ClockIn” (`/tmp/t425.txt:594`): the internal array may well run at two or
+§5, [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)), and “high
+frequency internal clocks are derived
+from ClockIn” ([SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)):
+the internal array may well run at two or
 more phases per microcode cycle. Under (a), `stl` = 1 is a genuine *sustained*
 throughput, and the prefetch mechanism is “free” because the fetch has its own
 access slot.
@@ -127,11 +124,13 @@ access slot.
 
 The internal array is strictly single-access-per-cycle; the datasheet's per-op
 figures are the cycles “taken by an instruction **executing** in internal memory”
-(§11.1.3, `/tmp/t425.txt:5824`–`5826`), that is, the *execution* latency with the
+(§11.1.3, [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)), that
+is, the *execution* latency with the
 stream already prefetched, not a bandwidth guarantee that includes the fetch. The
 T805 datapath figure supports this literal reading: one 4 Kbyte RAM block with one
 address bus and one `Dbus I/F`, shared by the streamer and the data path
-(`/tmp/t805.txt:259`–`310`). Under (b), a pure store stream cannot sustain `stl` =
+([SGS-Thomson Microelectronics (1996b)](../reference.md#sgs-thomson-t805)). Under (b), a
+pure store stream cannot sustain `stl` =
 1: the fetch must steal a cycle every four instructions, so `stl` sustains
 **1.25** cycles/instruction, and the datasheet's “1” is the execution cycle with
 the fetch hidden in spare bandwidth that a store stream does not have.
@@ -145,7 +144,8 @@ so it is compatible with both readings. The other evidence pulls both ways:
 
 - **Leans (b):** the T805 datapath figure shows one RAM with one address bus; the
   datasheet calls the cycle column the cycles taken *executing*; the peak/sustained
-  split (25 MIPS peak, 12 MIPS sustained, `/tmp/t425.txt:374`–`375`) shows the
+  split (25 MIPS peak, 12 MIPS sustained,
+  [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)) shows the
   datasheet is willing to distinguish a peak from a sustained rate, and the
   sustained 12 MIPS is nowhere near 1 IPC.
 - **Leans (a):** the datasheet gives `stl` = 1 as a flat integer with no
@@ -189,7 +189,7 @@ than a speculative parallel port:
 The core presents **one** address/data path. Each cycle the FSM chooses what that
 path carries – a data access or a fetch – exactly as the microcode would. The
 engine keeps its own port (it is a separate master, and the engine-pump protocol
-already serialises it; F37/F48). The reserved low page is unchanged
+already serialises it). The reserved low page is unchanged
 (`t425_core.v:1490`, `1500`–`1510`; `link_engine.v:399`–`411`).
 
 ### Cadence
@@ -226,7 +226,8 @@ The proposed design has two options, depending on the assumed RAM bandwidth:
   one core port drives the RAM on both phases of the processor cycle: the data
   access (or the store write) in one phase, the fetch in the other. The core still
   has a single coupled port; the array is clocked at the internal high-frequency
-  clock the datasheet already implies (`/tmp/t425.txt:594`, `1580`–`1591`). Under
+  clock the datasheet already implies ([SGS-Thomson Microelectronics
+  (1996a)](../reference.md#sgs-thomson-t425)). Under
   F-A, `stl` sustains **1**, `adc` **1**, `ldl` **2**: the datasheet integers,
   word-alignment independent. This is the faithful realisation of reading (a).
 - **F-B: strictly single-access-per-cycle RAM (stall on the store stream).** The
@@ -253,7 +254,7 @@ separate slots to prevent a conflict.
 |---|---|---|
 | **Fetch/data port serialisation (new)** | a data access and a fetch want the one port in the same cycle | The FSM allocates exactly one op per slot: data in `StDecode`/`StRead`/`StWrite`, fetch in the free slot. F-A phase-separates them; F-B defers the fetch (stall) so they never assert together. A same-cycle request is a bug, caught by `test_throughput`'s per-op integers. |
 | Read-before-write within a step | `endp`/`lend` read a count then write it back; the read must see the pre-write value | Unchanged: the routed read/write steps stay on the sequencer with `mem_gap` (`t425_core.v:2011`); the fetch never arms a write. `read_after_write.asm`. |
-| Engine DMA coherence / ordering (F48/F52) | engine boot-load / hard-channel `in` writes RAM (including code) invisibly to the CPU; a one-cycle-earlier fast store or fetch could overtake it | The engine keeps its own port; the fast paths and the prefetch gate on `eng_idle` (`t425_core.v:1468`, F37/F48). A same-word write/write collision holds the engine write, never drops it (`mem_core.v:149`–`160`). The prefetch is invalidated on engine activity (`t425_core.v:1944`, F48). |
+| Engine DMA coherence / ordering | engine boot-load / hard-channel `in` writes RAM (including code) invisibly to the CPU; a one-cycle-earlier fast store or fetch could overtake it | The engine keeps its own port; the fast paths and the prefetch gate on `eng_idle` (`t425_core.v:1468`). A same-word write/write collision holds the engine write, never drops it (`mem_core.v:149`–`160`). The prefetch is invalidated on engine activity (`t425_core.v:1944`). |
 | Reserved low page | `#80000000..#8000006F` (link words, core regs) must never reach the RAM port | The fetch slot is gated by `pf_addr_ok`/`>= MEM_START` and `< INT_END` (`t425_core.v:1396`, `1500`–`1510`); the low page is caught first by `is_link_adr`/`is_core_adr` (`t425_core.v:1490`). |
 | Self-modifying code | a store writes the word the prefetch holds, or the next instruction fetches it | Precise invalidation `wr_hits_pf` (`t425_core.v:1859`) and the boundary-adopt guard `!wr_hits_pf` (`t425_core.v:1865`–`1866`) stay. A store fired in decode is visible to the following decode's read. `read_after_write.asm`, `sec_start.asm`. |
 | Reset / boot hold | the CPU must not touch RAM while the boot receiver loads it | `boot_hold_i` gates the fetch slot exactly as it gates `fetch_rd_act` today (`t425_core.v:1706`); the RAM stays initial-only, never reset (`mem_core.v:116`–`119`), so a pre-release image survives `rst_i`. |
@@ -268,7 +269,7 @@ Each stage is independently gate-green (`make smoke`, `make test`,
 datasheet-exact and the corpus byte-identical at every step.
 
 - **T0: document S5 as the equivalent approximation (no RTL).** This note, plus a
-  `FINDINGS.md` entry recording the crux and the structural deviation (second
+  assessment in this page recording the crux and the structural deviation (second
   physical port vs scheduled fetch). Gate: `make lint` (docs only). Risk: none.
   ~0 lines of RTL.
 - **T1: one core-facing port, timing-neutral.** Collapse `fetch_ram_*` into
@@ -311,7 +312,7 @@ correctness benefit.
   rework while recording the structural difference and bandwidth assumption
   (T0). The risk is that the
   throughput test's `stl` = 1.00 quietly encodes reading (a); if silicon is (b),
-  the assertion is an idealisation, so the note and the FINDINGS entry must say so.
+  the assertion is an idealisation, so the note and this assessment must say so.
 - **Implement the faithful single-port scheduling (T1–T3).** Buys structural
   fidelity only. It is a two-to-four-session rework of the fetch path, and its
   outcome (whether `stl` stays 1.00) depends on a crux the corpus does not settle.
@@ -322,7 +323,7 @@ structural fidelity alone. If the project adopts a firm structural-fidelity goal
 or moves to a target where a second RAM port has a significant cost, do **T1 first**
 (it is timing-neutral and reduces the core to one coupled port), and stop there
 until the crux is resolved from better sources (the low-level microcode ROM
-`docs/external/ucode.zip`, `t425c.rom`, or a die/patent description), because T2
+[Inmos (n.d.-b)](../reference.md#inmos-microcode-roms), or a die/patent description), because T2
 under reading (b) would *change* `stl` timing, and the throughput test would have
 to drop its pure-store integer claim. The honest position today is: S5 is
 observationally datasheet-exact, its structure is an equivalent approximation, and
@@ -330,6 +331,10 @@ the one place it might be too fast is a pure store stream, which no source in th
 corpus confirms either way.
 
 ## Sources
+
+RTL line numbers below refer to the S5 checkpoint `7147164`, not current
+line positions. Use the named files and signals to find the corresponding
+logic in later revisions.
 
 - `rtl/t425/mem_core.v`: the two physical ports; port A data (`:53`–`70`), port
   B engine (`:72`–`81`), the fetch port (`:83`–`93`), the mux (`:147`–`160`).
@@ -341,22 +346,22 @@ corpus confirms either way.
 - `rtl/t425/t425_top.v`: internal/external decode and the `mem_core` wiring
   (`:119`–`166`, `:453`–`470`).
 - `rtl/t425/mem_arb.v`: the external-bus arbiter (CPU wins ties).
-- T425 datasheet: §4 internal memory (`/tmp/t425.txt:1154`–`1155`); §5 EMI and
-  internal-access reflection (`:1379`–`1382`), `ProcClockOut`/`Tm`
-  (`:1580`–`1591`), derived internal clocks (`:594`); peak/sustained
-  (`:374`–`375`); Table 11.9 function codes (`:6139`–`6183`); §11.1.3 cycle
-  notation (`:5824`–`5826`); Table 11.11 operate codes (`:6396`–`6412`).
+- [SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425): §4 internal
+  memory; §5 internal-access reflection and
+  `ProcClockOut`/`Tm`; §3.2 derived clocks; §1 peak/sustained rates;
+  §11.1.3 cycle notation; tables 11.9 and 11.11 instruction cycles.
 - *Transputer Instruction Set – A Compiler Writer's Guide* §11.1 on-chip RAM and
-  the prefetch mechanism (`/tmp/tis-acwg-ocr.txt:6033`–`6042`).
+  the prefetch mechanism ([Inmos (1988)](../reference.md#inmos-compiler-guide)).
 - T805 datasheet Figure 1.2 internal datapaths: the instruction streamer and the
-  instruction fetch address register (`/tmp/t805.txt:231`–`314`).
-- `docs/external/t414b.occ`: the high-level microcode (`BuildNextInstruction`,
+  instruction fetch address register ([SGS-Thomson Microelectronics
+  (1996b)](../reference.md#sgs-thomson-t805)).
+- [Brüstle (n.d.)](../reference.md#inmos-t414-microcode): the high-level microcode (`BuildNextInstruction`,
   `Primary`, `Secondary`; `:1097`–`1198`, `:2150`–`2207`); the low-level ROM
-  listing `docs/external/ucode.zip` → `ucode/t425c.rom` (undecoded; 118-bit
+  listing [Inmos (n.d.-b)](../reference.md#inmos-microcode-roms) contains the T425C ROM (undecoded; 118-bit
   words).
 - `docs/design/internal-memory-path.md`: the coupled-port work S0–S5 and its
   hazard table; `docs/design/pipelined-core.md`: fetch-ahead M0–M5.
-- `FINDINGS.md` F47–F54; `tests/test_throughput.py`.
+- `tests/test_throughput.py`.
 
 ## Crux resolution
 
@@ -369,9 +374,11 @@ with **moderate confidence**.
 ### What the decoded microcode shows
 
 The decoded T425 microcode (VBC) listing (Gavin Crate, *T425 uCode Complete
-Listing Decoded*) gives the micro-words directly. An instruction's datasheet
-cycle count equals its number of micro-words exactly, so the datasheet integers
-are per-instruction *execution* lengths. Two words are decisive for the crux:
+Listing Decoded*, [Crate (n.d.-b)](../reference.md#crate-t425-decoded)) gives the
+micro-words directly. The examined LDL and STL paths match their published cycle counts
+when
+counted as micro-words. Those paths support interpreting the integers as
+per-instruction *execution* lengths. Two words are decisive for the crux:
 
 - `LDL: … MemRead AregfromDataIn DataMemAddrFromZbus Goto 1C9 ;` then
   `1C9: … OregFrom0 Next ;`: the data read is one micro-word, the instruction
@@ -380,7 +387,8 @@ are per-instruction *execution* lengths. Two words are decisive for the crux:
   micro-word asserting both a memory *write* and `Next`.
 
 `Next` is the control that “demand[s] the next instruction from the memory … to
-the instruction buffer” (patent US4724517); it shares the interface-control
+the instruction buffer” ([May (1988)](../reference.md#may-prefix-patent), US4724517A); it
+shares the interface-control
 field with `MemRead`/`MemWrite`. So `STL` asks the interface for a data write
 and an instruction advance in one micro-word. This does **not** force two RAM
 accesses that cycle: the instruction streamer consumes buffered bytes and only
@@ -402,18 +410,19 @@ The datapath sources describe one shared memory port, not two:
   enable appears.
 - T805 datasheet Fig. 1.2: one 4 Kbyte RAM block, one address bus, one `Dbus
   I/F`, shared by the instruction streamer (instruction ptr / operand reg) and
-  the FPU/ALU path (`/tmp/t805.txt:259`–`310`).
+  the FPU/ALU path ([SGS-Thomson Microelectronics (1996b)](../reference.md#sgs-thomson-t805)).
 - T425 datasheet Fig. 1.1: a single “4 Kbytes of On-chip RAM” block
-  (`/tmp/t425.txt:352`).
+  ([SGS-Thomson Microelectronics (1996a)](../reference.md#sgs-thomson-t425)).
 
 The one route to two accesses per ProcClockOut is a multi-phase array: the
 patent's minor cycle “consists of two phases, a source phase and a destination
-phase”, and `Tm` is half a ProcClockOut (`/tmp/t425.txt:1591`). But those are
+phase”, and `Tm` is half a ProcClockOut ([SGS-Thomson Microelectronics
+(1996a)](../reference.md#sgs-thomson-t425)). But those are
 the register/ALU phases – source (a register drives a bus), destination (a
 register latches) – with four datapath strobes and no memory strobe; no source
 clocks the RAM on both phases. The ACWG wording points the other way: the
 prefetch mechanism “reduces the delay in 'visible' memory access for code
-fetching” (`/tmp/tis-acwg-ocr.txt:6041`): *reduces*, not *eliminates*, which is
+fetching” ([Inmos (1988)](../reference.md#inmos-compiler-guide)): *reduces*, not *eliminates*, which is
 what a single shared port with a prefetch buffer does.
 
 ### Verdict and consequence
@@ -438,7 +447,7 @@ but label it as S5's model rate (dedicated fetch port), not a silicon claim.
 This keeps S5 as the documented approximation (§6); F-B is the faithful
 realisation if store-stream fidelity is later required.
 
-- Decoded T425 microcode: `sites.google.com/site/transputeremulator/Home/
-  t425-ucode-complete-listing-decoded`; ROM format and size on the sibling page
-  `…/inmos-t414b-ucode-rom` (T425C = 118-bit micro-word, 742 words).
-- Patent US4724517 (and siblings US4680698, US4704678), Inmos/May, 1983.
+- [Crate (n.d.-b)](../reference.md#crate-t425-decoded): decoded T425 microcode.
+  The T425C ROM has 742 micro-words, each 118 bits wide.
+- [May (1988)](../reference.md#may-prefix-patent): US4724517A,
+  filed 16 November 1983.

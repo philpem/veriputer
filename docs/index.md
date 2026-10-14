@@ -12,9 +12,11 @@ integration requirements.
 
 Accurate instruction timing covers documented internal-memory and scheduler
 paths. It does not certify every instruction or asynchronous response bound.
-The physical T425 external memory interface, board integration and placed and
-routed timing remain separate work. See the
-[Phase 8 design](design/phase8-mem-bus.md) for the external bus proposal.
+The optional attached T425 memory interface implements configuration, refresh
+and external DMA ownership. Board integration and placed and routed timing
+remain unqualified. See the [HDL user guide](hdl-user-guide.md) for the
+implemented interface and the [Phase 8 design](design/phase8-mem-bus.md) for its
+design history.
 
 ## Choose a document
 
@@ -25,7 +27,8 @@ routed timing remain separate work. See the
 | [Verification](verification.md) | Run simulation, silicon-vector checks and FPGA mapping checks |
 | [Maintenance](maintenance.md) | Follow coding conventions and required gates when changing the design |
 | [Glossary](glossary.md) | Look up transputer terms |
-| [References and acknowledgements](reference.md) | Find the primary documents and validation sources |
+| [References and acknowledgements](reference.md) | Find Harvard citations for primary documents and validation sources |
+| [Source errata](reference-errata.md) | Check corrected source readings and their regression evidence |
 | [Serial BITREV investigation](investigations/bitrev-serial-area.md) | Review the measured reason for retaining parallel reversal |
 
 ## Start verification
@@ -56,12 +59,13 @@ Build the documentation with `make docs`; for a strict check, run
 | `scripts/` | Build, simulation, TVS and synthesis tools |
 | `tests/` | Unit tests and assembly corpus |
 | `docs/` | User documentation and design notes |
-| `PLAN.md` | Working plan and session handoff; local updates remain uncommitted |
+| `PLAN.md` | Development plan and session handoff |
 
 The design notes include historical assessments and proposals. Their status
 introductions distinguish those records from current RTL behaviour.
 
 !!! note
     The reference microcode and external documents are not part of the RTL.
-    Fetch them into the ignored `docs/external/` directory with
-    `scripts/fetch_docs.sh`; do not commit copyrighted reference material.
+    Use the public sources on the [References](reference.md) page.
+    `scripts/fetch_docs.sh` optionally downloads copies for offline reading;
+    those copies are excluded from version control.
