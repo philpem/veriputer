@@ -206,6 +206,27 @@ SGS-Thomson Microelectronics (1995b) *IMS C012: link adaptor*. 42 1413 05, Septe
 Available at: [archived data sheet](https://transputer.net/ibooks/dsheets/c012.pdf).
 Defines the link adaptor’s memory-mapped registers and interrupt interface.
 
+<a id="sgs-thomson-t400"></a>
+
+SGS-Thomson Microelectronics (1995) *IMS T400: low-cost 32-bit transputer with
+2 links*. 42 1452 05, July. Available at: [archived data
+sheet](https://www.transputer.net/ibooks/dsheets/t400.pdf). Section 11.1.1,
+page 63, allocates the `lddevid` product identity ranges.
+
+<a id="inmos-ftest-source"></a>
+
+Inmos (n.d.) *Transputer functional test sources*. Available at: [archived
+Occam source directory](https://wotug.org/parallel/vendors/inmos/archive-server/checkocc/).
+`test425a.occ` includes internal microword tests; `checklib.occ` defines
+support tags and constants. The archive date does not establish a release date.
+
+<a id="inmos-customer-update-1987"></a>
+
+Inmos (1987) *Customer technical update*. Issue 1, March, 72-TRN-124-00.
+Available at: [archived document transcript](https://manualzilla.com/doc/5974913/custom-technical-update).
+Manufacturer errata for early transputers, including T800A. Some scanned
+formulae and the revision-change table are not legible in the transcript.
+
 <a id="sgs-thomson-t425"></a>
 <a id="inmos-t425"></a>
 

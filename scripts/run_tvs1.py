@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.rtl_sources import all_sources
+from tools.device_ids import parse_device_id, DEVICE_ID_T425_A
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTENDED = {'bitcnt', 'bitrevnbits', 'bitrevword', 'crcbyte', 'crcword', 'dup', 'wsubdb'}
@@ -63,10 +64,11 @@ def sample_indices(total, requested):
 
 
 def model_sources():
-    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted(all_sources(ROOT)), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py']}
+    return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted(all_sources(ROOT)), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py', ROOT/'tools/device_ids.py']}
 
 
-def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial'):
+def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A):
+    device_id = parse_device_id(device_id)
     if crc_algorithm not in ('serial', 'parallel'):
         raise ValueError(f'unknown CRC algorithm {crc_algorithm!r}')
     if move2d_algorithm not in ('t425', 'fast'):
@@ -83,7 +85,7 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
         raise ValueError(f'unknown multiply algorithm {mul_algorithm!r}')
     if accurate_instruction_timing not in (0, 1):
         raise ValueError('accurate instruction timing must be 0 or 1')
-    return {'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024,
+    return {'DEVICE_ID': device_id, 'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024,
             'SELF_TICK': 0, 'SYNC_TICK': 0,
             'MUL_ALGORITHM': {'serial': 0, 'booth': 1, 'dsp': 2}[mul_algorithm],
             'DIV_ALGORITHM': {'serial': 0, 'two-bit': 1, 'four-bit': 2}[div_algorithm],
@@ -95,8 +97,8 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
             'ACCURATE_INSTRUCTION_TIMING': accurate_instruction_timing}
 
 
-def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial'):
-    model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm)
+def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A):
+    model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm, device_id)
     suffix = '_' + mul_algorithm if mul_algorithm != 'serial' else ''
     if div_algorithm == 'two-bit':
         suffix += '_div2bit'
@@ -114,24 +116,28 @@ def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_a
         suffix += '_crc_parallel'
     if accurate_instruction_timing:
         suffix += '_accurate'
+    device_id = parse_device_id(device_id)
+    if device_id != DEVICE_ID_T425_A:
+        suffix += f'_devid_{device_id:08x}'
     return ROOT / ('obj_dir_tvs1' + suffix)
 
 
-def verify_executable(executable, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial'):
+def verify_executable(executable, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A):
     stamp=json.loads((executable.parent/'build-manifest.json').read_text())
     if stamp.get('executable_sha256') != digest(executable) or stamp.get('sources') != model_sources():
         raise ValueError('simulator build manifest is stale; rebuild without --executable')
-    if stamp.get('parameters') != model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm):
+    if stamp.get('parameters') != model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm, device_id):
         raise ValueError('simulator parameters do not match TVS1 configuration')
     return stamp
 
 
-def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial'):
-    parameters = model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm)
+def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A):
+    parameters = model_parameters(accurate_instruction_timing, mul_algorithm, div_algorithm, shift_algorithm, norm_algorithm, bitcnt_algorithm, move2d_algorithm, crc_algorithm, device_id)
     executable_dir.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
            f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}',
+           f'-GDEVICE_ID={parameters["DEVICE_ID"]}',
            '-GINCLUDE_TEST_OPS=1', '-GINT_RAM_WORDS=1024', '-GSYNC_TICK=0',
            f'-GMUL_ALGORITHM={parameters["MUL_ALGORITHM"]}',
            f'-GDIV_ALGORITHM={parameters["DIV_ALGORITHM"]}',
@@ -269,7 +275,7 @@ def write_matrix(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     lines = ['# TVS1 T425A results', '',
-             f"Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={model_parameters(div_algorithm=report.get('div_algorithm', 'serial'))['DIV_ALGORITHM']}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, BITCNT_ALGORITHM={int(report.get('bitcnt_algorithm', 'serial') == 'parallel')}, MOVE2D_ALGORITHM={int(report.get('move2d_algorithm', 't425') == 'fast')}, CRC_ALGORITHM={int(report.get('crc_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
+             f"Device identity: {report.get('device_id', DEVICE_ID_T425_A)}. Revision: `{report['revision']}`; INCLUDE_T800_OPS=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING={report['accurate_instruction_timing']}, MUL_ALGORITHM={model_parameters(mul_algorithm=report.get('mul_algorithm', 'serial'))['MUL_ALGORITHM']}, DIV_ALGORITHM={model_parameters(div_algorithm=report.get('div_algorithm', 'serial'))['DIV_ALGORITHM']}, SHIFT_ALGORITHM={int(report.get('shift_algorithm', 'serial') == 'barrel')}, NORM_ALGORITHM={int(report.get('norm_algorithm', 'serial') == 'parallel')}, BITCNT_ALGORITHM={int(report.get('bitcnt_algorithm', 'serial') == 'parallel')}, MOVE2D_ALGORITHM={int(report.get('move2d_algorithm', 't425') == 'fast')}, CRC_ALGORITHM={int(report.get('crc_algorithm', 'serial') == 'parallel')}, tick every {report['clk_mhz']} clocks.",
              '', 'Comparisons are byte-exact and unmasked; the simulator checks 10,000 quiet cycles after the expected response. Sample passes do not establish full coverage.', '',
              '| Test | Coverage | Inputs consumed / total | Output records compared / expected | Result | Mismatched records | First differing input |',
              '|---|---|---:|---:|---|---:|---:|']
@@ -307,6 +313,8 @@ def main(argv=None):
                         help='single/long shift datapath selector; default serial')
     parser.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                         default=0, help='instruction timing mode; default 0')
+    parser.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_A,
+                        help='LDDEVID identity name or unsigned 32-bit value')
     parser.add_argument('--list',action='store_true')
     args=parser.parse_args(argv)
     if args.sample<0 or args.timeout<=0 or args.clk_mhz<=0:
@@ -326,16 +334,17 @@ def main(argv=None):
         directory.mkdir(parents=True,exist_ok=True)
         invocation_start=time.monotonic()
         build_start=time.monotonic()
-        exe=args.executable.resolve() if args.executable else build(build_directory(args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm),
-                                                                            args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm)
+        exe=args.executable.resolve() if args.executable else build(build_directory(args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm, args.device_id),
+                                                                            args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm, args.device_id)
         build_seconds=time.monotonic()-build_start
         if not exe.is_file():raise ValueError('missing simulator executable '+str(exe))
-        stamp=verify_executable(exe, args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm)
+        stamp=verify_executable(exe, args.accurate_instruction_timing, args.mul_algorithm, args.div_algorithm, args.shift_algorithm, args.norm_algorithm, args.bitcnt_algorithm, args.move2d_algorithm, args.crc_algorithm, args.device_id)
         report={'suite':'TVS1','reference':'T425A','suite_directory':str(args.tvs_dir.resolve()),
                 'manifest_sha256':digest(args.tvs_dir.resolve()/'one/ref/t425a.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                 'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
                 'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*all_sources(ROOT), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py', ROOT/'scripts/run_tvs1.py']},
+                'device_id':args.device_id,
                 'accurate_instruction_timing':args.accurate_instruction_timing,
                 'mul_algorithm':args.mul_algorithm,
                 'div_algorithm':args.div_algorithm,

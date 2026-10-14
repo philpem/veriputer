@@ -1695,12 +1695,19 @@ make tvs2 TVS_DIR=/path/to/unpacked/tvs
 python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs --list
 python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs --cases adc0 lddevid
 python3 scripts/run_tvs2.py --tvs-dir /path/to/unpacked/tvs \
-  --reference t805g --device-id 16 --output-dir sim/build/tvs2-t805g
+  --reference t805g --device-id T805G --output-dir sim/build/tvs2-t805g
 ```
 
 The default reference is T425C with `DEVICE_ID=2`. Reference selection does not
 change the processor profile: the T805G command compares the existing integer
 core with identity 16, without adding an FPU or establishing full T805 support.
+All processor simulation and TVS runners accept a numeric `--device-id` or a
+named identity such as `T425C` or `T805G`. Simulation and TVS1 retain their
+zero default. Names and family ranges share the tracked RTL constants;
+`tests/test_device_ids.py` checks stack effects, unsigned values, CLI propagation
+and executable-cache isolation. Identity selection enables no extra instructions.
+See [Device identity and diagnostic scope](design/device-identity.md) for
+revision evidence and the limits of unmodified FTEST.
 Both inventories contain 690 512-byte snapshots. Ordinary tests have zero and
 FF prefills; the four HaltOnError recovery tests have only zero-prefill outputs.
 The runner rejects missing, extra or incorrectly sized references and requires

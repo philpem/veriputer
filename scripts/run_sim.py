@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.rtl_sources import sources_for
+from tools.device_ids import parse_device_id, DEVICE_ID_T425_A
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
@@ -37,7 +38,8 @@ DIV_ALGORITHMS = {'serial': 0, 'two-bit': 1, 'four-bit': 2}
 
 
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
-          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425'):
+          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', device_id=DEVICE_ID_T425_A):
+    device_id = parse_device_id(device_id)
     if move2d_algorithm not in ('t425', 'fast'):
         raise ValueError(f'unknown MOVE2D algorithm {move2d_algorithm!r}')
     if bitcnt_algorithm not in ('serial', 'parallel'):
@@ -57,7 +59,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
     algorithm_tops = ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
                       'timer', 'soc2', 'soc2_boot', 'boot_serial')
     if top in algorithm_tops:
-        genvars = list(genvars or []) + [
+        genvars = list(genvars or []) + [f'-GDEVICE_ID={device_id}',
             f'-GMOVE2D_ALGORITHM={int(move2d_algorithm == "fast")}',
             f'-GBITCNT_ALGORITHM={int(bitcnt_algorithm == "parallel")}',
             f'-GNORM_ALGORITHM={int(norm_algorithm == "parallel")}',
@@ -68,7 +70,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
             f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
     elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
           mul_algorithm != 'serial' or div_algorithm != 'serial' or norm_algorithm != 'serial' or bitcnt_algorithm != 'serial' or
-          move2d_algorithm != 't425' or accurate_instruction_timing != 0):
+          move2d_algorithm != 't425' or accurate_instruction_timing != 0 or device_id != DEVICE_ID_T425_A):
         raise SystemExit(f'processor algorithm/timing selectors are unavailable for {top}')
     if shift_algorithm == 'barrel':
         tag += '_barrel'
@@ -88,6 +90,8 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         tag += '_move2d_fast'
     if accurate_instruction_timing:
         tag += '_accurate'
+    if device_id != DEVICE_ID_T425_A:
+        tag += f'_devid_{device_id:08x}'
     obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
@@ -278,6 +282,8 @@ def diff_mem(got, exp):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_A,
+                    help='LDDEVID identity name or unsigned 32-bit value')
     ap.add_argument('--top', default='tb_stub')
     ap.add_argument('--expect')                       # stub mode
     ap.add_argument('--mem-expect')
@@ -359,7 +365,8 @@ def main():
                      crc_algorithm=args.crc_algorithm,
                      mul_algorithm=args.mul_algorithm,
                      div_algorithm=args.div_algorithm,
-                     accurate_instruction_timing=args.accurate_instruction_timing)
+                     accurate_instruction_timing=args.accurate_instruction_timing,
+                     device_id=args.device_id)
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
     os.makedirs(wd, exist_ok=True)
@@ -414,6 +421,7 @@ def main():
                   '--entry0', args.entry, '--entry1', args.entry2,
                   '--wptr0', args.wptr, '--wptr1', args.wptr2,
                   '--rounds', str(args.steps), '--out0', g0, '--out1', g1]
+        gtrace += ['--device-id', str(args.device_id)]
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--mem-load2', args.prog2, '--mem-base2', args.entry2,
@@ -454,6 +462,7 @@ def main():
                   '--rounds', str(args.steps),
                   '--out0', g0, '--out1', g1,
                   '--stream-out', stream_out]
+        gtrace += ['--device-id', str(args.device_id)]
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--boot-core1', '--max-instructions', str(args.steps),
@@ -508,6 +517,7 @@ def main():
                 gtrace += ['--btl', args.raw_prog]
             else:
                 gtrace += ['--bin', args.prog]
+            gtrace += ['--device-id', str(args.device_id)]
             subprocess.run(gtrace, check=True, cwd=ROOT)
         exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
@@ -552,6 +562,7 @@ def main():
                       '--bin', args.prog, '--steps', str(args.steps),
                       '--entry', args.entry, '--link', args.link,
                       '--out', expect_path]
+            gtrace += ['--device-id', str(args.device_id)]
             subprocess.run(gtrace, check=True, cwd=ROOT)
         exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
@@ -586,6 +597,7 @@ def main():
             gtrace.append('--errorin')
         if args.eventreq:
             gtrace.append('--eventreq')
+        gtrace += ['--device-id', str(args.device_id)]
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),

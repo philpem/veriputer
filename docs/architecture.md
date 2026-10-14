@@ -20,6 +20,13 @@ The directory layout preserves module names, ports and parameters.
 runners and regression builds; `Makefile` and `rtl/t425/t425.core` retain
 explicit hardware source lists.
 
+`DEVICE_ID` configures the value pushed by `lddevid`. Processor wrappers and
+multicore simulation tops pass it to the core; all nodes in a simulation top
+share the configured value. `rtl/t425/t425_device_ids.vh` supplies named
+constants to RTL and the Python identity parser. Identity selection does not
+change instruction availability, timing or revision behaviour; see
+[Device identity and diagnostic scope](design/device-identity.md).
+
 ## Block diagram
 
 ```text

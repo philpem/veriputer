@@ -8,7 +8,7 @@
 module t425_memory_top #(
     parameter ENTRY_WPTR = 32'h8000_1000,
     // Product identity returned by lddevid; retain the historical default.
-    parameter [31:0] DEVICE_ID = 32'h0000_0000,
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer INT_RAM_WORDS = 1024,
     parameter integer INCLUDE_TEST_OPS = 1,
     parameter integer INCLUDE_T800_OPS = 0,
@@ -108,6 +108,7 @@ module t425_memory_top #(
     output wire        link3_in_ack_o
 );
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
     // Defaults use the same public selector values as t425_memory_presets.vh.
     // Explicit build overrides can leave these named defaults unused.
     /* verilator lint_off UNUSEDPARAM */

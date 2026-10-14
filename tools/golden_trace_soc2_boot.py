@@ -21,6 +21,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from device_ids import parse_device_id, DEVICE_ID_T425_A
 from golden import Machine          # noqa: E402
 from boot import BootReceiver      # noqa: E402
 
@@ -96,6 +97,8 @@ def write_trace(m, path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--device-id", type=parse_device_id, default=DEVICE_ID_T425_A,
+                    help="LDDEVID identity name or unsigned 32-bit value")
     ap.add_argument('--bin0', required=True)
     ap.add_argument('--bin1', required=True,
                     help='intended core1 image (the expected bootstrap payload)')
@@ -112,8 +115,8 @@ def main():
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     mem_start = int(args.mem_start, 0)
 
-    m0 = Machine(iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
-    m1 = Machine(iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+    m0 = Machine(device_id=args.device_id, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
+    m1 = Machine(device_id=args.device_id, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
 
     with open(args.bin0, 'rb') as f:
         m0.mem.load(e0, f.read())

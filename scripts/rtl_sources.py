@@ -16,7 +16,8 @@ GROUPS = {
 PATHS = {name + '.v': ('rtl/' + group if group in ('adapters', 'simulation')
                        else 'rtl/t425/' + group) + '/' + name + '.v'
          for group, names in GROUPS.items() for name in names}
-HEADERS = ('rtl/t425/t425_algorithms.vh', 'rtl/t425/t425_memory_presets.vh')
+HEADERS = ('rtl/t425/t425_algorithms.vh', 'rtl/t425/t425_memory_presets.vh',
+           'rtl/t425/t425_device_ids.vh')
 CORE = (*GROUPS['arithmetic'], *GROUPS['core'], 'mem_arb', 'mem_bram',
         'mem_core', 'mem_ext', *GROUPS['links'], 't425_top')
 ALIASES = {'ispy': 't425_top', 'boot': 't425_top', 'timer': 't425_top',

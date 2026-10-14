@@ -16,7 +16,7 @@ def build_harness(name, genvars=(), tag=''):
     obj = ROOT / ('obj_dir_' + name + tag + '_focused')
     wrapper = ROOT / 'tb' / (name + '_dut.v')
     top = name + '_dut' if wrapper.exists() else 't425_top'
-    inputs = list(all_sources(ROOT)) + [ROOT / 'rtl/t425/t425_algorithms.vh'] + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
+    inputs = list(all_sources(ROOT, headers=True)) + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
     if wrapper.exists(): inputs.append(wrapper)
     if (obj / name).exists() and (obj / name).stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
         return str(obj / name)

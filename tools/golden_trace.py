@@ -12,6 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from device_ids import parse_device_id, DEVICE_ID_T425_A
 from golden import Machine  # noqa: E402
 
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
@@ -19,6 +20,8 @@ CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--device-id", type=parse_device_id, default=DEVICE_ID_T425_A,
+                    help="LDDEVID identity name or unsigned 32-bit value")
     ap.add_argument('--bin', required=True)
     ap.add_argument('--steps', type=int, required=True)
     ap.add_argument('--entry', default='0x80000000')
@@ -37,7 +40,7 @@ def main():
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
-    m = Machine(iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
+    m = Machine(device_id=args.device_id, iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
                 ram_range=(0x80000000, 0x80001000),
                 include_t800_ops=args.t800,
                 analyse=args.analyse, error_in=args.errorin,

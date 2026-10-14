@@ -47,7 +47,7 @@ class SourceInventory(unittest.TestCase):
         evidence = run_tvs1.model_sources()
         expected = {str(path.relative_to(ROOT))
                     for path in sources.all_sources(headers=True)}
-        expected.update(('tb/tb_tvs1.cpp', 'scripts/rtl_sources.py'))
+        expected.update(('tb/tb_tvs1.cpp', 'scripts/rtl_sources.py', 'tools/device_ids.py'))
         self.assertEqual(set(evidence), expected)
         for path in expected:
             self.assertEqual(evidence[path], run_tvs1.digest(ROOT / path))

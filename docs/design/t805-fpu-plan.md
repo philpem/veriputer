@@ -6,6 +6,13 @@ the default T425 configuration and add hardware floating point behind a separate
 parameter gate. Complete T805 compatibility also requires a device profile,
 scheduler integration and qualification of device-specific behaviour.
 
+The [device identity and diagnostic investigation](device-identity.md) precedes
+FP implementation. `DEVICE_ID` is independently configurable and symbolic
+identity names select reported values, without emulating a silicon stepping.
+Unmodified Inmos FTEST contains internal microword tests that this instruction
+FSM cannot execute; review its architectural subsets separately. Use TVS1 for
+numerical acceptance and original fixtures for state and concurrency.
+
 ## Current implementation and feature gaps
 
 The assessment inspected `tools/tp_isa.py`, `tools/golden.py`,
@@ -17,7 +24,7 @@ rerun hardware regression or establish a new passing baseline.
 | Feature | Current status | Required T805 work |
 |---|---|---|
 | Additional integer operations | `INCLUDE_T800_OPS=0` by default; implements `dup`, four `move2d*` operations, `crcword`, `crcbyte`, `bitcnt`, `bitrevword`, `bitrevnbits`, `wsubdb` | Enable all 11 in the T805 profile and qualify against T805 references |
-| Device identity | Core/model and public wrappers/FuseSoC expose `DEVICE_ID`; TVS2 runner selects an identity | Complete device-profile and ordinary runner integration; use a documented identity in 10–19 |
+| Device identity | Core/model, public wrappers/FuseSoC, simulation tops and ordinary/TVS runners expose `DEVICE_ID` with symbolic names | Add device-profile consistency checks; use a documented identity in 10–19 |
 | Opcode availability | T425 decode with optional integer/test operations | Add one shared device inventory for assembler, model, RTL tests and runners |
 | FP stack and execution | Absent; assembler knows `fpentry` but execution does not | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
 | FP errors | `fptesterr` pushes true for T425 | T805 test-error-false and clear; separate FP_Error and explicit CPU Error propagation |
@@ -152,12 +159,12 @@ agreement for those supplied vectors.
 
 ## Implementation order and acceptance
 
-TVS2 integration and corrections are the immediate prerequisite, on branch
-`work/tvs2-qualification`. Qualify the existing T425 core against T425C memory
-snapshots first, then classify applicable T805G differences. The production
+TVS2 integration and corrections are complete. The production
 ordered lifecycle now passes all 690 T425C and all 690 T805G integer snapshots;
 see the [qualification evidence](../investigations/tvs2-qualification.md). FPU
-implementation has not started.
+implementation has not started. Device identity preparation adds symbolic
+constants and completes ordinary runner plumbing; revision-dependent behaviour
+remains a separate reference and qualification task.
 
 1. **Profile and oracle preparation.** Add the shared opcode/profile inventory,
    wrapper identity propagation, exact selector/stack specification and TVS

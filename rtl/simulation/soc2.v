@@ -21,6 +21,8 @@
 `default_nettype none
 
 module soc2 #(
+    // Shared identity for every node; independent of instruction features.
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
@@ -98,6 +100,7 @@ module soc2 #(
 );
 
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
 
     // active cross-wire: core0.Link1 <-> core1.Link2
     // The cores' unused link lanes and boot_done outputs are left open on
@@ -113,6 +116,7 @@ module soc2 #(
     // fed by core1's Link2 out-lane. Links 0/2/3 are unused -> tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .DEVICE_ID(DEVICE_ID),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
@@ -206,6 +210,7 @@ module soc2 #(
     // core 1: mirror wiring on Link2; links 0/1/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .DEVICE_ID(DEVICE_ID),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),

@@ -27,7 +27,8 @@ ROM_ENTRY = 0x7FFFFFFE
 # table 11.3): the T425 is allocated identities 0..9 inclusive. 0 is the
 # "product with a device identifier" answer to the T800 probe sequence;
 # parameterised in the RTL as DEVICE_ID.
-DEVICE_ID = 0
+from device_ids import DEVICE_ID_T425_A
+DEVICE_ID = DEVICE_ID_T425_A
 
 # --- scheduler constants (t414b.occ lines 14-39) ---------------------------
 NOT_PROCESS_P = MIN_INT            # empty queue / idle descriptor / free channel

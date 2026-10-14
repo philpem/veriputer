@@ -53,9 +53,12 @@ does not silently act as a no-op. Enable `INCLUDE_T800_OPS` if your application
 or verification firmware uses that group, even when targeting the T425.
 
 The raw `t425_core` also exposes `DEVICE_ID`, default zero, for `lddevid` and
-`VIRTUAL_TICK`, default one, for the timer policy. The public wrappers keep the
-device identity at its core default and set `VIRTUAL_TICK` from `SELF_TICK`.
-They do not expose `DEVICE_ID` as a wrapper parameter.
+`VIRTUAL_TICK`, default one, for the timer policy. Public wrappers pass
+`DEVICE_ID` through and set `VIRTUAL_TICK` from `SELF_TICK`. Named identity
+constants live in `rtl/t425/t425_device_ids.vh`; the simulation and TVS runners
+accept names such as `--device-id T425C` as well as numeric values. Selecting
+an identity changes the reported number without selecting revision behaviour
+or an FPU. See [Device identity and diagnostic scope](design/device-identity.md).
 
 ### Native external memory
 

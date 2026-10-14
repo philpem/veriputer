@@ -10,6 +10,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.rtl_sources import all_sources
+from tools.device_ids import parse_device_id, DEVICE_ID_T425_C
 from scripts.run_tvs1 import digest, first_difference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,15 +77,15 @@ def inventory_notes(directory):
 def model_sources():
     paths = [*sorted(all_sources(ROOT)), *sorted((ROOT / 'rtl/t425').glob('*.vh')),
              ROOT / 'tb/tb_tvs2.cpp', ROOT / 'scripts/rtl_sources.py',
-             ROOT / 'scripts/run_tvs2.py']
+             ROOT / 'scripts/run_tvs2.py', ROOT / 'tools/device_ids.py']
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def model_parameters(device_id=2):
-    return dict(PARAMETERS, DEVICE_ID=device_id)
+def model_parameters(device_id=DEVICE_ID_T425_C):
+    return dict(PARAMETERS, DEVICE_ID=parse_device_id(device_id))
 
 
-def verify_executable(executable, device_id=2):
+def verify_executable(executable, device_id=DEVICE_ID_T425_C):
     stamp = json.loads((executable.parent / 'build-manifest.json').read_text())
     if (not isinstance(stamp, dict) or stamp.get('sources') != model_sources() or
             stamp.get('parameters') != model_parameters(device_id) or
@@ -93,7 +94,7 @@ def verify_executable(executable, device_id=2):
     return stamp
 
 
-def build(directory, device_id=2):
+def build(directory, device_id=DEVICE_ID_T425_C):
     executable = directory / 'tvs2_sim'
     if executable.is_file():
         try:
@@ -353,7 +354,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tvs-dir', type=Path, required=True)
     parser.add_argument('--reference', choices=('t425c', 't805g'), default='t425c')
-    parser.add_argument('--device-id', type=lambda s: int(s, 0), default=2,
+    parser.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_C,
                         help='lddevid value; default T425 identity 2, independent of reference selection')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--cases', nargs='+')

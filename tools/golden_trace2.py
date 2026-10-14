@@ -29,6 +29,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from device_ids import parse_device_id, DEVICE_ID_T425_A
 from golden import Machine  # noqa: E402
 
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
@@ -58,6 +59,8 @@ def write_trace(m, path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--device-id", type=parse_device_id, default=DEVICE_ID_T425_A,
+                    help="LDDEVID identity name or unsigned 32-bit value")
     ap.add_argument('--bin0', required=True)
     ap.add_argument('--bin1', required=True)
     ap.add_argument('--entry0', default='0x80000070')
@@ -71,8 +74,8 @@ def main():
 
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     e1, w1 = int(args.entry1, 0), int(args.wptr1, 0)
-    m0 = Machine(iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
-    m1 = Machine(iptr=e1, wptr=w1, ram_range=(0x80000000, 0x80001000))
+    m0 = Machine(device_id=args.device_id, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
+    m1 = Machine(device_id=args.device_id, iptr=e1, wptr=w1, ram_range=(0x80000000, 0x80001000))
 
     # zero-glue cross-wire: core0 Link1 TX <-> core1 Link2 RX
     m0.engine.connect(m1.engine, [1], [2])

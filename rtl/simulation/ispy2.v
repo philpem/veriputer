@@ -21,6 +21,8 @@
 `default_nettype none
 
 module ispy2 #(
+    // Shared identity for every node; independent of instruction features.
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
@@ -107,6 +109,7 @@ module ispy2 #(
 );
 
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
 
     // active cross-wire: node0.Link1 <-> node1.Link1
     /* verilator lint_off PINCONNECTEMPTY */
@@ -119,6 +122,7 @@ module ispy2 #(
     // node 0: Link0 -> host socket; Link1 -> node1.Link1; 2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .DEVICE_ID(DEVICE_ID),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
@@ -208,6 +212,7 @@ module ispy2 #(
     // node 1: link-booted from node0 over Link1; links 0/2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .DEVICE_ID(DEVICE_ID),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),

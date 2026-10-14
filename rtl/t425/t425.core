@@ -5,6 +5,7 @@ filesets:
   rtl:
     files:
       - t425_algorithms.vh: {is_include_file: true}
+      - t425_device_ids.vh: {is_include_file: true}
       - arithmetic/t425_div.v
       - arithmetic/t425_mul.v
       - arithmetic/t425_shift.v
@@ -31,6 +32,7 @@ filesets:
   memory_attached:
     files:
       - t425_algorithms.vh: {is_include_file: true}
+      - t425_device_ids.vh: {is_include_file: true}
       - t425_memory_presets.vh: {is_include_file: true}
       - arithmetic/t425_div.v
       - arithmetic/t425_mul.v

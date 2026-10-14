@@ -26,6 +26,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Decision | Choice |
 |---|---|
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
+| Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
 | T805 FPU gate and validation | Separate default-off FPU gate alongside INCLUDE_T800_OPS; preserve T425 defaults. TVS2 qualifies integer memory effects; the available FP numerical references are TVS1 T805G. CPU/FPU concurrency needs independent fixtures. Proposed implementation contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
@@ -2505,3 +2506,45 @@ as part of these review fixes.
 Next step: landing review of the corrected branch. Production RTL is unchanged
 by these fixes; retain the qualified integer baseline when starting the separate
 gated FPU plan.
+
+
+### Device identity and FTEST scope — preparation done (2026-10-14)
+
+User prioritised LDDEVID before FPU implementation. Work is on
+`work/device-identity`, based on landed main `4950ead` (user confirmed its
+external push). Hardware/model identity was already parameterised; this phase
+adds `rtl/t425/t425_device_ids.vh` and `tools/device_ids.py` as shared symbolic
+values, propagates selection through simulation/golden/TVS runners and the
+multicore/serial harness tops, and isolates non-default build caches. Preserve
+core/model default 0 and TVS2 default 2. Identity changes never select a silicon
+stepping's behaviour or enable additional instructions/FPU.
+
+Tracked handoff: `docs/design/device-identity.md`; original hash/count/difference
+metadata: `docs/investigations/device-stepping-rom-audit.json`. The inspected
+T425B/C and T805D/G CPU ROMs differ only at LDDEVID; T805D/G FPU ROMs match.
+T800C/D have three FPU ROM changes and an architectural remainder discriminator.
+Identical ROMs do not establish identical hardware. An Inmos March 1987 customer
+update documents T800A errata; manufacturer T425B/C and T805D/G change logs were
+not located. T425A/B relocation and semantic differences remain unaudited.
+
+Original FTEST source genuinely steps internal microwords and exposes hidden
+FP datapath state. The present FSM has no such interface; do not fake STEP or
+claim full unmodified FTEST acceptance. Review architectural subsets separately.
+No downloaded source/ROM contents are committed. New identity/serial tests and
+existing CLI, routing-stub and manifest fixtures retain exact assertions.
+
+Validation: 169 smoke, 96 focused tests including 9 identity tests, required
+synthesis profiles, strict MkDocs and diff checks pass. Real ISPY reports
+T425c-20 with identity 2 and exact single-node map. Targeted TVS2 LDDEVID zero/FF
+snapshots pass against both T425C(identity 2) and T805G(identity 16), with valid
+ordered preparation and frozen sources. This is not full TVS requalification.
+Root full regression passed all 597 tests in 1631.334 seconds with no skips.
+The final 26 changed code/test fingerprints remained frozen through acceptance.
+Qualification metadata:docs/investigations/device-identity-qualification.json.
+
+Next session: review this branch before landing, then begin the gated FPU plan
+in docs/design/t805-fpu-plan.md. Start with primary selector/stack/rounding/error
+semantics and TVS1 FP packet schemas. Reconcile clear-error selector and audit
+T800C/D edge cases against the chosen T805G oracle before locking behaviour.
+Keep stepping-dependent timing/physical claims separate and preserve the
+qualified integer baseline, existing local PLAN notes and .opencode/.

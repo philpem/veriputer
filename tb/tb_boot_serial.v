@@ -16,6 +16,7 @@
 `default_nettype none
 
 module tb_boot_serial #(
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer CLKS_PER_BIT = 4,
     parameter integer OVERSAMPLE   = 4,
     parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
@@ -68,6 +69,7 @@ module tb_boot_serial #(
 );
 
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
 
     // serial pins joining the two serializers
     wire core_so, host_so;
@@ -112,6 +114,7 @@ module tb_boot_serial #(
     );
 
     t425_top #(
+        .DEVICE_ID(DEVICE_ID),
         .ENTRY_WPTR (ENTRY_WPTR),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),

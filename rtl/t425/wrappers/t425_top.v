@@ -10,7 +10,7 @@
 module t425_top #(
     parameter ENTRY_WPTR = 32'h8000_1000,
     // Product identity returned by lddevid; retain the historical default.
-    parameter [31:0] DEVICE_ID = 32'h0000_0000,
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
     // addresses then fall through to the external stub). See PLAN.md 4.1.
     parameter integer INT_RAM_WORDS = 1024,
@@ -165,6 +165,7 @@ module t425_top #(
 
 
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
 
     // internal Fast RAM window [0x80000000, 0x80000000 + INT_RAM_WORDS*4).
     // The CPU reaches this window through the coupled port A of mem_core

@@ -37,6 +37,7 @@ nav:
       - T425 release qualification: investigations/t425-release-qualification.md
       - TVS2 memory qualification: investigations/tvs2-qualification.md
   - Design notes:
+      - Device identity and diagnostic scope: design/device-identity.md
       - Source and debug tasks: design/t425-structure-debug-todo.md
       - T425 and T805 gap analysis: design/t425-t805-gap-analysis.md
       - T805 FPU implementation plan: design/t805-fpu-plan.md

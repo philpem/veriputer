@@ -269,7 +269,8 @@ class TestIspyLinkRouting(unittest.TestCase):
             drives[f'link{link}_out_valid_o'] = f'load_data_i[{link - 1}]'
             drives[f'link{link}_in_ack_o'] = f'load_data_i[{link + 2}]'
         stub = (header + width_function.group(0) + '\n' +
-                '`include "t425_algorithms.vh"\n') + '\n'.join(
+                '`include "t425_algorithms.vh"\n'
+                '`include "t425_device_ids.vh"\n') + '\n'.join(
             f"assign {port} = {drives.get(port, '0')};" for port in outputs)
         stub += '\nendmodule\n'
         harness = r'''

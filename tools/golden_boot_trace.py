@@ -16,6 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from device_ids import parse_device_id, DEVICE_ID_T425_A
 from golden import Machine          # noqa: E402
 from boot import boot_program, boot_btl   # noqa: E402
 
@@ -24,6 +25,8 @@ CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--device-id", type=parse_device_id, default=DEVICE_ID_T425_A,
+                    help="LDDEVID identity name or unsigned 32-bit value")
     ap.add_argument('--bin', required=False)
     ap.add_argument('--btl', required=False,
                     help='raw .btl: engine count-load + primary-bootstrap stream')
@@ -36,7 +39,7 @@ def main():
     if not args.bin and not args.btl:
         ap.error('one of --bin or --btl is required')
 
-    m = Machine(iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+    m = Machine(device_id=args.device_id, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
     if args.btl:
         with open(args.btl, 'rb') as f:
             btl = f.read()

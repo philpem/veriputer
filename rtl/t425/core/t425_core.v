@@ -61,7 +61,7 @@ module t425_core #(
     // lddevid product identity (t425.pdf table 11.3: the IMS T425 is
     // allocated identity numbers 0..9 inclusive). Parameterised so a variant
     // or a different product revision can override it at elaboration.
-    parameter [31:0] DEVICE_ID = 32'h0000_0000,
+    parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // INCLUDE_TEST_OPS: decode the undocumented register-test group
     // (testlds/lde/ldd #23..#25, teststs/ste/std #26..#28, testhardchan #2D)
     // documented in Guy Harriman's Transputer Instruction Set Appendix. These
@@ -313,6 +313,7 @@ module t425_core #(
 
 
     `include "t425_algorithms.vh"
+    `include "t425_device_ids.vh"
 
     // ------------------------------------------------------------------
     // states

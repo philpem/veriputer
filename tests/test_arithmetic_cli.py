@@ -117,7 +117,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'booth', 'serial', 'serial', 'serial', 'serial', 't425', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'booth', 'serial', 'serial', 'serial', 'serial', 't425', 'serial', 0)
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'booth')
             self.assertIn('MUL_ALGORITHM=1', (root / 'out/results.md').read_text())
@@ -137,7 +137,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'dsp', 'serial', 'serial', 'serial', 'serial', 't425', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'dsp', 'serial', 'serial', 'serial', 'serial', 't425', 'serial', 0)
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['mul_algorithm'], 'dsp')
             self.assertIn('MUL_ALGORITHM=2', (root / 'out/results.md').read_text())
@@ -157,8 +157,8 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
             build.assert_called_once_with(ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate',
-                                          1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial')
-            verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial')
+                                          1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
+            verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
 
     def test_divide_build_propagation_and_default_cache_preservation(self):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
@@ -247,7 +247,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['div_algorithm'], 'two-bit')
             self.assertIn('DIV_ALGORITHM=1', (root / 'out/results.md').read_text())
@@ -268,7 +268,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'four-bit', 'serial', 'serial', 'serial', 't425', 'serial')
+            verify.assert_called_once_with(exe.resolve(), 0, 'serial', 'four-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
             report = json.loads((root / 'out/results.json').read_text())
             self.assertEqual(report['div_algorithm'], 'four-bit')
             self.assertIn('DIV_ALGORITHM=2', (root / 'out/results.md').read_text())
