@@ -31,6 +31,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | T805 FPU gate and validation | INCLUDE_T805_FPU=0 preserves T425 defaults; enabling it selects T805 instruction exclusions and FP semantics and requires INCLUDE_T800_OPS=1. No DEVICE_PROFILE parameter or hybrid mode. DEVICE_ID remains independent. TVS2 qualifies integer memory effects; TVS1 T805G supplies numerical FP references. CPU/FPU concurrency needs independent fixtures. Contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | T805 FP state contract | Raw binary32/binary64 tagged stack, blocking CPU-owned memory, retained FP state through reset; constructor zeros are model conventions. Rounding selectors persist through integer operations; FP moves/controls reset RN. Indexed double uses A+8B, correcting ACWG appendix G against section 7.3 and TVS1 T805G. Undefined mismatched stores/unaligned operands reject explicitly. Contract: docs/design/t805-fpu-state.md |
+| T805 numerical state | Exact integer implementation of binary32/binary64 arithmetic and conversions; hidden 53-bit NOROUND precision survives movement, sequences and auxiliary saves. Undefined-domain and observed-silicon policies are qualified in docs/design/t805-fpu-numerics.md. Core FSM uses eight bits with StFpuExec=128. |
+| T805 FP concurrency | One outstanding numerical job; integer CPU work proceeds after issue, following FP work interlocks. Completion is observed separately and associated with issuing CPU commit. Priority transitions wait for completion, save low FP context on low-to-high, preserve it across high-to-high, and restore on low resumption. Reset/START cancels pending jobs and invalidates auxiliary ownership while retaining architectural FP values. Timing is functional, not cycle-exact. |
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
@@ -2740,3 +2742,77 @@ Next numerical/concurrency implementation steps:
 
 Preserve the pre-existing 550 local PLAN lines and `.opencode/`. Stage only this
 milestone's appended handoff with its final implementation commit.
+
+### Complete T805 FPU — done (2026-10-15)
+
+Active goal: complete the FPU, tests and documentation on `work/t805-fpu` from
+`6710619`. Preserve the earlier 550 local PLAN lines and `.opencode/`; stage
+only this appended handoff and new locked decisions.
+
+All 34 secondary FP operations and 19 FPENTRY selectors are integrated in
+`tools/golden.py` and `rtl/t425/core/t425_core.v`. Exact integer-only numerical
+primitives live in `tools/fp_ieee.py` / `tools/fp_ops.py`; synthesizable arithmetic,
+conversion and special-value modules live under `rtl/t805/fpu/`. Core state is
+now eight bits with `StFpuExec=128`; existing state values remain unchanged.
+Pure FP numerical work releases the CPU after issue, with an interlock on the
+next FP instruction. Completion is independent of CPU memory stalls. Remainder
+control results synchronise. Priority activation/restoration conservatively
+waits for pending work, then preserves stack/tags/error/rounding, hidden precision
+and sqrt/remainder continuations in an internal auxiliary bank. High-to-high
+switches preserve the saved low context. This is instruction-accurate functional
+scheduling; cycle-exact FPU/scheduler timing remains outside qualification.
+
+Reference findings and policies are recorded in
+`docs/design/t805-fpu-numerics.md` and `docs/reference-errata.md`: comparisons
+use signed magnitude even for NaNs; invalid/overflow/nonfinite input sets
+FP_Error, underflow/inexact alone does not; generated NaN payload/sign matches
+TVS1 T805G. ACWG published errata already corrects indexed-double scaling.
+Integer stores floor negative fractions independently of rounding (all 1280
+supplied records checked). NOROUND retains the unrounded 53-bit significand
+under its SN tag, using a hidden DB shadow across stack/auxiliary/sequence state;
+version 1 observations retain visible stored-format bits/tags. Fused memory
+arithmetic's undefined FC follows observed old-FB retention. Undefined-domain
+extensions and remainder iteration policy remain explicitly qualified.
+
+Qualification is complete: all 432 FP-related T805G cases pass in full,
+unmasked: 1,819,648 packets and 74,821,120 output bytes. The tracked metadata
+summary is `docs/investigations/t805-fpu-qualification.json`; its source and
+simulator hashes match the accepted RTL/build. `make smoke` passes 232 tests;
+`make test` passes 744 tests without skips (2306.054 s); `make synth-check`
+passes all profiles. The expanded focused suite passes 74 tests. Strict MkDocs
+and staged/unstaged diff checks pass. The documented full-acceptance command's
+shell/Python syntax and exact 432-case inventory selection are checked. Yosys
+process lowering/optimisation confirms no FP modules or FP architectural,
+job, sequence or auxiliary state flip-flops in the disabled core.
+
+The first full run found five CHKI32 DB failures solely at packet 80
+(`0x41dfffffffffffff`, just below 2**31), which the 16-packet pilot missed.
+The architectural precondition is integral input. The adopted nonintegral
+compatibility extension now uses MinINT <= x < 2**(n-1), matching all 2560 CHKI
+scalar reference records. New standalone and CPU fixtures discriminate both
+boundaries in every rounding mode, including hidden precision. The corrected
+full run passes every previously failing case. Original fixtures also cover
+software-run, timer, Event and Link0 priority activation, Analyse/reset/START
+lifecycle and ACWG Figure 7.3 two-division interrupt ordering. The asynchronous
+observer preserves v1 fields and issuing commit ownership, drains at record
+caps, and discards jobs cancelled by START while retaining valid same-edge
+completions. These are implemented policies and original progress/state tests;
+physical in-flight Reset/Analyse guarantees remain reference-limited.
+
+Next steps are outside this completed functional FPU goal:
+
+1. Preserve all FP acceptance and original regressions. Use the reproduction
+   command in `docs/verification.md#t805-fpu-numerical-execution-and-overlap`;
+   keep complete packets, explicit T805G identity 16 and byte-exact comparison.
+2. Continue the separate T805 device audit in `docs/design/t805-fpu-plan.md`:
+   interrupted MOVE word checkpoints/repeated writes, services, breakpoints,
+   memory configuration, links and cycle tables. Current scheduler waits are
+   conservative; no cycle-exact FPU or physical-board compatibility is claimed.
+3. Qualify generic-ID/FPU-aware toolset and bootloader image selection before
+   changing identity defaults. DEVICE_ID remains independent of both gates.
+4. Measure complete binary64 area, FPGA fit and timing before promising the
+   existing multicore capacity; structural synthesis establishes synthesisability.
+
+The phase commit intentionally leaves the earlier 550 local PLAN lines and
+`.opencode/` outside the commit. All implementation, authored tests, contracts,
+reference interpretations and current qualification metadata ship together.

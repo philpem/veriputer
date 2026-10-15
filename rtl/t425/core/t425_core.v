@@ -221,6 +221,9 @@ module t425_core #(
     output reg  [31:0] trace_wptr_o,
     // Separate post-commit FP state observation; integer JSONL is unchanged.
     output wire        fp_trace_valid_o,
+    output wire        fp_complete_valid_o,
+    output wire [31:0] fp_complete_pc_o,
+    output wire [31:0] fp_complete_op_o,
     output wire [63:0] fp_trace_fa_o,
     output wire [63:0] fp_trace_fb_o,
     output wire [63:0] fp_trace_fc_o,
@@ -334,159 +337,160 @@ module t425_core #(
     // ------------------------------------------------------------------
     // states
     // FSM states (LowRISC enum-value naming; the register is a plain reg)
-    localparam [6:0] StFetch   = 7'd0,   // capture instruction word
-                     StDecode  = 7'd1,   // consume one byte: prefix or exec
-                     StWrite   = 7'd2,   // stl/stnl/sb write cycle
-                     StCallw   = 7'd3,   // call: 4 write cycles
-                     StRead    = 7'd4,   // ldl/ldnl/lb/ret/endp/lend read
-                     StError   = 7'd5,   // fatal halt
-                     StDiv     = 7'd6,   // div/rem/ldiv: wait for the divider
-                     StMove    = 7'd7,   // move: one byte per cycle
+    localparam [7:0] StFetch   = 8'd0,   // capture instruction word
+                     StDecode  = 8'd1,   // consume one byte: prefix or exec
+                     StWrite   = 8'd2,   // stl/stnl/sb write cycle
+                     StCallw   = 8'd3,   // call: 4 write cycles
+                     StRead    = 8'd4,   // ldl/ldnl/lb/ret/endp/lend read
+                     StError   = 8'd5,   // fatal halt
+                     StDiv     = 8'd6,   // div/rem/ldiv: wait for the divider
+                     StMove    = 8'd7,   // move: one byte per cycle
                      // scheduler (Phase 3b): StartNextProcess family
-                     StSnp     = 7'd8,   // SNP decision (clears GotoSNP)
-                     StSnpD    = 7'd9,   // SNP dequeue: install descriptor
-                     StSnpDeq  = 7'd10,  // SNP dequeue: read next front
-                     StSnpRst  = 7'd11,  // SNP restore: read saved Wdesc
-                     StSnpRstN = 7'd12,  // SNP restore: slots 1..5
-                     StActR    = 7'd13,  // activate: read new process Iptr
-                     StSaveW   = 7'd14,  // SaveRegisters: 6 write cycles
-                     StStartp2 = 7'd15,  // startp cycle 2: Run dispatch
-                     StHalt    = 7'd16,  // idle: scheduler has no work
-                     StMul     = 7'd17,  // mul/prod/lmul: wait for multiplier
+                     StSnp     = 8'd8,   // SNP decision (clears GotoSNP)
+                     StSnpD    = 8'd9,   // SNP dequeue: install descriptor
+                     StSnpDeq  = 8'd10,  // SNP dequeue: read next front
+                     StSnpRst  = 8'd11,  // SNP restore: read saved Wdesc
+                     StSnpRstN = 8'd12,  // SNP restore: slots 1..5
+                     StActR    = 8'd13,  // activate: read new process Iptr
+                     StSaveW   = 8'd14,  // SaveRegisters: 6 write cycles
+                     StStartp2 = 8'd15,  // startp cycle 2: Run dispatch
+                     StHalt    = 8'd16,  // idle: scheduler has no work
+                     StMul     = 8'd17,  // mul/prod/lmul: wait for multiplier
                      // timers (Phase 3c): idle loop + HandleTimerRequest
-                     StIdle    = 7'd18,  // idle tick + fire loop
-                     StFireA   = 7'd19,  // fire: read TPtr[queue]
-                     StFireB   = 7'd20,  // fire: read front, arm TLink read
-                     StFireC   = 7'd21,  // fire: write TLink := TimeSet
-                     StFireD   = 7'd22,  // fire: write TPtr := second
-                     StFireE   = 7'd23,  // fire: read second.Time -> TNext
-                     StFireG   = 7'd24,  // fire: read front.Pointer.s
-                     StFireH   = 7'd25,  // fire: write Ready + Run dispatch
-                     StFireQ   = 7'd26,  // fire: enqueue (running machine)
+                     StIdle    = 8'd18,  // idle tick + fire loop
+                     StFireA   = 8'd19,  // fire: read TPtr[queue]
+                     StFireB   = 8'd20,  // fire: read front, arm TLink read
+                     StFireC   = 8'd21,  // fire: write TLink := TimeSet
+                     StFireD   = 8'd22,  // fire: write TPtr := second
+                     StFireE   = 8'd23,  // fire: read second.Time -> TNext
+                     StFireG   = 8'd24,  // fire: read front.Pointer.s
+                     StFireH   = 8'd25,  // fire: write Ready + Run dispatch
+                     StFireQ   = 8'd26,  // fire: enqueue (running machine)
                      // insert (tin / taltwt): resumable real-clock queue walk
-                     StInsA    = 7'd27,  // write State.s := Waiting
-                     StInsB    = 7'd28,  // write Time.s := time
-                     StInsT    = 7'd29,  // walk: test node at rd_addr
-                     StInsC    = 7'd30,  // walk: test node Time
-                     StInsD    = 7'd31,  // final: previous := Wptr
-                     StInsE    = 7'd32,  // final: Wptr.TLink := subsequent
-                     StInsF    = 7'd33,  // final: Wptr.Iptr.s := Iptr
-                     StInsG    = 7'd34,  // final: read new head
-                     StInsH    = 7'd35,  // final: TNext/TEnabled + commit
+                     StInsA    = 8'd27,  // write State.s := Waiting
+                     StInsB    = 8'd28,  // write Time.s := time
+                     StInsT    = 8'd29,  // walk: test node at rd_addr
+                     StInsC    = 8'd30,  // walk: test node Time
+                     StInsD    = 8'd31,  // final: previous := Wptr
+                     StInsE    = 8'd32,  // final: Wptr.TLink := subsequent
+                     StInsF    = 8'd33,  // final: Wptr.Iptr.s := Iptr
+                     StInsG    = 8'd34,  // final: read new head
+                     StInsH    = 8'd35,  // final: TNext/TEnabled + commit
                      // altwt: write NoneSelected, read State.s, maybe Wait
-                     StAltwt2  = 7'd36,
-                     StAltwt3  = 7'd37,
-                     StAltwt4  = 7'd38,
+                     StAltwt2  = 8'd36,
+                     StAltwt3  = 8'd37,
+                     StAltwt4  = 8'd38,
                      // talt: two writes (TLink, State.s)
-                     StTalt2   = 7'd39,
-                     StTalt3   = 7'd40,
+                     StTalt2   = 8'd39,
+                     StTalt3   = 8'd40,
                      // taltwt: fire / wait / insert dispatch
-                     StTaltwt2  = 7'd41,  // read State.s
-                     StTaltwtR  = 7'd42,  // ready: write Time.s := clock
-                     StTaltwt3  = 7'd43,  // read TLink
-                     StTaltwtW1 = 7'd44,  // not set: Wait write 1
-                     StTaltwtW2 = 7'd45,  // not set: Wait write 2
-                     StTaltwt4  = 7'd46,  // set: read Time.s (deadline)
-                     StTaltwt5  = 7'd47,  // set+late: write State.s := Ready
-                     StTaltwt6  = 7'd48,  // set+late: write Time.s := clock
+                     StTaltwt2  = 8'd41,  // read State.s
+                     StTaltwtR  = 8'd42,  // ready: write Time.s := clock
+                     StTaltwt3  = 8'd43,  // read TLink
+                     StTaltwtW1 = 8'd44,  // not set: Wait write 1
+                     StTaltwtW2 = 8'd45,  // not set: Wait write 2
+                     StTaltwt4  = 8'd46,  // set: read Time.s (deadline)
+                     StTaltwt5  = 8'd47,  // set+late: write State.s := Ready
+                     StTaltwt6  = 8'd48,  // set+late: write Time.s := clock
                      // remaining timer/ALT ops
-                     StAltend2 = 7'd49,  // altend: read the jump offset
-                     StDiss2   = 7'd50,  // diss: read the selection word
-                     StDist2   = 7'd51,  // dist: read TLink
-                     StDist3   = 7'd52,  // dist: read Time.s
-                     StDist4   = 7'd53,  // dist: read the selection word
-                     StEnbt2   = 7'd54,  // enbt: read TLink
-                     StEnbt3   = 7'd55,  // enbt: write TLink := TimeSet
-                     StEnbt4   = 7'd56,  // enbt: write Time.s := B
-                     StEnbt5   = 7'd57,  // enbt: read Time.s
-                     StEnbt6   = 7'd58,  // enbt: write Time.s := B
+                     StAltend2 = 8'd49,  // altend: read the jump offset
+                     StDiss2   = 8'd50,  // diss: read the selection word
+                     StDist2   = 8'd51,  // dist: read TLink
+                     StDist3   = 8'd52,  // dist: read Time.s
+                     StDist4   = 8'd53,  // dist: read the selection word
+                     StEnbt2   = 8'd54,  // enbt: read TLink
+                     StEnbt3   = 8'd55,  // enbt: write TLink := TimeSet
+                     StEnbt4   = 8'd56,  // enbt: write Time.s := B
+                     StEnbt5   = 8'd57,  // enbt: read Time.s
+                     StEnbt6   = 8'd58,  // enbt: write Time.s := B
                      // channels (Phase 4a): t414b.occ Input/Output
-                     StChanW   = 7'd59,  // channel word in hand: park or go
-                     StIo2     = 7'd60,  // second arrival: peer Pointer.s read
-                     StPark    = 7'd61,  // SaveRegsPendingSoftIO (3 writes)
-                     StChCopy  = 7'd62,  // rendezvous block move
-                     StChRun   = 7'd63,  // Run(peer) dispatch + commit
-                     StEnbc2   = 7'd64,  // enbc: word in hand
-                     StDisc2   = 7'd65,  // disc: word in hand
-                     StDisc3   = 7'd66,  // disc: IsThisSelectedProcess
-                     StRst2    = 7'd67,  // resetch: clear + old word to A
+                     StChanW   = 8'd59,  // channel word in hand: park or go
+                     StIo2     = 8'd60,  // second arrival: peer Pointer.s read
+                     StPark    = 8'd61,  // SaveRegsPendingSoftIO (3 writes)
+                     StChCopy  = 8'd62,  // rendezvous block move
+                     StChRun   = 8'd63,  // Run(peer) dispatch + commit
+                     StEnbc2   = 8'd64,  // enbc: word in hand
+                     StDisc2   = 8'd65,  // disc: word in hand
+                     StDisc3   = 8'd66,  // disc: IsThisSelectedProcess
+                     StRst2    = 8'd67,  // resetch: clear + old word to A
                      // hard channels / link engine (Phase 4b)
-                     StEngPump = 7'd68,  // boundary: pump the transport
-                     StEngH0   = 7'd69,  // engine event: ack + read word
-                     StEngH1   = 7'd70,  // engine event: word content dispatch
-                     StEngH2   = 7'd71,  // ReadyRequest: read guard status
-                     StEngRun  = 7'd72,  // engine event: Run() (no trace)
-                     StEngDone = 7'd73,  // engine event: return to boundary/idle
-                     StIdlePump= 7'd74,  // idle: pump the transport
-                     StHardA   = 7'd75,  // hard park: channel word := Wdesc
-                     StHardB   = 7'd76,  // hard park: Iptr.s + PerformIO + go
-                     StEnbcH0  = 7'd77,  // hard enbc: StatusEnquiry
-                     StEnbcH1  = 7'd78,  // hard enbc: reply dispatch + commit
-                     StDiscH0  = 7'd79,  // hard disc: clear word + StatusEnquiry
-                     StDiscH1  = 7'd80,  // hard disc: reply dispatch
-                     StRstH0   = 7'd81,  // hard resetch: clear + ResetRequest
-                     StRstH1   = 7'd82,  // hard resetch: AckReset + commit
+                     StEngPump = 8'd68,  // boundary: pump the transport
+                     StEngH0   = 8'd69,  // engine event: ack + read word
+                     StEngH1   = 8'd70,  // engine event: word content dispatch
+                     StEngH2   = 8'd71,  // ReadyRequest: read guard status
+                     StEngRun  = 8'd72,  // engine event: Run() (no trace)
+                     StEngDone = 8'd73,  // engine event: return to boundary/idle
+                     StIdlePump= 8'd74,  // idle: pump the transport
+                     StHardA   = 8'd75,  // hard park: channel word := Wdesc
+                     StHardB   = 8'd76,  // hard park: Iptr.s + PerformIO + go
+                     StEnbcH0  = 8'd77,  // hard enbc: StatusEnquiry
+                     StEnbcH1  = 8'd78,  // hard enbc: reply dispatch + commit
+                     StDiscH0  = 8'd79,  // hard disc: clear word + StatusEnquiry
+                     StDiscH1  = 8'd80,  // hard disc: reply dispatch
+                     StRstH0   = 8'd81,  // hard resetch: clear + ResetRequest
+                     StRstH1   = 8'd82,  // hard resetch: AckReset + commit
                      // Phase 6: saveh/savel (two queue-register writes)
-                     StSaveQ1  = 7'd83,  // write mem[A]   := FPtr[pri]
-                     StSaveQ2  = 7'd84,  // write mem[A+4] := BPtr[pri], pop, commit
+                     StSaveQ1  = 8'd83,  // write mem[A]   := FPtr[pri]
+                     StSaveQ2  = 8'd84,  // write mem[A+4] := BPtr[pri], pop, commit
                      // Phase 6: break / j0-break context swap above MemStart
-                     StBreak0  = 7'd85,  // read saved WPtr (MemStart + 8*pri)
-                     StBreak1  = 7'd86,  // read saved IPtr
-                     StBreak2  = 7'd87,  // write current Wptr
-                     StBreak3  = 7'd88,  // write current Iptr, adopt context, commit
+                     StBreak0  = 8'd85,  // read saved WPtr (MemStart + 8*pri)
+                     StBreak1  = 8'd86,  // read saved IPtr
+                     StBreak2  = 8'd87,  // write current Wptr
+                     StBreak3  = 8'd88,  // write current Iptr, adopt context, commit
                      // Phase 6: dist on a queued timer guard (Delete walk,
                      // t414b.occ DeleteFirstStep/MiddleStep/FinalStep)
-                     StDistD1  = 7'd89,  // del: walk - test node at prev
-                     StDistD2  = 7'd90,  // del: read Wptr.TLink (successor)
-                     StDistD3  = 7'd91,  // del: unlink, read new head
-                     StDistD4  = 7'd92,  // del: read head Time.s
-                     StDistD5  = 7'd93,  // del: commit (B := head, C := successor)
+                     StDistD1  = 8'd89,  // del: walk - test node at prev
+                     StDistD2  = 8'd90,  // del: read Wptr.TLink (successor)
+                     StDistD3  = 8'd91,  // del: unlink, read new head
+                     StDistD4  = 8'd92,  // del: read head Time.s
+                     StDistD5  = 8'd93,  // del: commit (B := head, C := successor)
                      // Phase 6: testhardchan channel-stack access (3 cycles per
                      // the appendix). The commit reads A's channel DBuff and
                      // pushes B into CountReg (see the FSM below).
-                     StThc0    = 7'd94,  // testhardchan: select channel
-                     StThc1    = 7'd95,  // testhardchan: stack access cycle 2
-                     StThc2    = 7'd96,  // testhardchan: push + commit
+                     StThc0    = 8'd94,  // testhardchan: select channel
+                     StThc1    = 8'd95,  // testhardchan: stack access cycle 2
+                     StThc2    = 8'd96,  // testhardchan: push + commit
                      // Phase 6: 2D block move (ACWG D.5.1/F.4; INCLUDE_T800_OPS)
-                     StM2Di0   = 7'd97,  // move2dinit: write base+0 := A (rows)
-                     StM2Di1   = 7'd98,  // move2dinit: write base+4 := B (dstr)
-                     StM2Di2   = 7'd99,  // move2dinit: write base+8 := C (sstr), commit
-                     StM2dL0   = 7'd100, // move2d*: read base+0 -> rows
-                     StM2dL1   = 7'd101, // move2d*: read base+4 -> dstr
-                     StM2dL2   = 7'd102, // move2d*: read base+8 -> sstr, setup
-                     StM2dCopy = 7'd103, // 2D byte loop
-                     StM2dDone = 7'd104, // 2D commit (no-op or completion)
-                     StM2dRes0 = 7'd105, // resume: re-read dstr (base+4)
-                     StM2dRes1 = 7'd106, // resume: re-read sstr (base+8) -> copy
+                     StM2Di0   = 8'd97,  // move2dinit: write base+0 := A (rows)
+                     StM2Di1   = 8'd98,  // move2dinit: write base+4 := B (dstr)
+                     StM2Di2   = 8'd99,  // move2dinit: write base+8 := C (sstr), commit
+                     StM2dL0   = 8'd100, // move2d*: read base+0 -> rows
+                     StM2dL1   = 8'd101, // move2d*: read base+4 -> dstr
+                     StM2dL2   = 8'd102, // move2d*: read base+8 -> sstr, setup
+                     StM2dCopy = 8'd103, // 2D byte loop
+                     StM2dDone = 8'd104, // 2D commit (no-op or completion)
+                     StM2dRes0 = 8'd105, // resume: re-read dstr (base+4)
+                     StM2dRes1 = 8'd106, // resume: re-read sstr (base+8) -> copy
                      // timeslicing (Phase 6): a low-priority process that has
                      // run two slice periods is requeued at the next j/lend
                      // (github:pahihu/t4 D_check). Three states preserve the
                      // write order Iptr.s, enqueue link, then the trace pulse.
-                     StTsIptr  = 7'd107, // save resume Iptr, clear SliceCount
-                     StTsEnq   = 7'd108, // append Wptr to the low queue
-                     StTsCommit= 7'd109, // commit the trace + GotoSNP
+                     StTsIptr  = 8'd107, // save resume Iptr, clear SliceCount
+                     StTsEnq   = 8'd108, // append Wptr to the low queue
+                     StTsCommit= 8'd109, // commit the trace + GotoSNP
                      // START commits before its one-cycle soft-reset pulse.
                      // External link Reset also holds this state while high;
                      // reset_boot_pending_r transfers I/W on release, before
                      // any instruction body can execute.
-                     StStart   = 7'd110,
-                     StShift   = 7'd111, // serial shift/normalize/bit-count completion
-                     StCrc     = 7'd112, // CRC: serial feedback + commit
-                     StMovePre = 7'd113,
-                     StMoveRd  = 7'd114,
-                     StMoveWr  = 7'd115,
-                     StMovePost= 7'd116,
-                     StCallFast = 7'd117, // internal CALL stack stores, one per edge
-                     StLendCount =7'd118, // fast LEND count write
-                     StLendIndex =7'd119, // fast LEND index read
-                     StLendWrite =7'd121, // fast LEND index write
-                     StLendDone = 7'd122, // LEND timing and commit
-                     StTimerYield = 7'd123, // completed unsuccessful timer test
-                     StTimerRestore = 7'd124, // recover suspended instruction
-                     StSchedResumePad = 7'd126, // suspended-operation checkpoint
-                     StSchedIdlePad = 7'd125, // terminal scheduler entry timing
-                     StControlPad = 7'd127, // branch timing includes target refill
-                     StPad     = 7'd120; // deferred architectural timing commit
+                     StStart   = 8'd110,
+                     StShift   = 8'd111, // serial shift/normalize/bit-count completion
+                     StCrc     = 8'd112, // CRC: serial feedback + commit
+                     StMovePre = 8'd113,
+                     StMoveRd  = 8'd114,
+                     StMoveWr  = 8'd115,
+                     StMovePost= 8'd116,
+                     StCallFast = 8'd117, // internal CALL stack stores, one per edge
+                     StLendCount =8'd118, // fast LEND count write
+                     StLendIndex =8'd119, // fast LEND index read
+                     StLendWrite =8'd121, // fast LEND index write
+                     StLendDone = 8'd122, // LEND timing and commit
+                     StTimerYield = 8'd123, // completed unsuccessful timer test
+                     StTimerRestore = 8'd124, // recover suspended instruction
+                     StSchedResumePad = 8'd126, // suspended-operation checkpoint
+                     StSchedIdlePad = 8'd125, // terminal scheduler entry timing
+                     StControlPad = 8'd127, // branch timing includes target refill
+                     StFpuExec = 8'd128, // blocking FP numerical completion
+                     StPad     = 8'd120; // deferred architectural timing commit
 
     // architectural registers
     // Wptr and Priority are views of the workspace descriptor (bit 0 =
@@ -870,7 +874,7 @@ module t425_core #(
     // subtracts |divisor| from the unsigned remainder for an even quotient.
     wire [31:0] div_tail = div_r - (div_q[0] ? 32'h0 : div_dv_r);
 
-    reg [6:0]  state;
+    reg [7:0]  state;
 
     // start (0x1FF) soft reset: a one-cycle pulse that ORs into the main
     // reset condition, so the reset block re-runs without clearing RAM or the
@@ -1128,6 +1132,14 @@ module t425_core #(
                       SEC_FPSTNLSN = 32'h88, SEC_FPSTNLDB = 32'h84,
                       SEC_FPLDZEROSN = 32'h9F, SEC_FPLDZERODB = 32'hA0,
                       SEC_FPDUP = 32'hA3, SEC_FPREV = 32'hA4,
+                      SEC_FPADD = 32'h87, SEC_FPSUB = 32'h89, SEC_FPMUL = 32'h8B, SEC_FPDIV = 32'h8C,
+                      SEC_FPREMFIRST = 32'h8F, SEC_FPREMSTEP = 32'h90,
+                      SEC_FPINT = 32'hA1, SEC_FPRTOI32 = 32'h9D, SEC_FPSTNLI32 = 32'h9E,
+                      SEC_FPI32TOR32 = 32'h96, SEC_FPI32TOR64 = 32'h98, SEC_FPB32TOR64 = 32'h9A,
+                      SEC_FPLDNLADDSN = 32'hAA, SEC_FPLDNLADDDB = 32'hA6,
+                      SEC_FPLDNLMULSN = 32'hAC, SEC_FPLDNLMULDB = 32'hA8,
+                      SEC_FPGT = 32'h94, SEC_FPEQ = 32'h95,
+                      SEC_FPORDERED = 32'h92, SEC_FPNAN = 32'h91, SEC_FPNOTFINITE = 32'h93,
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
                       SEC_LDMEMSTARTVAL = 32'h7E, // load MemStart value
@@ -1179,32 +1191,92 @@ module t425_core #(
     reg        sec_known;
     reg        sec_err;
 
+    function fp_binary_op;
+        input [31:0] opcode;
+        begin fp_binary_op = (opcode == SEC_FPADD) || (opcode == SEC_FPSUB) ||
+            (opcode == SEC_FPMUL) || (opcode == SEC_FPDIV); end
+    endfunction
+    function fp_combined_op;
+        input [31:0] opcode;
+        begin fp_combined_op = (opcode == SEC_FPLDNLADDSN) || (opcode == SEC_FPLDNLADDDB) ||
+            (opcode == SEC_FPLDNLMULSN) || (opcode == SEC_FPLDNLMULDB); end
+    endfunction
+    function fp_intload_op;
+        input [31:0] opcode;
+        begin fp_intload_op = (opcode == SEC_FPI32TOR32) || (opcode == SEC_FPI32TOR64) ||
+            (opcode == SEC_FPB32TOR64); end
+    endfunction
+    function fp_numeric_entry;
+        input [31:0] selector;
+        begin
+            case (selector)
+                32'h03, 32'h07, 32'h08, 32'h09, 32'h0A, 32'h0B, 32'h0D,
+                32'h0E, 32'h0F, 32'h11, 32'h12: fp_numeric_entry = 1'b1;
+                default: fp_numeric_entry = 1'b0;
+            endcase
+        end
+    endfunction
+    function fp_scale_entry;
+        input [31:0] selector;
+        begin fp_scale_entry = (selector == 32'h09) || (selector == 32'h0A) ||
+            (selector == 32'h11) || (selector == 32'h12); end
+    endfunction
+    function fp_two_word_op;
+        input [31:0] opcode;
+        begin fp_two_word_op = (opcode == SEC_FPLDNLDB) || (opcode == SEC_FPLDNLDBI) ||
+            (opcode == SEC_FPSTNLDB) || (opcode == SEC_FPLDNLADDDB) ||
+            (opcode == SEC_FPLDNLMULDB); end
+    endfunction
     function fp_load_op;
         input [31:0] opcode;
         begin
             fp_load_op = (opcode == SEC_FPLDNLSN) || (opcode == SEC_FPLDNLDB) ||
-                         (opcode == SEC_FPLDNLSNI) || (opcode == SEC_FPLDNLDBI);
+                         (opcode == SEC_FPLDNLSNI) || (opcode == SEC_FPLDNLDBI) ||
+                         fp_intload_op(opcode) || fp_combined_op(opcode);
         end
     endfunction
     function fp_store_op;
         input [31:0] opcode;
-        begin fp_store_op = (opcode == SEC_FPSTNLSN) || (opcode == SEC_FPSTNLDB); end
+        begin fp_store_op = (opcode == SEC_FPSTNLSN) || (opcode == SEC_FPSTNLDB) || (opcode == SEC_FPSTNLI32); end
     endfunction
     function fp_double_op;
         input [31:0] opcode;
         begin
             fp_double_op = (opcode == SEC_FPLDNLDB) || (opcode == SEC_FPLDNLDBI) ||
-                           (opcode == SEC_FPSTNLDB) || (opcode == SEC_FPLDZERODB);
+                           (opcode == SEC_FPSTNLDB) || (opcode == SEC_FPLDZERODB) ||
+                           (opcode == SEC_FPLDNLADDDB) || (opcode == SEC_FPLDNLMULDB) ||
+                           (opcode == SEC_FPI32TOR64) || (opcode == SEC_FPB32TOR64);
         end
     endfunction
     function fp_indexed_op;
         input [31:0] opcode;
         begin fp_indexed_op = (opcode == SEC_FPLDNLSNI) || (opcode == SEC_FPLDNLDBI); end
     endfunction
+    function fp_predicate_op;
+        input [31:0] opcode;
+        begin
+            fp_predicate_op = (opcode == SEC_FPGT) || (opcode == SEC_FPEQ) ||
+                (opcode == SEC_FPORDERED) || (opcode == SEC_FPNAN) ||
+                (opcode == SEC_FPNOTFINITE);
+        end
+    endfunction
+    function fp_not_finite;
+        input [63:0] value;
+        input double_length;
+        begin fp_not_finite = double_length ? (&value[62:52]) : (&value[30:23]); end
+    endfunction
+    function fp_nan;
+        input [63:0] value;
+        input double_length;
+        begin fp_nan = fp_not_finite(value, double_length) &&
+            (double_length ? (|value[51:0]) : (|value[22:0])); end
+    endfunction
     function fp_state_op;
         input [31:0] opcode;
         begin
-            fp_state_op = fp_load_op(opcode) || fp_store_op(opcode) ||
+            fp_state_op = fp_load_op(opcode) || fp_store_op(opcode) || fp_predicate_op(opcode) || fp_binary_op(opcode) ||
+                (opcode == SEC_FPINT) || (opcode == SEC_FPRTOI32) ||
+                (opcode == SEC_FPREMFIRST) || (opcode == SEC_FPREMSTEP) ||
                 (opcode == SEC_FPLDZEROSN) || (opcode == SEC_FPLDZERODB) ||
                 (opcode == SEC_FPDUP) || (opcode == SEC_FPREV) ||
                 (opcode == SEC_FPTESTERR) || (opcode == SEC_FPCHKERR) ||
@@ -1214,8 +1286,95 @@ module t425_core #(
     wire [31:0] fp_decode_addr = fp_indexed_op(op_now) ?
         areg + (breg << ((op_now == SEC_FPLDNLDBI) ? 3 : 2)) : areg;
     wire [63:0] fp_fa, fp_fb, fp_fc;
-    wire [2:0] fp_double;
-    reg [2:0] fp_stack_op;
+    wire [2:0] fp_double, fp_extended;
+    wire [63:0] fp_fa_extended, fp_fb_extended, fp_fc_extended;
+    wire fp_a_sign = fp_double[0] ? fp_fa[63] : fp_fa[31];
+    wire fp_b_sign = fp_double[1] ? fp_fb[63] : fp_fb[31];
+    wire [62:0] fp_a_mag = fp_double[0] ? fp_fa[62:0] : {32'd0,fp_fa[30:0]};
+    wire [62:0] fp_b_mag = fp_double[1] ? fp_fb[62:0] : {32'd0,fp_fb[30:0]};
+    wire fp_both_zero = !(|fp_a_mag) && !(|fp_b_mag);
+    // ACWG 7.6.1: compare NaN/Inf encodings as ordinary signed magnitudes.
+    // IEEE unordered comparisons require a separate fpordered instruction.
+    wire fp_equal = fp_both_zero || ((fp_a_sign == fp_b_sign) && (fp_a_mag == fp_b_mag));
+    wire fp_greater = !fp_both_zero && ((fp_a_sign != fp_b_sign) ? !fp_b_sign :
+        (fp_b_sign ? (fp_b_mag < fp_a_mag) : (fp_b_mag > fp_a_mag)));
+    // Sequence operands are architectural continuation state. First replaces
+    // any previous partial sequence; the auxiliary priority bank saves them.
+    reg fp_sqrt_active_r, fp_sqrt_double_r;
+    reg [2:0] fp_sqrt_steps_r;
+    reg [63:0] fp_sqrt_value_r, fp_sqrt_extended_value_r;
+    reg fp_sqrt_extended_r;
+    reg fp_rem_active_r, fp_rem_double_r;
+    reg [63:0] fp_rem_left_r, fp_rem_right_r;
+    reg [63:0] fp_rem_left_extended_r, fp_rem_right_extended_r;
+    reg fp_rem_left_wide_r, fp_rem_right_wide_r;
+    function signed [12:0] fp_leading_exponent;
+        input [63:0] value;
+        input double_length;
+        integer index, width, bias, exp_field, highest, result_exp;
+        reg [51:0] fraction;
+        begin
+            width = double_length ? 52 : 23;
+            bias = double_length ? 1023 : 127;
+            exp_field = double_length ? {21'd0,value[62:52]} : {24'd0,value[30:23]};
+            fraction = double_length ? value[51:0] : {29'd0,value[22:0]};
+            highest = -4096;
+            for (index = 0; index < 52; index = index + 1)
+                if (fraction[index]) highest = index;
+            result_exp = (exp_field != 0) ? (exp_field-bias) :
+                (1-bias-width+highest);
+            fp_leading_exponent = result_exp[12:0];
+        end
+    endfunction
+    wire fp_rem_a_zero = fp_double[0] ? !(|fp_fa[62:0]) : !(|fp_fa[30:0]);
+    wire fp_rem_b_zero = fp_double[1] ? !(|fp_fb[62:0]) : !(|fp_fb[30:0]);
+    wire signed [12:0] fp_rem_exp_a = fp_leading_exponent(
+        fp_extended[0] ? fp_fa_extended : fp_fa, fp_double[0] || fp_extended[0]);
+    wire signed [12:0] fp_rem_exp_b = fp_leading_exponent(
+        fp_extended[1] ? fp_fb_extended : fp_fb, fp_double[1] || fp_extended[1]);
+    wire fp_rem_needs_step = !fp_not_finite(fp_fa,fp_double[0]) &&
+        !fp_not_finite(fp_fb,fp_double[1]) && !fp_rem_a_zero && !fp_rem_b_zero &&
+        ($signed(fp_rem_exp_b)-$signed(fp_rem_exp_a) > (fp_double[0] ? 13'sd30 : 13'sd20));
+    wire [389:0] fp_stack_context;
+    reg [786:0] fp_aux_context_r;
+    reg fp_aux_valid_r;
+    wire fp_aux_save = (INCLUDE_T805_FPU != 0) && !rst_i && !start_rst_r &&
+        !reset_boot_pending_r && !boot_entry_pending_r && !fp_job_pending_r && body_en &&
+        (state == StSaveW) && (save_cnt == 0) && wdesc[0] && !save_desc[0] &&
+        (wdesc != (NOT_PROCESS | 32'd1));
+    wire fp_aux_restore = (INCLUDE_T805_FPU != 0) && !rst_i && !start_rst_r &&
+        !reset_boot_pending_r && !boot_entry_pending_r && fp_aux_valid_r &&
+        !fp_job_pending_r && body_en && (state == StSnpRst) && !wdesc[0] &&
+        body_rdata[0] && (body_rdata != (NOT_PROCESS | 32'd1));
+    wire fp_aux_error, fp_aux_sqrt_active, fp_aux_sqrt_double, fp_aux_sqrt_extended;
+    wire [1:0] fp_aux_round;
+    wire [2:0] fp_aux_sqrt_steps;
+    wire [63:0] fp_aux_sqrt_value, fp_aux_sqrt_extended_value;
+    wire fp_aux_rem_active, fp_aux_rem_double, fp_aux_rem_left_wide, fp_aux_rem_right_wide;
+    wire [63:0] fp_aux_rem_left, fp_aux_rem_right, fp_aux_rem_left_extended, fp_aux_rem_right_extended;
+    assign {fp_aux_error, fp_aux_round,
+            fp_aux_sqrt_active,fp_aux_sqrt_double,fp_aux_sqrt_steps,fp_aux_sqrt_value,
+            fp_aux_sqrt_extended,fp_aux_sqrt_extended_value,
+            fp_aux_rem_active,fp_aux_rem_double,fp_aux_rem_left,fp_aux_rem_right,
+            fp_aux_rem_left_wide,fp_aux_rem_right_wide,
+            fp_aux_rem_left_extended,fp_aux_rem_right_extended} = fp_aux_context_r[396:0];
+    always @(posedge clk_i) begin
+        if (rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r)
+            fp_aux_valid_r <= 1'b0;
+        else if (fp_aux_restore) fp_aux_valid_r <= 1'b0;
+        else if (fp_aux_save) begin
+            fp_aux_valid_r <= 1'b1;
+            fp_aux_context_r <= {fp_stack_context,fp_error_r,fp_round_r,
+                fp_sqrt_active_r,fp_sqrt_double_r,fp_sqrt_steps_r,fp_sqrt_value_r,
+                fp_sqrt_extended_r,fp_sqrt_extended_value_r,
+                fp_rem_active_r,fp_rem_double_r,fp_rem_left_r,fp_rem_right_r,
+                fp_rem_left_wide_r,fp_rem_right_wide_r,
+                fp_rem_left_extended_r,fp_rem_right_extended_r};
+        end
+    end
+    reg [3:0] fp_stack_op;
+    reg fp_stack_extended;
+    reg [63:0] fp_stack_extended_data;
     reg [63:0] fp_stack_data;
     reg fp_stack_double;
     wire fp_stack_en;
@@ -1223,25 +1382,41 @@ module t425_core #(
         if (INCLUDE_T805_FPU != 0) begin : g_fpu
             t805_fp_stack stack (
                 .clk_i(clk_i), .en_i(fp_stack_en), .op_i(fp_stack_op),
+                .restore_i(fp_aux_restore), .context_i(fp_aux_context_r[786:397]),
+                .context_o(fp_stack_context),
                 .data_i(fp_stack_data), .double_i(fp_stack_double),
+                .extended_i(fp_stack_extended), .extended_data_i(fp_stack_extended_data),
+                .second_data_i(fp_exec_quotient_r),
+                .extended_o(fp_extended), .fa_extended_o(fp_fa_extended),
+                .fb_extended_o(fp_fb_extended), .fc_extended_o(fp_fc_extended),
                 .fa_o(fp_fa), .fb_o(fp_fb), .fc_o(fp_fc), .double_o(fp_double)
             );
         end else begin : g_no_fpu
+            assign fp_stack_context = 390'd0;
             assign fp_fa = 64'd0;
             assign fp_fb = 64'd0;
             assign fp_fc = 64'd0;
             assign fp_double = 3'd0;
+            assign fp_extended = 3'd0;
+            assign fp_fa_extended = 64'd0;
+            assign fp_fb_extended = 64'd0;
+            assign fp_fc_extended = 64'd0;
         end
     endgenerate
     assign fp_trace_valid_o = (INCLUDE_T805_FPU != 0) && trace_valid_o &&
                              (trace_fn_o == 4'hF) && fp_state_op(trace_op_o);
+    assign fp_complete_valid_o = (INCLUDE_T805_FPU != 0) &&
+        (fp_done_pulse_r || (fp_trace_valid_o && !fp_async_issue_r));
+    assign fp_complete_pc_o = fp_done_pulse_r ? fp_owner_pc_r : trace_pc_o;
+    assign fp_complete_op_o = fp_done_pulse_r ? fp_owner_op_r : trace_op_o;
     assign fp_trace_fa_o = fp_fa;
     assign fp_trace_fb_o = fp_fb;
     assign fp_trace_fc_o = fp_fc;
     assign fp_trace_double_o = fp_double;
     assign fp_trace_round_o = (INCLUDE_T805_FPU != 0) ? fp_round_r : 2'd0;
     assign fp_trace_error_o = (INCLUDE_T805_FPU != 0) && fp_error_r;
-    assign fp_trace_wdesc_o = (INCLUDE_T805_FPU != 0) ? wdesc : 32'd0;
+    assign fp_trace_wdesc_o = (INCLUDE_T805_FPU != 0) ?
+        (fp_done_pulse_r ? fp_owner_wdesc_r : wdesc) : 32'd0;
     reg [31:0] sec_a, sec_b, sec_c;
 
     always @* begin
@@ -1513,10 +1688,41 @@ module t425_core #(
                 // retain C as a deterministic value in its undefined slot.
                 if ((INCLUDE_T805_FPU != 0) &&
                     ((areg == 32'h23) || (areg == 32'h9C) || (areg == 32'h22) ||
-                     (areg == 32'h06) || (areg == 32'h04) || (areg == 32'h05))) begin
+                     (areg == 32'h01) ||
+                     ((areg == 32'h02) && fp_sqrt_active_r &&
+                      (fp_sqrt_steps_r < (fp_sqrt_double_r ? 3'd5 : 3'd2))) ||
+                     (areg == 32'h06) || (areg == 32'h04) || (areg == 32'h05) ||
+                     (fp_numeric_entry(areg) &&
+                      ((areg != 32'h03) || (fp_sqrt_active_r &&
+                       (fp_sqrt_steps_r == (fp_sqrt_double_r ? 3'd5 : 3'd2)))) &&
+                      ((areg != 32'h07) || !fp_double[0]) &&
+                      (((areg != 32'h08) && (areg != 32'h0D)) || fp_double[0])))) begin
                     sec_a = breg; sec_b = creg;
                     sec_known = 1'b1;
                 end
+            end
+            SEC_FPADD, SEC_FPSUB, SEC_FPMUL, SEC_FPDIV: begin
+                if ((INCLUDE_T805_FPU != 0) && (fp_double[0] == fp_double[1])) sec_known = 1'b1;
+            end
+            SEC_FPREMFIRST, SEC_FPREMSTEP: begin
+                if ((INCLUDE_T805_FPU != 0) &&
+                    ((op_now == SEC_FPREMSTEP) ? fp_rem_active_r : (fp_double[0] == fp_double[1]))) begin
+                    sec_known = 1'b1;
+                    sec_a = 32'd0; sec_b = areg; sec_c = breg;
+                end
+            end
+            SEC_FPINT, SEC_FPRTOI32: begin
+                if (INCLUDE_T805_FPU != 0) sec_known = 1'b1;
+            end
+            SEC_FPI32TOR32, SEC_FPI32TOR64, SEC_FPB32TOR64: begin
+                if ((INCLUDE_T805_FPU != 0) && (areg[1:0] == 0)) sec_known = 1'b1;
+            end
+            SEC_FPLDNLADDSN, SEC_FPLDNLADDDB, SEC_FPLDNLMULSN, SEC_FPLDNLMULDB: begin
+                if ((INCLUDE_T805_FPU != 0) && (areg[1:0] == 0) &&
+                    (fp_double[0] == fp_double_op(op_now))) sec_known = 1'b1;
+            end
+            SEC_FPSTNLI32: begin
+                if ((INCLUDE_T805_FPU != 0) && (areg[1:0] == 0)) sec_known = 1'b1;
             end
             SEC_FPLDNLSN, SEC_FPLDNLDB, SEC_FPLDNLSNI, SEC_FPLDNLDBI: begin
                 // Memory moves are CPU-owned and blocking during bring-up.
@@ -1533,6 +1739,22 @@ module t425_core #(
             end
             SEC_FPLDZEROSN, SEC_FPLDZERODB, SEC_FPDUP, SEC_FPREV: begin
                 if (INCLUDE_T805_FPU != 0) sec_known = 1'b1;
+            end
+            SEC_FPGT, SEC_FPEQ, SEC_FPORDERED, SEC_FPNAN, SEC_FPNOTFINITE: begin
+                // Unequal lengths are undefined for gt/eq; reject explicitly.
+                if ((INCLUDE_T805_FPU != 0) &&
+                    (((op_now != SEC_FPGT) && (op_now != SEC_FPEQ)) ||
+                     (fp_double[0] == fp_double[1]))) begin
+                    sec_known = 1'b1;
+                    sec_c = breg; sec_b = areg;
+                    case (op_now)
+                        SEC_FPGT: sec_a = {31'd0, fp_greater};
+                        SEC_FPEQ: sec_a = {31'd0, fp_equal};
+                        SEC_FPORDERED: sec_a = {31'd0, !(fp_nan(fp_fa, fp_double[0]) || fp_nan(fp_fb, fp_double[1]))};
+                        SEC_FPNAN: sec_a = {31'd0, fp_nan(fp_fa, fp_double[0])};
+                        default: sec_a = {31'd0, fp_not_finite(fp_fa, fp_double[0])};
+                    endcase
+                end
             end
             SEC_LDDEVID: begin
                 // lddevid: push the product identity (t425.pdf table 11.10).
@@ -1754,10 +1976,10 @@ module t425_core #(
     reg sched_analyse_r, sched_point_r, sched_pri_r;
     reg [31:0] sched_iptr_r, sched_wdesc_r;
     reg [5:0] sched_elapsed_r, sched_target_r;
-    reg [6:0] sched_idle_next_r;
+    reg [7:0] sched_idle_next_r;
     reg endp_fast_r, snp_fast_r;
     reg [1:0] sched_resume_r; // 1: MOVE, 2: TimeIns, 3: TimeDel
-    reg [6:0] sched_resume_next_r;
+    reg [7:0] sched_resume_next_r;
     reg sched_move_entry_r;
     wire sched_hold_decode = sched_live_r && sched_done_r && sched_trace_r;
     function sched_internal(input [31:0] addr);
@@ -1817,7 +2039,7 @@ module t425_core #(
         end
     endtask
     task sched_enter_idle;
-        input [6:0] destination;
+        input [7:0] destination;
         begin
             if (sched_live_r) begin
                 sched_idle_next_r <= destination;
@@ -1952,7 +2174,10 @@ module t425_core #(
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
         (op_now == SEC_POSTNORMSN) ||
-        ((INCLUDE_T805_FPU != 0) && (fp_load_op(op_now) || fp_store_op(op_now))) ||
+        ((INCLUDE_T805_FPU != 0) && (fp_load_op(op_now) || fp_store_op(op_now) ||
+          fp_binary_op(op_now) || (op_now == SEC_FPINT) || (op_now == SEC_FPRTOI32) ||
+          (op_now == SEC_FPREMFIRST) || (op_now == SEC_FPREMSTEP) ||
+          ((op_now == SEC_FPENTRY) && fp_numeric_entry(areg)))) ||
         (op_now == SEC_LB)      || (op_now == SEC_SB)     ||
         (op_now == SEC_DIVX)    || (op_now == SEC_REMX)   ||
         (op_now == SEC_LDIVX)   || (op_now == SEC_MOVE)   ||
@@ -1979,6 +2204,7 @@ module t425_core #(
     // not redirect: the direct register ops, or a secondary that is not one of
     // the routed opcodes above.
     wire dec_reg_only = ecmd_can_step && (state == StDecode) &&
+        !fp_issue_blocked && !memory_init_hold_i &&
         !((ACCURATE_INSTRUCTION_TIMING != 0) && (dfn == 4'hC)) &&
         (  (dfn == 4'h1) || (dfn == 4'h2) || (dfn == 4'h4) || (dfn == 4'h5) ||
            (dfn == 4'h6) || (dfn == 4'h8) || (dfn == 4'hB) || (dfn == 4'hC) ||
@@ -2416,6 +2642,7 @@ module t425_core #(
         !(error_halt_r || analyse_halt_r ||
           (trace_valid_o && analyse_i && desched_trace)) &&
         !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
+        !memory_init_hold_i && !fp_issue_blocked &&
         !(insn_first && (pump_required ||
             (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
             (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
@@ -2424,33 +2651,300 @@ module t425_core #(
             (wdesc[0] && eng_pend1_valid_i) ||
             (wdesc[0] && event_pending && event_pri_r)));
     wire        dec_fast_store = dec_op_ok && ((dfn == 4'hD) || (dfn == 4'hE));
-    // Change the stack on the CPU commit edge. Double transfers retain the
-    // first word and stack ownership across both responses. Reset cancels
+    reg fp_job_pending_r, fp_done_pulse_r, fp_async_issue_r;
+    reg [31:0] fp_owner_pc_r, fp_owner_op_r, fp_owner_wdesc_r;
+    wire fp_issue_blocked = (INCLUDE_T805_FPU != 0) && fp_job_pending_r &&
+        (dfn == 4'hF) && fp_state_op(op_now);
+    wire fp_decode_numeric = dec_op_ok && (dfn == 4'hF) && sec_known &&
+        (fp_binary_op(op_now) || (op_now == SEC_FPINT) || (op_now == SEC_FPRTOI32) ||
+         ((op_now == SEC_FPREMFIRST) && !fp_rem_needs_step) || (op_now == SEC_FPREMSTEP) ||
+         ((op_now == SEC_FPENTRY) && fp_numeric_entry(areg)));
+    wire fp_memory_numeric = (state == StRead) && (exe_fn == 4'hF) &&
+        (fp_intload_op(exe_op) || fp_combined_op(exe_op)) &&
+        (!fp_two_word_op(exe_op) || fp_mem_second_r);
+    wire fp_dispatch = (INCLUDE_T805_FPU != 0) && !rst_i && !start_rst_r &&
+        !reset_boot_pending_r && !boot_entry_pending_r && body_en &&
+        (fp_decode_numeric || fp_memory_numeric);
+    wire [31:0] fp_numeric_opcode = (state == StRead) ? exe_op : op_now;
+    wire fp_numeric_sqrt = (fp_numeric_opcode == SEC_FPENTRY) && (areg == 32'h03);
+    wire fp_numeric_rem = (fp_numeric_opcode == SEC_FPREMFIRST) || (fp_numeric_opcode == SEC_FPREMSTEP);
+    wire fp_numeric_rem_saved = fp_numeric_opcode == SEC_FPREMSTEP;
+    wire fp_numeric_combined = fp_combined_op(fp_numeric_opcode);
+    wire fp_numeric_intload = fp_intload_op(fp_numeric_opcode);
+    wire fp_numeric_arithmetic = fp_binary_op(fp_numeric_opcode) || fp_numeric_combined || fp_numeric_sqrt || fp_numeric_rem ||
+        ((fp_numeric_opcode == SEC_FPENTRY) && fp_scale_entry(areg));
+    wire [63:0] fp_numeric_a = fp_numeric_sqrt ? fp_sqrt_value_r :
+        (fp_numeric_rem_saved ? fp_rem_right_r : (fp_numeric_combined ?
+        (fp_two_word_op(fp_numeric_opcode) ? {body_rdata, fp_mem_low_r} : {32'd0,body_rdata}) :
+        (fp_numeric_intload ? {32'd0,body_rdata} : fp_fa)));
+    wire [63:0] fp_numeric_b = fp_numeric_rem_saved ? fp_rem_left_r :
+        (fp_numeric_combined ? fp_fa : fp_fb);
+    wire fp_numeric_double = fp_numeric_sqrt ? fp_sqrt_double_r :
+        (fp_numeric_rem_saved ? fp_rem_double_r : ((fp_numeric_combined || fp_numeric_intload) ?
+        fp_double_op(fp_numeric_opcode) : fp_double[0]));
+    reg [2:0] fp_numeric_arith_op;
+    reg signed [12:0] fp_numeric_scale;
+    reg [3:0] fp_numeric_convert_op;
+    always @* begin
+        fp_numeric_arith_op = 3'd0;
+        fp_numeric_scale = 13'sd0;
+        case (fp_numeric_opcode)
+            SEC_FPSUB: fp_numeric_arith_op = 3'd1;
+            SEC_FPMUL, SEC_FPLDNLMULSN, SEC_FPLDNLMULDB: fp_numeric_arith_op = 3'd2;
+            SEC_FPDIV: fp_numeric_arith_op = 3'd3;
+            SEC_FPREMFIRST, SEC_FPREMSTEP: fp_numeric_arith_op = 3'd6;
+            SEC_FPENTRY: begin
+                fp_numeric_arith_op = (areg == 32'h03) ? 3'd5 : 3'd4;
+                case (areg)
+                    32'h09: fp_numeric_scale = -13'sd32;
+                    32'h0A: fp_numeric_scale = 13'sd32;
+                    32'h11: fp_numeric_scale = -13'sd1;
+                    default: fp_numeric_scale = 13'sd1;
+                endcase
+            end
+            default: begin end
+        endcase
+        fp_numeric_convert_op = 4'd2;
+        if (fp_numeric_intload) fp_numeric_convert_op = 4'd0;
+        else if (fp_numeric_opcode == SEC_FPSTNLI32) fp_numeric_convert_op = 4'd6;
+        else if (fp_numeric_opcode == SEC_FPRTOI32) fp_numeric_convert_op = 4'd3;
+        else if (fp_numeric_opcode == SEC_FPENTRY) begin
+            case (areg)
+                32'h07,32'h08: fp_numeric_convert_op = 4'd1;
+                32'h0B: fp_numeric_convert_op = 4'd8;
+                32'h0D: fp_numeric_convert_op = 4'd7;
+                32'h0E: fp_numeric_convert_op = 4'd4;
+                32'h0F: fp_numeric_convert_op = 4'd5;
+                default: begin end
+            endcase
+        end
+    end
+    wire fp_numeric_target_double = fp_numeric_intload ? fp_double_op(fp_numeric_opcode) :
+        (fp_numeric_sqrt ? fp_sqrt_double_r : (fp_numeric_rem_saved ? fp_rem_double_r :
+         (((fp_numeric_opcode == SEC_FPENTRY) && ((areg == 32'h07) || (areg == 32'h08) ||
+           (areg == 32'h0D))) ? (areg == 32'h07) : fp_double[0])));
+    wire fp_special_handled, fp_special_error, fp_arith_done, fp_arith_overflow;
+    wire [63:0] fp_special_result, fp_arith_result, fp_convert_result, fp_arith_quotient, fp_special_quotient;
+    wire fp_convert_error;
+    reg fp_exec_ready_r, fp_exec_error_r, fp_exec_double_r, fp_exec_pop_r;
+    reg [63:0] fp_exec_value_r;
+    reg [3:0] fp_exec_stack_r;
+    reg fp_exec_extended_r;
+    reg fp_exec_rem_r, fp_exec_sqrt_r;
+    reg [63:0] fp_exec_quotient_r;
+    reg [63:0] fp_exec_extended_value_r;
+    generate
+        if (INCLUDE_T805_FPU != 0) begin : g_fp_numeric
+            wire unused_rem_handled, unused_rem_error, unused_arith_busy;
+            t805_fp_special special_values (
+                .op_i(fp_numeric_arith_op), .a_i(fp_numeric_a), .b_i(fp_numeric_b),
+                .double_i(fp_numeric_double), .handled_o(fp_special_handled),
+                .result_o(fp_special_result), .error_o(fp_special_error));
+            t805_fp_special remainder_special_quotient (
+                .op_i(3'd3), .a_i(fp_numeric_a), .b_i(fp_numeric_b),
+                .double_i(fp_numeric_double), .handled_o(unused_rem_handled),
+                .result_o(fp_special_quotient), .error_o(unused_rem_error));
+            t805_fp_convert conversions (
+                .op_i(fp_numeric_convert_op), .a_i(fp_numeric_a),
+                .extended_i(!fp_numeric_intload && fp_extended[0]),
+                .extended_data_i(fp_fa_extended),
+                .source_double_i(fp_double[0]), .target_double_i(fp_numeric_target_double),
+                .unsigned_i(fp_numeric_opcode == SEC_FPB32TOR64), .round_i(fp_round_r),
+                .result_o(fp_convert_result), .error_o(fp_convert_error));
+            t805_fp_arith arithmetic (
+                .clk_i(clk_i), .rst_i(rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r),
+                .start_i(fp_dispatch && fp_numeric_arithmetic && !fp_special_handled),
+                .op_i(fp_numeric_arith_op),
+                .a_i(fp_numeric_sqrt ? (fp_sqrt_extended_r ? fp_sqrt_extended_value_r : fp_sqrt_value_r) :
+                     (fp_numeric_rem_saved ? (fp_rem_right_wide_r ? fp_rem_right_extended_r : fp_rem_right_r) :
+                      ((!fp_numeric_combined && fp_extended[0]) ? fp_fa_extended : fp_numeric_a))),
+                .b_i(fp_numeric_rem_saved ? (fp_rem_left_wide_r ? fp_rem_left_extended_r : fp_rem_left_r) :
+                     ((fp_numeric_combined ? fp_extended[0] : fp_extended[1]) ?
+                      (fp_numeric_combined ? fp_fa_extended : fp_fb_extended) : fp_numeric_b)),
+                .a_extended_i(fp_numeric_sqrt ? fp_sqrt_extended_r :
+                    (fp_numeric_rem_saved ? fp_rem_right_wide_r : (!fp_numeric_combined && fp_extended[0]))),
+                .b_extended_i(fp_numeric_rem_saved ? fp_rem_left_wide_r :
+                    (fp_numeric_combined ? fp_extended[0] : fp_extended[1])),
+                .double_i(fp_numeric_double), .round_i(fp_round_r), .scale_i(fp_numeric_scale),
+                .busy_o(unused_arith_busy), .done_o(fp_arith_done), .result_o(fp_arith_result),
+                .overflow_o(fp_arith_overflow), .quotient_o(fp_arith_quotient));
+        end else begin : g_no_fp_numeric
+            assign fp_special_handled = 1'b0;
+            assign fp_special_error = 1'b0;
+            assign fp_special_result = 64'd0;
+            assign fp_special_quotient = 64'd0;
+            assign fp_convert_result = 64'd0;
+            assign fp_convert_error = 1'b0;
+            assign fp_arith_done = 1'b0;
+            assign fp_arith_result = 64'd0;
+            assign fp_arith_overflow = 1'b0;
+            assign fp_arith_quotient = 64'd0;
+        end
+    endgenerate
+    wire fp_apply = (INCLUDE_T805_FPU != 0) && fp_job_pending_r && fp_exec_ready_r &&
+        (!fp_exec_rem_r || ((state == StFpuExec) && body_en));
+    always @(posedge clk_i) begin
+        if (rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r) begin
+            fp_job_pending_r <= 1'b0;
+            fp_done_pulse_r <= 1'b0;
+            fp_async_issue_r <= 1'b0;
+            fp_owner_pc_r <= 32'd0; fp_owner_op_r <= 32'd0; fp_owner_wdesc_r <= 32'd0;
+        end else begin
+            fp_done_pulse_r <= fp_apply;
+            fp_async_issue_r <= fp_dispatch && !fp_numeric_rem;
+            if (fp_dispatch) begin
+                fp_job_pending_r <= 1'b1;
+                fp_owner_pc_r <= insn_pc;
+                fp_owner_op_r <= fp_numeric_opcode;
+                fp_owner_wdesc_r <= wdesc;
+            end else if (fp_apply) fp_job_pending_r <= 1'b0;
+        end
+    end
+    always @(posedge clk_i) begin
+        if (rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r) begin
+            fp_exec_ready_r <= 1'b0;
+            fp_exec_value_r <= 64'd0;
+            fp_exec_error_r <= 1'b0;
+            fp_exec_double_r <= 1'b0;
+            fp_exec_pop_r <= 1'b0;
+            fp_exec_stack_r <= 4'd0;
+            fp_exec_extended_r <= 1'b0;
+            fp_exec_rem_r <= 1'b0; fp_exec_sqrt_r <= 1'b0;
+            fp_exec_quotient_r <= 64'd0;
+            fp_exec_extended_value_r <= 64'd0;
+        end else if (fp_dispatch) begin
+            fp_exec_ready_r <= !fp_numeric_arithmetic || fp_special_handled;
+            fp_exec_value_r <= fp_numeric_arithmetic ? fp_special_result : fp_convert_result;
+            fp_exec_error_r <= fp_numeric_arithmetic ? fp_special_error : fp_convert_error;
+            fp_exec_double_r <= fp_numeric_target_double;
+            fp_exec_rem_r <= fp_numeric_rem;
+            fp_exec_sqrt_r <= fp_numeric_sqrt;
+            fp_exec_quotient_r <= (fp_numeric_double && (&fp_special_result[62:52]) &&
+                                   (|fp_special_result[51:0])) ? 64'h7ff0020000000000 : fp_special_quotient;
+            fp_exec_pop_r <= fp_numeric_combined || fp_numeric_intload ||
+                             (fp_numeric_opcode == SEC_FPENTRY);
+            fp_exec_stack_r <= fp_numeric_intload ? 4'd1 :
+                (fp_numeric_rem ? 4'd9 : (fp_binary_op(fp_numeric_opcode) ? 4'd7 : (fp_numeric_combined ? 4'd8 : 4'd6)));
+            // NOROUND changes the precision tag without rounding its 53-bit
+            // significand. Preserve those extra bits until arithmetic rounds.
+            if ((fp_numeric_opcode == SEC_FPENTRY) &&
+                ((areg == 32'h0B) || (areg == 32'h0E) || (areg == 32'h0F))) begin
+                fp_exec_extended_r <= fp_extended[0];
+                fp_exec_extended_value_r <= (areg == 32'h0B) ?
+                    {1'b0,fp_fa_extended[62:0]} : fp_fa_extended;
+            end else begin
+                fp_exec_extended_r <= (fp_numeric_opcode == SEC_FPENTRY) && (areg == 32'h0D) &&
+                    (fp_fa[62:52] != 0) && (fp_fa[62:52] != 11'h7ff) &&
+                    (fp_convert_result[30:23] != 0) && (fp_convert_result[30:23] != 8'hff);
+                fp_exec_extended_value_r <= {fp_fa[63],
+                    (11'd896 + {3'd0,fp_convert_result[30:23]}), fp_fa[51:0]};
+            end
+        end else if (fp_arith_done) begin
+            fp_exec_ready_r <= 1'b1;
+            fp_exec_value_r <= fp_arith_result;
+            fp_exec_quotient_r <= fp_arith_quotient;
+            fp_exec_error_r <= fp_arith_overflow;
+        end else if (fp_apply)
+            fp_exec_ready_r <= 1'b0;
+    end
+    always @(posedge clk_i) begin
+        if (!rst_i && !start_rst_r && !reset_boot_pending_r && !boot_entry_pending_r &&
+            body_en && dec_op_ok && (dfn == 4'hF) && sec_known) begin
+            if ((op_now == SEC_FPENTRY) && (areg == 32'h01)) begin
+                fp_sqrt_active_r <= 1'b1;
+                fp_sqrt_steps_r <= 3'd0;
+                fp_sqrt_value_r <= fp_fa;
+                fp_sqrt_double_r <= fp_double[0];
+                fp_sqrt_extended_r <= fp_extended[0];
+                fp_sqrt_extended_value_r <= fp_fa_extended;
+            end else if ((op_now == SEC_FPENTRY) && (areg == 32'h02))
+                fp_sqrt_steps_r <= fp_sqrt_steps_r + 3'd1;
+            if (op_now == SEC_FPREMFIRST) begin
+                fp_rem_active_r <= fp_rem_needs_step;
+                fp_rem_double_r <= fp_double[0];
+                fp_rem_right_r <= fp_fa; fp_rem_left_r <= fp_fb;
+                fp_rem_right_wide_r <= fp_extended[0]; fp_rem_left_wide_r <= fp_extended[1];
+                fp_rem_right_extended_r <= fp_fa_extended; fp_rem_left_extended_r <= fp_fb_extended;
+            end
+        end
+        if (!rst_i && !start_rst_r && fp_apply) begin
+            if (fp_exec_sqrt_r) fp_sqrt_active_r <= 1'b0;
+            if (fp_exec_rem_r) fp_rem_active_r <= 1'b0;
+        end
+        if (!rst_i && !start_rst_r && fp_aux_restore) begin
+            fp_sqrt_active_r <= fp_aux_sqrt_active;
+            fp_sqrt_double_r <= fp_aux_sqrt_double;
+            fp_sqrt_steps_r <= fp_aux_sqrt_steps;
+            fp_sqrt_value_r <= fp_aux_sqrt_value;
+            fp_sqrt_extended_r <= fp_aux_sqrt_extended;
+            fp_sqrt_extended_value_r <= fp_aux_sqrt_extended_value;
+            fp_rem_active_r <= fp_aux_rem_active;
+            fp_rem_double_r <= fp_aux_rem_double;
+            fp_rem_left_r <= fp_aux_rem_left; fp_rem_right_r <= fp_aux_rem_right;
+            fp_rem_left_wide_r <= fp_aux_rem_left_wide;
+            fp_rem_right_wide_r <= fp_aux_rem_right_wide;
+            fp_rem_left_extended_r <= fp_aux_rem_left_extended;
+            fp_rem_right_extended_r <= fp_aux_rem_right_extended;
+        end
+    end
+    // Raw operations change the stack on CPU commit; numerical jobs change it
+    // on independent completion. Double transfers retain the first word and
+    // stack ownership across both responses. Reset cancels
     // transient transfers without assigning architectural FP registers.
     assign fp_stack_en = (INCLUDE_T805_FPU != 0) && !rst_i && !start_rst_r &&
-        !reset_boot_pending_r && !boot_entry_pending_r && body_en &&
-        (fp_stack_op != 3'd0);
+        !reset_boot_pending_r && !boot_entry_pending_r &&
+        (fp_apply || body_en) && (fp_stack_op != 4'd0);
     always @* begin
-        fp_stack_op = 3'd0;
+        fp_stack_op = 4'd0;
+        fp_stack_extended = 1'b0;
+        fp_stack_extended_data = 64'd0;
         fp_stack_data = 64'd0;
         fp_stack_double = 1'b0;
-        if (dec_op_ok && (dfn == 4'hF) && sec_known) begin
+        if (fp_apply) begin
+            fp_stack_op = fp_exec_stack_r;
+            fp_stack_extended = fp_exec_extended_r;
+            fp_stack_extended_data = fp_exec_extended_value_r;
+            fp_stack_data = fp_exec_value_r;
+            fp_stack_double = fp_exec_double_r;
+        end else if (dec_op_ok && (dfn == 4'hF) && sec_known) begin
             if ((op_now == SEC_FPLDZEROSN) || (op_now == SEC_FPLDZERODB)) begin
-                fp_stack_op = 3'd1;
+                fp_stack_op = 4'd1;
                 fp_stack_double = fp_double_op(op_now);
-            end else if (op_now == SEC_FPDUP) fp_stack_op = 3'd3;
-            else if (op_now == SEC_FPREV) fp_stack_op = 3'd4;
+            end else if ((op_now == SEC_FPGT) || (op_now == SEC_FPEQ))
+                fp_stack_op = 4'd5;
+            else if (op_now == SEC_FPDUP) fp_stack_op = 4'd3;
+            else if (op_now == SEC_FPREV) fp_stack_op = 4'd4;
         end else if ((state == StRead) && (exe_fn == 4'hF) && fp_load_op(exe_op) &&
-                     (!fp_double_op(exe_op) || fp_mem_second_r)) begin
-            fp_stack_op = 3'd1;
+                     !fp_combined_op(exe_op) && !fp_intload_op(exe_op) &&
+                     (!fp_two_word_op(exe_op) || fp_mem_second_r)) begin
+            fp_stack_op = 4'd1;
             fp_stack_double = fp_double_op(exe_op);
             fp_stack_data = fp_double_op(exe_op) ? {body_rdata, fp_mem_low_r} :
                                                   {32'd0, body_rdata};
         end else if ((state == StWrite) && (exe_fn == 4'hF) && fp_store_op(exe_op) &&
                      (!fp_double_op(exe_op) || fp_mem_second_r))
-            fp_stack_op = 3'd2;
+            fp_stack_op = 4'd2;
     end
 
+    task fp_issue_commit;
+        input pop_integer;
+        begin
+            if (pop_integer) begin areg <= breg; breg <= creg; end
+            oreg <= 32'd0;
+            insn_first <= 1'b1;
+            fp_mem_second_r <= 1'b0;
+            trace_valid_o <= 1'b1;
+            trace_pc_o <= insn_pc; trace_fn_o <= 4'hF; trace_op_o <= fp_numeric_opcode;
+            trace_wptr_o <= wptr;
+            trace_a_o <= pop_integer ? breg : areg;
+            trace_b_o <= pop_integer ? creg : breg;
+            trace_c_o <= creg;
+            ibyte <= ibyte + 2'd1;
+            if (ibyte == 2'd3) begin
+                fetch_addr <= ibase + 32'd4; fetch_ibyte <= 2'd0; state <= StFetch;
+            end else state <= StDecode;
+        end
+    endtask
     task fp_memory_commit;
         input indexed;
         begin
@@ -2681,7 +3175,7 @@ module t425_core #(
     // Start on the final opcode's decode edge, rather than registering a
     // start pulse and adding an extra clock. These guards mirror StDecode's
     // boundary dispatch: a discarded decode must never start the unit.
-    wire decode_unit_blocked = sched_hold_decode || error_halt_r || analyse_halt_r ||
+    wire decode_unit_blocked = fp_issue_blocked || memory_init_hold_i || sched_hold_decode || error_halt_r || analyse_halt_r ||
         (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
         status_reg[1] || status_reg[3] ||
         (insn_first && (pump_required ||
@@ -3112,6 +3606,14 @@ module t425_core #(
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)
             end
+            if (fp_aux_restore) begin
+                fp_error_r <= fp_aux_error;
+                fp_round_r <= fp_aux_round;
+            end
+            if (fp_apply) begin
+                fp_error_r <= fp_error_r || fp_exec_error_r;
+                fp_round_r <= 2'd0;
+            end
             // SliceCount follows the timer source, not instruction latency.
             // SELF_TICK supplies the existing virtual commit/copy quanta;
             // an external tick counts real elapsed time during execution.
@@ -3296,7 +3798,9 @@ module t425_core #(
 
                 // ------------------------------------------------------
                 StDecode: begin
-                    if (error_halt_r || analyse_halt_r ||
+                    if (memory_init_hold_i || fp_issue_blocked) begin
+                        state <= StDecode;
+                    end else if (error_halt_r || analyse_halt_r ||
                         (trace_valid_o && analyse_i && desched_trace)) begin
                         // Phase 7 halt (t425.pdf 3.8/3.9): the committed
                         // instruction may loop back through StDecode (not
@@ -3747,6 +4251,9 @@ module t425_core #(
                                 4'hF: begin
                                     if (!sec_known) begin
                                         state <= StError;
+                                    end else if (fp_decode_numeric) begin
+                                        if (fp_numeric_rem) state <= StFpuExec;
+                                        else fp_issue_commit(op_now == SEC_FPENTRY);
                                     end else if ((INCLUDE_T805_FPU != 0) && fp_load_op(op_now)) begin
                                         fp_mem_second_r <= 1'b0;
                                         fp_mem_addr_r <= fp_decode_addr;
@@ -3759,8 +4266,8 @@ module t425_core #(
                                         wr_valid_o <= 1'b1;
                                         ram_waddr_o <= areg;
                                         wr_addr_o <= areg;
-                                        ram_wdata_o <= fp_fa[31:0];
-                                        wr_data_o <= fp_fa[31:0];
+                                        ram_wdata_o <= (op_now == SEC_FPSTNLI32) ? fp_convert_result[31:0] : fp_fa[31:0];
+                                        wr_data_o <= (op_now == SEC_FPSTNLI32) ? fp_convert_result[31:0] : fp_fa[31:0];
                                         state <= StWrite;
                                     end else if (op_now == SEC_START) begin
                                         // start (0x1FF): soft reset. Emit the
@@ -4432,6 +4939,8 @@ module t425_core #(
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
                                         if (INCLUDE_T805_FPU != 0) begin
                                             if (fp_state_op(op_now)) fp_round_r <= 2'd0;
+                                            if ((op_now == SEC_FPGT) || (op_now == SEC_FPEQ))
+                                                fp_error_r <= fp_error_r || fp_not_finite(fp_fa, fp_double[0]) || fp_not_finite(fp_fb, fp_double[1]);
                                             if (op_now == SEC_FPTESTERR)
                                                 fp_error_r <= 1'b0;
                                             else if (op_now == SEC_FPENTRY) begin
@@ -4500,11 +5009,12 @@ module t425_core #(
                 // ldl/ldnl/ret/endp/lend read complete
                 StRead: begin
                     if ((INCLUDE_T805_FPU != 0) && (exe_fn == 4'hF) && fp_load_op(exe_op)) begin
-                        if (fp_double_op(exe_op) && !fp_mem_second_r) begin
+                        if (fp_two_word_op(exe_op) && !fp_mem_second_r) begin
                             fp_mem_low_r <= body_rdata;
                             fp_mem_second_r <= 1'b1;
                             rd_addr <= fp_mem_addr_r + 32'd4;
-                        end else fp_memory_commit(fp_indexed_op(exe_op));
+                        end else if (fp_memory_numeric) fp_issue_commit(1'b1);
+                        else fp_memory_commit(fp_indexed_op(exe_op));
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_ENDP)) begin
                         // end process: two phases (count at A+4, then record
                         // Iptr at A). A/B/C unchanged in the trace.
@@ -4970,6 +5480,36 @@ module t425_core #(
                 // op. mul: A := low word, B := C, overflow -> error flag;
                 // prod: same without the error rule; lmul: (B:A) := product.
                 // fmul: signed Q1.31 product rounded to nearest, ties to even.
+                StFpuExec: begin
+                    if (fp_exec_ready_r) begin
+                        if (fp_exec_rem_r) begin
+                            areg <= 32'd1; breg <= areg; creg <= breg;
+                        end else if (fp_exec_pop_r) begin
+                            areg <= breg;
+                            breg <= creg;
+                        end
+                        fp_error_r <= fp_error_r || fp_exec_error_r;
+                        fp_round_r <= 2'd0;
+                        oreg <= 32'd0;
+                        insn_first <= 1'b1;
+                        fp_mem_second_r <= 1'b0;
+                        trace_valid_o <= 1'b1;
+                        trace_pc_o <= insn_pc;
+                        trace_fn_o <= exe_fn;
+                        trace_op_o <= exe_op;
+                        trace_wptr_o <= wptr;
+                        trace_a_o <= fp_exec_rem_r ? 32'd1 : (fp_exec_pop_r ? breg : areg);
+                        trace_b_o <= fp_exec_rem_r ? areg : (fp_exec_pop_r ? creg : breg);
+                        trace_c_o <= fp_exec_rem_r ? breg : creg;
+                        ibyte <= ibyte + 2'd1;
+                        if (ibyte == 2'd3) begin
+                            fetch_addr <= ibase + 32'd4;
+                            fetch_ibyte <= 2'd0;
+                            state <= StFetch;
+                        end else state <= StDecode;
+                    end
+                end
+
                 StMul: begin
                     if (mul_done) begin
                         // Nonstock algorithms opt out of artificial reference padding.
@@ -6250,7 +6790,7 @@ module t425_core #(
                 // stl/stnl write complete
                 StWrite: begin
                     if ((INCLUDE_T805_FPU != 0) && (exe_fn == 4'hF) && fp_store_op(exe_op)) begin
-                        if (fp_double_op(exe_op) && !fp_mem_second_r) begin
+                        if (fp_two_word_op(exe_op) && !fp_mem_second_r) begin
                             fp_mem_second_r <= 1'b1;
                             ram_wr_o <= 1'b1;
                             wr_valid_o <= 1'b1;
@@ -6443,6 +6983,8 @@ module t425_core #(
                 // Restore: the saved Wdesc decides between a real resume and
                 // the nothing-saved case (empty save = queue 1 or idle).
                 StSnpRst: begin
+                    if (fp_job_pending_r) state <= StSnpRst;
+                    else begin
                     wdesc <= body_rdata;
                     if (body_rdata == (NOT_PROCESS | 32'h1)) begin
                         if (sched_live_r) sched_target_r <=
@@ -6462,6 +7004,7 @@ module t425_core #(
                         save_cnt <= 4'd1;
                         rd_addr  <= SAVE_BASE + 32'd4;
                         state    <= StSnpRstN;
+                    end
                     end
                 end
 
@@ -6586,6 +7129,8 @@ module t425_core #(
                 // NotProcess | 1). The final cycle installs the newcomer's
                 // descriptor and keeps only ErrorFlag | HaltOnError.
                 StSaveW: begin
+                    if (fp_job_pending_r) state <= StSaveW;
+                    else begin
                     if ((save_cnt == 4'd0) && timer_live_r) begin
                         timer_saved_r <= 1'b1;
                         timer_wdesc_r <= wdesc;
@@ -6617,6 +7162,7 @@ module t425_core #(
                         state       <= StActR;
                     end else begin
                         save_cnt <= save_cnt + 4'd1;
+                    end
                     end
                 end
 

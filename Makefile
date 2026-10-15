@@ -4,7 +4,7 @@ FUSESOC ?= fusesoc
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
 CORE_RTL = rtl/t425/arithmetic/t425_div.v rtl/t425/arithmetic/t425_mul.v \
-           rtl/t805/fpu/t805_fp_stack.v \
+           rtl/t805/fpu/t805_fp_stack.v rtl/t805/fpu/t805_fp_arith.v rtl/t805/fpu/t805_fp_convert.v rtl/t805/fpu/t805_fp_special.v \
            rtl/t425/arithmetic/t425_shift.v rtl/t425/arithmetic/t425_longshift.v rtl/t425/arithmetic/t425_norm.v rtl/t425/arithmetic/t425_bitcnt.v rtl/t425/arithmetic/t425_crc.v rtl/t425/core/core_regs.v \
            rtl/t425/memory/mem_arb.v rtl/t425/memory/mem_bram.v rtl/t425/memory/mem_core.v \
            rtl/t425/memory/mem_ext.v \
@@ -40,7 +40,7 @@ test-one:
 # enough to run before every commit; the RTL paths are covered by `make test`.
 smoke:
 	PYTHONPATH=tools $(PYTHON) -m unittest -v \
-	    tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_debug_ops \
+	    tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_fp_ieee tests.test_fp_ops tests.test_fp_execution tests.test_fp_preemption tests.test_debug_ops \
 	    tests.test_analyse_golden tests.test_scheduler_golden \
 	    tests.test_timer_golden tests.test_channels_golden \
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
@@ -65,7 +65,7 @@ lint:
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_TEST_OPS=0 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_TEST_OPS=0)"; \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GINCLUDE_T805_FPU=1 --top-module t425_top $(CORE_RTL); \
-	    echo "verilator lint OK (t425_top, T805 FP controls)"; \
+	    echo "verilator lint OK (t425_top, T805 FPU)"; \
 	    for move2d_algorithm in 0 1; do \
 	    verilator -Irtl/t425 --lint-only -Wno-fatal -Wall -GINCLUDE_T800_OPS=1 -GACCURATE_INSTRUCTION_TIMING=1 -GSHIFT_ALGORITHM=1 -GNORM_ALGORITHM=1 -GBITCNT_ALGORITHM=1 -GMOVE2D_ALGORITHM=$$move2d_algorithm -GCRC_ALGORITHM=1 -GMUL_ALGORITHM=1 -GDIV_ALGORITHM=1 --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, INCLUDE_T800_OPS=1, ACCURATE_INSTRUCTION_TIMING=1, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1)"; \
@@ -99,7 +99,7 @@ lint:
 # Minimal covering synthesis set. Every RTL module and every parameter branch
 # that matters is elaborated exactly once:
 #   * t425_top (default: T800/FPU off, TEST_OPS on) - core and children;
-#   * t425_core with T800=1, FPU=1 - initial T805 error controls/exclusions;
+#   * t425_core with T800=1, FPU=1 - complete T805 FPU and auxiliary context;
 #   * t425_top with T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=0/1, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1 - optional
 #     decode branches, accurate padding, real-time MOVE and accelerated units;
 #   * t425_div DIV_ALGORITHM=2                 - four-step divider;
@@ -115,7 +115,7 @@ synth-check:
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; stat"
 	@echo "yosys t425_top synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_T805_FPU 1 t425_core; hierarchy -check -top t425_core; synth -top t425_core; check -assert; stat"
-	@echo "yosys t425_core (T805 FP controls) synth-check OK"
+	@echo "yosys t425_core (T805 FPU) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/wrappers/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; stat"
 	@echo "yosys t425_hw native memory synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check; stat"

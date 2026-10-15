@@ -1,7 +1,10 @@
 """Versioned FP observations must be compared independently of CPU commits."""
 import copy
 import json
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +14,11 @@ from unittest import mock
 from scripts import run_sim
 
 from scripts.run_sim import compare_fp_files, diff_fp_traces, diff_traces, project
+from golden import Machine
+from tpasm import assemble
 from tp_isa import F, SECONDARY, encode_direct, encode_opr
+from tests.core_edge_utils import BaseCoreRtl
+from tests.test_fpu_stack_rtl import BASE, DATA, INITIALISE, seed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -168,3 +175,258 @@ class TestFpuObservation(unittest.TestCase):
             self.assertEqual(diff_fp_traces(states, states), [])
             self.assertEqual(set(commits[0]),
                              {'pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes'})
+
+
+@unittest.skipUnless(shutil.which('g++'), 'g++ is required for harness protocol fixtures')
+class TestAsyncFpHarness(unittest.TestCase):
+    """Drive the real C++ harness with authored issue/completion pin frames.
+
+    The small generated model supplies protocol events, not arithmetic answers.
+    This isolates delayed completion, missing pulses and cap draining from RTL
+    latency choices, and leaves the CPU and FP JSON writers under test intact.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory(prefix='fp-observation-harness-')
+        cls.addClassCleanup(cls.work.cleanup)
+        directory = Path(cls.work.name)
+        source = (ROOT/'tb/tb_t425.cpp').read_text()
+        fields = sorted(set(re.findall(r'm->(\w+)', source)) - {'eval', 'trace'})
+        declarations = '\n'.join(f'    uint64_t {name} = 0;' for name in fields)
+        assignments = '\n'.join(f'            if (name == "{name}") {name} = value;'
+                                for name in fields)
+        (directory/'verilated.h').write_text(
+            'class Verilated { public: static void commandArgs(int, char**) {} };\n')
+        (directory/'Vt425_top.h').write_text('''#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+class Vt425_top {
+    bool previous_clock = false;
+    std::ifstream frames{std::getenv("TB_FP_SCRIPT")};
+public:
+''' + declarations + '''
+    void eval() {
+        bool rising = clk_i && !previous_clock;
+        previous_clock = clk_i;
+        if (!rising || rst_i) return;
+        trace_valid_o = fp_trace_valid_o = fp_complete_valid_o = 0;
+        std::string line, word;
+        if (!std::getline(frames, line)) return;
+        std::istringstream row(line);
+        while (row >> word) {
+            auto equals = word.find('=');
+            auto name = word.substr(0, equals);
+            auto value = std::stoull(word.substr(equals+1), nullptr, 0);
+            if (name == "require_hold" && value && !memory_init_hold_i) error_o = 1;
+''' + assignments + '''
+        }
+    }
+};
+''')
+        cls.exe = directory/'harness'
+        build = subprocess.run(['g++', '-std=c++17', '-I', str(directory),
+                                str(ROOT/'tb/tb_t425.cpp'), '-o', str(cls.exe)],
+                               capture_output=True, text=True, timeout=30)
+        if build.returncode:
+            raise AssertionError(build.stdout+build.stderr)
+
+    def issue(self, pc=0x80000070, op=0x8c, owner=0x80001001):
+        return {'trace_valid_o': 1, 'fp_trace_valid_o': 1,
+                'trace_pc_o': pc, 'trace_op_o': op, 'trace_fn_o': 15,
+                'fp_trace_wdesc_o': owner}
+
+    def completion(self, pc=0x80000070, op=0x8c, owner=0x80001001):
+        return {'fp_complete_valid_o': 1, 'fp_complete_pc_o': pc,
+                'fp_complete_op_o': op, 'fp_trace_wdesc_o': owner,
+                'fp_trace_fa_o': 0x3eaaaaab, 'fp_trace_fb_o': 1,
+                'fp_trace_fc_o': 2, 'fp_trace_round_o': 0,
+                'fp_trace_double_o': 0, 'fp_trace_error_o': 0}
+
+    def run_frames(self, frames, cap=100, cpu=True, fp=True, cycles=20):
+        with tempfile.TemporaryDirectory(prefix='fp-observation-frames-') as tmp:
+            directory = Path(tmp)
+            script, cpu_file, fp_file = (directory/name for name in
+                                         ('frames', 'cpu.jsonl', 'fp.jsonl'))
+            script.write_text(''.join(' '.join(f'{key}={value}' for key, value in frame.items())
+                                      + '\n' for frame in frames))
+            command = [str(self.exe), '--max-instructions', str(cap),
+                       '--max-cycles', str(cycles)]
+            if cpu:
+                command += ['--trace-out', str(cpu_file)]
+            if fp:
+                command += ['--fp-trace-out', str(fp_file)]
+            process = subprocess.run(command, env={**os.environ, 'TB_FP_SCRIPT': str(script)},
+                                     capture_output=True, text=True, timeout=10)
+            read = lambda path: [json.loads(line) for line in path.read_text().splitlines()]
+            return process, read(cpu_file) if cpu else [], read(fp_file) if fp else []
+
+    def test_completion_after_integer_commits_keeps_issue_index_and_metadata(self):
+        integer = {'trace_valid_o': 1, 'trace_pc_o': 0x80000075,
+                   'trace_op_o': 42, 'trace_fn_o': 4}
+        process, cpu, fp = self.run_frames([
+            integer, self.issue(), integer, integer,
+            self.completion(), {'halted_o': 1}])
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(cpu), 4)
+        self.assertEqual(len(fp), 1)
+        self.assertEqual((fp[0]['commit'], fp[0]['pc'], fp[0]['op'], fp[0]['wdesc']),
+                         (1, 0x80000070, 0x8c, 0x80001001))
+        self.assertEqual(fp[0]['stack'][0], {'bits': 0x3eaaaaab, 'precision': 32})
+        self.assertEqual(diff_fp_traces(fp, fp), [])
+
+    def test_same_cycle_issue_completion_and_fp_only_record_count(self):
+        frames = [{'trace_valid_o': 1}, {**self.issue(), **self.completion()}]
+        for cpu_requested in (False, True):
+            process, cpu, fp = self.run_frames(frames, cap=2, cpu=cpu_requested)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(fp[0]['commit'], 1)
+            self.assertEqual(len(cpu), 2 if cpu_requested else 0)
+
+    def test_prior_completion_and_next_issue_on_same_cycle_keep_fifo_order(self):
+        # Ownership cannot change until the old operation has drained. The
+        # shared descriptor port therefore identifies both issues here.
+        process, cpu, fp = self.run_frames([
+            self.issue(), {**self.issue(pc=0x80000080, op=0x87), **self.completion()},
+            self.completion(pc=0x80000080, op=0x87), {'halted_o': 1}])
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(cpu), 2)
+        self.assertEqual([(r['commit'], r['pc'], r['op']) for r in fp],
+                         [(0, 0x80000070, 0x8c), (1, 0x80000080, 0x87)])
+
+    def test_cap_and_halt_drain_completion_under_cpu_hold(self):
+        for cap, halt, cpu_requested in ((1, False, True), (100, True, True),
+                                         (1, False, False)):
+            issued = self.issue()
+            issued['halted_o'] = int(halt)
+            complete = self.completion()
+            complete['require_hold'] = 1
+            process, cpu, fp = self.run_frames([issued, {}, complete], cap=cap,
+                                              cpu=cpu_requested)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(len(cpu), int(cpu_requested))
+            self.assertEqual(fp[0]['commit'], 0)
+
+    def test_invalid_missing_duplicate_or_mismatched_events_fail_closed(self):
+        malformed = [([self.completion()], 'without pending issue'),
+                     ([{'fp_trace_valid_o': 1}], 'without CPU commit'),
+                     ([self.issue(), self.completion(), self.completion()], 'without pending issue')]
+        for field in ('fp_complete_pc_o', 'fp_complete_op_o', 'fp_trace_wdesc_o'):
+            complete = self.completion()
+            complete[field] ^= 1
+            malformed.append(([self.issue(), complete], 'metadata'))
+        for frames, diagnostic in malformed:
+            with self.subTest(frames=frames):
+                process, _, _ = self.run_frames(frames)
+                self.assertEqual(process.returncode, 1, process.stderr)
+                self.assertIn(diagnostic, process.stderr)
+        process, _, fp = self.run_frames([self.issue()], cap=1, cycles=4)
+        self.assertEqual(process.returncode, 3)
+        self.assertIn('Unmatched FP issue', process.stderr)
+        self.assertEqual(fp, [])
+
+    def test_extra_commit_during_drain_fails_without_extending_cpu_trace(self):
+        process, cpu, _ = self.run_frames([self.issue(), self.issue()], cap=1)
+        self.assertEqual(process.returncode, 1)
+        self.assertIn('while draining', process.stderr)
+        self.assertEqual(len(cpu), 1)
+
+    def test_unrequested_fp_capture_keeps_existing_record_cap(self):
+        process, cpu, fp = self.run_frames([self.issue()], cap=1, fp=False)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(cpu), 1)
+        self.assertEqual(fp, [])
+
+    def test_start_cancels_pending_issue_and_bootstrap_uses_fresh_metadata(self):
+        start = {'trace_valid_o': 1, 'trace_fn_o': 15, 'trace_op_o': 0x1ff}
+        boot_issue = self.issue(pc=0x80000090, op=0x9f)
+        boot_complete = self.completion(pc=0x80000090, op=0x9f)
+        for finish_on_start in (False, True):
+            handoff = {**start, **(self.completion() if finish_on_start else {})}
+            process, cpu, fp = self.run_frames([
+                self.issue(), handoff, {**boot_issue, **boot_complete}, {'halted_o': 1}])
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(len(cpu), 3)
+            self.assertEqual([r['commit'] for r in fp],
+                             [0, 2] if finish_on_start else [2])
+            self.assertEqual(fp[-1]['pc'], 0x80000090)
+
+
+class TestAsyncFpObservationRtl(BaseCoreRtl):
+    @classmethod
+    def setUpClass(cls):
+        cls.exe = run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'],
+                                include_t805_fpu=True)
+
+    def test_final_division_completes_after_record_cap_without_extra_cpu_commit(self):
+        source = INITIALISE + seed(DATA, 0x3f800000, 0x40400000)
+        source += (f'ldc {DATA}\nfpldnlsn\nldc {DATA+4}\nfpldnlsn\n'
+                   'divide: fpdiv\nafter: ldc 77\nstopp\n')
+        blob, labels = assemble(source)
+        machine = Machine(iptr=BASE, wptr=0x80001000,
+                          ram_range=(0x80000000, 0x80001000),
+                          include_t800_ops=True, include_t805_fpu=True)
+        machine.mem.load(BASE, blob)
+        machine.run(100)
+        issue = next(i for i, r in enumerate(machine.trace)
+                     if r['pc'] == BASE+labels['divide'])
+        expected = next(r for r in machine.fp_trace if r['commit'] == issue)
+        for cpu_requested in (False, True):
+            with self.subTest(cpu=cpu_requested), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                binary, cpu_file, fp_file = (directory/name for name in
+                                             ('program.bin', 'cpu.jsonl', 'fp.jsonl'))
+                binary.write_bytes(blob)
+                command = [self.exe, '--mem-load', str(binary), '--mem-base', hex(BASE),
+                           '--max-instructions', str(issue+1), '--max-cycles', '200000',
+                           '--fp-trace-out', str(fp_file)]
+                if cpu_requested:
+                    command += ['--trace-out', str(cpu_file)]
+                process = subprocess.run(command, capture_output=True, text=True, timeout=30)
+                self.assertEqual(process.returncode, 0, process.stdout+process.stderr)
+                fp = [json.loads(line) for line in fp_file.read_text().splitlines()]
+                self.assertEqual(fp[-1], expected)
+                self.assertEqual(fp[-1]['stack'][0], {'bits': 0x3eaaaaab, 'precision': 32})
+                self.assertEqual(len(fp), sum(r['commit'] <= issue for r in machine.fp_trace))
+                if cpu_requested:
+                    cpu = [json.loads(line) for line in cpu_file.read_text().splitlines()]
+                    self.assertEqual(len(cpu), issue+1)
+                    self.assertEqual(cpu[-1]['pc'], BASE+labels['divide'])
+
+    def test_start_cancels_division_then_bootstrap_fp_initialises_safely(self):
+        marker = 0x80000700
+        source = (f'ldc {marker}\nldnl 0\ncj first\n'
+                  'bootstrap: ldc 0x9c\nfpentry\nfpldzerosn\nfpldzerosn\nfpldzerosn\n'
+                  'fpldzerodb\nfptesterr\ntesterr\nstopp\n'
+                  f'first: ldc 1\nldc {marker}\nstnl 0\n'
+                  'ldc 0x9c\nfpentry\nfpldzerosn\nfpldzerosn\nfpldzerosn\n'
+                  f'ldc {DATA}\nfpldnlsn\nldc {DATA+4}\nfpldnlsn\n'
+                  'cancelled: fpdiv\nstart\n')
+        blob, labels = assemble(source)
+        image = bytearray(marker-BASE+4)
+        image[:len(blob)] = blob
+        image[DATA-BASE:DATA-BASE+8] = (0x3f800000).to_bytes(4, 'little') + (0x40400000).to_bytes(4, 'little')
+        with tempfile.TemporaryDirectory(prefix='fp-start-cancel-') as tmp:
+            directory = Path(tmp)
+            binary, cpu_file, fp_file = (directory/name for name in
+                                         ('program.bin', 'cpu.jsonl', 'fp.jsonl'))
+            binary.write_bytes(image)
+            process = subprocess.run([
+                self.exe, '--mem-load', str(binary), '--mem-base', hex(BASE),
+                '--max-instructions', '100', '--max-cycles', '200000',
+                '--trace-out', str(cpu_file), '--fp-trace-out', str(fp_file)],
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(process.returncode, 0, process.stdout+process.stderr)
+            cpu = [json.loads(line) for line in cpu_file.read_text().splitlines()]
+            fp = [json.loads(line) for line in fp_file.read_text().splitlines()]
+        self.assertEqual(sum(r['fn'] == 15 and r['op'] == 0x1ff for r in cpu), 1)
+        self.assertEqual(sum(r['pc'] == BASE+labels['cancelled'] for r in cpu), 1)
+        self.assertFalse(any(r['pc'] == BASE+labels['cancelled'] for r in fp))
+        boot_index = next(i for i, r in enumerate(cpu) if r['pc'] == BASE+labels['bootstrap'])
+        bootstrap = [r for r in fp if r['commit'] >= boot_index]
+        self.assertEqual([r['op'] for r in bootstrap], [0xab, 0x9f, 0x9f, 0x9f, 0xa0, 0x9c])
+        self.assertEqual(bootstrap[-1]['stack'][0], {'bits': 0, 'precision': 64})
+        self.assertFalse(bootstrap[-1]['error'])
+        self.assertEqual(diff_fp_traces(bootstrap, bootstrap), [])

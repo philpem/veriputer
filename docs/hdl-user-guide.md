@@ -21,16 +21,22 @@ operation or a placed and routed clock frequency.
 | `soc2`, `ispy2`, `ispy_net` | Simulation arrangements for multiple processors and network tests |
 
 `t425_core` and `t425_top` expose optional FP observation ports. With the FPU
-gate enabled, `fp_trace_valid_o` accompanies an FP instruction's CPU commit.
-The three 64-bit `fp_trace_fa_o`, `fp_trace_fb_o` and `fp_trace_fc_o` values
-and `fp_trace_double_o[2:0]` describe state after commit. Tag bits 0, 1 and 2
-correspond to FA, FB and FC; a set bit selects binary64, otherwise the value
-uses its low 32 bits. `fp_trace_round_o[1:0]` encodes nearest (0), zero (1),
-positive infinity (2) and negative infinity (3). `fp_trace_error_o` is FP_Error;
-`fp_trace_wdesc_o[31:0]` identifies the executing process. Gate-off outputs are
+gate enabled, `fp_trace_valid_o` marks an FP instruction's CPU commit (issue).
+`fp_complete_valid_o` marks its completed result, which may arrive later during
+independent integer execution. `fp_complete_pc_o` and `fp_complete_op_o`
+identify that instruction; `fp_trace_wdesc_o` identifies its owning process at
+completion. Consumers must associate completion with the queued issue rather
+than the CPU instruction committing in the same cycle.
+
+At completion, the 64-bit `fp_trace_fa_o`, `fp_trace_fb_o` and `fp_trace_fc_o`
+values and `fp_trace_double_o[2:0]` describe the resulting stack. Tag bits 0,
+1 and 2 correspond to FA, FB and FC; a set bit selects binary64, otherwise the
+value uses its low 32 bits. Hidden NOROUND precision is retained internally.
+`fp_trace_round_o[1:0]` encodes nearest (0), zero (1), positive infinity (2)
+and negative infinity (3). `fp_trace_error_o` is FP_Error. Gate-off outputs are
 zero. The hardware wrappers leave these observer outputs unconnected. See
 [FP verification](verification.md#t805-fpu-stack-and-data-movement) for JSONL
-capture and comparison.
+capture, cancellation and comparison.
 
 Start with `t425_hw` for a hardware design. Its link ports carry parallel bytes
 and acknowledgements. Connect a `link_serial` adaptor to each lane when you
@@ -54,7 +60,7 @@ The attached physical-memory path and remaining board work are described in the
 | `INT_RAM_WORDS` | `1024` | Internal memory capacity in 32-bit words; increasing it uses more RAM resources |
 | `INCLUDE_TEST_OPS` | `1` | Enables the undocumented register-test instruction group used by diagnostic software |
 | `INCLUDE_T800_OPS` | `0` | Enables additional integer instructions, including MOVE2D, CRC, bit operations and `wsubdb`; does not add a floating-point unit |
-| `INCLUDE_T805_FPU` | `0` | Selects T805 opcode availability, tagged FP stack, raw data movement and rounding/error controls; requires `INCLUDE_T800_OPS=1`. Arithmetic and concurrency remain unimplemented |
+| `INCLUDE_T805_FPU` | `0` | Selects T805 FP instructions, arithmetic/conversions, stack and rounding/error state, CPU overlap and priority auxiliary context; requires `INCLUDE_T800_OPS=1` |
 | `SELF_TICK` | `0` in `t425_hw`, `1` in `t425_top` | Selects an external timer pulse or the simulation's virtual execution ticks |
 | `SYNC_TICK` | `0` | Synchronises an external tick input from another clock domain |
 | `ACCURATE_INSTRUCTION_TIMING` | `0` | Adds reference overhead on supported stock paths; `1` enables it |

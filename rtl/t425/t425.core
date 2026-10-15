@@ -14,6 +14,9 @@ filesets:
       - arithmetic/t425_bitcnt.v
       - arithmetic/t425_crc.v
       - ../t805/fpu/t805_fp_stack.v
+      - ../t805/fpu/t805_fp_arith.v
+      - ../t805/fpu/t805_fp_convert.v
+      - ../t805/fpu/t805_fp_special.v
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v
@@ -43,6 +46,9 @@ filesets:
       - arithmetic/t425_bitcnt.v
       - arithmetic/t425_crc.v
       - ../t805/fpu/t805_fp_stack.v
+      - ../t805/fpu/t805_fp_arith.v
+      - ../t805/fpu/t805_fp_convert.v
+      - ../t805/fpu/t805_fp_special.v
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v

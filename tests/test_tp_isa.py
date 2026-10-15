@@ -203,7 +203,7 @@ class TestInstructionAvailability(unittest.TestCase):
         self.assertTrue(is_secondary_available('testpranal', include_test_ops=False,
                                               **options))
 
-    def test_inventory_does_not_claim_future_arithmetic(self):
+    def test_inventory_exposes_implemented_arithmetic(self):
         self.assertEqual(T805_FPU_OPS | T805_FPU_FUTURE_OPS,
                          frozenset(T805_FPU_KNOWN_OPS))
         self.assertFalse(T805_FPU_OPS & T805_FPU_FUTURE_OPS)
@@ -211,17 +211,21 @@ class TestInstructionAvailability(unittest.TestCase):
             self.assertFalse(is_secondary_available(name, include_t800_ops=True,
                                                    include_t805_fpu=True), name)
         self.assertEqual(T805_FPU_KNOWN_OPS['fpadd'], 0x87)
-        self.assertNotIn('fpadd', SECONDARY)
+        self.assertEqual(SECONDARY['fpadd'], 0x87)
+        self.assertFalse(T805_FPU_FUTURE_OPS)
 
     def test_control_codes(self):
         self.assertEqual(encode_opr(SECONDARY['fpchkerror']), b'\x28\xf3')
         self.assertEqual(encode_opr(SECONDARY['fptesterr']), b'\x29\xfc')
         self.assertEqual(encode_opr(SECONDARY['fpentry']), b'\x2a\xfb')
         # ACWG p.157: these are selector values, not secondary opcodes.
-        self.assertEqual(T805_FPENTRY_SELECTORS, {
+        self.assertEqual({name: T805_FPENTRY_SELECTORS[name] for name in (
+            'fpuseterr', 'fpuclrerr', 'fpurn', 'fpurz', 'fpurp', 'fpurm')}, {
             'fpuseterr': 0x23, 'fpuclrerr': 0x9c, 'fpurn': 0x22,
             'fpurz': 0x06, 'fpurp': 0x04, 'fpurm': 0x05,
         })
+        self.assertEqual(T805_FPENTRY_SELECTORS['fpusqrtlast'], 0x03)
+        self.assertEqual(T805_FPENTRY_SELECTORS['fpuchki64'], 0x0f)
 
 
 if __name__ == '__main__':

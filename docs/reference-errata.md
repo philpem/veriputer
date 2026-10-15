@@ -17,13 +17,17 @@ full entries in the [bibliography](reference.md).
 ### Indexed double-length FP load stride
 
 **Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.3, printed
-page 52; appendix F.2.3, page 130; appendix G, page 152.
+page 52; appendix F.2.3, page 130; appendix G, page 152. Read with David
+Shepherd's published *Errata sheet* (27 November 1990), linked from the same
+bibliography entry: page 152, lines 6–7, correction dated 13 September 1988.
 
 **Original reading:** appendix G uses `Index Areg Breg` for `fpldnldbi`.
 Appendix F defines `Index x y = x + bytesperword * y`, implying a four-byte
 stride. Section 7.3 instead defines `fpldnldbi` as `wsubdb; fpldnldb`.
 
-**Corrected reading:** use an eight-byte stride, `A + 8B`, following section 7.3.
+**Corrected reading:** the published erratum replaces both occurrences of
+`Breg` with `Breg × 2`. Use an eight-byte stride, `A + 8B`, as section 7.3
+also specifies. This is an existing published correction.
 The second word is at the resulting address plus four; only word alignment
 is required.
 
@@ -37,6 +41,61 @@ The complete case passed with byte-exact comparison as part of the
 [140-case qualification](verification.md#t805-fpu-stack-and-data-movement).
 The tracked summary records reference and input hashes without vendoring
 external bytes. This establishes the adopted reading against that T805G corpus.
+
+### Integer FP store range precondition
+
+**Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.9.2, printed
+pages 62–63, and appendix G, page 159. Shepherd's published errata sheet
+(27 November 1990) corrects page 159, lines 18 and 25; the correction is
+dated 20 June 1990.
+
+**Original reading:** the `fpstnli32` specification requires the value to lie
+within the signed INT32 range and describes storing an INT32 conversion.
+
+**Corrected reading:** remove that range precondition. Truncate to an integer
+without a finite word-size bound, then store its low 32 bits. This permits
+the two-store INT64 construction in section 7.9.2. The instruction consumes
+the address and FP operand, resets rounding to nearest and introduces no
+FP_Error cause. This is the published erratum's correction.
+
+**Evidence and qualification:** `tests/test_fp_convert.py`,
+`test_checks_and_unbounded_truncation_low_word`, checks finite values beyond
+INT32 and low-word extraction against exact rational expectations in the
+standalone conversion RTL. Its fractional fixtures follow the separately
+qualified observed floor policy below. `tests/test_fp_execution.py`,
+`test_integer_loads_and_stores_pop_the_correct_stacks`, checks model stack
+effects. Nonfinite-to-zero storage is an additional observed T805G policy;
+the erratum's mathematical integer conversion does not define NaN or infinity.
+See the [numerical contract](design/t805-fpu-numerics.md#integer-conversion-and-storage).
+
+### No-round conversion destination label
+
+**Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.9.3, printed
+page 63, and appendix G, page 160.
+
+**Original reading:** the `fpunoround` heading and REAL64 input precondition
+describe REAL64-to-REAL32 conversion, but its explanatory footer names DB
+as the destination length.
+
+**Corrected reading:** the destination length is SN. Section 7.9.3 independently
+specifies REAL64-to-REAL32 conversion without fraction rounding. The useful
+architectural domain is normal numbers and zeros in the documented conversion
+sequences.
+
+**Evidence and qualification:** `tests/test_fp_convert.py`,
+`test_noround_raw_rebias_policy`, checks the destination encoding and original
+fixtures for signed zeros, normal values and the adopted extensions. A read-only
+scan of the external T805G TVS1 references compared all 128 double inputs in
+each of the five `fpunoround` selector variants, with zero discrepancies across
+640 observations. For exponent zero, the observed output exponent remains
+zero; otherwise exponent rebiasing wraps to eight bits. The top 23 fraction
+bits and sign are retained. This external observation qualifies those raw
+extensions of the stored encoding only; it does not determine the complete
+internal significand used by subsequent arithmetic. The
+[numerical contract](design/t805-fpu-numerics.md#format-conversion-and-no-round-conversion)
+also records the retained-precision requirement. This scan is not an
+end-to-end RTL qualification. No correction for this footer appears in the
+supplied published errata sheet.
 
 ### Error flag retention across reset
 
@@ -239,6 +298,86 @@ pin data and checks the selected write-strobe start on an actual native write.
 The fixture includes independent example configurations and preset precedence.
 
 ## Adopted interpretations with unresolved evidence
+
+### Fractional integer FP stores
+
+**Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.9.2, printed
+page 62, and appendix G, page 159, with Shepherd's published range-precondition
+correction dated 20 June 1990. Both use the conversion term `TRUNC`.
+
+**Observed reading:** finite fractional `fpstnli32` inputs in the supplied
+T805G TVS1 corpus produce the low 32 bits of the mathematical floor,
+independently of the selected rounding mode. A negative smallest subnormal
+stores `0xFFFFFFFF`; conversion towards zero would store zero. Nonfinite
+inputs store zero without introducing FP_Error.
+
+**Adopted policy:** implement that observed floor result for finite inputs,
+then extract the low word. This is separate from the published removal of
+the INT32 range precondition. The meaning of the book's `TRUNC` term has not
+been resolved against its formal language definition here, so this entry does
+not claim a new published-source erratum.
+
+**Evidence and qualification:** a read-only scan matched the memory result in
+all 128 inputs, both precisions and all five selector variants, totalling
+1,280 observations. `tests/test_fp_convert.py`,
+`test_checks_and_unbounded_truncation_low_word`, checks exact finite floor
+and low-word extraction in standalone conversion RTL.
+`tests/test_fp_execution.py` checks the architectural model's integer store.
+These scopes do not establish every silicon revision or complete whole-core
+numerical qualification.
+
+### Nonintegral floating integer range checks
+
+**Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.9.2, printed
+page 63, and appendix G, page 159. `fpuchki32` and `fpuchki64` assume that FA
+has already been rounded to an integral value and preserve that value.
+
+**Observed reading:** for fractional operands outside that precondition, the
+supplied T805G references accept the half-open interval
+`−2**(N−1) <= x < 2**(N−1)` for an N-bit signed target. Comparing against the
+closed interval ending at MaxINT incorrectly rejects fractional values just
+below the positive power-of-two boundary.
+
+**Adopted policy:** compare the exact operand with the half-open interval,
+without first rounding or truncating it. Integral inputs retain the required
+architectural range behaviour. This fractional extension is an observed
+compatibility policy, not a newly claimed source erratum.
+
+**Evidence and qualification:** CHKI32 double input packet 80 (zero-based)
+contains `0x41DFFFFFFFFFFFFF`, equal to `2**31 − 2**−22`, and the reference
+leaves FP_Error clear in all five selector variants. The positive boundary
+`2**31` sets the error; exact MinINT32 clears it; a value below MinINT32 sets
+it. After the policy correction, a read-only scalar-model comparison matched
+all 2,560 CHKI records across the two target widths, two operand precisions
+and five variants. `tests/test_fp_convert.py` includes standalone RTL range
+fixtures. The [complete 432-case numerical RTL acceptance](verification.md#t805-fpu-numerical-execution-and-overlap)
+has a separate scope from this scalar comparison.
+
+### Nonfinite floating integer rounding
+
+**Sources:** [Inmos (1988)](reference.md#inmos-acwg), section 7.9.2, printed
+pages 62–63, and appendix G, pages 159–160;
+[SGS-Thomson Microelectronics (1996b)](reference.md#sgs-thomson-t805),
+section 12.6, printed page 62, table 12.8.
+
+**Source limit:** the appendix's `fpint` entry specifies integral rounding and
+rounding-mode reset without an explicit FP_Error update. The T805 table lists
+`fpint` among FP_Error-affecting instructions, and section 12.6 states that
+nonfinite arithmetic inputs set that flag. The mathematical rounding formula
+does not by itself define an output NaN payload or infinity handling.
+
+**Adopted policy:** `fpint` preserves nonfinite operand bits and sets FP_Error.
+The model applies the same nonfinite policy to `fprtoi32` and the integer-range
+checks. This is an observed compatibility interpretation, rather than a claim
+that the appendix contains an independently established typographical error.
+
+**Evidence and qualification:** `tests/test_fp_ops.py`,
+`test_range_and_nonfinite_conventions`, and `tests/test_fp_convert.py`,
+`test_nonfinite_literals_and_absolute_sign`, check original nonfinite fixtures
+in the scalar model and standalone conversion RTL. External T805G TVS1
+observations informed the policy; whole-core numerical qualification is
+reported separately. The [numerical contract](design/t805-fpu-numerics.md)
+separates architectural requirements from those observed conventions.
 
 ### Analyse instruction-pointer snapshots after control flow
 

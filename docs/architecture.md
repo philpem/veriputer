@@ -106,49 +106,74 @@ The encoding rules live in `tools/tp_isa.py`. For `nfix`, complement the
 accumulated operand before shifting it left four bits. Independent assembler
 vectors check this correction to the published microcode sketch.
 
-### Gated T805 FPU bring-up
+### Gated T805 FPU execution
 
-`INCLUDE_T805_FPU=1` selects T805 instruction availability and requires
-`INCLUDE_T800_OPS=1`. `DEVICE_ID` remains independent. The initial implementation
-provides FP_Error, `fptesterr`, `fpchkerror` and `fpentry` set/clear-error selectors.
-It excludes the T425 `unpacksn`, `postnormsn`, `roundsn`, `ldinf` and `cflerr`
-handlers. The default configuration retains those helpers and the T425
-`fptesterr` result of true. Integer `fmul` remains available in both configurations.
+`INCLUDE_T805_FPU=1` selects all 34 secondary FP opcodes and 19 `fpentry`
+selectors from the T805 instruction tables and requires `INCLUDE_T800_OPS=1`.
+`DEVICE_ID` remains independent. The gate excludes the T425 `unpacksn`,
+`postnormsn`, `roundsn`, `ldinf` and `cflerr` handlers. The default retains
+those helpers and the T425 `fptesterr` result of true. Integer `fmul` remains
+available in both configurations.
+
+`rtl/t805/fpu/t805_fp_stack.v` holds three tagged values. The arithmetic,
+conversion and special-value engines are `t805_fp_arith.v`,
+`t805_fp_convert.v` and `t805_fp_special.v` in the same directory. The exact
+integer/rational model lives in `tools/fp_ieee.py` and `tools/fp_ops.py`.
+Arithmetic, comparisons, conversions, scaling, square-root/remainder sequences
+and combined memory operations are integrated. The
+[numerical contract](design/t805-fpu-numerics.md) records operand domains,
+NaN payload/sign conventions, signed zeros and observed compatibility policies.
+All 432 FP-related TVS1 T805G cases pass in full with byte-exact, unmasked
+comparison, and synthesis passes. The full repository regression passes 744 tests without skips. Numerical and concurrency qualification remain separate from
+instruction-cycle timing and physical T805 compatibility.
 
 FP_Error is separate from CPU Error. `fptesterr` pushes its inverse and clears
 it; `fpchkerror` propagates it to sticky CPU Error without clearing FP_Error.
-`fpentry` consumes selector `0x23` to set FP_Error or `0x9c` to clear it,
-popping the integer stack. The discarded C slot retains its previous value as
-a deterministic implementation choice; the architecture leaves it undefined
-([Inmos (1988)](reference.md#inmos-acwg), appendix G, pages 150 and 157).
+Numerical operations combine new causes with the old FP flag. Underflow and
+inexact alone do not set it. Rounding selectors persist across integer work;
+the next FP operation restores nearest. Raw movement preserves NaN payloads
+and FP_Error ([Inmos (1988)](reference.md#inmos-acwg), chapter 7 and appendix G).
 
-Reset leaves FP_Error uninitialised, so software must set or clear it before
-inspection. Warm reset, Analyse and software START preserve its value
-([Inmos (1988)](reference.md#inmos-acwg), section 9.2, page 73;
-see the [reference interpretation](design/t805-fpu-plan.md#verified-error-and-rounding-controls)
-for START and Analyse). The Python model starts with false for deterministic
-simulation; that value is not a hardware reset guarantee.
+No-round conversion retains a 53-bit significand behind its visible
+single-length encoding until subsequent arithmetic rounds once. Stack moves,
+sequence contexts and the auxiliary priority bank preserve that hidden value.
+The version 1 observer continues to show stored-format bits and precision
+only; it does not expose the hidden significand.
 
-The tagged three-entry FP stack is implemented in `rtl/t805/fpu/t805_fp_stack.v`.
-Raw single/double loads and stores, indexed loads, zero loads, duplication,
-reversal and rounding selectors execute synchronously with CPU commit. The CPU
-owns memory transfers; double operations retain their first word and commit
-once after the second response. Reset cancels an incomplete transfer while
-retaining architectural FP state. An already completed physical store word
-remains visible.
+The CPU owns FP memory transfers. Double loads and stores retain their first
+word and commit once after the second response. Reset cancels an incomplete
+CPU transfer; an already completed store word remains visible. Numerical
+execution has one outstanding job with captured PC, opcode and process owner.
+Pure numerical operations release the CPU after issue, so independent integer
+arithmetic and stores can progress. A following FP instruction waits. FP stores,
+predicates, error transfers and remainder control results synchronise before
+returning their CPU-visible result. Completion can update FP state while the
+CPU is held for memory startup or an observation drain.
 
-Rounding and FP registers have no reset assignment. The model starts with
-single-length zeros and nearest rounding as deterministic constructor choices.
-Every implemented FP operation resets rounding to nearest except a rounding
-selector, which installs its selected mode. Integer operations retain that mode.
-Raw movement preserves FP_Error and NaN payloads. See the
-[state contract](design/t805-fpu-state.md) for operand limits and undefined tails.
+Scheduler activation and restore conservatively wait for an outstanding job
+before changing FP ownership. Low-to-high activation copies values, tags,
+rounding, FP_Error, hidden no-round bits and sequence continuation state into
+an internal auxiliary bank. High-to-high dispatch leaves that saved low bank
+intact; actual low resumption restores it. Ordinary process switches do not
+save a per-process FP stack, and FP_Error can carry to the next process
+(Inmos, 1988, sections 7.10 and 9.5.2). This implementation preserves the
+required state but does not claim the T805's exact interrupt-cycle profile.
 
-The optional FP observer records all three raw values, precision tags, rounding,
-FP_Error and process descriptor after each FP commit. The ordinary integer
-JSONL contract is unchanged. Arithmetic, conversions, CPU/FPU overlap and
-priority save/restore remain unimplemented; unsupported opcodes and selectors
-fail explicitly. Follow the [FPU plan](design/t805-fpu-plan.md) for next steps.
+FP registers and controls have no reset initialisation. Deterministic model
+constructor values are not hardware guarantees. Warm reset and software START
+retain the live bank while invalidating saved auxiliary ownership; stronger
+in-flight Reset/Analyse guarantees remain qualified in the numerical contract.
+START cancels outstanding numerical work on its reset edge. A job still pending
+at that boundary has no completion frame; an already valid same-edge completion
+remains observable. Bootstrap FP operations receive fresh observation metadata.
+
+The separate FP observer reports live state at completion. Its version 1
+`commit` identifies the issuing CPU instruction even when later integer
+instructions have already committed. Public issue and completion hints let
+`tb/tb_t425.cpp` match metadata without changing the ordinary CPU JSONL keys.
+See [Verification](verification.md#t805-fpu-numerical-execution-and-overlap) for
+focused checks and qualification against the full corpus, and the
+[FPU plan](design/t805-fpu-plan.md) for remaining device-level work.
 
 ### Software floating point support
 

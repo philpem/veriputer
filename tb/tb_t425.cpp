@@ -11,6 +11,7 @@
 //
 // Exit codes: 0 = N instructions committed or scheduler idle (halted_o),
 //             3 = cycle timeout,
+//             1 = FP observation protocol error,
 //             5 = core fatal error (unimplemented op / bad address).
 
 #include "Vt425_top.h"
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -151,6 +153,13 @@ int main(int argc, char **argv) {
     long cur_cycle = 0;
     int prev_wait = -1, prev_ack = -1;
     std::vector<uint32_t> wr_addr_q, wr_old_q, wr_new_q;
+    struct FpIssue {
+        long commit;
+        uint32_t pc, op, wdesc;
+    };
+    std::deque<FpIssue> fp_pending;
+    bool fp_draining = false;
+
 
     auto tick = [&]() {
         if (loopback) {
@@ -225,30 +234,21 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        if (m->fp_trace_valid_o && !m->trace_valid_o) {
-            fprintf(stderr, "FP observation without CPU commit\n");
+        // The issue hint belongs to a CPU commit. Numerical completion may
+        // arrive after later integer commits, including while the CPU is held.
+        // Enqueue first so a synchronous issue/completion pair works too.
+        if (fp_tr && m->fp_trace_valid_o && !m->trace_valid_o) {
+            fprintf(stderr, "FP issue without CPU commit\n");
             exit_code = 1;
         }
-        if (m->trace_valid_o && (tr || fp_tr)) {
+        if (fp_draining && m->trace_valid_o && (tr || fp_tr)) {
+            fprintf(stderr, "CPU commit while draining FP completion\n");
+            exit_code = 1;
+        }
+        if (m->trace_valid_o && (tr || fp_tr) && !fp_draining) {
             if (fp_tr && m->fp_trace_valid_o) {
-                static const char *round_names[] = {
-                    "nearest", "zero", "positive", "negative"
-                };
-                fprintf(fp_tr,
-                        "{\"version\":1,\"commit\":%ld,\"pc\":%u,\"op\":%u,"
-                        "\"wdesc\":%u,\"stack\":[{\"bits\":%llu,\"precision\":%u},"
-                        "{\"bits\":%llu,\"precision\":%u},{\"bits\":%llu,\"precision\":%u}],"
-                        "\"rounding\":\"%s\",\"error\":%s}\n",
-                        records, m->trace_pc_o, m->trace_op_o,
-                        m->fp_trace_wdesc_o,
-                        (unsigned long long)m->fp_trace_fa_o,
-                        (m->fp_trace_double_o & 1) ? 64u : 32u,
-                        (unsigned long long)m->fp_trace_fb_o,
-                        (m->fp_trace_double_o & 2) ? 64u : 32u,
-                        (unsigned long long)m->fp_trace_fc_o,
-                        (m->fp_trace_double_o & 4) ? 64u : 32u,
-                        round_names[m->fp_trace_round_o & 3],
-                        m->fp_trace_error_o ? "true" : "false");
+                fp_pending.push_back({records, m->trace_pc_o, m->trace_op_o,
+                                      m->fp_trace_wdesc_o});
             }
             std::string writes = "[";
             for (size_t i = 0; i < wr_addr_q.size(); i++) {
@@ -265,7 +265,55 @@ int main(int argc, char **argv) {
                     m->trace_a_o, m->trace_b_o, m->trace_c_o, m->trace_wptr_o,
                     writes.c_str());
             wr_addr_q.clear(); wr_old_q.clear(); wr_new_q.clear();
-            if (++records >= max_instructions) exit_code = 0;
+            ++records;
+        }
+        if (fp_tr && m->fp_complete_valid_o) {
+            if (fp_pending.empty()) {
+                fprintf(stderr, "FP completion without pending issue\n");
+                exit_code = 1;
+            } else {
+                const FpIssue issue = fp_pending.front();
+                if (issue.pc != m->fp_complete_pc_o ||
+                    issue.op != m->fp_complete_op_o ||
+                    issue.wdesc != m->fp_trace_wdesc_o) {
+                    fprintf(stderr,
+                            "FP completion metadata does not match oldest issue: "
+                            "expected pc=%08x op=%x owner=%08x; "
+                            "got pc=%08x op=%x owner=%08x\n",
+                            issue.pc, issue.op, issue.wdesc,
+                            m->fp_complete_pc_o, m->fp_complete_op_o,
+                            m->fp_trace_wdesc_o);
+                    exit_code = 1;
+                } else {
+                    static const char *round_names[] = {
+                        "nearest", "zero", "positive", "negative"
+                    };
+                    fprintf(fp_tr,
+                            "{\"version\":1,\"commit\":%ld,\"pc\":%u,\"op\":%u,"
+                            "\"wdesc\":%u,\"stack\":[{\"bits\":%llu,\"precision\":%u},"
+                            "{\"bits\":%llu,\"precision\":%u},{\"bits\":%llu,\"precision\":%u}],"
+                            "\"rounding\":\"%s\",\"error\":%s}\n",
+                            issue.commit, issue.pc, issue.op, issue.wdesc,
+                            (unsigned long long)m->fp_trace_fa_o,
+                            (m->fp_trace_double_o & 1) ? 64u : 32u,
+                            (unsigned long long)m->fp_trace_fb_o,
+                            (m->fp_trace_double_o & 2) ? 64u : 32u,
+                            (unsigned long long)m->fp_trace_fc_o,
+                            (m->fp_trace_double_o & 4) ? 64u : 32u,
+                            round_names[m->fp_trace_round_o & 3],
+                            m->fp_trace_error_o ? "true" : "false");
+                    fp_pending.pop_front();
+                }
+            }
+        }
+        // START commits before its reset edge. Keep a valid completion on
+        // that same edge, then discard only still-pending job metadata: the
+        // reset cancels those jobs and they produce no completion frame.
+        // The top exposes START through the ordinary public CPU trace; its
+        // internal start_rst wire is deliberately not a hierarchy probe.
+        if (fp_tr && (m->rst_i ||
+            (m->trace_valid_o && m->trace_fn_o == 0xF && m->trace_op_o == 0x1FF))) {
+            fp_pending.clear();
         }
         // Phase 7c event pin trace: emit a JSONL record whenever EventWaiting
         // or EventAck changes (for tests/test_event_pins.py).
@@ -294,10 +342,22 @@ int main(int argc, char **argv) {
         tick();
         if (exit_code == 1) break;
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
-        if (m->halted_o) { exit_code = 0; break; }   // scheduler idle
-        if (records >= max_instructions) { exit_code = 0; break; }
+        if (m->halted_o || records >= max_instructions) {
+            if (!fp_tr || fp_pending.empty()) { exit_code = 0; break; }
+            // Hold CPU execution without resetting or freezing the FPU. This
+            // preserves the requested CPU record cap while a final issued
+            // operation completes. The core's completion path must remain
+            // active under memory_init_hold_i and scheduler idle.
+            fp_draining = true;
+            m->memory_init_hold_i = 1;
+        }
+        if (fp_draining && fp_pending.empty()) { exit_code = 0; break; }
     }
 
+    if (fp_tr && !fp_pending.empty()) {
+        fprintf(stderr, "Unmatched FP issue(s) at exit: %zu\n", fp_pending.size());
+        if (exit_code == 0) exit_code = 1;
+    }
     if (tr) fclose(tr);
     if (fp_tr) fclose(fp_tr);
     if (pins) fclose(pins);
@@ -305,7 +365,7 @@ int main(int argc, char **argv) {
     // cycle/commit diagnostic (instruction-timing work): cycles per committed
     // instruction, excluding any trailing idle.
     if (getenv("TB_TIMING")) {
-        fprintf(stderr, "COMMITS %d cycles %ld (%.2f cycles/commit)\n",
+        fprintf(stderr, "COMMITS %ld cycles %ld (%.2f cycles/commit)\n",
                 records, cyc, records ? (double)cyc / records : 0.0);
     }
 

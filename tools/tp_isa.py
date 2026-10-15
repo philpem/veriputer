@@ -88,8 +88,8 @@ SECONDARY = {
 }
 
 # Shared instruction-availability inventory. DEVICE_ID describes identity only;
-# it never selects an instruction set. T805 FPU support is deliberately staged:
-# known hardware opcodes below are not an assertion of implemented arithmetic.
+# it never selects an instruction set. Numerical FP operations require both
+# the T800 integer extension and the separate T805 FPU gate.
 TEST_OPS = frozenset({
     'testldd', 'testlde', 'testlds', 'teststd', 'testste', 'teststs',
     'testhardchan',
@@ -118,16 +118,17 @@ T805_FPU_KNOWN_OPS = {
     'fpadd': 0x87, 'fpsub': 0x89, 'fpmul': 0x8B, 'fpdiv': 0x8C,
     'fpremfirst': 0x8F, 'fpremstep': 0x90,
 }
-# ACWG Appendix G: implemented error and rounding fpentry controls.
+# ACWG Appendix G: fpentry controls and numerical selectors.
 T805_FPENTRY_SELECTORS = {
     'fpuseterr': 0x23, 'fpuclrerr': 0x9C,
     'fpurn': 0x22, 'fpurz': 0x06, 'fpurp': 0x04, 'fpurm': 0x05,
+    'fpusqrtfirst': 0x01, 'fpusqrtstep': 0x02, 'fpusqrtlast': 0x03,
+    'fpur32tor64': 0x07, 'fpur64tor32': 0x08,
+    'fpuexpdec32': 0x09, 'fpuexpinc32': 0x0A, 'fpuabs': 0x0B,
+    'fpunoround': 0x0D, 'fpuchki32': 0x0E, 'fpuchki64': 0x0F,
+    'fpudivby2': 0x11, 'fpumulby2': 0x12,
 }
-T805_FPU_OPS = frozenset({
-    'fptesterr', 'fpchkerror', 'fpentry', 'fpdup', 'fprev',
-    'fpldnlsn', 'fpldnldb', 'fpldnlsni', 'fpldnldbi',
-    'fpldzerosn', 'fpldzerodb', 'fpstnlsn', 'fpstnldb',
-})
+T805_FPU_OPS = frozenset(T805_FPU_KNOWN_OPS)
 T805_FPU_FUTURE_OPS = frozenset(T805_FPU_KNOWN_OPS) - T805_FPU_OPS
 # Only implemented operations enter the encoder/decoder's public table.
 SECONDARY.update({name: T805_FPU_KNOWN_OPS[name] for name in T805_FPU_OPS})

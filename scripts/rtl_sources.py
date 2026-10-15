@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = {
-    'fpu': ('t805_fp_stack',),
+    'fpu': ('t805_fp_stack', 't805_fp_arith', 't805_fp_convert', 't805_fp_special'),
     'core': ('t425_core', 'core_regs'),
     'arithmetic': ('t425_mul', 't425_div', 't425_shift', 't425_longshift',
                    't425_norm', 't425_bitcnt', 't425_crc'),

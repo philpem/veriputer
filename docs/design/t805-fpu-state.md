@@ -1,9 +1,11 @@
 # T805 FPU stack and rounding contract
 
 This contract covers tagged floating-point register state, raw loads and stores,
-stack manipulation and rounding selectors for the gated T805 FPU milestone.
-Arithmetic, conversions, CPU/FPU overlap and scheduler integration require
-separate implementation and qualification. The broader work is recorded in the
+stack manipulation and rounding selectors. The integrated numerical engines,
+CPU/FPU overlap and auxiliary priority state are described in the
+[numerical contract](t805-fpu-numerics.md). All 432 FP-related TVS1 T805G
+cases and synthesis pass; the full repository regression passes 744 tests without skips.
+The historical 140-case state milestone keeps its separate scope in the
 [FPU implementation plan](t805-fpu-plan.md).
 
 The primary sources are [Inmos (1988)](../reference.md#inmos-acwg), sections
@@ -23,7 +25,11 @@ The implementation represents each value as its raw IEEE binary32 or binary64
 encoding with a precision tag of 32 or 64. A binary32 value occupies the low
 32 bits of the implementation's 64-bit value field. Moves preserve those bits,
 including signed zero, subnormals and NaN payloads, without using host
-floating-point arithmetic. This is an implementation representation: appendix
+floating-point arithmetic. No-round conversion can also retain an internal
+53-bit significand behind visible single-length bits until later arithmetic
+rounds it. Stack moves and auxiliary saves preserve that shadow; the version 1
+observer reports stored-format bits only. This is an implementation
+representation: appendix
 G.1 defines abstract `unpack.sn`, `unpack.db`, `pack.sn` and `pack.db` operations
 and does not prescribe a physical bit layout for single-length values inside
 the chip's registers (Inmos, 1988, p.149).
@@ -94,7 +100,9 @@ eight bytes (Inmos, 1988, p.52). Appendix G instead reads from
 `Index x y = x + bytesperword * y` (p.130), so the appendix expression scales
 by four bytes. These readings disagree.
 
-The implementation adopts the section 7.3 equivalence, using `A + 8B`.
+Shepherd's published errata sheet (27 November 1990), page 152, lines 6–7,
+corrects both occurrences of `Breg` to `Breg × 2`. The implementation applies
+that published correction, using `A + 8B`, consistent with section 7.3.
 For example, with `A = p` and `B = 1`, it reads the words at `p + 8` and
 `p + 12`; the appendix expression would read at `p + 4` and `p + 8`.
 Inspection of the archived T805G TVS1 `fpumidb` packet 3 independently supports
@@ -149,5 +157,12 @@ the chip saves the interrupted FP state internally and restores it on return.
 The saved FP registers are held in auxiliary FPU registers and cannot be
 examined through the ordinary memory register-save area
 (Inmos, 1988, section 9.5.2, p.80; SGS-Thomson Microelectronics, 1996b,
-section 3.3, p.7). This milestone's state contract does not qualify that
-concurrency or priority-save mechanism.
+section 3, p.7). The integrated auxiliary bank preserves values, tags,
+rounding, FP_Error, no-round shadows and square-root/remainder continuation
+state. It is saved on actual low-to-high activation and restored on actual
+low resumption; high-to-high dispatch retains the same saved low bank.
+Scheduler activation and restore conservatively wait for numerical completion.
+Focused model and RTL preemption fixtures check these state properties; exact
+T805 interrupt latency and complete external numerical acceptance are separate
+qualification scopes. Ordinary switching does not save FP state, and FP_Error
+can affect the next process (Inmos, 1988, section 7.10.1, p.64).

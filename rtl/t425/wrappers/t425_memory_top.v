@@ -218,6 +218,7 @@ module t425_memory_top #(
         .load_en_i(1'b0),
         .load_widx_i(0),
         .load_data_i(32'b0),
+        .fp_complete_valid_o(), .fp_complete_pc_o(), .fp_complete_op_o(),
         .fp_trace_valid_o(), .fp_trace_fa_o(), .fp_trace_fb_o(),
         .fp_trace_fc_o(), .fp_trace_double_o(), .fp_trace_round_o(),
         .fp_trace_error_o(), .fp_trace_wdesc_o(),

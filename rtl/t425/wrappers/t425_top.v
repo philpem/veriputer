@@ -93,6 +93,9 @@ module t425_top #(
     output wire [31:0] trace_wptr_o,
     // Optional FP state stream, separate from the integer commit contract.
     output wire        fp_trace_valid_o,
+    output wire        fp_complete_valid_o,
+    output wire [31:0] fp_complete_pc_o,
+    output wire [31:0] fp_complete_op_o,
     output wire [63:0] fp_trace_fa_o,
     output wire [63:0] fp_trace_fb_o,
     output wire [63:0] fp_trace_fc_o,
@@ -403,6 +406,8 @@ module t425_top #(
         .fetch_ram_rdata_i(fetch_ram_rdata),
         .trace_valid_o(trace_valid_o),
         .fp_trace_valid_o(fp_trace_valid_o),
+        .fp_complete_valid_o(fp_complete_valid_o),
+        .fp_complete_pc_o(fp_complete_pc_o), .fp_complete_op_o(fp_complete_op_o),
         .fp_trace_fa_o(fp_trace_fa_o), .fp_trace_fb_o(fp_trace_fb_o),
         .fp_trace_fc_o(fp_trace_fc_o), .fp_trace_double_o(fp_trace_double_o),
         .fp_trace_round_o(fp_trace_round_o), .fp_trace_error_o(fp_trace_error_o),

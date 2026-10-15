@@ -15,8 +15,9 @@ from tp_isa import (F, F_OPR, SECONDARY, FNAMES, SECNAMES, decode_next,
                     secondary_unavailability,
                     validate_instruction_options)
 
+import fp_ops
 from fpu import (FpuState, FpValue, ROUND_NEAREST, ROUND_ZERO,
-                 ROUND_POSITIVE, ROUND_NEGATIVE)
+                 ROUND_POSITIVE, ROUND_NEGATIVE, compare)
 
 M32 = 0xFFFFFFFF
 MIN_INT = 0x80000000
@@ -708,6 +709,8 @@ class Machine:
     def _restore_registers(self):
         """RestoreRegisters: load processor state back from SaveBase."""
         temp = self.rword(SAVE_BASE + 4 * WDESC_INT_SAVE)
+        if self.include_t805_fpu and self.Priority == 0 and temp & 1:
+            self.fpu.restore_auxiliary()
         self._update_wdesc(temp)
         if self.WdescReg != (NOT_PROCESS_P | 1):
             self.Iptr = self.rword(SAVE_BASE + 4 * IPTR_INT_SAVE)
@@ -736,7 +739,10 @@ class Machine:
             self._enqueue(proc_ptr, proc_priority)
         else:
             if proc_priority == 0:
-                # machine low, process high: preempt inline
+                # machine low, process high: preempt inline. Numeric FP
+                # instructions complete atomically before this transition.
+                if self.include_t805_fpu:
+                    self.fpu.save_auxiliary()
                 self._save_registers((self.StatusReg & MOVE_BIT) != 0)
                 self._update_wdesc(proc_desc)
                 self.StatusReg &= (ERROR_FLAG | HALT_ON_ERROR_BIT)
@@ -1603,7 +1609,7 @@ class Machine:
         """ACWG pp. 150, 157: controls consume their selector in A.
 
         C is undefined after fpentry; preserve it as the deterministic model
-        convention. Other selectors remain explicitly unimplemented.
+        convention. Unknown selectors remain explicitly unimplemented.
         """
         selector = self.A
         if selector == T805_FPENTRY_SELECTORS['fpuseterr']:
@@ -1614,10 +1620,176 @@ class Machine:
             self.fpu.rounding = self._FP_ROUND_SELECTORS[selector]
             self.pop()
             return
+        elif selector in (0x01, 0x02, 0x03):
+            self._fp_sqrt_sequence(selector)
+        elif selector in self._FP_NUMERIC_SELECTORS:
+            self._fp_unary(self._FP_NUMERIC_SELECTORS[selector])
         else:
             raise NotImplementedError(f"fpentry selector {selector:#x}")
         self.fpu.rounding = ROUND_NEAREST
         self.pop()
+
+    _FP_NUMERIC_SELECTORS = {
+        0x07: 'r32tor64', 0x08: 'r64tor32', 0x09: 'expdec32',
+        0x0A: 'expinc32', 0x0B: 'abs', 0x0D: 'noround',
+        0x0E: 'chki32', 0x0F: 'chki64', 0x11: 'divby2', 0x12: 'mulby2',
+    }
+
+    def _fp_unary(self, operation):
+        result, error = fp_ops.unary(operation, self.fpu.fa, self.fpu.rounding)
+        self.fpu.fa = result
+        self.fp_error |= error
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _fp_binary(self, operation):
+        result, error = fp_ops.binary(operation, self.fpu.fb, self.fpu.fa,
+                                      self.fpu.rounding)
+        self.fpu.pop()
+        self.fpu.fa = result
+        self.fp_error |= error
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _fp_sqrt_sequence(self, selector):
+        """ACWG 7.5.4: retain unspecified intermediate register values.
+
+        Save the original operand and count legal steps. Only last applies
+        rounding; FB/FC are undefined after the sequence and retain their
+        previous encodings as the model's deterministic convention.
+        """
+        state = self.fpu.sqrt_state
+        if selector == 0x01:
+            # First establishes a new sequence even after an interrupted
+            # or inherited partial result (other uses are unspecified).
+            self.fpu.sqrt_state = {'operand': self.fpu.fa, 'steps': 0}
+        elif state is None:
+            raise NotImplementedError('FP square-root step/last without first')
+        elif selector == 0x02:
+            required = 2 if state['operand'].precision == 32 else 5
+            if state['steps'] >= required:
+                raise NotImplementedError('too many FP square-root steps')
+            state['steps'] += 1
+        else:
+            required = 2 if state['operand'].precision == 32 else 5
+            if state['steps'] != required:
+                raise NotImplementedError('incomplete FP square-root sequence')
+            result, error = fp_ops.unary('sqrt', state['operand'], self.fpu.rounding)
+            self.fpu.fa = result
+            self.fp_error |= error
+            self.fpu.sqrt_state = None
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _fp_complete_remainder(self, left, right):
+        result, error = fp_ops.binary('rem', left, right, self.fpu.rounding)
+        quotient = fp_ops.remainder_quotient(left, right)
+        self.fpu.fa, self.fpu.fb = result, quotient
+        self.fp_error |= error
+        self.fpu.remainder_state = None
+        self.push(1)
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpremfirst(self):
+        """ACWG 7.5.4: completion pushes one, continuation pushes zero.
+
+        Iteration counts and intermediate register contents are unspecified.
+        Outside the guaranteed quotient range this model retains inputs and
+        completes on one step; other cases complete at first. FC retains its
+        encoding as the deterministic policy for an undefined register.
+        """
+        # First restarts an unfinished/inherited sequence by model policy.
+        self.fpu.remainder_state = None
+        left, right = self.fpu.fb, self.fpu.fa
+        if left.precision != right.precision:
+            raise NotImplementedError('FP arithmetic precision mismatch')
+        if fp_ops.remainder_needs_step(left, right):
+            self.fpu.remainder_state = {'left': left, 'right': right}
+            self.push(0)
+            self.fpu.rounding = ROUND_NEAREST
+        else:
+            self._fp_complete_remainder(left, right)
+
+    def _op_fpremstep(self):
+        state = self.fpu.remainder_state
+        if state is None:
+            raise NotImplementedError('FP remainder step without active iteration')
+        self._fp_complete_remainder(state['left'], state['right'])
+
+    def _fp_integer_load(self, precision, unsigned=False):
+        if self.A & 3:
+            raise NotImplementedError('unaligned FP memory address')
+        integer = self.rword(self.A)
+        if not unsigned:
+            integer = s32(integer)
+        result, error = fp_ops.int_to_fp(integer, precision, self.fpu.rounding)
+        self.fpu.push(result)
+        self.fp_error |= error
+        self.pop()
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _fp_load_operate(self, precision, operation):
+        if self.A & 3:
+            raise NotImplementedError('unaligned FP memory address')
+        if self.fpu.fa.precision != precision:
+            raise NotImplementedError('FP load-and-operate precision mismatch')
+        bits = self.rword(self.A)
+        if precision == 64:
+            bits |= self.rword((self.A+4) & M32) << 32
+        result, error = fp_ops.binary(operation, self.fpu.fa,
+                                      FpValue(bits, precision), self.fpu.rounding)
+        self.fpu.fa = result
+        # Combined load-and-operate destroys FC. T805G TVS fused-operation
+        # packets observe old FB in this undefined tail, matching the
+        # conceptual load push followed by the binary pop.
+        self.fpu.fc = self.fpu.fb
+        self.fp_error |= error
+        self.pop()
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpstnli32(self):
+        if self.A & 3:
+            raise NotImplementedError('unaligned FP memory address')
+        self.wword(self.A, fp_ops.truncate(self.fpu.fa) & M32)
+        self.pop()
+        self.fpu.pop()
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpadd(self):
+        self._fp_binary('add')
+
+    def _op_fpsub(self):
+        self._fp_binary('sub')
+
+    def _op_fpmul(self):
+        self._fp_binary('mul')
+
+    def _op_fpdiv(self):
+        self._fp_binary('div')
+
+    def _op_fpint(self):
+        self._fp_unary('int')
+
+    def _op_fprtoi32(self):
+        self._fp_unary('rtoi32')
+
+    def _op_fpi32tor32(self):
+        self._fp_integer_load(32)
+
+    def _op_fpi32tor64(self):
+        self._fp_integer_load(64)
+
+    def _op_fpb32tor64(self):
+        self._fp_integer_load(64, unsigned=True)
+
+    def _op_fpldnladdsn(self):
+        self._fp_load_operate(32, 'add')
+
+    def _op_fpldnladddb(self):
+        self._fp_load_operate(64, 'add')
+
+    def _op_fpldnlmulsn(self):
+        self._fp_load_operate(32, 'mul')
+
+    def _op_fpldnlmuldb(self):
+        self._fp_load_operate(64, 'mul')
 
     def _fp_load(self, precision, indexed=False):
         """ACWG p.52 indexed-load prose: single words, double word pairs.
@@ -1693,6 +1865,32 @@ class Machine:
         self.fpu.fa, self.fpu.fb = self.fpu.fb, self.fpu.fa
         self.fpu.rounding = ROUND_NEAREST
 
+    def _fp_compare(self, greater):
+        result = compare(self.fpu.fb, self.fpu.fa, greater)
+        self.fp_error |= self.fpu.fa.not_finite or self.fpu.fb.not_finite
+        self.fpu.pop()
+        self.fpu.pop()
+        self.push(int(result))
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpgt(self):
+        self._fp_compare(True)
+
+    def _op_fpeq(self):
+        self._fp_compare(False)
+
+    def _op_fpordered(self):
+        self.push(int(not (self.fpu.fa.is_nan or self.fpu.fb.is_nan)))
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpnan(self):
+        self.push(int(self.fpu.fa.is_nan))
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpnotfinite(self):
+        self.push(int(self.fpu.fa.not_finite))
+        self.fpu.rounding = ROUND_NEAREST
+
     def _op_lddevid(self):
         """lddevid (0x17C): push the product identity (t425.pdf table 11.10;
         tn61). T425 identities are 0..9 inclusive (table 11.3)."""
@@ -1717,6 +1915,7 @@ class Machine:
         if bootfromrom is not None:
             self.bootfromrom = bool(bootfromrom)
         self.analysed = self.analyse
+        self.fpu.invalidate_auxiliary()
         self._halt_snapshot_valid = False
         self.A = self._analyse_iptr if self.analyse else 0
         self.B = self._analyse_wdesc if self.analyse else 0
@@ -1811,6 +2010,7 @@ class Machine:
         EnableJ0Break survive. The committed trace precedes this handoff.
         """
         self._start_trace = (self.A, self.B, self.C, self.Wptr)
+        self.fpu.invalidate_auxiliary()
         self._halt_snapshot_valid = False
         self.A, self.B = self.Iptr, self.WdescReg
         if not self.bootfromrom:
@@ -2550,6 +2750,15 @@ class Machine:
         'fpstnlsn': _op_fpstnlsn, 'fpstnldb': _op_fpstnldb,
         'fpldzerosn': _op_fpldzerosn, 'fpldzerodb': _op_fpldzerodb,
         'fpdup': _op_fpdup, 'fprev': _op_fprev,
+        'fpgt': _op_fpgt, 'fpeq': _op_fpeq, 'fpordered': _op_fpordered,
+        'fpnan': _op_fpnan, 'fpnotfinite': _op_fpnotfinite,
+        'fpadd': _op_fpadd, 'fpsub': _op_fpsub, 'fpmul': _op_fpmul,
+        'fpdiv': _op_fpdiv, 'fpint': _op_fpint, 'fprtoi32': _op_fprtoi32,
+        'fpi32tor32': _op_fpi32tor32, 'fpi32tor64': _op_fpi32tor64,
+        'fpb32tor64': _op_fpb32tor64, 'fpstnli32': _op_fpstnli32,
+        'fpldnladdsn': _op_fpldnladdsn, 'fpldnladddb': _op_fpldnladddb,
+        'fpldnlmulsn': _op_fpldnlmulsn, 'fpldnlmuldb': _op_fpldnlmuldb,
+        'fpremfirst': _op_fpremfirst, 'fpremstep': _op_fpremstep,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
         'start': _op_start,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,

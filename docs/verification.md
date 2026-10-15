@@ -1755,7 +1755,7 @@ These cover inventory and comparison failures, real poke/peek and low-page
 preservation, finite deadlines, incomplete/non-returning boot programs,
 identity propagation, START handoff, external-reset/START collision and observed
 register tails. They do not
-require the external suite. TVS2 has no FP tests; later FP numerical validation
+require the external suite. TVS2 has no FP tests; numerical FP validation
 uses TVS1 T805G, supplemented by independent state and concurrency fixtures.
 
 ### Initial T805 FPU controls
@@ -1776,16 +1776,18 @@ the qualified stack/control subset is described below.
 
 The default-off and enabled FP-control branches are covered by `make lint` and
 `make synth-check`. The FPU gate does not change the integer JSONL trace format.
-Numerical arithmetic and concurrency qualification remain open;
-see the [implementation plan](design/t805-fpu-plan.md).
+Numerical and concurrency implementation is integrated; full external
+acceptance is recorded below. See the
+[implementation plan](design/t805-fpu-plan.md) for remaining device-level work.
 
 ### T805 FPU stack and data movement
 
 The tagged raw stack, single/double loads and stores, indexed loads, zero loads,
-duplication/reversal and rounding/error controls pass all 140 applicable T805G
+duplication/reversal and rounding/error controls passed all 140 applicable T805G
 TVS1 cases: 180,480 input packets and 7,280,640 output bytes, compared byte for
-byte without masks. This covers the implemented subset, including all rounding
-variants; the remaining numerical FP cases are not implemented. The
+byte without masks. This historical milestone covers that subset, including
+all rounding variants; it does not include the subsequently integrated
+numerical engines or overlap. The
 [tracked qualification summary](investigations/t805-fpu-state-qualification.json)
 records source, schema, external-file and configuration hashes and each result.
 It was captured before the implementation commit, so `source_dirty` is true;
@@ -1806,12 +1808,25 @@ the second read or write. A completed first store word survives cancellation.
 
 Single-core `scripts/run_sim.py --top t425_top --t800 --t805-fpu --golden`
 automatically compares separate `golden_fp.jsonl` and `rtl_fp.jsonl` streams.
-Version 1 records contain `commit` (zero-based CPU commit index), `pc`, `op`,
-`wdesc`, three `{bits, precision}` stack entries, `rounding` and `error`.
-These describe state after the FP commit; blocking execution has no separate
-asynchronous completion event. The comparator rejects missing, malformed,
-stale or different streams. `tests/test_fpu_observation.py` exercises those
-failure paths. Multicore and boot runners still compare CPU traces only.
+Version 1 records contain `commit` (the zero-based issuing CPU commit index),
+`pc`, `op`, `wdesc`, three `{bits, precision}` stack entries, `rounding` and
+`error`. Each frame describes live state at FP completion. Later integer CPU
+records may precede that completion in time; the frame keeps its original
+issue index and owner. The harness queues issue metadata, matches completions
+in order, and rejects unmatched, duplicate or inconsistent events. At the CPU
+record cap it holds CPU execution through `memory_init_hold_i` while draining
+the final FP completion. It also drains outstanding work at scheduler idle.
+A missing completion times out and reports unmatched issues. The comparator
+rejects missing, malformed, stale or different streams.
+START is an explicit cancellation boundary: after recording any valid
+same-edge completion, the harness discards metadata for jobs still pending
+when the public CPU trace commits START. The following reset edge cancels
+those jobs, so they emit no FP completion frame. Bootstrap FP instructions
+establish fresh issue metadata. This implemented lifecycle policy is checked
+with a division immediately followed by START and safe bootstrap initialisation.
+`tests/test_fpu_observation.py` checks delayed and same-cycle completion,
+FP-only capture, metadata failures and record-cap draining. Multicore and boot
+runners still compare CPU traces only.
 The harness and golden CLI also accept `--fp-trace-out` for direct capture.
 
 Yosys process lowering and optimisation remove the FP stack module, rounding,
@@ -1819,6 +1834,92 @@ FP_Error and partial-transfer registers with `INCLUDE_T805_FPU=0`, and retain
 them with both extension gates enabled.
 
 The [state contract](design/t805-fpu-state.md) distinguishes undefined silicon
-state from model initialisation and operand policies. These checks do not
-establish numerical arithmetic, CPU/FPU concurrency, priority save/restore or
-complete T805 equivalence.
+state from model initialisation and operand policies. The 140-case evidence
+establishes its recorded stack/control scope. Subsequent numerical and
+concurrency checks have the separate scope below.
+
+
+### T805 FPU numerical execution and overlap
+
+The integrated instruction inventory includes all 34 FP secondary opcodes and
+19 `fpentry` selectors in T805 tables 12.23–12.29. The exact numerical model,
+standalone arithmetic/conversion/special-value engines, asynchronous CPU
+handoff and auxiliary priority state are implemented. All 432 FP-related
+TVS1 T805G cases pass in full: 1,819,648 input packets and 74,821,120 output
+bytes, compared byte for byte without masks. This includes all supplied
+rounding variants and the high-level INT64 conversion sequences. Every case
+consumed its complete input and produced exactly the expected output length.
+The [qualification summary](investigations/t805-fpu-qualification.json) records
+source/configuration hashes, reviewed schemas, external program/input/reference
+hashes and every result, without external reference bytes. Its source hashes
+match the tested RTL; `source_dirty` records capture before the implementation
+commit. The historical 140-case summary remains a separate earlier milestone.
+
+Synthesis passes with the FPU enabled and disabled. The pure-model smoke
+suite passes 232 tests, and the expanded focused suite passes 74 tests. The full repository regression passes 744 tests without skips.
+
+To repeat the FP-only acceptance from the repository root, select the reviewed
+FP schemas explicitly. Replace the external corpus path:
+
+```bash
+python3 - /path/to/brustle-tvs <<'PY'
+from pathlib import Path
+import sys
+from scripts.run_tvs1 import inventory, main
+
+corpus = Path(sys.argv[1]).resolve()
+cases = [case['name'] for case in inventory(corpus, 't805g') if case['schema']]
+raise SystemExit(main([
+    '--tvs-dir', str(corpus), '--reference', 't805g', '--t805-fpu',
+    '--device-id', 'T805G', '--output-dir', 'sim/build/tvs1-fpu-complete',
+    '--cases', *cases,
+]))
+PY
+```
+
+The default sample size is zero, so this command runs every packet.
+
+Original tests distinguish several scopes:
+
+| Checks | Evidence scope |
+|---|---|
+| `tests/test_fp_ieee.py` | Exact integer encoding and rounding checked with independent rational/adjacent-value expectations |
+| `tests/test_fp_ops.py` and `tests/test_fp_execution.py` | Scalar numerical policies, architectural stack effects and prescribed sequence handling |
+| `tests/test_fp_arith.py`, `tests/test_fp_convert.py`, `tests/test_fp_special.py` | Standalone RTL numerical engines, transaction completion and explicit special encodings |
+| `tests/test_fp_predicates.py` and `tests/test_fp_numeric_rtl.py` | Real CPU commit/write traces and separate FP frames for original instruction fixtures |
+| `tests/test_fp_interrupt.py` | ACWG Figure 7.3 ordering: Event request during a blocked second division; both divisions complete before high-priority FP activation; auxiliary restoration |
+| `tests/test_fp_overlap.py` | Public-port binary32/binary64 division; integer commits including a store before completion; interlock before the following FP store; exact stored result |
+| `tests/test_fp_preemption.py` and `tests/test_fp_preemption_rtl.py` | Saved low context, high-to-high dispatch, FP flags/tags, hidden no-round precision, sequence continuation and actual timer wakeup |
+| `tests/test_fp_activation_rtl.py` | Parked high-priority process activated by public Event pins or delayed Link0 input, with restoration of the computing low FP bank |
+| `tests/test_fp_lifecycle.py` | Analyse halt during division, completion without further CPU commits, reset cancellation, retained architectural FP state and subsequent engine reuse |
+| `tests/test_fpu_observation.py` | Unchanged version 1 schema, delayed completion ownership, FIFO matching, missing/duplicate metadata failures, START cancellation and draining at the CPU record cap |
+
+These tests use authored fixtures and do not require external reference bytes.
+The overlap fixture monitors only public load, CPU trace, FP issue/completion,
+state and write ports. It requires at least two independent integer commits,
+including STNL, before division completion; a design that blocks the CPU for
+the whole division fails. Final CPU/FP values alone would not establish that
+progress property.
+
+The observer exposes stored-format bits and tags. A no-round single-length
+value can carry a hidden 53-bit significand until arithmetic consumes it;
+version 1 does not expose that shadow. Follow-up numerical results and priority
+save/restore fixtures test preservation of the hidden value. Whole-frame
+agreement therefore complements numerical follow-up checks rather than
+replacing them.
+
+Scheduler activation and restore wait conservatively until pending numerical
+work completes. Focused tests check the resulting state and observable
+progress, not cycle-identical T805 interrupt timing. Ordinary switching shares
+FP_Error and does not save a per-process FP stack. Reset/START discard saved
+auxiliary ownership while retaining the live bank under the implemented warm
+lifecycle policy. Physical Reset/Analyse during an in-flight operation remains
+subject to the [reference limits](design/t805-fpu-numerics.md#scheduling-interrupt-state-and-lifecycle-limits).
+
+The tracked summary records the tested source and configuration hashes,
+complete case inventory and every result. Numerical acceptance, CPU/FPU
+progress, priority state restoration, instruction-cycle timing and physical
+T805 compatibility remain separately stated claims. The
+[numerical contract](design/t805-fpu-numerics.md) records the observed NaN,
+floor-store and no-round conventions without turning them into general IEEE
+requirements.

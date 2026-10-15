@@ -96,7 +96,7 @@ class TestT805FpuGolden(unittest.TestCase):
 
     def test_unsupported_fpentry_selector_has_no_effect(self):
         machine = self.machine()
-        for selector in (0, 0x01, 0xffffffff):
+        for selector in (0, 0xff, 0xffffffff):
             machine.A, machine.B, machine.C = selector, 22, 33
             with self.assertRaisesRegex(NotImplementedError, 'fpentry selector'):
                 self.execute(machine, 'fpentry')
@@ -117,9 +117,17 @@ class TestT805FpuGolden(unittest.TestCase):
                 self.execute(machine, 'start')
                 self.assertEqual(machine.fp_error, fp_error)
 
-    def test_future_fp_arithmetic_remains_unsupported(self):
-        with self.assertRaises(NotImplementedError):
-            self.machine()._secondary(0x87)  # fpadd
+    def test_arithmetic_is_supported_only_with_fpu_gate(self):
+        machine = self.machine()
+        machine.fpu.fa = FpValue(0x3f800000, 32)
+        machine.fpu.fb = FpValue(0x40000000, 32)
+        machine._secondary(0x87)
+        self.assertEqual(machine.fpu.fa, FpValue(0x40400000, 32))
+        for disabled in (Machine(), Machine(include_t800_ops=True)):
+            before = disabled.fpu.snapshot()
+            with self.assertRaisesRegex(NotImplementedError, 'INCLUDE_T805_FPU'):
+                disabled._secondary(0x87)
+            self.assertEqual(disabled.fpu.snapshot(), before)
 
     def test_rounding_controls_preserve_flags_and_fp_stack(self):
         machine = self.machine()
