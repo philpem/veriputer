@@ -1,4 +1,5 @@
 """Pin-causal T425 startup; zero post-delay is a model convention."""
+from scripts.verilator_cache import build_model
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ class ConfigScan(unittest.TestCase):
         for ratio, post, all_cases, decision_tick in ((8, 0, 1, 0), (6, 3, 0, 0), (10, 0, 0, 1)):
             with self.subTest(clockin_ratio=ratio, post_delay=post):
                 with tempfile.TemporaryDirectory(prefix="t425_config_") as directory:
-                    result = subprocess.run([
+                    executable = build_model([
                         "verilator", "--binary", "--timing", "-j", "2",
                         "--top-module", "tb_t425_config_scan", "--Mdir", directory,
                         f"-GCLOCKIN_RATIO={ratio}", f"-GPOST_DELAY={post}",
@@ -24,9 +25,8 @@ class ConfigScan(unittest.TestCase):
                         str(ROOT / "rtl/t425/memory/t425_memory.v"),
                         str(ROOT / "rtl/t425/memory/mem_t425_bridge.v"),
                         str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
-                    ], capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    result = subprocess.run([str(Path(directory) / "Vtb_t425_config_scan")],
+                    ], dependency_scope="explicit")
+                    result = subprocess.run([str(executable)], cwd=directory,
                                             capture_output=True, text=True, timeout=60)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("configuration pin-causal matrix PASS", result.stdout)

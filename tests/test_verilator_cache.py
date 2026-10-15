@@ -241,5 +241,207 @@ class TestVerilatorCache(unittest.TestCase):
         self.assertFalse(list(self.directory.glob('.build-*')))
 
 
+class TestExplicitVerilatorCache(unittest.TestCase):
+    """Standalone static HDL builds retain only their proven dependency closure."""
+    setUp = TestVerilatorCache.setUp
+    compiler = staticmethod(TestVerilatorCache.compiler)
+
+    def configure(self):
+        self.command = [arg for arg in self.command
+                        if arg not in ('--cc', '--exe', '--build', str(self.harness))]
+        self.command.insert(1, '--binary')
+        self.command.insert(2, '--timing')
+        self.source.write_text('`include "selectors.vh"\n' + self.source.read_text())
+        self.nested = self.root / 'rtl' / 'nested' / 'deeper file.vh'
+        self.nested.parent.mkdir()
+        self.nested.write_text('// nested dependency\n')
+        self.header.write_text('`include "nested/deeper file.vh"\n' + self.header.read_text())
+
+    def describe(self, command=None):
+        return cache.describe(command or self.command, self.root,
+                              dependency_scope='explicit')
+
+    def build(self):
+        return cache.build_model(self.command, root=self.root,
+                                 cache_dir=self.directory, dependency_scope='explicit')
+
+    @staticmethod
+    def make_escape(path):
+        return str(path).replace('\\', '\\\\').replace('$', '$$').replace(' ', '\\ ').replace('#', '\\#')
+
+    def explicit_compiler(self, command, **kwargs):
+        result = self.compiler(command, **kwargs)
+        output = Path(command[command.index('--Mdir') + 1])
+        generated = output / 'Vt425_top.cpp'
+        generated.write_text('// generated model\n')
+        inputs = (self.source, self.header, self.nested, generated)
+        (output / 'Vt425_top__ver.d').write_text(
+            self.make_escape(output / 'Vt425_top.cpp') + ': ' +
+            ' \\\n  '.join(self.make_escape(path) for path in inputs) + '\n')
+        return result
+
+    def test_unrelated_sources_do_not_invalidate(self):
+        self.configure()
+        baseline = self.describe()
+        for filename in ('rtl/unrelated.v', 'tb/unrelated.sv', 'tb/unrelated.cpp'):
+            path = self.root / filename
+            path.write_text('// unrelated input\n')
+            self.assertEqual(baseline, self.describe(), filename)
+            path.write_text('// changed unrelated input\n')
+            self.assertEqual(baseline, self.describe(), filename)
+
+    def test_used_source_header_and_nested_include_invalidate(self):
+        self.configure()
+        baseline = self.describe()
+        for path in (self.source, self.header, self.nested):
+            with self.subTest(path=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original + b'// changed dependency\n')
+                self.assertNotEqual(baseline[0], self.describe()[0])
+                path.write_bytes(original)
+                self.assertEqual(baseline, self.describe())
+
+    def test_parameters_flags_environment_and_toolchain_invalidate(self):
+        self.configure()
+        baseline = self.describe()[0]
+        for flag in ('-GNORM_ALGORITHM=1', '-Wno-fatal'):
+            self.assertNotEqual(baseline, self.describe(self.command + [flag])[0])
+        for variable in cache.ENVIRONMENT:
+            with self.subTest(environment=variable), mock.patch.dict(
+                    cache.os.environ, {variable: 'explicit-cache-distinct-value'}):
+                if variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'LDLIBS',
+                                'CPATH', 'CPLUS_INCLUDE_PATH', 'C_INCLUDE_PATH'):
+                    with self.assertRaises(ValueError):
+                        self.describe()
+                else:
+                    self.assertNotEqual(baseline, self.describe()[0])
+        self.toolchain.return_value = {'version': 'fixture-2'}
+        self.assertNotEqual(baseline, self.describe()[0])
+
+    def test_new_include_shadow_invalidates(self):
+        self.configure()
+        baseline = self.describe()[0]
+        # A new root candidate may change Verilator's include resolution.
+        (self.root / 'selectors.vh').write_text('// newly shadowing header\n')
+        self.assertNotEqual(baseline, self.describe()[0])
+
+    def test_include_directory_header_invalidation(self):
+        self.configure()
+        include = self.root / 'include'
+        include.mkdir()
+        header = include / 'external.vh'
+        header.write_text('// external header\n')
+        self.source.write_text('`include "external.vh"\n' + self.source.read_text())
+        command = self.command + ['-I' + str(include)]
+        baseline = self.describe(command)[0]
+        header.write_text('// external header changed\n')
+        self.assertNotEqual(baseline, self.describe(command)[0])
+
+    def test_missing_or_macro_includes_fail_closed(self):
+        self.configure()
+        original = self.source.read_text()
+        for directive in ('`include "missing.vh"', '`include HEADER_MACRO'):
+            with self.subTest(directive=directive):
+                self.source.write_text(directive + '\n' + original)
+                with self.assertRaises(ValueError):
+                    self.describe()
+
+    def test_symlink_lookup_fails_closed(self):
+        self.configure()
+        alias = self.root / 'alias'
+        alias.symlink_to(self.source.parent, target_is_directory=True)
+        commands = (self.command + ['-I' + str(alias)],
+                    [str(alias / self.source.name) if arg == str(self.source) else arg
+                     for arg in self.command])
+        for command in commands:
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, 'symlink'):
+                self.describe(command)
+        original = self.nested.read_bytes()
+        self.nested.unlink()
+        target = self.root / 'target.vh'
+        target.write_bytes(original)
+        self.nested.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            self.describe()
+
+    def test_non_static_hdl_build_inputs_fail_closed(self):
+        self.configure()
+        for command in (self.command + [str(self.harness)],
+                        [arg for arg in self.command if arg != '--binary']):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                self.describe(command)
+
+    def test_injected_native_inputs_fail_closed(self):
+        self.configure()
+        for options in (['-CFLAGS', '-include /tmp/forced.h'],
+                        ['-LDFLAGS', '/tmp/extra.a'], ['--compiler', 'clang'],
+                        ['--pipe-filter', '/tmp/filter'], ['--make', 'cmake']):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.describe(self.command + options)
+        with mock.patch.dict(cache.os.environ, {'CXX': 'wrapper /tmp/config'}):
+            with self.assertRaises(ValueError):
+                self.describe()
+
+    def test_dependency_modes_have_distinct_keys(self):
+        self.configure()
+        self.assertNotEqual(self.describe()[0],
+                            cache.describe(self.command, self.root)[0])
+        with self.assertRaises(ValueError):
+            cache.describe(self.command, self.root, dependency_scope='unknown')
+
+    def test_verified_explicit_build_and_hit(self):
+        self.configure()
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.explicit_compiler) as compiler:
+            executable = self.build()
+            self.assertTrue(executable.is_file())
+            self.assertEqual(executable, self.build())
+            self.assertEqual(compiler.call_count, 1)
+            self.assertTrue((executable.parent / 'manifest.json').is_file())
+
+    def test_missing_dependency_file_never_publishes(self):
+        self.configure()
+        key = self.describe()[0]
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler):
+            with self.assertRaises(RuntimeError):
+                self.build()
+        self.assertFalse((self.directory / key).exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_unlisted_discovered_source_never_publishes(self):
+        self.configure()
+        extra = self.root / 'rtl' / 'auto_discovered.v'
+        extra.write_text('module auto_discovered; endmodule\n')
+        key = self.describe()[0]
+
+        def discovering_compiler(command, **kwargs):
+            result = self.explicit_compiler(command, **kwargs)
+            output = Path(command[command.index('--Mdir') + 1])
+            with (output / 'Vt425_top__ver.d').open('a') as stream:
+                stream.write(self.make_escape(output / 'Vt425_top.cpp') + ': ' +
+                             self.make_escape(extra) + '\n')
+            return result
+
+        with mock.patch.object(cache.subprocess, 'run', side_effect=discovering_compiler):
+            with self.assertRaises(RuntimeError):
+                self.build()
+        self.assertFalse((self.directory / key).exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_explicit_inputs_changed_during_build_never_publish(self):
+        self.configure()
+        key = self.describe()[0]
+
+        def changing_compiler(command, **kwargs):
+            result = self.explicit_compiler(command, **kwargs)
+            self.nested.write_text('// changed while compiling\n')
+            return result
+
+        with mock.patch.object(cache.subprocess, 'run', side_effect=changing_compiler):
+            with self.assertRaisesRegex(RuntimeError, 'inputs changed during compilation'):
+                self.build()
+        self.assertFalse((self.directory / key).exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+
 if __name__ == '__main__':
     unittest.main()

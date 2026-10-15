@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from scripts.rtl_sources import sources_for
+from scripts.verilator_cache import build_model
 from tpasm import assemble
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,17 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 class FpuMemory(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.build = tempfile.TemporaryDirectory(prefix='fpu_memory_')
-        cls.addClassCleanup(cls.build.cleanup)
-        result = subprocess.run([
+        cls.executable = build_model([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
             '-Wno-PINMISSING', '-I' + str(ROOT / 'rtl/t425'),
-            '--top-module', 'tb_fpu_memory', '--Mdir', cls.build.name,
+            '--top-module', 'tb_fpu_memory', '--Mdir', 'unused',
             str(ROOT / 'tb/tb_fpu_memory.sv'),
             *map(str, sources_for('t425_top')),
-        ], capture_output=True, text=True, timeout=120)
-        if result.returncode:
-            raise AssertionError(result.stdout + result.stderr)
+        ], dependency_scope="explicit", timeout=120)
 
     def run_boundary(self, mode):
         setup = ('ldc 0x80000400\nfpldnldb\n'
@@ -48,10 +45,10 @@ class FpuMemory(unittest.TestCase):
             path.write_text(''.join(f'{int.from_bytes(image[i:i+4], "little"):08x}\n'
                                     for i in range(0, len(image), 4)))
             result = subprocess.run([
-                str(Path(self.build.name) / 'Vtb_fpu_memory'),
+                str(self.executable),
                 f'+image={path}', f'+mode={mode}',
                 f'+read_pc={read_pc:x}', f'+store_pc={store_pc:x}',
-            ], capture_output=True, text=True, timeout=20)
+            ], cwd=directory, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('FP native memory boundary PASS', result.stdout)
 

@@ -165,7 +165,8 @@ def plan_changes(paths):
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
         elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             tests.update(('tests.test_verilator_cache', 'tests.test_instruction_timing',
-                          'tests.test_norm_core', 'tests.test_fp_overlap'))
+                          'tests.test_norm_core', 'tests.test_fp_overlap',
+                          'tests.test_mem_t425_refresh'))
             reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
         elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')

@@ -15,7 +15,8 @@ class QuickSelection(unittest.TestCase):
             with self.subTest(path=path):
                 selected = quick.plan_changes([path])['tests']
                 self.assertTrue({'tests.test_verilator_cache', 'tests.test_instruction_timing',
-                                 'tests.test_norm_core', 'tests.test_fp_overlap'}.issubset(selected))
+                                 'tests.test_norm_core', 'tests.test_fp_overlap',
+                                 'tests.test_mem_t425_refresh'}.issubset(selected))
 
     def test_documentation_change_keeps_real_chip_smoke(self):
         plan = quick.plan_changes(['docs/architecture.md'])

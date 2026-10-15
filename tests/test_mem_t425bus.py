@@ -1,4 +1,5 @@
 """Standalone Tm pin sequencer; does not qualify reset/config/refresh/DMA."""
+from scripts.verilator_cache import build_model
 import pathlib
 import shutil
 import subprocess
@@ -17,9 +18,8 @@ class TestMemT425Bus(unittest.TestCase):
                    '-I' + str(ROOT / 'rtl/t425'),
                    str(ROOT / 'rtl/t425/memory/mem_t425bus.v'),
                    str(ROOT / 'tb/tb_mem_t425bus.sv')]
-            result = subprocess.run(cmd, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(pathlib.Path(directory) / 'Vtb_mem_t425bus')],
+            executable = build_model(cmd, dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('all checks passed', result.stdout)

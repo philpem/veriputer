@@ -1,4 +1,5 @@
 """Attached external DMA startup ordering and continued internal execution."""
+from scripts.verilator_cache import build_model
 from scripts.rtl_sources import all_sources
 
 from pathlib import Path
@@ -15,14 +16,13 @@ class AttachedDma(unittest.TestCase):
     def test_boot_and_internal_execution(self):
         with tempfile.TemporaryDirectory(prefix="t425_memory_dma_") as directory:
             rtl = sorted(all_sources(ROOT))
-            result = subprocess.run([
+            executable = build_model([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-PINMISSING",
                 "--top-module", "tb_memory_dma_boot", "--Mdir", directory,
                 "-I" + str(ROOT / "rtl/t425"),
                 str(ROOT / "tb/tb_memory_dma_boot.sv"), *map(str, rtl),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_memory_dma_boot")],
+            ], dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("attached held-reset DMA/config/init8/refresh-before-ROM PASS", result.stdout)

@@ -1,4 +1,5 @@
 """Arbitrary-depth loader and coupled memory regression."""
+from scripts.verilator_cache import build_model
 from scripts.rtl_sources import all_sources
 
 from pathlib import Path
@@ -14,14 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 class MemoryGeometry(unittest.TestCase):
     def test_arbitrary_depth_ports_and_reset(self):
         with tempfile.TemporaryDirectory(prefix="memory_geometry_") as directory:
-            result = subprocess.run([
+            executable = build_model([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "--top-module", "tb_memory_geometry", "--Mdir", directory,
                 str(ROOT / "rtl/t425/memory/mem_core.v"),
                 str(ROOT / "tb/tb_memory_geometry.sv"),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_memory_geometry")],
+            ], dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for words in (0, 1, 2, 3, 27, 28, 29, 31, 33, 257, 1001, 1024, 1537, 4097, 8193):
@@ -58,14 +58,13 @@ class TopMemoryGeometry(unittest.TestCase):
     def test_public_loader_and_exact_boundary(self):
         with tempfile.TemporaryDirectory(prefix="top_memory_geometry_") as directory:
             rtl = sorted(all_sources(ROOT))
-            result = subprocess.run([
+            executable = build_model([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
                 "--top-module", "tb_memory_geometry_top", "--Mdir", directory,
                 str(ROOT / "tb/tb_memory_geometry_top.sv"), *map(str, rtl),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_memory_geometry_top")],
+            ], dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("loader/decode/execute PASS", result.stdout)

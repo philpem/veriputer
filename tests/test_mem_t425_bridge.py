@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.verilator_cache import build_model
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,18 +16,17 @@ class MemoryClockBridge(unittest.TestCase):
         files = [ROOT / f"tb/{top}.sv", ROOT / "rtl/t425/memory/mem_t425_bridge.v"]
         if with_controller:
             files.append(ROOT / "rtl/t425/memory/mem_t425bus.v")
-        with tempfile.TemporaryDirectory(prefix="mem_t425_bridge_") as directory:
-            result = subprocess.run([
-                "verilator", "--binary", "--timing", "-j", "2",
-                "-I" + str(ROOT / "rtl/t425"),
-                "--top-module", top, "--Mdir", directory,
-                *parameters, *map(str, files),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / f"V{top}")],
-                                    capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            return result.stdout
+        executable = build_model([
+            "verilator", "--binary", "--timing", "-j", "2",
+            "-I" + str(ROOT / "rtl/t425"),
+            "--top-module", top, "--Mdir", "unused",
+            *parameters, *map(str, files),
+        ], dependency_scope="explicit")
+        with tempfile.TemporaryDirectory(prefix="mem_t425_bridge_run_") as directory:
+            result = subprocess.run([str(executable)],
+                                    cwd=directory, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
 
     def test_phase_and_rate_handshake(self):
         # Three synchronous 2x offsets and two unrelated simulation ratios.
