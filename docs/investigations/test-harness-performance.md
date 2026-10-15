@@ -83,7 +83,63 @@ and 2,534 aggregate job seconds; its regression failed. The pilot
 Workflow span and summed job occupancy describe different quantities, and
 neither is asserted to equal billed minutes.
 
-## Remaining measurements
+## Whole-suite warm profile
+
+An unchanged-tree profile at `dfe88ad` passed all 768 tests without skips in
+994.608 seconds (16 minutes 35 seconds), with the supported persistent caches
+warm. The earlier full gate took 1,375.322 seconds (22 minutes 55 seconds)
+with the new 32-executable fixture cache cold. Both timings exclude preceding
+lint. The observed difference is 380.714 seconds, about six minutes 21 seconds.
+This is one sample pair: the earlier run had concurrent synthesis and a later
+focused benchmark; the warm run had profiling overhead and no other validation
+containers. It does not isolate a precise causal speedup ratio.
+
+The [warm-profile record](test-harness-warm-profile.json) preserves the workload,
+timing method, result, build inventory and ranked costs. Class setup and teardown
+were timed separately from test wall time. Subprocess timing identifies known
+fresh temporary builds; incremental build checks are excluded from the table.
+Direct `Popen` execution remains included in test wall time rather than being
+misreported as compilation.
+
+The 13 migrated classes made 36 cache requests, all hits, using 32 executables.
+Another 34 temporary SystemVerilog configurations across 20 modules still
+rebuilt, consuming 515.709 seconds in their build commands, about 52% of this
+run. Their source assertions remain necessary; the compilation is reusable.
+
+| Largest remaining temporary builders | Configurations | Build time |
+|---|---:|---:|
+| `tests/test_mem_t425_wait.py` | 1 | 104.883 s |
+| `tests/test_mem_t425_zero.py` | 1 | 52.808 s |
+| `tests/test_mem_t425_dma.py` | 1 | 44.506 s |
+| `tests/test_mem_t425_bridge.py` | 8 | 43.682 s |
+| `tests/test_native_store_order.py` | 3 | 35.499 s |
+| `tests/test_rom_entry_bytes.py` | 1 | 33.053 s |
+
+The memory-wait simulator itself ran in 0.017 seconds. Its build is the first
+cache-migration target. Extend that work to the remaining static builders before
+attempting general parallel test workers. The existing helper deliberately
+hashes all repository RTL and testbench sources; introduce a checked explicit
+dependency scope for standalone fixtures so unrelated edits can retain their
+compatible executables. Preserve source, header, toolchain and mutation checks.
+
+Long-shift, NORM and BITCNT tests still make 8,242 simulator launches, consuming
+24.251 seconds in those processes in this run. Their core cases already use the
+instruction-timing harness with batch support. Batch them with distinct images
+and unchanged reset, flag, alignment and latency assertions. This is a smaller
+measured target than the temporary builds.
+
+ISPY single, line and multi-link discovery test bodies totalled 162.916 seconds.
+They exercise integration behavior and are not redundant compilation. Preserve
+their assertions; profile transport/execution separately if they become the
+dominant cost after build reuse.
+
+Current-word coherence, engine-wake and FP-activation fixtures generate source
+files under changing temporary paths. They need stable logical input identities
+and content hashes before cache migration; stripping paths alone could hide
+different inputs or include resolution. Keep that change separate from the
+static-builder migration.
+
+## Next measurements and concurrency
 
 After the branch first runs in Actions, compare the same selected workload
 with an empty cache and a restored cache. Record the revision, runner image,
