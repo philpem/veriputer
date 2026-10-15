@@ -16,7 +16,7 @@ class TvsTimingProvenance(unittest.TestCase):
     def stamp(self, root, mode):
         executable = root / 'fake-sim'
         executable.write_bytes(b'independent original simulator fixture')
-        parameters = {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
+        parameters = {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                       'ACCURATE_INSTRUCTION_TIMING': mode}
         stamp = {'sources': {'fixture': 'original'},
                  'parameters': parameters,
@@ -39,7 +39,7 @@ class TvsTimingProvenance(unittest.TestCase):
                             tvs1.verify_executable(executable, 1 - built_mode)
                 executable = self.stamp(root, 0)
                 self.assertEqual(tvs1.verify_executable(executable)['parameters'],
-                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
+                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
     def test_four_bit_replay_distinguishes_all_dividers_and_timing_modes(self):
@@ -100,7 +100,7 @@ class TvsTimingProvenance(unittest.TestCase):
                 self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
                 stamp = json.loads((directory / 'build-manifest.json').read_text())
                 self.assertEqual(stamp['parameters'],
-                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
+                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': mode})
                 self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
 

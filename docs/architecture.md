@@ -106,6 +106,36 @@ The encoding rules live in `tools/tp_isa.py`. For `nfix`, complement the
 accumulated operand before shifting it left four bits. Independent assembler
 vectors check this correction to the published microcode sketch.
 
+### Gated T805 FPU bring-up
+
+`INCLUDE_T805_FPU=1` selects T805 instruction availability and requires
+`INCLUDE_T800_OPS=1`. `DEVICE_ID` remains independent. The initial implementation
+provides FP_Error, `fptesterr`, `fpchkerror` and `fpentry` set/clear-error selectors.
+It excludes the T425 `unpacksn`, `postnormsn`, `roundsn`, `ldinf` and `cflerr`
+handlers. The default configuration retains those helpers and the T425
+`fptesterr` result of true. Integer `fmul` remains available in both configurations.
+
+FP_Error is separate from CPU Error. `fptesterr` pushes its inverse and clears
+it; `fpchkerror` propagates it to sticky CPU Error without clearing FP_Error.
+`fpentry` consumes selector `0x23` to set FP_Error or `0x9c` to clear it,
+popping the integer stack. The discarded C slot retains its previous value as
+a deterministic implementation choice; the architecture leaves it undefined
+([Inmos (1988)](reference.md#inmos-acwg), appendix G, pages 150 and 157).
+
+Reset leaves FP_Error uninitialised, so software must set or clear it before
+inspection. Warm reset, Analyse and software START preserve its value
+([Inmos (1988)](reference.md#inmos-acwg), section 9.2, page 73;
+see the [reference interpretation](design/t805-fpu-plan.md#verified-error-and-rounding-controls)
+for START and Analyse). The Python model starts with false for deterministic
+simulation; that value is not a hardware reset guarantee.
+
+The FP stack, rounding controls, numerical operations and CPU/FPU overlap remain
+unimplemented. Unsupported FP opcodes and selectors take the unimplemented
+instruction path. The implemented error controls require no FP stack or
+rounding state yet; their specified rounding-to-nearest effect must be connected
+when that state is introduced. Follow the [FPU plan](design/t805-fpu-plan.md)
+for the remaining implementation and qualification stages.
+
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit

@@ -111,7 +111,7 @@ def run_case(yosys, config, words, timeout, directory, memory_only=False):
         read = "read_verilog -Irtl/t425 " + " ".join(str(source_path(n + ".v").relative_to(ROOT)) for n in CORE) + ";\n"
         parameters = (
             f"chparam -set INT_RAM_WORDS {words} -set INCLUDE_TEST_OPS {test} "
-            f"-set INCLUDE_T800_OPS {t800} -set SELF_TICK {self_tick} "
+            f"-set INCLUDE_T800_OPS {t800} -set INCLUDE_T805_FPU 0 -set SELF_TICK {self_tick} "
             f"-set SYNC_TICK {sync} t425_hw;\n")
     script.write_text(
         read + parameters +

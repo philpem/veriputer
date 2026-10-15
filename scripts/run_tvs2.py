@@ -15,7 +15,7 @@ from scripts.run_tvs1 import digest, first_difference
 
 ROOT = Path(__file__).resolve().parents[1]
 HALT_ERROR = {'clrhalterr0', 'clrhalterr1', 'sethalterr0', 'sethalterr1'}
-PARAMETERS = {'INCLUDE_T800_OPS': 1, 'INCLUDE_TEST_OPS': 1,
+PARAMETERS = {'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1,
               'INT_RAM_WORDS': 1024, 'SELF_TICK': 0, 'SYNC_TICK': 0}
 
 
@@ -81,24 +81,25 @@ def model_sources():
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def model_parameters(device_id=DEVICE_ID_T425_C):
-    return dict(PARAMETERS, DEVICE_ID=parse_device_id(device_id))
+def model_parameters(device_id=DEVICE_ID_T425_C, include_t805_fpu=False):
+    return dict(PARAMETERS, DEVICE_ID=parse_device_id(device_id),
+                INCLUDE_T805_FPU=int(include_t805_fpu))
 
 
-def verify_executable(executable, device_id=DEVICE_ID_T425_C):
+def verify_executable(executable, device_id=DEVICE_ID_T425_C, include_t805_fpu=False):
     stamp = json.loads((executable.parent / 'build-manifest.json').read_text())
     if (not isinstance(stamp, dict) or stamp.get('sources') != model_sources() or
-            stamp.get('parameters') != model_parameters(device_id) or
+            stamp.get('parameters') != model_parameters(device_id, include_t805_fpu) or
             stamp.get('executable_sha256') != digest(executable)):
         raise ValueError('TVS2 simulator manifest is stale; rebuild without --executable')
     return stamp
 
 
-def build(directory, device_id=DEVICE_ID_T425_C):
+def build(directory, device_id=DEVICE_ID_T425_C, include_t805_fpu=False):
     executable = directory / 'tvs2_sim'
     if executable.is_file():
         try:
-            verify_executable(executable, device_id)
+            verify_executable(executable, device_id, include_t805_fpu)
             return executable
         except (OSError, ValueError):
             pass
@@ -108,7 +109,7 @@ def build(directory, device_id=DEVICE_ID_T425_C):
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top',
            '--Mdir', str(directory), '-o', 'tvs2_sim', '-CFLAGS', '-O2 -std=c++17']
-    cmd += [f'-G{k}={v}' for k, v in model_parameters(device_id).items()]
+    cmd += [f'-G{k}={v}' for k, v in model_parameters(device_id, include_t805_fpu).items()]
     cmd += [str(p) for p in sorted(all_sources(ROOT))]
     cmd += [str(ROOT / 'tb/tb_tvs2.cpp')]
     with (directory / 'build.log').open('w') as log:
@@ -116,7 +117,7 @@ def build(directory, device_id=DEVICE_ID_T425_C):
     sources_after = model_sources()
     if sources_after != sources_before:
         raise ValueError('TVS2 sources changed during build; rerun after edits finish')
-    stamp = {'sources': sources_before, 'parameters': model_parameters(device_id), 'command': cmd,
+    stamp = {'sources': sources_before, 'parameters': model_parameters(device_id, include_t805_fpu), 'command': cmd,
              'verilator': subprocess.check_output(['verilator', '--version'], text=True).strip(),
              'executable_sha256': digest(executable)}
     (directory / 'build-manifest.json').write_text(json.dumps(stamp, indent=2) + '\n')
@@ -339,7 +340,7 @@ def write_matrix(report, directory):
     lines = ['# TVS2 ' + report['reference'] + ' results', '',
              'Selected snapshots compare all 512 bytes exactly, without masks or exclusions.', '',
              'One ordered hardware session; preceding cases are replayed as preparation for filtered selections.', '',
-             f"Device identity: {report['device_id']}; reference selection does not change the hardware profile.", '',
+             f"Device identity: {report['device_id']}; INCLUDE_T805_FPU={int(report.get('include_t805_fpu', False))}; reference selection does not change the hardware profile.", '',
              report['inventory']['layout_discrepancy'], '',
              'Excluded boot helper: boot_32.tbo. Halt-error F variants are absent by command-file design.', '',
              '| Case | Result | Bytes | First byte / word |', '|---|---|---:|---|']
@@ -356,6 +357,8 @@ def main(argv=None):
     parser.add_argument('--reference', choices=('t425c', 't805g'), default='t425c')
     parser.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_C,
                         help='lddevid value; default T425 identity 2, independent of reference selection')
+    parser.add_argument('--t805-fpu', action='store_true',
+                        help='T805 FPU partial bringup: control instructions only; integer extensions already enabled')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--cases', nargs='+')
     parser.add_argument('--workers', type=int, choices=(1,2,3), default=1,
@@ -369,6 +372,7 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'sim/build/tvs2')
     parser.add_argument('--executable', type=Path)
     args = parser.parse_args(argv)
+    feature_options = {'include_t805_fpu': True} if args.t805_fpu else {}
     if not math.isfinite(args.timeout) or min(args.timeout, args.run_cycles, args.max_cycles, args.clk_mhz) <= 0:
         parser.error('timeout, cycle limits and clock rate must be positive')
     if not 0 <= args.device_id <= 0xffffffff:
@@ -405,7 +409,7 @@ def main(argv=None):
         # still protect files reached through a symlinked corpus directory.
         protected_files = [path for path in suite.rglob('*') if path.is_file()]
         protected_files += case_inputs(inventory_cases) + [suite / 'two/ref' / (args.reference + '.cmd')]
-        build_dir = ROOT / f'obj_dir_tvs2_device_{args.device_id}'
+        build_dir = ROOT / (f'obj_dir_tvs2_device_{args.device_id}' + ('_t805_fpu' if args.t805_fpu else ''))
         generated = session_paths(prefix, directory)
         if not args.executable:
             generated += [build_dir / name for name in ('build.log', 'build-manifest.json', 'tvs2_sim')]
@@ -414,8 +418,8 @@ def main(argv=None):
         protected_outputs = protected_files + (executable_inputs(args.executable) if args.executable else [])
         guard_generated_paths(generated, protected_outputs, suite)
         directory.mkdir(parents=True, exist_ok=True)
-        exe = args.executable.resolve() if args.executable else build(ROOT / f'obj_dir_tvs2_device_{args.device_id}', args.device_id)
-        stamp = verify_executable(exe, args.device_id)
+        exe = args.executable.resolve() if args.executable else build(build_dir, args.device_id, **feature_options)
+        stamp = verify_executable(exe, args.device_id, **feature_options)
         report = {'suite': 'TVS2', 'reference': args.reference.upper(),
                   'revision': subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),
                   'manifest_sha256': digest(suite / 'two/ref' / (args.reference + '.cmd')),
@@ -424,7 +428,7 @@ def main(argv=None):
                   'source_dirty': bool(subprocess.check_output(
                       ['git', 'status', '--porcelain', '--untracked-files=all', '--', 'rtl', 'tb', 'scripts'], cwd=ROOT)),
                   'coverage': 'full' if len(cases) == inventory_count else 'selected', 'selected_cases': [c['name'] for c in cases],
-                  'device_id': args.device_id, 'build_manifest': stamp, 'run_cycles': args.run_cycles, 'max_cycles': args.max_cycles,
+                  'device_id': args.device_id, 'include_t805_fpu': args.t805_fpu, 'build_manifest': stamp, 'run_cycles': args.run_cycles, 'max_cycles': args.max_cycles,
                   'clk_mhz': args.clk_mhz, 'results': []}
         report['results'], report['session'] = run_session(prefix, selected_names, exe, directory,
             args.timeout, args.run_cycles, args.max_cycles, args.clk_mhz, args.recovery_wait_cycles,

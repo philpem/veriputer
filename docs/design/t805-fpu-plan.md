@@ -1,10 +1,12 @@
 # T805 FPU implementation plan
 
-Assessment date: 14 October 2026. Assessment and planning are complete; FP numerical
-modelling, FP harness extensions and FPU RTL implementation have not started. Preserve
-the default T425 configuration and add hardware floating point behind a separate
-parameter gate. Complete T805 compatibility also requires a device profile,
-scheduler integration and qualification of device-specific behaviour.
+Assessment date: 14 October 2026; control-reference update: 15 October 2026.
+Initial FPU gate plumbing, opcode inventory and error controls are implemented.
+FP numerical modelling, FP stack/data movement, arithmetic, numerical harness
+extensions and CPU/FPU concurrency have not started. Preserve the default T425
+configuration and add hardware floating point behind `INCLUDE_T805_FPU`. Complete
+T805 compatibility also requires scheduler integration and qualification of
+device-specific behaviour.
 
 The [device identity and diagnostic investigation](device-identity.md) precedes
 FP implementation. `DEVICE_ID` is independently configurable and symbolic
@@ -29,11 +31,11 @@ rerun hardware regression or establish a new passing baseline.
 
 | Feature | Current status | Required T805 work |
 |---|---|---|
-| Additional integer operations | `INCLUDE_T800_OPS=0` by default; implements `dup`, four `move2d*` operations, `crcword`, `crcbyte`, `bitcnt`, `bitrevword`, `bitrevnbits`, `wsubdb` | Enable all 11 in the T805 profile and qualify against T805 references |
+| Additional integer operations | `INCLUDE_T800_OPS=0` by default; implements `dup`, four `move2d*` operations, `crcword`, `crcbyte`, `bitcnt`, `bitrevword`, `bitrevnbits`, `wsubdb` | Enable all 11 when `INCLUDE_T805_FPU=1` and qualify against T805 references |
 | Device identity | Core/model, public wrappers/FuseSoC, simulation tops and ordinary/TVS runners expose `DEVICE_ID` with symbolic names | Qualify generic T32 with FPU-aware tools; retain family fallback and explicit oracle IDs |
-| Opcode availability | T425 decode with optional integer/test operations | Add one shared device inventory for assembler, model, RTL tests and runners |
-| FP stack and execution | Absent; assembler knows `fpentry` but execution does not | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
-| FP errors | `fptesterr` pushes true for T425 | T805 test-error-false and clear; separate FP_Error and explicit CPU Error propagation |
+| Opcode availability | Shared gated Python inventory and T805 exclusions implemented | Apply the same inventory to assembler, model, RTL tests and runners |
+| FP stack and execution | Stack and numerical execution absent; `fpentry` supports error controls | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
+| FP errors | Initial gated error controls implemented; default T425 `fptesterr` pushes true | Connect rounding-state effects when that state is added; qualify numerical FP_Error rules |
 | CPU/FPU concurrency | Absent | Asynchronous issue/completion, synchronisation and priority save/restore |
 | FP observation | Commit trace contains integer registers and writes | Separate FP issue/completion/state observations |
 | Interrupted MOVE | Existing byte checkpoints and selected word-transfer optimisations | Audit T805 word-boundary interruption and repeated last-word write |
@@ -45,25 +47,26 @@ sections 3, 4, 6, 8 and 12, and
 (4 KiB default, little-endian, MemStart `0x80000070`) is consistent with T805
 section 5. It does not prove external pin or timing compatibility.
 
-A strict T805 profile must exclude the T400/T425-only `unpacksn`, `postnormsn`,
+`INCLUDE_T805_FPU=1` must exclude the T400/T425-only `unpacksn`, `postnormsn`,
 `roundsn`, `ldinf` and `cflerr` handlers listed in T805 section 12.10. Preserve
 those handlers for the default T425. Integer `fmul` remains a separate operation
 from hardware `fpmul`. Debug breakpoint opcode ordering also needs a primary
-reference cross-check before adopting a T805 profile.
+reference cross-check before claiming complete T805 compatibility.
 
 ## Parameter and module contract
 
-Proposed implementation names are `INCLUDE_T805_FPU=0` and
-`DEVICE_PROFILE=T425`. Keep `INCLUDE_T800_OPS` independent so existing builds
-retain their meaning. The T805 profile requires both extension gates enabled
-and a qualified generic T32 or T805-family identity; reject inconsistent
-configurations during model/runner setup and RTL elaboration checks. Generic
-identity must not be used to infer FPU availability. An explicitly experimental T425-plus-FPU
-configuration must be labelled as such rather than advertised as a T805.
+`INCLUDE_T805_FPU=0` preserves T425 decode and error semantics. Enabling it
+selects T805 instruction exclusions and FPU control semantics and requires
+`INCLUDE_T800_OPS=1`. The integer extension gate remains independently usable
+without the FPU. Reject an enabled FPU with the integer extension disabled during
+model/runner setup and RTL elaboration checks. `DEVICE_ID` remains independent:
+it reports identity without selecting instruction behaviour, and no identity-family
+validation constrains either gate. There is no separate device-profile or hybrid
+mode parameter.
 
-Propagate the new gate and profile through `t425_core`, `t425_top`, `t425_hw`,
+Propagate the new gate through `t425_core`, `t425_top`, `t425_hw`,
 `t425_memory_top`, simulation tops, `scripts/run_sim.py`, the external TVS
-runner, `scripts/rtl_sources.py` and `rtl/t425/t425.core`. Use a generate branch
+runner, `scripts/rtl_sources.py` and `rtl/t425/t425.core`. Use constant gates and generate branches
 so the disabled build removes FP hardware and retains current T425 decode,
 error semantics and trace format. Keep existing module names and core FSM.
 Place new hardware under a proposed `rtl/t805/fpu/` inventory; no directory
@@ -84,7 +87,7 @@ points and correct completion ownership when a process changes.
 
 ## Instruction inventory and numerical specification
 
-All hardware FP families are missing. T805 tables 12.23–12.29 identify:
+Numerical and FP stack/data-movement families remain unimplemented. T805 tables 12.23–12.29 identify:
 
 | Group | Instructions to specify and implement |
 |---|---|
@@ -102,10 +105,51 @@ synchronisation and intermediate state. Read the scanned ACWG pages directly
 or use reviewed OCR; its local PDF does not yield searchable instruction text.
 Apply the ACWG errata, including the corrected `fpstnli32` specification.
 
-T805 table 12.26 prints `0x9c` as the clear-error selector. Treat selector
-reconciliation as a specification task; no corrected encoding or source
-erratum is established by this assessment. Decode the relevant TVS boot
-programs and consult the ACWG before locking the table.
+### Verified error and rounding controls
+
+[Inmos (1988)](../reference.md#inmos-acwg), appendix G, sections G.3–G.4,
+pages 150, 152–153 and 157, specifies these controls. The secondary opcode is
+the operand of `opr`; a selector is loaded into integer A before `fpentry`
+(secondary `0xab`). `fpentry` consumes the selector: `A' = B`, `B' = C`,
+`C' = undefined`. The controls preserve the FP stack.
+
+| Instruction | Secondary opcode or `fpentry` selector | State effect |
+|---|---|---|
+| `fptesterr` | Secondary `0x9c` | Push true if FP_Error was clear, otherwise false; clear FP_Error; set rounding to nearest |
+| `fpchkerr` (`fpchkerror`) | Secondary `0x83` | CPU Error becomes CPU Error OR FP_Error; preserve FP_Error and integer stack; set rounding to nearest |
+| `fpuseterr` | Selector `0x23` | Set FP_Error; preserve CPU Error; set rounding to nearest |
+| `fpuclrerr` | Selector `0x9c` | Clear FP_Error; preserve CPU Error; set rounding to nearest |
+| `fpurn` | Selector `0x22` | Set rounding to nearest |
+| `fpurz` | Selector `0x06` | Set rounding to zero |
+| `fpurp` | Selector `0x04` | Set rounding to positive infinity |
+| `fpurm` | Selector `0x05` | Set rounding to negative infinity |
+
+`fptesterr` shifts the old integer A into B and B into C. Rounding controls
+preserve both error flags. The error-control encodings agree with
+[SGS-Thomson Microelectronics (1996b)](../reference.md#sgs-thomson-t805),
+tables 12.25–12.26. In particular, clear-error selector `0x9c` is confirmed by
+the ACWG specification on page 157. The external TVS1 program
+`one/tbo/fpuclrerr___sn.tbo` supplies supporting evidence: bytes at zero-based
+offset 44 are `29 4c 2a fb`, encoding `ldc 0x9c; fpentry`. This inspection
+establishes the encoded selector; it is not an execution qualification result.
+The selector encoding is asserted by `tests/test_tp_isa.py` and exercised by
+`tests/test_t805_fpu.py` and `tests/test_t805_fpu_rtl.py`. There is no verified
+selector discrepancy to publish as an erratum.
+
+[Inmos (1988)](../reference.md#inmos-acwg), section 9.2, page 73, states that
+the FPU is not initialised in any way on power-up or reset, explicitly naming
+FP_Error and FA/FB/FC. Software must initialise FP_Error and rounding before
+relying on their values. Any deterministic construction values are implementation
+policy, not guaranteed silicon reset values; warm reset must preserve the FP
+controls. Preservation through software START follows from its specified
+integer/status/bootstrap assignments and the CPU/FPU independence rule; this is
+an inference from [Harriman (1988)](../reference.md#harriman), sections 2 and 6,
+and [Inmos (1988)](../reference.md#inmos-acwg), section G.2. Preserve FP controls
+through the Analyse/bootstrap lifecycle as well; the examined references do not
+state a separate FP_Error reset action for Analyse.
+
+The remaining specification work covers numerical operations, precision tags,
+rounding lifetime for each operation, exceptional operands and scheduler state.
 
 Implement a proposed `tools/fpu.py` executable specification using integer bit
 patterns and exact arithmetic, with explicit rounding. Host floats are
@@ -126,7 +170,7 @@ outside version control; save original metadata and hashes in generated reports.
 | Corpus | Observed inventory | Acceptance use |
 |---|---|---|
 | TVS1 `one/ref/t805g.cmd` | 481 manifest cases; 432 FP-related cases: 392 `fp`-prefixed and 40 high-level conversion programs; all FP files present, reference sizes match, 74,821,120 FP reference bytes | Numerical, conversion, load/store, stack and error results |
-| TVS2 `two/ref/T805G` | 690 reference files, 353,280 bytes; no FP-prefixed references or boot programs | Integer memory/register impact under T805 profile |
+| TVS2 `two/ref/T805G` | 690 reference files, 353,280 bytes; no FP-prefixed references or boot programs | Integer memory/register impact with both extension gates enabled |
 
 Most TVS1 FP operations have single/double and default/RN/RZ/RP/RM variants.
 The memory/conversion families have five rounding variants; remainder has only
@@ -169,36 +213,45 @@ agreement for those supplied vectors.
 TVS2 integration and corrections are complete. The production
 ordered lifecycle now passes all 690 T425C and all 690 T805G integer snapshots;
 see the [qualification evidence](../investigations/tvs2-qualification.md). FPU
-implementation has not started. Device identity preparation adds symbolic
+gate plumbing and initial error controls are implemented; FP stack, numerical execution
+and concurrency have not started. Device identity preparation adds symbolic
 constants and completes ordinary runner plumbing; revision-dependent behaviour
 remains a separate reference and qualification task.
 
-1. **Profile and oracle preparation.** Add the shared opcode/profile inventory,
-   proposed generic identity alias, exact selector/stack specification and TVS
-   schemas. Qualify representative integer/FP payloads through the intended
+The initial control milestone passes 185 smoke tests and all 623 regression
+checks without skips, plus synthesis and strict documentation builds. Original
+RTL fixtures verify error controls, START retention and rejection of removed
+instructions before commit. Yosys inspection after process lowering and optimisation
+finds no FP_Error state with the gate disabled and a driven flip-flop when enabled.
+These checks do not establish numerical FPU or complete T805 equivalence.
+
+1. **Gate and oracle preparation (in progress).** Complete the shared gated
+   opcode inventory, independent identity aliases, exact numerical/stack
+   specification and TVS schemas. Qualify representative integer/FP payloads through the intended
    loaders and verify explicit FP target selection or capability discovery
    before changing identity defaults. Include dynamic configurators that
    choose FPU/non-FPU program images from the reported processor type; record
    generic-T32 handling and validate selected payloads on both configurations.
    Add synthetic harness tests without
-   vendoring TVS. Run TVS2 under
-   the profile as soon as it can execute the existing integer corpus; classify
-   T805-versus-T425 differences before changing semantics.
-2. **Numerical model and observation.** Implement `tools/fpu.py`, model state
+   vendoring TVS. Run TVS2 with
+   both extension gates enabled as soon as the existing integer corpus can
+   execute; classify T805-versus-T425 differences before changing semantics.
+2. **Numerical model and observation (not started).** Implement `tools/fpu.py`, model state
    integration and a separate versioned FP observation stream. Associate issue
    and completion with instruction/process identifiers; include tags, rounding,
    FP_Error and save/restore events. Keep one existing CPU commit record per
    committed instruction and no scheduler-only records. Define CPU commit
    versus FP completion ordering before trace comparison.
-3. **Gated state and data movement.** Add FP stack, tags, zero/load/store,
-   stack operations, error controls and decode. Verify both disabled gates,
-   each independently enabled gate and the full T805 profile. Synthesis must
+3. **Gated state and data movement (not started).** Add FP stack, tags,
+   zero/load/store and stack operations after the initial error controls. Verify
+   both gates disabled, the integer extension alone and both gates enabled;
+   verify rejection of an FPU enabled without the integer extension. Synthesis must
    demonstrate removal of disabled FP logic.
-4. **Numerical RTL.** Add conversions/comparisons, add/subtract, multiply/divide,
+4. **Numerical RTL (not started).** Add conversions/comparisons, add/subtract, multiply/divide,
    scaling, then remainder and square-root sequences. Qualify each family
    against complete relevant TVS1 T805G cases and the independent model.
    Measure binary64 area before promising existing multicore capacity.
-5. **Concurrency and scheduling.** Permit CPU progress during FP execution.
+5. **Concurrency and scheduling (not started).** Permit CPU progress during FP execution.
    High-priority activation waits for the current FP operation, saves the
    interrupted low-priority FP state internally and restores it on return.
    Ordinary rescheduling does not automatically preserve an FP stack. Specify

@@ -70,12 +70,19 @@ def main():
     ap.add_argument('--rounds', type=int, default=4000)
     ap.add_argument('--out0', required=True)
     ap.add_argument('--out1', required=True)
+    ap.add_argument("--t800", action="store_true", help="enable additional integer instructions")
+    ap.add_argument("--t805-fpu", action="store_true",
+                    help="T805 FPU partial bringup: control instructions only; requires --t800")
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error("--t805-fpu requires --t800")
 
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     e1, w1 = int(args.entry1, 0), int(args.wptr1, 0)
-    m0 = Machine(device_id=args.device_id, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
-    m1 = Machine(device_id=args.device_id, iptr=e1, wptr=w1, ram_range=(0x80000000, 0x80001000))
+    m0 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
+                 include_t805_fpu=args.t805_fpu, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
+    m1 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
+                 include_t805_fpu=args.t805_fpu, iptr=e1, wptr=w1, ram_range=(0x80000000, 0x80001000))
 
     # zero-glue cross-wire: core0 Link1 TX <-> core1 Link2 RX
     m0.engine.connect(m1.engine, [1], [2])

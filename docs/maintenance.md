@@ -147,7 +147,7 @@ undocumented test instructions follow their elaboration parameters.
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | TVS2 startup context | Preserve ordered loader Reset/Analyse, retained I/W, held-reset capture and final Poke drain; both integer sets pass 690/690 |
-| T805 floating-point instructions are absent | Deferred until TVS2 qualification; then follow the gated FPU plan |
+| T805 FPU bring-up provides gated error controls and instruction exclusions | Implement FP stack, numerical model/RTL, TVS1 FP schemas and concurrency following the [FPU plan](design/t805-fpu-plan.md) |
 
 Bounded BRAM checks establish memory inference only. Separate arithmetic
 mapping reports count resources for standalone units; neither check establishes

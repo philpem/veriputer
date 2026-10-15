@@ -35,6 +35,8 @@
 module ispy_net #(
     // Shared identity for every node; independent of instruction features.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
+    parameter integer INCLUDE_T800_OPS = 0,
+    parameter integer INCLUDE_T805_FPU = 0,
     // 0=single 1=line 2=ring 3=ring3 4=all (see header)
     parameter integer TOPOLOGY = 1,
     parameter integer NODES    = 2,
@@ -286,6 +288,8 @@ module ispy_net #(
     // ---------------------------------------------------------------
     t425_top #(
         .DEVICE_ID(DEVICE_ID),
+        .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
         .SELF_TICK(SELF_TICK),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
@@ -379,6 +383,8 @@ module ispy_net #(
         if (NODES > 1) begin : g_node1
             t425_top #(
         .DEVICE_ID(DEVICE_ID),
+        .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
                 .SELF_TICK(SELF_TICK),
                 .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
@@ -496,6 +502,8 @@ module ispy_net #(
         if (NODES > 2) begin : g_node2
             t425_top #(
         .DEVICE_ID(DEVICE_ID),
+        .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
                 .SELF_TICK(SELF_TICK),
                 .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),

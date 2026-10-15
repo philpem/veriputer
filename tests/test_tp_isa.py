@@ -4,7 +4,11 @@ semantics round-trips."""
 
 import unittest
 
-from tp_isa import F, SECONDARY, encode_direct, encode_opr, decode_next, encode_rel
+from tp_isa import (F, SECONDARY, encode_direct, encode_opr, decode_next, encode_rel,
+                    TEST_OPS, T800_OPS, T805_EXCLUDED_OPS, T805_FPU_OPS,
+                    T805_FPU_KNOWN_OPS, T805_FPU_FUTURE_OPS,
+                    T805_FPENTRY_SELECTORS, is_secondary_available,
+                    secondary_unavailability, validate_instruction_options)
 
 
 def ldc(arg):
@@ -171,6 +175,50 @@ class TestDecodeSemantics(unittest.TestCase):
             _, fn, op = self.decode(enc)
             self.assertEqual(fn, F['j'])
             self.assertEqual(0 + len(enc) + op, target)
+
+
+class TestInstructionAvailability(unittest.TestCase):
+    def test_invalid_fpu_configuration(self):
+        with self.assertRaisesRegex(ValueError, 'requires INCLUDE_T800_OPS'):
+            validate_instruction_options(include_t805_fpu=True)
+        for t800, fpu in ((False, False), (True, False), (True, True)):
+            validate_instruction_options(include_t800_ops=t800, include_t805_fpu=fpu)
+
+    def test_default_gates(self):
+        for name in TEST_OPS | T805_EXCLUDED_OPS | {'fptesterr', 'fmul'}:
+            self.assertTrue(is_secondary_available(name), name)
+        for name in T800_OPS:
+            self.assertIn('INCLUDE_T800_OPS', secondary_unavailability(name))
+        for name in ('fpchkerror', 'fpentry'):
+            self.assertIn('INCLUDE_T805_FPU', secondary_unavailability(name))
+
+    def test_t805_exclusions_and_independent_test_gate(self):
+        options = dict(include_t800_ops=True, include_t805_fpu=True)
+        for name in T805_EXCLUDED_OPS:
+            self.assertFalse(is_secondary_available(name, **options), name)
+        for name in T800_OPS | T805_FPU_OPS | {'fmul'}:
+            self.assertTrue(is_secondary_available(name, **options), name)
+        self.assertFalse(is_secondary_available('testlds', include_test_ops=False,
+                                               **options))
+        self.assertTrue(is_secondary_available('testpranal', include_test_ops=False,
+                                              **options))
+
+    def test_inventory_does_not_claim_future_arithmetic(self):
+        self.assertEqual(T805_FPU_OPS | T805_FPU_FUTURE_OPS,
+                         frozenset(T805_FPU_KNOWN_OPS))
+        self.assertFalse(T805_FPU_OPS & T805_FPU_FUTURE_OPS)
+        for name in T805_FPU_FUTURE_OPS | {'unknown'}:
+            self.assertFalse(is_secondary_available(name, include_t800_ops=True,
+                                                   include_t805_fpu=True), name)
+        self.assertEqual(T805_FPU_KNOWN_OPS['fpadd'], 0x87)
+        self.assertNotIn('fpadd', SECONDARY)
+
+    def test_control_codes(self):
+        self.assertEqual(encode_opr(SECONDARY['fpchkerror']), b'\x28\xf3')
+        self.assertEqual(encode_opr(SECONDARY['fptesterr']), b'\x29\xfc')
+        self.assertEqual(encode_opr(SECONDARY['fpentry']), b'\x2a\xfb')
+        # ACWG p.157: these are selector values, not secondary opcodes.
+        self.assertEqual(T805_FPENTRY_SELECTORS, {'fpuseterr': 0x23, 'fpuclrerr': 0x9c})
 
 
 if __name__ == '__main__':

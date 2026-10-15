@@ -28,9 +28,9 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
 | Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
-| T805 FPU gate and validation | Separate default-off FPU gate alongside INCLUDE_T800_OPS; preserve T425 defaults. TVS2 qualifies integer memory effects; the available FP numerical references are TVS1 T805G. CPU/FPU concurrency needs independent fixtures. Proposed implementation contract: docs/design/t805-fpu-plan.md |
+| T805 FPU gate and validation | INCLUDE_T805_FPU=0 preserves T425 defaults; enabling it selects T805 instruction exclusions and FP semantics and requires INCLUDE_T800_OPS=1. No DEVICE_PROFILE parameter or hybrid mode. DEVICE_ID remains independent. TVS2 qualifies integer memory effects; TVS1 T805G supplies numerical FP references. CPU/FPU concurrency needs independent fixtures. Contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
-| Chip | T425 first; T805 requires a device profile and hardware FPU. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; adding an FPU alone does not establish complete T805 compatibility |
+| Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
@@ -2595,3 +2595,66 @@ execution with FPU absent/present. Qualify family fallbacks 9/19 if required.
 Current ISPY discovery and serial boot checks do not resolve this question.
 Track this in `docs/design/device-identity.md` and phase 1 of
 `docs/design/t805-fpu-plan.md`; do not block landing the configurable ID plumbing.
+
+### T805 FPU bring-up — initial control milestone done (2026-10-15)
+
+Branch: `work/t805-fpu`. Phase 6 FPU implementation is in progress. The first
+milestone adds `INCLUDE_T805_FPU=0` through the core, public wrappers, simulation
+tops, FuseSoC and ordinary/TVS runners. Enabling the FPU requires
+`INCLUDE_T800_OPS=1`; there is no `DEVICE_PROFILE` parameter. `DEVICE_ID`
+remains independently configurable. Model/CLI setup and RTL elaboration reject
+the unsupported FPU-without-integer-extensions combination.
+
+Implemented in `tools/tp_isa.py`, `tools/golden.py` and
+`rtl/t425/core/t425_core.v`: shared Python instruction inventory, T805 exclusion
+of `unpacksn`, `postnormsn`, `roundsn`, `ldinf` and `cflerr`, separate FP_Error,
+`fptesterr`, `fpchkerror`, and `fpentry` set/clear-error selectors. Default T425
+semantics are preserved. FP stack, rounding controls, numerical operations,
+FP observations and CPU/FPU concurrency remain unimplemented; unsupported
+FP opcodes/selectors fail explicitly. Build caches and TVS replay manifests
+include the FPU gate. Existing T425 release/FPGA profiles explicitly select zero.
+
+Reference decisions: ACWG appendix G pp.150/157 confirms `fpentry` stack pop
+and selectors `0x23` (set error), `0x9c` (clear error); the previously questioned
+clear selector agrees with the T805 table and TVS1 boot bytes. No selector
+discrepancy is established by this evidence. ACWG 9.2 p.73 leaves the FPU uninitialised on reset:
+RTL does not reset FP_Error. Software must initialise it; warm reset, Analyse
+and START preserve its value. Golden's initial false is a deterministic model
+convention, not a silicon guarantee. C after `fpentry` is architecturally
+undefined; retain old C as the initial implementation policy. Error-control
+rounding-to-nearest effects must be connected when rounding state is added.
+
+Validation: smoke 185 PASS; full regression 623 PASS with no skips (1664.307 s);
+`make synth-check` PASS including the new enabled-control branch; strict MkDocs
+and diff/tracked-reference review PASS. Original control regressions live in
+`tests/test_t805_fpu.py`, `tests/test_t805_fpu_rtl.py` and
+`tests/test_t805_plumbing.py`. An end-to-end CLI check matched all six RTL/golden
+control-program records. RTL elaboration rejects FPU without integer extensions.
+Yosys process/optimisation inspection removes FP_Error entirely with the gate
+disabled and retains one driven flip-flop when enabled. The first regression
+attempt exposed a runner None-versus-empty-list convention, repaired before the
+passing run; a stale ISPY ring3 precompiled-header cache was moved aside and all
+five topology models rebuilt cleanly. No external numerical FP qualification
+is claimed.
+
+Next implementation steps:
+
+1. Complete the per-operation numerical/stack/tag/rounding/exception and
+   iterative-sequence contracts from ACWG appendix G and its errata. The verified
+   error-control table is in `docs/design/t805-fpu-plan.md`; use the scanned
+   pages directly. Keep unknown breakpoint/MOVE/timing differences separate.
+2. Extend `scripts/run_tvs1.py` with explicit T805G selection and reviewed FP
+   packet/result schemas before using numerical cases. Inspect all 14 input
+   geometries; preserve default T425A selection, byte-exact comparison and
+   fail-closed replay provenance. TVS2 has no FP numerical references.
+3. Implement exact-bit-pattern `tools/fpu.py`, tagged three-entry FP state,
+   rounding state and separate versioned FP issue/completion observations.
+   Connect the verified controls' nearest-rounding effect. Preserve one integer
+   JSONL record per committed instruction and no scheduler-only records.
+4. Add gated `rtl/t805/fpu/` stack/data movement before arithmetic, using CPU
+   memory ownership. Qualify each numerical family against complete relevant
+   TVS1 T805G cases; add overlap/preemption only after blocking bring-up passes.
+   Retest gate-off removal and preserve the core FSM/module names.
+
+Preserve the pre-existing local PLAN notes and `.opencode/` directory. Commit
+only this milestone's PLAN changes with its implementation.

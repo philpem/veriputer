@@ -78,6 +78,10 @@ module t425_core #(
     // opcodes fall through to the ordinary unimplemented-secondary path
     // (StError), never a silent mis-execute.
     parameter integer INCLUDE_T800_OPS = 0,
+    // Select T805 instruction availability and hardware-FP controls. Numerical
+    // operations are added in later bring-up stages; unsupported FP opcodes
+    // take StError. The default retains the complete T425 software-FP group.
+    parameter integer INCLUDE_T805_FPU = 0,
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
@@ -309,6 +313,9 @@ module t425_core #(
         if (INT_RAM_WORDS < 0 || INT_RAM_WORDS > 536870911) begin : g_invalid_ram_size
             invalid_int_ram_words_must_be_0_to_536870911 invalid_configuration();
         end
+        if ((INCLUDE_T805_FPU != 0) && (INCLUDE_T800_OPS == 0)) begin : g_invalid_fpu_options
+            t805_fpu_requires_include_t800_ops invalid_configuration();
+        end
     endgenerate
 
 
@@ -499,6 +506,11 @@ module t425_core #(
     localparam [31:0] M2D_WS_HIGH = 32'h80000064;
     reg [31:0] fptr0, bptr0, fptr1, bptr1;
     reg [31:0] status_reg;
+    // T805 FP_Error is separate from CPU Error (ACWG G.4, p157). Reset
+    // deliberately does not assign it: ACWG 9.2, p73 leaves the FPU
+    // uninitialised. Software must clear it before first use; warm reset and
+    // START retain it. The disabled gate removes this state and its decode.
+    reg        fp_error_r;
     reg        boot_hold_r;  // previous boot_hold_i (falling-edge detect)
 
     // debugger / breakpoint support (Phase 6; tn61, t425.pdf 3.8/11.20)
@@ -1095,6 +1107,8 @@ module t425_core #(
                       SEC_CFLERR  = 32'h73, // check packed single infinity/NaN
                       SEC_LDINF   = 32'h71, // push IEEE single +infinity
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
+                      SEC_FPCHKERR = 32'h83, // T805: propagate FP_Error to Error
+                      SEC_FPENTRY = 32'hAB,  // T805: selector in integer A
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
                       SEC_LDMEMSTARTVAL = 32'h7E, // load MemStart value
@@ -1398,10 +1412,28 @@ module t425_core #(
                 sec_known = 1'b1;
             end
             SEC_FPTESTERR: begin
-                // T425 (no FPU): fptesterr pushes TRUE (t425.pdf table 11.30
-                // "load value true (FPU not present)").
-                sec_c = breg; sec_b = areg; sec_a = 32'd1;
+                // T425 loads TRUE; T805 pushes !FP_Error and clears it at
+                // commit (ACWG p157). Neither form changes CPU Error.
+                sec_c = breg; sec_b = areg;
+                sec_a = ((INCLUDE_T805_FPU != 0) && fp_error_r) ? 32'd0 : 32'd1;
                 sec_known = 1'b1;
+            end
+            SEC_FPCHKERR: begin
+                // ACWG p157: sticky propagation, without clearing FP_Error.
+                if (INCLUDE_T805_FPU != 0) begin
+                    sec_err = fp_error_r;
+                    sec_known = 1'b1;
+                end
+            end
+            SEC_FPENTRY: begin
+                // First bring-up stage implements error controls only. ACWG
+                // p157 specifies selectors #23 (set) and #9C (clear). Consume
+                // A; retain C as a deterministic value in its undefined slot.
+                if ((INCLUDE_T805_FPU != 0) &&
+                    ((areg == 32'h23) || (areg == 32'h9C))) begin
+                    sec_a = breg; sec_b = creg;
+                    sec_known = 1'b1;
+                end
             end
             SEC_LDDEVID: begin
                 // lddevid: push the product identity (t425.pdf table 11.10).
@@ -1601,6 +1633,13 @@ module t425_core #(
             SEC_RESETCH: sec_known = 1'b1; // routed: StRst2
             default: sec_known = 1'b0;
         endcase
+        // T805 section 12.10 lists these software-floating helpers as
+        // T400/T425-only. Reject before any routed memory access or commit.
+        if ((INCLUDE_T805_FPU != 0) &&
+            ((op_now == SEC_UNPACKSN) || (op_now == SEC_POSTNORMSN) ||
+             (op_now == SEC_ROUNDSN) || (op_now == SEC_LDINF) ||
+             (op_now == SEC_CFLERR)))
+            sec_known = 1'b0;
     end
 
     // Deferred results never alter architectural operands or Error before
@@ -4220,6 +4259,12 @@ module t425_core #(
                                         if (op_now == SEC_SETHALTERR) status_reg[7] <= 1'b1;
                                         if (op_now == SEC_CLRHALTERR) status_reg[7] <= 1'b0;
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
+                                        if (INCLUDE_T805_FPU != 0) begin
+                                            if (op_now == SEC_FPTESTERR)
+                                                fp_error_r <= 1'b0;
+                                            else if (op_now == SEC_FPENTRY)
+                                                fp_error_r <= (areg == 32'h23);
+                                        end
                                         if (INCLUDE_TEST_OPS != 0) begin
                                             // store-register test ops: the
                                             // register takes the old A while

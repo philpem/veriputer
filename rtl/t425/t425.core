@@ -83,6 +83,11 @@ parameters:
     paramtype: vlogparam
     default: 0
     description: "Include additional T425 integer instructions"
+  INCLUDE_T805_FPU:
+    datatype: int
+    paramtype: vlogparam
+    default: 0
+    description: "T805 FPU partial bringup: control instructions only; requires INCLUDE_T800_OPS"
   SELF_TICK:
     datatype: int
     paramtype: vlogparam
@@ -228,6 +233,7 @@ targets:
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
+      - INCLUDE_T805_FPU
       - SELF_TICK=1
       - SYNC_TICK
       - MEMORY_BACKEND
@@ -261,6 +267,7 @@ targets:
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
+      - INCLUDE_T805_FPU
       - SELF_TICK
       - SYNC_TICK
       - MEMORY_BACKEND=1
@@ -378,6 +385,7 @@ targets:
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
+      - INCLUDE_T805_FPU
       - SELF_TICK=0
       - SYNC_TICK
       - ACCURATE_INSTRUCTION_TIMING
@@ -418,6 +426,7 @@ targets:
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
+      - INCLUDE_T805_FPU
       - SELF_TICK=0
       - SYNC_TICK
       - ACCURATE_INSTRUCTION_TIMING
@@ -459,6 +468,7 @@ targets:
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
       - INCLUDE_T800_OPS
+      - INCLUDE_T805_FPU
       - SELF_TICK=0
       - SYNC_TICK
       - ACCURATE_INSTRUCTION_TIMING

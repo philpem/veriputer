@@ -241,10 +241,10 @@ def main():
                   environment=dict(platform=platform.platform(), python=platform.python_version(),
                                    cpu_count=os.cpu_count(), runner=os.environ.get('RUNNER_NAME'),
                                    actions_run_id=os.environ.get('GITHUB_RUN_ID')),
-                  parameters=dict(INCLUDE_T800_OPS=1, INCLUDE_TEST_OPS=1, INT_RAM_WORDS=1024,
+                  parameters=dict(INCLUDE_T800_OPS=1, INCLUDE_T805_FPU=0, INCLUDE_TEST_OPS=1, INT_RAM_WORDS=1024,
                                   ACCURATE_INSTRUCTION_TIMING=1, SELF_TICK=0, SYNC_TICK=0,
                                   tick_period=20, link_delay=0),
-                  ispy_parameters=dict(INCLUDE_T800_OPS=0, INCLUDE_TEST_OPS=1, INT_RAM_WORDS=1024,
+                  ispy_parameters=dict(INCLUDE_T800_OPS=0, INCLUDE_T805_FPU=0, INCLUDE_TEST_OPS=1, INT_RAM_WORDS=1024,
                                        SELF_TICK=0, SYNC_TICK=0, ACCURATE_INSTRUCTION_TIMING=1),
                   integration_exception='ISPY uses production wrappers with optional T800 integer group disabled; TVS enables it for instruction qualification.',
                   workers=args.workers, profiles=[], pass_=False)

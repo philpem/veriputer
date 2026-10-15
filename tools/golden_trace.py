@@ -31,6 +31,8 @@ def main():
     ap.add_argument('--t800', action='store_true',
                     help='enable the ACWG additional (T800) instructions '
                          '(INCLUDE_T800_OPS)')
+    ap.add_argument('--t805-fpu', action='store_true',
+                    help='enable partial T805 FPU bring-up (requires --t800)')
     ap.add_argument('--analyse', action='store_true',
                     help='hold the Analyse input high (Phase 7)')
     ap.add_argument('--errorin', action='store_true',
@@ -39,10 +41,13 @@ def main():
                     help='hold the EventReq input high (Phase 7c)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error('--t805-fpu requires --t800')
 
     m = Machine(device_id=args.device_id, iptr=int(args.entry, 0), wptr=int(args.wptr, 0),
                 ram_range=(0x80000000, 0x80001000),
                 include_t800_ops=args.t800,
+                include_t805_fpu=args.t805_fpu,
                 analyse=args.analyse, error_in=args.errorin,
                 event_req=args.eventreq)
     if args.loopback:

@@ -34,12 +34,18 @@ def main():
     ap.add_argument('--entry', default='0x80000070')
     ap.add_argument('--link', type=int, default=0)
     ap.add_argument('--out', required=True)
+    ap.add_argument("--t800", action="store_true", help="enable additional integer instructions")
+    ap.add_argument("--t805-fpu", action="store_true",
+                    help="T805 FPU partial bringup: control instructions only; requires --t800")
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error("--t805-fpu requires --t800")
 
     if not args.bin and not args.btl:
         ap.error('one of --bin or --btl is required')
 
-    m = Machine(device_id=args.device_id, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+    m = Machine(device_id=args.device_id, include_t800_ops=args.t800,
+                 include_t805_fpu=args.t805_fpu, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
     if args.btl:
         with open(args.btl, 'rb') as f:
             btl = f.read()

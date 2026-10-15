@@ -1757,3 +1757,24 @@ identity propagation, START handoff, external-reset/START collision and observed
 register tails. They do not
 require the external suite. TVS2 has no FP tests; later FP numerical validation
 uses TVS1 T805G, supplemented by independent state and concurrency fixtures.
+
+### Initial T805 FPU controls
+
+`tests/test_t805_fpu.py` checks gate combinations, independent identity selection,
+the five removed software-floating helpers, FP_Error controls, and reset/Analyse/
+START retention in the golden model. `tests/test_t805_fpu_rtl.py` checks defined
+integer-stack results, sticky CPU Error propagation, START retention and rejection
+before commit in RTL. `tests/test_t805_plumbing.py` checks runner selection and
+rejects replay manifests with a missing or different FPU gate. These are original
+fixtures; they establish neither numerical FP correctness nor silicon equivalence.
+
+Use `--t800 --t805-fpu` with `scripts/run_sim.py` and the golden trace runners.
+The TVS runners already enable integer extensions and accept `--t805-fpu` directly.
+FPU-enabled binaries and their manifests use separate cache identities. FP
+packet/result schemas remain future work in TVS1; exposing the gate does not
+make the current integer-only runner ready for numerical FP acceptance.
+
+The default-off and enabled FP-control branches are covered by `make lint` and
+`make synth-check`. The FPU gate does not change the integer JSONL trace format.
+FP stack, rounding controls, arithmetic and concurrency qualification remain open;
+see the [implementation plan](design/t805-fpu-plan.md).

@@ -17,6 +17,8 @@
 
 module tb_boot_serial #(
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
+    parameter integer INCLUDE_T800_OPS = 0,
+    parameter integer INCLUDE_T805_FPU = 0,
     parameter integer CLKS_PER_BIT = 4,
     parameter integer OVERSAMPLE   = 4,
     parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
@@ -115,6 +117,8 @@ module tb_boot_serial #(
 
     t425_top #(
         .DEVICE_ID(DEVICE_ID),
+        .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
         .ENTRY_WPTR (ENTRY_WPTR),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),

@@ -21,6 +21,7 @@ module t425_top #(
     // decode the ACWG additional (T800) main-processor instructions (dup,
     // move2d*, crc*, bit*, wsubdb) in t425_core; default off. See t425_core.
     parameter integer INCLUDE_T800_OPS = 0,
+    parameter integer INCLUDE_T805_FPU = 0,
     // SELF_TICK: 1 (default) drives the core's tick_i from the core's own
     // tmr_step_o quantum pulse (fast mode) - every existing testbench uses
     // the default and its trace is unchanged. 0 selects the external tick_i
@@ -338,6 +339,7 @@ module t425_top #(
         .ENTRY_WPTR (ENTRY_WPTR),
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU (INCLUDE_T805_FPU),
         .DEVICE_ID        (DEVICE_ID),
         .SYNC_TICK  (SYNC_TICK),
         .INT_RAM_WORDS (INT_RAM_WORDS),

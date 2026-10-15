@@ -10,7 +10,10 @@ Every executed instruction appends a trace record; the Phase 1 harness
 diffs these against RTL traces.
 """
 
-from tp_isa import F, F_OPR, SECONDARY, FNAMES, SECNAMES, decode_next
+from tp_isa import (F, F_OPR, SECONDARY, FNAMES, SECNAMES, decode_next,
+                    TEST_OPS, T800_OPS, T805_FPENTRY_SELECTORS,
+                    secondary_unavailability,
+                    validate_instruction_options)
 
 M32 = 0xFFFFFFFF
 MIN_INT = 0x80000000
@@ -357,7 +360,9 @@ class Machine:
     def __init__(self, iptr=0, wptr=0, ram_range=None, device_id=DEVICE_ID,
                  include_test_ops=True, include_t800_ops=False,
                  analyse=False, error_in=False, event_req=False,
-                 bootfromrom=False, bootstrap_polling=False):
+                 bootfromrom=False, bootstrap_polling=False, include_t805_fpu=False):
+        validate_instruction_options(include_t800_ops=include_t800_ops,
+                                     include_t805_fpu=include_t805_fpu)
         self.mem = SparseMem(ram_range=ram_range)
         # --- link engine (Phase 4b): second RAM master over self.mem;
         # loopback()/connect() wire the lanes, nothing is wired by default
@@ -394,6 +399,12 @@ class Machine:
         # move, CRC and bit-manipulation groups, and wsubdb - are not decoded
         # when False (they raise here and take StError in the RTL).
         self.include_t800_ops = include_t800_ops
+        self.include_t805_fpu = include_t805_fpu
+        # ACWG 9.2: hardware leaves FP_Error uninitialised on reset. False
+        # here is a deterministic initial-model convention, not a silicon
+        # reset guarantee; warm reset/Analyse/START preserve this state.
+        # FPU errors reach CPU Error only when fpchkerror propagates them.
+        self.fp_error = False
         # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
@@ -1039,28 +1050,17 @@ class Machine:
 
     # -- secondary instructions (t414b.occ Secondary()) ----------------------
     # The undocumented register-test group, gated by INCLUDE_TEST_OPS.
-    _TEST_OPS = frozenset({
-        'testldd', 'testlde', 'testlds',
-        'teststd', 'testste', 'teststs', 'testhardchan',
-    })
-
-    # The ACWG "additional instructions on IMS T800" (D.5.1/F.4), gated by
-    # INCLUDE_T800_OPS (default off). pop (0x79) is a T425 instruction and stays
-    # unconditional.
-    _T800_OPS = frozenset({
-        'dup', 'wsubdb',
-        'move2dinit', 'move2dall', 'move2dnonzero', 'move2dzero',
-        'crcword', 'crcbyte', 'bitcnt', 'bitrevword', 'bitrevnbits',
-    })
+    _TEST_OPS = TEST_OPS
+    _T800_OPS = T800_OPS
 
     def _secondary(self, op):
         name = SECNAMES.get(op, f"opr_{op:#x}")
-        if name in self._TEST_OPS and not self.include_test_ops:
-            raise NotImplementedError(
-                f"secondary op {name} ({op:#x}) disabled by INCLUDE_TEST_OPS")
-        if name in self._T800_OPS and not self.include_t800_ops:
-            raise NotImplementedError(
-                f"secondary op {name} ({op:#x}) disabled by INCLUDE_T800_OPS")
+        restriction = secondary_unavailability(
+            name, include_test_ops=self.include_test_ops,
+            include_t800_ops=self.include_t800_ops,
+            include_t805_fpu=self.include_t805_fpu)
+        if restriction:
+            raise NotImplementedError(f"secondary op {name} ({op:#x}) {restriction}")
         try:
             handler = self._SEC_HANDLERS[name]
         except KeyError:
@@ -1557,8 +1557,35 @@ class Machine:
     def _op_fptesterr(self):
         """fptesterr (0x9C): on the T425 (no FPU) this loads TRUE
         (t425.pdf table 11.30 "load value true (FPU not present)"). Push,
-        matching the pahihu emulator case 0x9c (A := 1; C := B; B := A)."""
-        self.push(MACHINE_TRUE)
+        matching the pahihu emulator case 0x9c (A := 1; C := B; B := A).
+        With the T805 FPU gate, ACWG p.157 instead pushes !FP_Error and
+        clears FP_Error independently of the CPU error flag.
+        """
+        if self.include_t805_fpu:
+            self.push(int(not self.fp_error))
+            self.fp_error = False
+        else:
+            self.push(MACHINE_TRUE)
+
+    def _op_fpchkerror(self):
+        """T805 section 12.6: propagate FP_Error to sticky CPU Error."""
+        if self.fp_error:
+            self.error = True
+
+    def _op_fpentry(self):
+        """ACWG pp. 150, 157: error controls consume their selector in A.
+
+        C is undefined after fpentry; preserve it as the deterministic model
+        convention. Other selectors remain explicitly unimplemented.
+        """
+        selector = self.A
+        if selector == T805_FPENTRY_SELECTORS['fpuseterr']:
+            self.fp_error = True
+        elif selector == T805_FPENTRY_SELECTORS['fpuclrerr']:
+            self.fp_error = False
+        else:
+            raise NotImplementedError(f"fpentry selector {selector:#x}")
+        self.pop()
 
     def _op_lddevid(self):
         """lddevid (0x17C): push the product identity (t425.pdf table 11.10;
@@ -2410,6 +2437,8 @@ class Machine:
         'cflerr': _op_cflerr,
         'ldinf': _op_ldinf,
         'fptesterr': _op_fptesterr,
+        'fpchkerror': _op_fpchkerror,
+        'fpentry': _op_fpentry,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
         'start': _op_start,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,

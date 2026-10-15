@@ -145,11 +145,11 @@ Separate instruction semantics, CPU/FPU concurrency, instruction timing and
 physical pin compatibility. Each needs its own acceptance evidence.
 
 The existing `INCLUDE_T800_OPS` implements `dup`, `wsubdb`, MOVE2D, CRC and bit
-operations. A T805 profile should enable and validate that group, provide the
-documented product identity range 10–19, and define opcode availability through
-the assembler, model, RTL, wrappers and runners. TVS2 integration now exposes
-`DEVICE_ID` through public wrappers and FuseSoC; complete profile and runner
-integration remains future work.
+operations. Enabling `INCLUDE_T805_FPU` requires that integer group and selects
+T805 opcode availability without a separate device-profile parameter. The shared
+inventory lives in `tools/tp_isa.py`; wrappers, FuseSoC and runners expose the
+FPU gate. `DEVICE_ID` independently selects the reported identity; it does not
+constrain either instruction gate.
 
 T805 section 3 requires a three-entry floating-point stack, precision tags for
 single and double values, four rounding modes, subnormal support, CPU/FPU
@@ -161,7 +161,8 @@ arithmetic hardware.
 `fptesterr` at opcode `0x9c` is a device-dependent semantic boundary: the T425
 implementation pushes true because no FPU is present; T805 tests and clears
 FP_Error. T805 also has `fpchkerror` to propagate FP_Error to CPU Error.
-`fpentry` is currently an assembler mnemonic without a model or RTL handler.
+`fpentry` now implements set/clear-error selectors in the gated model and RTL;
+other selectors remain unimplemented.
 The integer `fmul` operation and T425 software-floating helpers are not
 hardware floating-point operations. See T805 sections 12.6, 12.9 and 12.10.
 
@@ -171,7 +172,8 @@ Prepare the FPU in stages:
    [Inmos (1988)](../reference.md#inmos-acwg), its errata and T805 tables
    12.23–12.29. Record integer/FP stack effects, tags, memory accesses,
    rounding lifetime, FP_Error, synchronisation and preemption state.
-   Reconcile questionable selector listings before coding them.
+   The clear-error selector `0x9c` is confirmed by ACWG page 157; complete the
+   remaining numerical and sequence specifications.
 2. Use the TVS1 T805G FP oracle and review its operation, rounding, exception
    and state coverage. TVS2 contains integer memory snapshots and no FP tests.
    The [T805 FPU plan](t805-fpu-plan.md) records the assessed inventory and

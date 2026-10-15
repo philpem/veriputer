@@ -24,8 +24,8 @@ convention in `readtp` and `tptostr`. Under that convention, 0 is T425A,
 diagnostic software. They are not evidence that every allocated revision was
 manufactured or that the implementation matches all its behaviour.
 
-The parameter remains independent of `INCLUDE_T800_OPS` and the proposed FPU
-gate. Existing defaults remain zero for the processor/model and 2 for TVS2
+The parameter remains independent of `INCLUDE_T800_OPS` and `INCLUDE_T805_FPU`.
+Existing defaults remain zero for the processor/model and 2 for TVS2
 T425C qualification. A T805 identity used for an integer-reference comparison
 does not establish complete T805 support. The qualified integer baseline is
 recorded in [TVS2 qualification](../investigations/tvs2-qualification.md).
@@ -99,8 +99,8 @@ transfer does not require an FPU family identity.
 Generic T32 conveys no FPU capability. Before changing defaults, qualify
 representative integer and FP payloads with the intended loaders and tools,
 checking explicit FP target selection or capability discovery rather than
-assuming it follows from the generic identity. The FPU is not implemented,
-so that qualification remains pending. Use the family fallback if required.
+assuming it follows from the generic identity. Numerical FPU execution is not
+implemented, so that qualification remains pending. Use the family fallback if required.
 
 **Open question: dynamic configuration.** Software that chooses between FPU
 and non-FPU program images from the reported processor type needs separate

@@ -12,6 +12,7 @@ module t425_hw #(
     parameter integer INT_RAM_WORDS = 1024,
     parameter integer INCLUDE_TEST_OPS = 1,
     parameter integer INCLUDE_T800_OPS = 0,
+    parameter integer INCLUDE_T805_FPU = 0,
     parameter integer SELF_TICK = 0,
     parameter integer SYNC_TICK = 0,
     // Serial algorithms preserve the documented counted execution timing.
@@ -90,6 +91,7 @@ module t425_hw #(
         .INT_RAM_WORDS(INT_RAM_WORDS),
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
+        .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
         .DEVICE_ID(DEVICE_ID),
         .SELF_TICK(SELF_TICK),
         .SYNC_TICK(SYNC_TICK),

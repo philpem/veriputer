@@ -38,8 +38,18 @@ DIV_ALGORITHMS = {'serial': 0, 'two-bit': 1, 'four-bit': 2}
 
 
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
-          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', device_id=DEVICE_ID_T425_A):
+          accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', device_id=DEVICE_ID_T425_A, include_t805_fpu=False):
     device_id = parse_device_id(device_id)
+    genvars = list(genvars or [])
+    # The named FPU selector owns both the elaboration value and cache tag.
+    # Accepting a second value in raw genvars could compile a different model
+    # into that cache, so require callers to use the named argument.
+    if any(value.startswith('-GINCLUDE_T805_FPU=') for value in genvars):
+        raise ValueError('use include_t805_fpu instead of raw INCLUDE_T805_FPU genvars')
+    integer_gates = [value for value in genvars if value.startswith('-GINCLUDE_T800_OPS=')]
+    include_t800_ops = bool(integer_gates and integer_gates[-1] == '-GINCLUDE_T800_OPS=1')
+    if include_t805_fpu and not include_t800_ops:
+        raise ValueError("INCLUDE_T805_FPU requires INCLUDE_T800_OPS=1")
     if move2d_algorithm not in ('t425', 'fast'):
         raise ValueError(f'unknown MOVE2D algorithm {move2d_algorithm!r}')
     if bitcnt_algorithm not in ('serial', 'parallel'):
@@ -60,6 +70,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
                       'timer', 'soc2', 'soc2_boot', 'boot_serial')
     if top in algorithm_tops:
         genvars = list(genvars or []) + [f'-GDEVICE_ID={device_id}',
+            f'-GINCLUDE_T805_FPU={int(include_t805_fpu)}',
             f'-GMOVE2D_ALGORITHM={int(move2d_algorithm == "fast")}',
             f'-GBITCNT_ALGORITHM={int(bitcnt_algorithm == "parallel")}',
             f'-GNORM_ALGORITHM={int(norm_algorithm == "parallel")}',
@@ -68,10 +79,14 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
             f'-GMUL_ALGORITHM={dict(serial=0, booth=1, dsp=2)[mul_algorithm]}',
             f'-GDIV_ALGORITHM={DIV_ALGORITHMS[div_algorithm]}',
             f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}']
-    elif (shift_algorithm != 'serial' or crc_algorithm != 'serial' or
+    elif (include_t805_fpu or shift_algorithm != 'serial' or crc_algorithm != 'serial' or
           mul_algorithm != 'serial' or div_algorithm != 'serial' or norm_algorithm != 'serial' or bitcnt_algorithm != 'serial' or
           move2d_algorithm != 't425' or accurate_instruction_timing != 0 or device_id != DEVICE_ID_T425_A):
         raise SystemExit(f'processor algorithm/timing selectors are unavailable for {top}')
+    if include_t800_ops:
+        tag += '_t800'
+    if include_t805_fpu:
+        tag += '_t805_fpu'
     if shift_algorithm == 'barrel':
         tag += '_barrel'
     if crc_algorithm == 'parallel':
@@ -302,6 +317,8 @@ def main():
     ap.add_argument('--loopback', action='store_true')
     ap.add_argument('--t800', action='store_true',
                     help='build/run with INCLUDE_T800_OPS=1 (ACWG T800 ops)')
+    ap.add_argument('--t805-fpu', action='store_true',
+                    help='T805 FPU partial bringup: control instructions only; requires --t800')
     ap.add_argument('--analyse', action='store_true',
                     help='hold the Analyse input high (Phase 7)')
     ap.add_argument('--errorin', action='store_true',
@@ -351,13 +368,19 @@ def main():
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error("--t805-fpu requires --t800")
     if args.ispy_timer is not None and args.top != 'ispy_net':
         ap.error('--ispy-timer is available for --top ispy_net')
     if args.top == 'ispy_net' and args.tick_period <= 0:
         ap.error('--tick-period requires a positive integer')
 
     def build_model(top, genvars=None, tag=''):
-        return build(top, genvars=genvars, tag=tag,
+        genvars = list(genvars or [])
+        if args.t800:
+            genvars.append('-GINCLUDE_T800_OPS=1')
+        return build(top, genvars=genvars or None, tag=tag,
+                     include_t805_fpu=args.t805_fpu,
                      shift_algorithm=args.shift_algorithm,
                      norm_algorithm=args.norm_algorithm,
                      bitcnt_algorithm=args.bitcnt_algorithm,
@@ -385,9 +408,7 @@ def main():
         return
 
     if args.build_only:
-        exe = build_model(args.top,
-                    genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
-                    tag=('_t800' if args.t800 else ''))
+        exe = build_model(args.top)
         print(exe)
         return
 
@@ -421,7 +442,7 @@ def main():
                   '--entry0', args.entry, '--entry1', args.entry2,
                   '--wptr0', args.wptr, '--wptr1', args.wptr2,
                   '--rounds', str(args.steps), '--out0', g0, '--out1', g1]
-        gtrace += ['--device-id', str(args.device_id)]
+        gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--mem-load2', args.prog2, '--mem-base2', args.entry2,
@@ -462,7 +483,7 @@ def main():
                   '--rounds', str(args.steps),
                   '--out0', g0, '--out1', g1,
                   '--stream-out', stream_out]
-        gtrace += ['--device-id', str(args.device_id)]
+        gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--boot-core1', '--max-instructions', str(args.steps),
@@ -517,7 +538,7 @@ def main():
                 gtrace += ['--btl', args.raw_prog]
             else:
                 gtrace += ['--bin', args.prog]
-            gtrace += ['--device-id', str(args.device_id)]
+            gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
             subprocess.run(gtrace, check=True, cwd=ROOT)
         exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
@@ -562,7 +583,7 @@ def main():
                       '--bin', args.prog, '--steps', str(args.steps),
                       '--entry', args.entry, '--link', args.link,
                       '--out', expect_path]
-            gtrace += ['--device-id', str(args.device_id)]
+            gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
             subprocess.run(gtrace, check=True, cwd=ROOT)
         exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
@@ -589,15 +610,13 @@ def main():
                   '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path]
         if args.loopback:
             gtrace.append('--loopback')
-        if args.t800:
-            gtrace.append('--t800')
         if args.analyse:
             gtrace.append('--analyse')
         if args.errorin:
             gtrace.append('--errorin')
         if args.eventreq:
             gtrace.append('--eventreq')
-        gtrace += ['--device-id', str(args.device_id)]
+        gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
@@ -612,9 +631,7 @@ def main():
             extra.append('--eventreq')
         if args.eventreq_delay is not None:
             extra += ['--eventreq-delay', str(args.eventreq_delay)]
-        exe = build_model(args.top,
-                    genvars=(['-GINCLUDE_T800_OPS=1'] if args.t800 else None),
-                    tag=('_t800' if args.t800 else ''))
+        exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
     else:
         expect_path = args.expect

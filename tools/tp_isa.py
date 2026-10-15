@@ -86,7 +86,82 @@ SECONDARY = {
     'ldinf': 0x71,  # T425 software-floating support (ACWG 7.11.3)
     'fptesterr': 0x9C,
 }
+
+# Shared instruction-availability inventory. DEVICE_ID describes identity only;
+# it never selects an instruction set. T805 FPU support is deliberately staged:
+# known hardware opcodes below are not an assertion of implemented arithmetic.
+TEST_OPS = frozenset({
+    'testldd', 'testlde', 'testlds', 'teststd', 'testste', 'teststs',
+    'testhardchan',
+})
+T800_OPS = frozenset({
+    'dup', 'wsubdb', 'move2dinit', 'move2dall', 'move2dnonzero', 'move2dzero',
+    'crcword', 'crcbyte', 'bitcnt', 'bitrevword', 'bitrevnbits',
+})
+T805_EXCLUDED_OPS = frozenset({
+    'unpacksn', 'postnormsn', 'roundsn', 'ldinf', 'cflerr',
+})
+# IMS T805 tables 12.23--12.29, secondary opcodes only (not fpentry selectors).
+T805_FPU_KNOWN_OPS = {
+    'fpldnlsn': 0x8E, 'fpldnldb': 0x8A,
+    'fpldnlsni': 0x86, 'fpldnldbi': 0x82,
+    'fpldzerosn': 0x9F, 'fpldzerodb': 0xA0,
+    'fpldnladdsn': 0xAA, 'fpldnladddb': 0xA6,
+    'fpldnlmulsn': 0xAC, 'fpldnlmuldb': 0xA8,
+    'fpstnlsn': 0x88, 'fpstnldb': 0x84, 'fpstnli32': 0x9E,
+    'fpentry': 0xAB, 'fprev': 0xA4, 'fpdup': 0xA3,
+    'fpchkerror': 0x83, 'fptesterr': 0x9C,
+    'fpgt': 0x94, 'fpeq': 0x95, 'fpordered': 0x92,
+    'fpnan': 0x91, 'fpnotfinite': 0x93,
+    'fprtoi32': 0x9D, 'fpi32tor32': 0x96, 'fpi32tor64': 0x98,
+    'fpb32tor64': 0x9A, 'fpint': 0xA1,
+    'fpadd': 0x87, 'fpsub': 0x89, 'fpmul': 0x8B, 'fpdiv': 0x8C,
+    'fpremfirst': 0x8F, 'fpremstep': 0x90,
+}
+# ACWG pp. 150, 157: implemented fpentry controls; no FP stack required.
+T805_FPENTRY_SELECTORS = {'fpuseterr': 0x23, 'fpuclrerr': 0x9C}
+T805_FPU_OPS = frozenset({'fptesterr', 'fpchkerror', 'fpentry'})
+T805_FPU_FUTURE_OPS = frozenset(T805_FPU_KNOWN_OPS) - T805_FPU_OPS
+# Only implemented operations enter the encoder/decoder's public table.
+SECONDARY['fpchkerror'] = T805_FPU_KNOWN_OPS['fpchkerror']
 SECNAMES = {v: k for k, v in SECONDARY.items()}
+
+
+def validate_instruction_options(*, include_t800_ops=False,
+                                 include_t805_fpu=False):
+    """Reject unsupported gate combinations, independently of device identity."""
+    if include_t805_fpu and not include_t800_ops:
+        raise ValueError('INCLUDE_T805_FPU requires INCLUDE_T800_OPS')
+
+
+def secondary_unavailability(name, *, include_test_ops=True,
+                            include_t800_ops=False, include_t805_fpu=False):
+    """Return the availability restriction, or None for an enabled operation.
+
+    Availability describes currently supported secondary decoding. For fpentry
+    it covers only T805_FPENTRY_SELECTORS; other selectors remain unsupported.
+    Known future T805 instructions are always reported unimplemented.
+    """
+    validate_instruction_options(include_t800_ops=include_t800_ops,
+                                 include_t805_fpu=include_t805_fpu)
+    if name in TEST_OPS and not include_test_ops:
+        return 'disabled by INCLUDE_TEST_OPS'
+    if name in T800_OPS and not include_t800_ops:
+        return 'disabled by INCLUDE_T800_OPS'
+    if name in T805_EXCLUDED_OPS and include_t805_fpu:
+        return 'unavailable with INCLUDE_T805_FPU'
+    if name in T805_FPU_FUTURE_OPS:
+        return 'not implemented'
+    if name in T805_FPU_OPS and name != 'fptesterr' and not include_t805_fpu:
+        return 'disabled by INCLUDE_T805_FPU'
+    if name not in SECONDARY:
+        return 'not implemented'
+    return None
+
+
+def is_secondary_available(name, **options):
+    """Whether a named secondary is enabled by the selected instruction gates."""
+    return secondary_unavailability(name, **options) is None
 
 
 # ---------------------------------------------------------------------------

@@ -110,13 +110,20 @@ def main():
     ap.add_argument('--out0', required=True)
     ap.add_argument('--out1', required=True)
     ap.add_argument('--stream-out', default=None)
+    ap.add_argument("--t800", action="store_true", help="enable additional integer instructions")
+    ap.add_argument("--t805-fpu", action="store_true",
+                    help="T805 FPU partial bringup: control instructions only; requires --t800")
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error("--t805-fpu requires --t800")
 
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     mem_start = int(args.mem_start, 0)
 
-    m0 = Machine(device_id=args.device_id, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
-    m1 = Machine(device_id=args.device_id, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+    m0 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
+                 include_t805_fpu=args.t805_fpu, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
+    m1 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
+                 include_t805_fpu=args.t805_fpu, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
 
     with open(args.bin0, 'rb') as f:
         m0.mem.load(e0, f.read())
