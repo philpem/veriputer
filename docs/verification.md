@@ -90,6 +90,37 @@ top and parameter profile. Traces, reports and temporary fixtures remain in
 `sim/build/`. `make clean` removes both trees and legacy root-level `obj_dir*`
 directories.
 
+### Reusing regression executables
+
+The arithmetic core fixtures and selected FP fixtures use
+`scripts/verilator_cache.py` to share completed executables under
+`obj/test-cache/`. Test images and outputs remain private to each fixture.
+The key includes effective parameter overrides, compiler flags, repository
+RTL and testbench contents, included headers, build environment and toolchain
+identity. Explicit numeric selector defaults share an entry with omitted
+defaults; unrecognised default expressions remain distinct. Output directory,
+executable name and compiler job count do not affect the key.
+
+A per-key lock serialises builders. A successful build publishes its executable
+and provenance manifest together; failed builds and inputs changed during
+compilation cannot populate the cache. Hits verify the manifest and executable
+hash. Generated makefiles are discarded because they contain temporary paths.
+`make clean` removes the cache. The regular `run_sim.py` model directories
+continue to use their existing incremental build process.
+
+Quick and manual regression CI restore this executable cache. Every selected
+test still executes after a cache hit. The helper checks compatibility after
+restore; the Actions archive key alone does not establish compatibility.
+The workflow uses the cache action's
+[restore-prefix support](https://github.com/actions/cache/blob/main/README.md#inputs)
+to carry compatible executables between revisions.
+
+Multiply and divide core tests submit independent cases in batches. Each case
+constructs a fresh DUT and performs the original reset/load sequence. The
+scoreboards retain result, latency, alignment, flag, halt and cancellation
+checks. Batch failures report the record number and complete arguments;
+standalone invocations remain available for reproducing a case.
+
 ## Test programs
 
 Each program starts with its contract in comments: what it exercises and how

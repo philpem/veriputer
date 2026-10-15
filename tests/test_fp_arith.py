@@ -1,6 +1,7 @@
 """Finite RTL arithmetic against exact integer/Fraction rounding."""
 from fractions import Fraction
 from pathlib import Path
+from scripts.verilator_cache import build_model
 import random
 import shutil
 import subprocess
@@ -66,9 +67,7 @@ class TestFpArith(unittest.TestCase):
                    '--Mdir', str(cls.build),
                    str(ROOT / 'rtl/t805/fpu/t805_fp_arith.v'),
                    str(ROOT / 'tests/fp_arith_tb.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise AssertionError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     @classmethod
     def tearDownClass(cls):
@@ -149,9 +148,13 @@ class TestFpArith(unittest.TestCase):
                             if op == 5 and exact(a, 64 if ae else 32) < 0:
                                 continue
                             vectors.append((op, 32, mode, 0, a, b, ae, be))
+        # Overlapping directed families repeat complete input tuples. Keep
+        # each tuple's first occurrence, including both operand/extension tags;
+        # deduplicate after generation so random-number consumption is stable.
+        vectors = list(dict.fromkeys(vectors))
         source = ''.join(f'{op} {precision} {mode} {scale} {a:x} {b:x} {ae} {be}\n'
                          for op, precision, mode, scale, a, b, ae, be in vectors)
-        result = subprocess.run([str(self.build / 'Vt805_fp_arith')], input=source,
+        result = subprocess.run([str(self.exe)], input=source,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()

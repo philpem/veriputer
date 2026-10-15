@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from scripts.rtl_sources import sources_for
+from scripts.verilator_cache import build_model
 from tpasm import assemble
 
 
@@ -19,14 +20,12 @@ class TestFpInterrupt(unittest.TestCase):
     def setUpClass(cls):
         cls.build = tempfile.TemporaryDirectory(prefix='fp_interrupt_')
         cls.addClassCleanup(cls.build.cleanup)
-        process = subprocess.run([
+        cls.exe = build_model([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
             '-Wno-PINMISSING', '-I'+str(ROOT/'rtl/t425'),
             '--top-module', 'tb_fp_interrupt', '--Mdir', cls.build.name,
             str(ROOT/'tb/tb_fp_interrupt.sv'), *map(str, sources_for('t425_top')),
-        ], capture_output=True, text=True, timeout=120)
-        if process.returncode:
-            raise AssertionError(process.stdout+process.stderr)
+        ], timeout=120)
 
     def check_interrupt(self, precision):
         suffix = 'db' if precision == 64 else 'sn'
@@ -61,7 +60,7 @@ class TestFpInterrupt(unittest.TestCase):
             path.write_text(''.join(f'{int.from_bytes(image[i:i+4], "little"):08x}\n'
                                     for i in range(0, len(image), 4)))
             process = subprocess.run([
-                str(Path(self.build.name)/'Vtb_fp_interrupt'), f'+image={path}',
+                str(self.exe), f'+image={path}',
                 f'+precision={precision}',
                 *[f'+{label}_pc={BASE+labels[label]:x}' for label in
                   ('first', 'second', 'high', 'store', 'test')],

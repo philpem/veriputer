@@ -9,9 +9,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
 
+// Include the complete input record when a case in a batch fails.
+static std::string case_context;
 #define CHECK(c) do { if (!(c)) { \
-    std::fprintf(stderr, "line %d: %s\n", __LINE__, #c); std::exit(2); \
+    std::fprintf(stderr, "%s\nline %d: %s\n", case_context.c_str(), __LINE__, #c); std::exit(2); \
 } } while (0)
 
 static uint64_t number(const char *text) {
@@ -64,7 +70,7 @@ struct Sim {
     }
 };
 
-int main(int argc, char **argv) {
+static int run_case(int argc, char **argv) {
     CHECK(argc >= 14 && argc <= 16);
     bool reset_pending = argc >= 15 &&
         (std::strcmp(argv[14], "reset") == 0 || std::strncmp(argv[14], "reset:", 6) == 0);
@@ -109,7 +115,8 @@ int main(int argc, char **argv) {
             CHECK(!committed);
             committed = true;
             if (cycle-begin+1 != latency) {
-                std::fprintf(stderr, "latency got %llu expected %u fn%x op%x\n",
+                std::fprintf(stderr, "%s\nlatency got %llu expected %u fn%x op%x\n",
+                    case_context.c_str(),
                     static_cast<unsigned long long>(cycle-begin+1), latency, fn, op);
                 return 2;
             }
@@ -144,4 +151,36 @@ int main(int argc, char **argv) {
         }
     }
     CHECK(false);
+}
+
+// One quoted argument vector per line. Each run_case owns a fresh DUT and
+// performs the same reset/load sequence as the original standalone invocation.
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    if (argc != 2 || std::string(argv[1]) != "--batch")
+        return run_case(argc, argv);
+    std::string line;
+    unsigned count = 0;
+    while (std::getline(std::cin, line)) {
+        case_context = "batch case " + std::to_string(count + 1) + ": " + line;
+        std::istringstream input(line);
+        std::vector<std::string> args{argv[0]};
+        input >> std::ws;
+        while (input.peek() != std::char_traits<char>::eof()) {
+            std::string arg;
+            CHECK(bool(input >> std::quoted(arg)));
+            args.push_back(arg);
+            input >> std::ws;
+        }
+        CHECK(args.size() > 1);
+        std::vector<char *> pointers;
+        for (auto &arg : args) pointers.push_back(&arg[0]);
+        const int result = run_case(int(pointers.size()), pointers.data());
+        if (result) return result;
+        ++count;
+    }
+    CHECK(!std::cin.bad());
+    CHECK(count > 0);
+    std::printf("batch-ok %u\n", count);
+    return 0;
 }

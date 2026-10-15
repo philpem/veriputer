@@ -5,6 +5,7 @@ cycles; prefixes cost additional cycles. t414b.occ 1375-1399 defines logical
 zero-fill and zero results for counts at least the word width.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -43,9 +44,7 @@ class TestShiftCore(unittest.TestCase):
                    '-CFLAGS', '-std=c++17',
                    *map(str, sorted(all_sources(ROOT))),
                    str(ROOT / 'tb/tb_t425_shift_core.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     def run_image(self, count, value, right, alignment, error, reset=False):
         binary = self.work / 'program.bin'

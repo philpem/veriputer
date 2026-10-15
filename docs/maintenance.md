@@ -136,6 +136,11 @@ architectural stop in both RTL integration and the golden model.
   `obj/tb_stub`). Traces, reports and temporary fixtures remain in
   `sim/build/`. `make clean` removes both output trees and any legacy
   root-level `obj_dir*` directories.
+- Shared regression builds use `scripts/verilator_cache.py`; see
+  [Reusing regression executables](verification.md#reusing-regression-executables).
+  Extend its provenance coverage when adding build inputs. Keep generated images
+  and run outputs outside the shared cache, and preserve per-key locking and
+  atomic publication before introducing parallel test workers.
 
 ## Known limitations
 

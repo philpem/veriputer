@@ -1,0 +1,154 @@
+# Test harness performance
+
+The October 2026 harness changes reduce repeated compilation, simulator
+launches and duplicate FP vectors while retaining the architectural checks.
+The [measurement record](test-harness-performance.json) contains the sampled
+timings, tool versions, case counts and retrieved Actions job timestamps.
+Its baseline revision is `757f81e68275fac168293d785682fb5a17008cc8`.
+
+## Local measurements
+
+Docker measurements used Verilator 5.032, Python 3.13.5, two compiler jobs and
+one simulator at a time. The batching comparison ran the same complete argument
+lists through the same executable, first as individual processes and then as
+batches. Each case still constructs a fresh DUT and performs reset and image
+loading; the scoreboard assertions are unchanged.
+
+| Workload | Cases | Standalone processes | Batch processes | Standalone time | Batch time |
+|---|---:|---:|---:|---:|---:|
+| Divide core | 2,856 | 2,856 | 12 | 7.898 s | 1.487 s |
+| Multiply core | 1,228 | 1,228 | 18 | 3.401 s | 0.650 s |
+
+These are execution-only samples. Six fresh model builds took 80.167 seconds
+for divide and 77.840 seconds for multiply; caching that setup addresses a
+larger cost than batching alone.
+
+The final full gate recorded 32 real cache builds totalling 381.117 seconds
+for the 13 migrated arithmetic/FP classes. Mocked cache-unit-test events are
+excluded. Two subsequent warm passes, each containing all 25 tests in those
+classes, made 36 cache requests and performed zero builds. Class setup took
+6.282 and 6.334 seconds; test bodies took 35.944 and 35.354 seconds. A guard
+rejected compiler requests during these passes. They used one Docker CPU while
+the full regression ran concurrently, so these timings describe this workload
+and allocation. The build total and warm setup timings measure different scopes;
+they are not a controlled whole-suite speedup ratio.
+
+The 36 fixture requests share 32 executables. Instruction timing shares with
+serial NORM in each timing mode; serial DIV shares with serial longshift in
+each timing mode. A separate small real RTL fixture also passed after a cold
+build and a warm hit, with its generated build directory discarded.
+
+Stable complete-tuple deduplication in `tests/test_fp_arith.py` reduced 79,192
+requests to 65,160. The complete input tuple sets and their first-occurrence
+order are preserved, including operand extension tags. Generation consumes
+the same random sequence before deduplication. The testbench still checks
+busy input mutation and transaction handshakes. Warm execution fell from
+2.078 to 1.701 seconds in the sampled runs. Fresh build/setup varied from
+2.964 to 2.538 seconds; that variation is not evidence of a deduplication
+benefit. Unary ignored-operand combinations and the arithmetic timing-mode
+matrices remain covered.
+
+These samples do not establish an equivalent reduction in whole-suite time.
+See [Reusing regression executables](../verification.md#reusing-regression-executables)
+for cache ownership, provenance checks and cleanup.
+
+## Hosted baseline
+
+The audit retrieved official Actions metadata, job steps, selected-suite logs
+and the timeout annotation. The following are pre-change runs with different
+selected workloads; they are not a before/after comparison.
+
+| Run | Revision | Result | Selected suites / trace programs | Quick job wall time | Check step |
+|---|---|---|---|---:|---:|
+| [38736665955](https://github.com/philpem/veriputer/actions/runs/38736665955) | `757f81e` | Passed | 9 / 53 | 183 s | 146 s |
+| [38729422856](https://github.com/philpem/veriputer/actions/runs/38729422856) | `5e69257` | Timed out | 45 / 53 | 496 s | 473 s |
+| [38625659078](https://github.com/philpem/veriputer/actions/runs/38625659078) | `4950ead` | Passed | 19 / 53 | 398 s | 372 s |
+
+The cancelled run's check annotation states that the job exceeded its
+eight-minute execution limit. Its final selection artifact was absent because
+the runner writes that artifact after executing the selected tests. The later
+successful run had a narrower workload and does not establish that the timed
+out workload now fits the limit.
+
+The hosted images used Ubuntu 24.04.5, Verilator package `5.020-1` and Yosys
+package `0.33-5build2`. Tool installation took 15–21 seconds in the two newest
+runs. No build-cache action was configured. Captured setup output does not
+provide a complete compilation/execution split, so the whole check step must
+not be counted as compilation.
+
+The record also retains older failed regressions and the separate qualification
+pilot. For example, run `38538383586` occupied 1,737 seconds of workflow span
+and 2,534 aggregate job seconds; its regression failed. The pilot
+`38403317655` occupied 3,097 seconds, including 3,064 seconds of qualification.
+Workflow span and summed job occupancy describe different quantities, and
+neither is asserted to equal billed minutes.
+
+## Whole-suite warm profile
+
+An unchanged-tree profile at `dfe88ad` passed all 768 tests without skips in
+994.608 seconds (16 minutes 35 seconds), with the supported persistent caches
+warm. The earlier full gate took 1,375.322 seconds (22 minutes 55 seconds)
+with the new 32-executable fixture cache cold. Both timings exclude preceding
+lint. The observed difference is 380.714 seconds, about six minutes 21 seconds.
+This is one sample pair: the earlier run had concurrent synthesis and a later
+focused benchmark; the warm run had profiling overhead and no other validation
+containers. It does not isolate a precise causal speedup ratio.
+
+The [warm-profile record](test-harness-warm-profile.json) preserves the workload,
+timing method, result, build inventory and ranked costs. Class setup and teardown
+were timed separately from test wall time. Subprocess timing identifies known
+fresh temporary builds; incremental build checks are excluded from the table.
+Direct `Popen` execution remains included in test wall time rather than being
+misreported as compilation.
+
+The 13 migrated classes made 36 cache requests, all hits, using 32 executables.
+Another 34 temporary SystemVerilog configurations across 20 modules still
+rebuilt, consuming 515.709 seconds in their build commands, about 52% of this
+run. Their source assertions remain necessary; the compilation is reusable.
+
+| Largest remaining temporary builders | Configurations | Build time |
+|---|---:|---:|
+| `tests/test_mem_t425_wait.py` | 1 | 104.883 s |
+| `tests/test_mem_t425_zero.py` | 1 | 52.808 s |
+| `tests/test_mem_t425_dma.py` | 1 | 44.506 s |
+| `tests/test_mem_t425_bridge.py` | 8 | 43.682 s |
+| `tests/test_native_store_order.py` | 3 | 35.499 s |
+| `tests/test_rom_entry_bytes.py` | 1 | 33.053 s |
+
+The memory-wait simulator itself ran in 0.017 seconds. Its build is the first
+cache-migration target. Extend that work to the remaining static builders before
+attempting general parallel test workers. The existing helper deliberately
+hashes all repository RTL and testbench sources; introduce a checked explicit
+dependency scope for standalone fixtures so unrelated edits can retain their
+compatible executables. Preserve source, header, toolchain and mutation checks.
+
+Long-shift, NORM and BITCNT tests still make 8,242 simulator launches, consuming
+24.251 seconds in those processes in this run. Their core cases already use the
+instruction-timing harness with batch support. Batch them with distinct images
+and unchanged reset, flag, alignment and latency assertions. This is a smaller
+measured target than the temporary builds.
+
+ISPY single, line and multi-link discovery test bodies totalled 162.916 seconds.
+They exercise integration behavior and are not redundant compilation. Preserve
+their assertions; profile transport/execution separately if they become the
+dominant cost after build reuse.
+
+Current-word coherence, engine-wake and FP-activation fixtures generate source
+files under changing temporary paths. They need stable logical input identities
+and content hashes before cache migration; stripping paths alone could hide
+different inputs or include resolution. Keep that change separate from the
+static-builder migration.
+
+## Next measurements and concurrency
+
+After the branch first runs in Actions, compare the same selected workload
+with an empty cache and a restored cache. Record the revision, runner image,
+toolchain, selected suites, setup/build/execution split, cache restore/save
+time and job conclusion. Retain the eight-minute limit as an unverified bound
+for broad cold workloads until that comparison passes. A cache hit never skips
+selected test execution.
+
+Do not trim numerical matrices from equal arithmetic latency alone: timing
+mode also changes surrounding core paths. Introduce parallel test workers
+only after isolating all remaining build directories and run outputs; the
+shared helper's locks do not make unrelated legacy fixtures concurrency-safe.

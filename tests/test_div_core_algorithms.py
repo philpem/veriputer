@@ -4,8 +4,10 @@ The shared C++ scoreboard checks external ticks, unchanged pending registers,
 retirement traces, error flags, halt-on-error and reset before completion.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
+import json
 import random
 import shutil
 import subprocess
@@ -104,10 +106,24 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                     *map(str, sorted(all_sources(ROOT))),
                     str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
                 ]
-                result = subprocess.run(command, capture_output=True, text=True)
-                if result.returncode:
-                    raise RuntimeError(result.stdout + result.stderr)
-                cls.executables[algorithm, mode] = obj / 'check'
+                cls.executables[algorithm, mode] = build_model(command)
+
+    def setUp(self):
+        self.pending = {key: [] for key in self.executables}
+        self.case_count = 0
+
+    def run_batch(self):
+        for key, commands in self.pending.items():
+            if not commands:
+                continue
+            with self.subTest(configuration=key):
+                records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
+                                               for arg in command)
+                                    for command in commands) + '\n'
+                result = subprocess.run([str(self.executables[key]), '--batch'],
+                                        input=records, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, f'batch-ok {len(commands)}\n')
 
     def case(self, op, a, b, c, alignment, reset=False):
         answer, error = oracle(op, a, b, c)
@@ -119,7 +135,8 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                              ('sethalterr\n' if halt else '') + f'ldc {c}\nldc {b}\nldc {a}\n')
         code, _ = assemble(op + '\n')
         padding = (alignment - (len(prefix) + len(code) - 1)) % 4
-        path = self.work / 'program.bin'
+        path = self.work / f'{self._testMethodName} case {self.case_count}.bin'
+        self.case_count += 1
         path.write_bytes(prefix + bytes([0x20] * padding) + code + assemble('stopp\n')[0])
         pc = 0x80000070 + len(prefix) + padding + len(code) - 1
         opcode = 0
@@ -134,15 +151,32 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                 command.append('reset' if reset else 'keep')
             if halt:
                 command.append('halt')
-            with self.subTest(op=op, a=hex(a), b=hex(b), c=hex(c), alignment=alignment,
-                              algorithm=algorithm, mode=mode, reset=reset):
-                result = subprocess.run(command, capture_output=True, text=True)
+            self.pending[algorithm, mode].append(command[1:])
+
+    def test_batch_protocol_and_standalone_compatibility(self):
+        # Whitespace in generated image paths exercises quoted arguments.
+        self.case('div', 3, 10, 7, 0)
+        self.case('div', 3, 10, 7, 0)
+        for key, commands in self.pending.items():
+            exe = self.executables[key]
+            for command in commands:
+                result = subprocess.run([str(exe), *command], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
+                                          for arg in command) for command in commands)
+            # A bad later record must fail with its position and full input,
+            # rather than silently accepting the preceding successful cases.
+            result = subprocess.run([str(exe), '--batch'], input=records + '\ninvalid\n',
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('batch case 3: invalid', result.stderr)
+        self.run_batch()
 
     def test_results_native_timing_errors_flags_alignments_and_ticks(self):
         for op, a, b, c in vectors():
             for alignment in range(4):
                 self.case(op, a, b, c, alignment)
+        self.run_batch()
 
     def test_reset_pending_valid_and_error_results(self):
         for op, a, b, c in [('div', 3, 0x80000000, 7), ('rem', MASK, 0x80000000, 7),
@@ -150,6 +184,7 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                             ('rem', 0, 17, 7), ('ldiv', 3, 17, 3)]:
             for alignment in range(4):
                 self.case(op, a, b, c, alignment, reset=True)
+        self.run_batch()
 
 
 if __name__ == '__main__':
