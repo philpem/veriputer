@@ -6,6 +6,7 @@ measured silicon register contract is A=low and B=C=high in both directions,
 including all-zero output for unsigned counts above 64.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -40,8 +41,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                        str(ROOT / 'tb/tb_t425_longshift.cpp'),
                        '-CFLAGS', f'-std=c++17 -DSHIFT_SERIAL={1-algorithm}',
                        '-o', 'longshift_unit']
-            cls.build(command)
-            cls.executables[('unit', algorithm)] = unit / 'longshift_unit'
+            cls.executables[('unit', algorithm)] = build_model(command)
             for timing in (0, 1):
                 obj = cls.work / f'core{algorithm}_{timing}'
                 command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
@@ -53,14 +53,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                            '-CFLAGS', '-std=c++17',
                            *map(str, sorted(all_sources(ROOT))),
                            str(ROOT / 'tb/tb_t425_instruction_timing.cpp')]
-                cls.build(command)
-                cls.executables[(algorithm, timing)] = obj / 'longshift_core'
-
-    @staticmethod
-    def build(command):
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+                cls.executables[(algorithm, timing)] = build_model(command)
 
     def test_unit_edges_and_cancellation(self):
         for algorithm in (0, 1):

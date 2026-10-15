@@ -1,5 +1,6 @@
 """BITCNT architectural commit, cost, alignment, flags, ticks and reset phases."""
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -27,9 +28,7 @@ class TestBitcntCore(unittest.TestCase):
                        '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0', '--Mdir', str(obj), '-o', 'check',
                        '-CFLAGS', '-std=c++17', *map(str, sorted(all_sources(ROOT))),
                        str(ROOT/'tb/tb_t425_instruction_timing.cpp')]
-                r = subprocess.run(cmd, capture_output=True, text=True)
-                if r.returncode: raise RuntimeError(r.stdout+r.stderr)
-                cls.executables[algorithm, accurate] = obj/'check'
+                cls.executables[algorithm, accurate] = build_model(cmd)
 
     def check(self, exe, algorithm, a, b, c, alignment, olderr, halt, reset=None):
         prefix = assemble(('seterr\n' if olderr else 'testerr\n')+

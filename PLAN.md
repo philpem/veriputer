@@ -39,6 +39,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
+| Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
 | Process | Session per phase; this PLAN.md + Hindsight memory as handoff |
@@ -2914,3 +2915,64 @@ building; timestamp-only event fixtures can safely reuse the unchanged binary.
 Implementation is complete on `work/build-output-layout`. This phase changes
 only generated paths and their consumers, tests, cleanup and documentation.
 The earlier 550 local PLAN additions and `.opencode/` remain uncommitted.
+
+### Test harness performance implementation — done (2026-10-15)
+
+Branch: `work/test-harness-improvements`, based on `757f81e`. The approved
+handover is implemented and locally qualified.
+The prior local PLAN additions and `.opencode/` remain outside this change.
+
+- `scripts/verilator_cache.py` shares immutable completed executables under
+  `obj/test-cache/`. Keys cover source/header/testbench contents, effective
+  parameters, compiler flags, environment, Verilator binary/runtime and compiler
+  identity. Numeric selector defaults can share omitted defaults. Per-key flock,
+  input checks after waiting and compilation, atomic publication and executable
+  checksums prevent partial/stale reuse. Generated makefiles are discarded.
+  `tests/test_verilator_cache.py` covers invalidation, build failure, corruption,
+  permissions, relative inputs, source mutation and concurrent builders.
+- All eight arithmetic core fixture modules and five FP fixture modules use
+  the helper. `.github/workflows/ci.yml` restores only this executable cache in
+  quick/manual regression jobs, using unique snapshot keys and a shared restore
+  prefix. Every selected test still executes; helper edits select provenance,
+  instruction/NORM sharing and FP-overlap execution witnesses. Smoke includes
+  the pure-Python cache tests.
+- `tb/tb_t425_instruction_timing.cpp` and `tb/tb_t425_mul_core.cpp` accept batches
+  while preserving standalone use. Each record constructs a fresh DUT; original
+  reset/load, arithmetic, timing, alignment, flags, halt and cancellation checks
+  remain intact. DIV retains 2,856 original cases in 12 processes (7.898 to
+  1.487 seconds); MUL retains 1,228 in 18 (3.401 to 0.650 seconds). Protocol
+  regressions check quoted paths, completion counts and later-record failures.
+- `tests/test_fp_arith.py` removes complete duplicate tuples after generation:
+  79,192 to 65,160, with identical distinct inputs and first-occurrence order.
+  Busy/input-mutation and handshake assertions remain; sampled warm execution
+  falls from 2.078 to 1.701 seconds. Unary cross-products and all timing-mode
+  numerical matrices are retained.
+- Fresh official Actions evidence confirms main quick run 38736665955 passed
+  in 183 seconds with 9 selected suites/53 trace programs; preceding run
+  38729422856 selected 45/53 and hit the eight-minute timeout. Those workloads
+  differ. Older failed regressions and the separate qualification pilot are
+  recorded as context, not before/after speedup evidence. The durable report is
+  `docs/investigations/test-harness-performance.md` plus its JSON; temporary logs
+  are not required to inspect published runtime/selection/toolchain evidence.
+
+Validation: Docker `make smoke` passed 246 tests; `make test` passed 768 tests
+with no skips in 1375.322 seconds; all 18 `make synth-check` profiles passed.
+Strict MkDocs, workflow YAML parsing and diff checks passed. Two warm runs of
+all 13 migrated classes passed 25 tests each, 36 hits/zero builds per run,
+with compiler requests forbidden; setup took 6.282/6.334 seconds. The full
+gate's 32 real fixture builds totalled 381.117 seconds (mocked events excluded).
+There are 36 requests but 32 unique executables: instruction timing shares with
+serial NORM, and serial DIV shares with serial longshift, in each timing mode.
+A real isolated combinational model also passed cold-build and warm-hit execution.
+These are scoped measurements, not a whole-suite or hosted speedup claim.
+Hosted post-change cold/warm runtime remains unmeasured.
+
+Next work after local completion: observe the branch's first Actions run, then
+compare the same revision/selected workload cold and warm, including archive
+restore/save cost and the eight-minute limit. Use
+`scripts/report_actions_runtime.py` and job logs, distinguishing workflow span
+from aggregate occupancy. Do not infer warm results from unrelated successful
+runs or relax coverage based solely on equal arithmetic latency. Parallel test
+workers require isolation of remaining legacy caches/output files first.
+Profile remaining temporary SystemVerilog memory builds, starting with
+`tests/test_mem_t425_wait.py`, before extending the helper or enabling workers.

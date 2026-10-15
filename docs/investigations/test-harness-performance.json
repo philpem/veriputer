@@ -1,0 +1,3081 @@
+{
+  "date": "2026-10-15",
+  "base_revision": "757f81e68275fac168293d785682fb5a17008cc8",
+  "environment": {
+    "image": "t425-codex",
+    "verilator": "5.032 (Debian 5.032-1+b2)",
+    "yosys": "0.52",
+    "python": "3.13.5",
+    "compiler_jobs": 2,
+    "simulator_concurrency": 1
+  },
+  "caveats": [
+    "Local timings are single serial samples, not cross-machine or hosted speedup guarantees.",
+    "Batch comparisons execute identical case argument lists using the same executable.",
+    "FP setup variability is not attributed to vector deduplication.",
+    "No post-change hosted cold/warm comparison has been run."
+  ],
+  "batching": {
+    "division": {
+      "cases": 2856,
+      "standalone_processes": 2856,
+      "batch_processes": 12,
+      "standalone_seconds": 7.898187679005787,
+      "batch_seconds": 1.4869340490549803,
+      "cold_model_setup_seconds": 80.16709113901015
+    },
+    "multiply": {
+      "cases": 1228,
+      "standalone_processes": 1228,
+      "batch_processes": 18,
+      "standalone_seconds": 3.401,
+      "batch_seconds": 0.65,
+      "cold_model_setup_seconds": 77.84
+    }
+  },
+  "fp_vector_deduplication": {
+    "environment": "t425-codex Docker image; serial before/after focused run; fresh temporary Verilator build for each variant; second execution reuses its built binary",
+    "before": {
+      "vectors": 79192,
+      "unique_vectors": 65160,
+      "cold_build_setup_seconds": 2.963727171998471,
+      "cold_execution_seconds": 2.045916475006379,
+      "cold_total_seconds": 5.00964364700485,
+      "warm_execution_seconds": 2.07778056897223
+    },
+    "after": {
+      "vectors": 65160,
+      "unique_vectors": 65160,
+      "cold_build_setup_seconds": 2.538465100922622,
+      "cold_execution_seconds": 1.6739855019841343,
+      "cold_total_seconds": 4.212450602906756,
+      "warm_execution_seconds": 1.7005192949436605
+    },
+    "ordered_unique_repr_sha256": "98b270d098a0a4337f5c45b1e0758e17ee9f72f70d6c8ec9355ff4ce36de6653",
+    "coverage_proof": "after == list(dict.fromkeys(before)); before and after complete tuple sets identical; source harness unchanged",
+    "all_four_executions_passed": true
+  },
+  "hosted_baseline": [
+    {
+      "run": 38403317529,
+      "sha": "d8e38700158adacc219a609e86d147cd0f4de538",
+      "event": "push",
+      "branch": "work/t425-release-qualification",
+      "conclusion": "failure",
+      "workflow_span_seconds": 1526.0,
+      "aggregate_job_seconds": 2980.0,
+      "trigger_to_last_job_seconds": 1528.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38403317529",
+      "jobs": [
+        {
+          "name": "yosys-synth",
+          "seconds": 775.0,
+          "runner": "GitHub Actions 1000010867",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:06Z",
+              "completed_at": "2026-10-13T13:14:07Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:07Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:21Z"
+            },
+            {
+              "name": "Run make synth-check",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:21Z",
+              "completed_at": "2026-10-13T13:26:59Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:26:59Z",
+              "completed_at": "2026-10-13T13:26:59Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:26:59Z",
+              "completed_at": "2026-10-13T13:26:59Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317529/job/115316290820"
+        },
+        {
+          "name": "python-tests",
+          "seconds": 8.0,
+          "runner": "GitHub Actions 1000010866",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:06Z",
+              "completed_at": "2026-10-13T13:14:07Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:08Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:08Z",
+              "completed_at": "2026-10-13T13:14:08Z"
+            },
+            {
+              "name": "Run make lint test",
+              "conclusion": "failure",
+              "started_at": "2026-10-13T13:14:08Z",
+              "completed_at": "2026-10-13T13:14:10Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-13T13:14:10Z",
+              "completed_at": "2026-10-13T13:14:10Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:10Z",
+              "completed_at": "2026-10-13T13:14:10Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:10Z",
+              "completed_at": "2026-10-13T13:14:10Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317529/job/115316291046"
+        },
+        {
+          "name": "verilator",
+          "seconds": 1526.0,
+          "runner": "GitHub Actions 1000010868",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:06Z",
+              "completed_at": "2026-10-13T13:14:07Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:08Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:08Z",
+              "completed_at": "2026-10-13T13:14:18Z"
+            },
+            {
+              "name": "Run verilator --version",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:18Z",
+              "completed_at": "2026-10-13T13:14:19Z"
+            },
+            {
+              "name": "Run make test",
+              "conclusion": "failure",
+              "started_at": "2026-10-13T13:14:19Z",
+              "completed_at": "2026-10-13T13:39:29Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:39:29Z",
+              "completed_at": "2026-10-13T13:39:29Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:39:29Z",
+              "completed_at": "2026-10-13T13:39:29Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317529/job/115316291227"
+        },
+        {
+          "name": "hdl-package",
+          "seconds": 433.0,
+          "runner": "GitHub Actions 1000010870",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:08Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:08Z",
+              "completed_at": "2026-10-13T13:14:09Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:09Z",
+              "completed_at": "2026-10-13T13:14:09Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:09Z",
+              "completed_at": "2026-10-13T13:14:27Z"
+            },
+            {
+              "name": "Run python3 -m pip install 'fusesoc==2.4.7' 'edalize==0.6.8'",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:27Z",
+              "completed_at": "2026-10-13T13:14:30Z"
+            },
+            {
+              "name": "Run verilator --version && yosys -V && fusesoc --version",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:30Z",
+              "completed_at": "2026-10-13T13:14:31Z"
+            },
+            {
+              "name": "Run make hdl-check",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:31Z",
+              "completed_at": "2026-10-13T13:21:14Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:21:14Z",
+              "completed_at": "2026-10-13T13:21:14Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:21:14Z",
+              "completed_at": "2026-10-13T13:21:15Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:21:15Z",
+              "completed_at": "2026-10-13T13:21:15Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317529/job/115316291282"
+        },
+        {
+          "name": "fpga-bram",
+          "seconds": 238.0,
+          "runner": "GitHub Actions 1000010869",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:08Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:08Z",
+              "completed_at": "2026-10-13T13:14:09Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:09Z",
+              "completed_at": "2026-10-13T13:14:09Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:09Z",
+              "completed_at": "2026-10-13T13:14:26Z"
+            },
+            {
+              "name": "Run make synth-fpga",
+              "conclusion": "failure",
+              "started_at": "2026-10-13T13:14:26Z",
+              "completed_at": "2026-10-13T13:18:02Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-13T13:18:02Z",
+              "completed_at": "2026-10-13T13:18:02Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:18:02Z",
+              "completed_at": "2026-10-13T13:18:02Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:18:02Z",
+              "completed_at": "2026-10-13T13:18:02Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317529/job/115316291292"
+        }
+      ]
+    },
+    {
+      "run": 38403317655,
+      "sha": "d8e38700158adacc219a609e86d147cd0f4de538",
+      "event": "push",
+      "branch": "work/t425-release-qualification",
+      "conclusion": "success",
+      "workflow_span_seconds": 3097.0,
+      "aggregate_job_seconds": 3097.0,
+      "trigger_to_last_job_seconds": 3100.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38403317655",
+      "jobs": [
+        {
+          "name": "pilot",
+          "seconds": 3097.0,
+          "runner": "GitHub Actions 1000010871",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:07Z",
+              "completed_at": "2026-10-13T13:14:10Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:10Z",
+              "completed_at": "2026-10-13T13:14:13Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:13Z",
+              "completed_at": "2026-10-13T13:14:13Z"
+            },
+            {
+              "name": "Install simulator",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:13Z",
+              "completed_at": "2026-10-13T13:14:30Z"
+            },
+            {
+              "name": "Obtain external suite",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:30Z",
+              "completed_at": "2026-10-13T13:14:34Z"
+            },
+            {
+              "name": "Run both frozen profiles sequentially",
+              "conclusion": "success",
+              "started_at": "2026-10-13T13:14:34Z",
+              "completed_at": "2026-10-13T14:05:38Z"
+            },
+            {
+              "name": "Publish matrices",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:05:38Z",
+              "completed_at": "2026-10-13T14:05:38Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:05:38Z",
+              "completed_at": "2026-10-13T14:05:40Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:05:40Z",
+              "completed_at": "2026-10-13T14:05:40Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:05:40Z",
+              "completed_at": "2026-10-13T14:05:41Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:05:41Z",
+              "completed_at": "2026-10-13T14:05:41Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38403317655/job/115316293055"
+        }
+      ]
+    },
+    {
+      "run": 38414130800,
+      "sha": "1036a41d022b66a34f5fc4792eef539e638a5196",
+      "event": "push",
+      "branch": "work/t425-release-qualification",
+      "conclusion": "failure",
+      "workflow_span_seconds": 95.0,
+      "aggregate_job_seconds": 95.0,
+      "trigger_to_last_job_seconds": 98.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38414130800",
+      "jobs": [
+        {
+          "name": "quick",
+          "seconds": 95.0,
+          "runner": "GitHub Actions 1000010876",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:31:48Z",
+              "completed_at": "2026-10-13T14:31:48Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:31:48Z",
+              "completed_at": "2026-10-13T14:31:51Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:31:51Z",
+              "completed_at": "2026-10-13T14:31:51Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:31:51Z",
+              "completed_at": "2026-10-13T14:31:59Z"
+            },
+            {
+              "name": "Smoke and change-selected instruction checks",
+              "conclusion": "failure",
+              "started_at": "2026-10-13T14:31:59Z",
+              "completed_at": "2026-10-13T14:33:19Z"
+            },
+            {
+              "name": "Publish selected coverage",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:33:19Z",
+              "completed_at": "2026-10-13T14:33:19Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:33:19Z",
+              "completed_at": "2026-10-13T14:33:20Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-13T14:33:20Z",
+              "completed_at": "2026-10-13T14:33:20Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:33:20Z",
+              "completed_at": "2026-10-13T14:33:20Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:33:20Z",
+              "completed_at": "2026-10-13T14:33:20Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38414130800/job/115353895795",
+          "selected_suites": [
+            "tests.test_memory_geometry",
+            "tests.test_quick_checks"
+          ],
+          "trace_programs": [
+            "asm/read_after_write.asm",
+            "asm/sec_alu.asm",
+            "asm/smoke_direct.asm"
+          ],
+          "broad_trace": false,
+          "runner_version": "2.337.0",
+          "image": {
+            "name": "ubuntu-24.04",
+            "version": "20261004.327.1"
+          }
+        }
+      ]
+    },
+    {
+      "run": 38416671008,
+      "sha": "cf5e2101bcdc7e8991441e403e1f2b57959e06a0",
+      "event": "push",
+      "branch": "work/t425-release-qualification",
+      "conclusion": "success",
+      "workflow_span_seconds": 95.0,
+      "aggregate_job_seconds": 95.0,
+      "trigger_to_last_job_seconds": 98.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38416671008",
+      "jobs": [
+        {
+          "name": "quick",
+          "seconds": 95.0,
+          "runner": "GitHub Actions 1000010877",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:49:26Z",
+              "completed_at": "2026-10-13T14:49:29Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:49:29Z",
+              "completed_at": "2026-10-13T14:49:36Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:49:36Z",
+              "completed_at": "2026-10-13T14:49:36Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:49:36Z",
+              "completed_at": "2026-10-13T14:49:57Z"
+            },
+            {
+              "name": "Smoke and change-selected instruction checks",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:49:57Z",
+              "completed_at": "2026-10-13T14:50:55Z"
+            },
+            {
+              "name": "Publish selected coverage",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:50:55Z",
+              "completed_at": "2026-10-13T14:50:55Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:50:55Z",
+              "completed_at": "2026-10-13T14:50:56Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:50:56Z",
+              "completed_at": "2026-10-13T14:50:56Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:50:56Z",
+              "completed_at": "2026-10-13T14:50:56Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-13T14:50:56Z",
+              "completed_at": "2026-10-13T14:50:56Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38416671008/job/115362830720"
+        }
+      ]
+    },
+    {
+      "run": 38538383291,
+      "sha": "5913a520f74191223dcce66e8e89e09b2f2e7e08",
+      "event": "push",
+      "branch": "repair/move2d-filter-restore",
+      "conclusion": "failure",
+      "workflow_span_seconds": 2110.0,
+      "aggregate_job_seconds": 2897.0,
+      "trigger_to_last_job_seconds": 2112.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38538383291",
+      "jobs": [
+        {
+          "name": "verilator",
+          "seconds": 2110.0,
+          "runner": "GitHub Actions 1000010887",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:48Z",
+              "completed_at": "2026-10-14T08:53:49Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:49Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:54:06Z"
+            },
+            {
+              "name": "Run verilator --version",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:54:06Z",
+              "completed_at": "2026-10-14T08:54:06Z"
+            },
+            {
+              "name": "Run make test",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:54:06Z",
+              "completed_at": "2026-10-14T09:28:55Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:28:55Z",
+              "completed_at": "2026-10-14T09:28:56Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:28:56Z",
+              "completed_at": "2026-10-14T09:28:56Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383291/job/115766795880"
+        },
+        {
+          "name": "yosys-synth",
+          "seconds": 524.0,
+          "runner": "GitHub Actions 1000010888",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:48Z",
+              "completed_at": "2026-10-14T08:53:49Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:50Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:50Z",
+              "completed_at": "2026-10-14T08:54:05Z"
+            },
+            {
+              "name": "Run make synth-check",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:54:05Z",
+              "completed_at": "2026-10-14T09:02:30Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:02:30Z",
+              "completed_at": "2026-10-14T09:02:30Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:02:30Z",
+              "completed_at": "2026-10-14T09:02:30Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383291/job/115766796185"
+        },
+        {
+          "name": "fpga-bram",
+          "seconds": 253.0,
+          "runner": "GitHub Actions 1000010889",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:50Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:50Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:54:07Z"
+            },
+            {
+              "name": "Run make synth-fpga",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:54:07Z",
+              "completed_at": "2026-10-14T08:57:57Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-14T08:57:57Z",
+              "completed_at": "2026-10-14T08:57:57Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:57:57Z",
+              "completed_at": "2026-10-14T08:57:57Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:57:57Z",
+              "completed_at": "2026-10-14T08:57:57Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383291/job/115766796213"
+        },
+        {
+          "name": "python-tests",
+          "seconds": 10.0,
+          "runner": "GitHub Actions 1000010895",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:48Z",
+              "completed_at": "2026-10-14T08:53:49Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:50Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:50Z",
+              "completed_at": "2026-10-14T08:53:50Z"
+            },
+            {
+              "name": "Run make lint test",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:53:50Z",
+              "completed_at": "2026-10-14T08:53:55Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-14T08:53:55Z",
+              "completed_at": "2026-10-14T08:53:55Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:55Z",
+              "completed_at": "2026-10-14T08:53:55Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:55Z",
+              "completed_at": "2026-10-14T08:53:55Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383291/job/115766796351"
+        }
+      ]
+    },
+    {
+      "run": 38538383586,
+      "sha": "a2706b0475b50dc40434d31e9a2193be2509c73b",
+      "event": "push",
+      "branch": "experiment/bitrev-algorithms",
+      "conclusion": "failure",
+      "workflow_span_seconds": 1737.0,
+      "aggregate_job_seconds": 2534.0,
+      "trigger_to_last_job_seconds": 1739.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38538383586",
+      "jobs": [
+        {
+          "name": "verilator",
+          "seconds": 1736.0,
+          "runner": "GitHub Actions 1000010891",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:53:54Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:54Z",
+              "completed_at": "2026-10-14T08:54:08Z"
+            },
+            {
+              "name": "Run verilator --version",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:54:08Z",
+              "completed_at": "2026-10-14T08:54:09Z"
+            },
+            {
+              "name": "Run make test",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:54:09Z",
+              "completed_at": "2026-10-14T09:22:41Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:22:41Z",
+              "completed_at": "2026-10-14T09:22:41Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:22:41Z",
+              "completed_at": "2026-10-14T09:22:42Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383586/job/115766797092",
+          "runner_version": "2.337.0",
+          "image": {
+            "name": "ubuntu-24.04",
+            "version": "20261004.327.1"
+          }
+        },
+        {
+          "name": "yosys-synth",
+          "seconds": 573.0,
+          "runner": "GitHub Actions 1000010892",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:48Z",
+              "completed_at": "2026-10-14T08:53:50Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:50Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:54:08Z"
+            },
+            {
+              "name": "Run make synth-check",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:54:08Z",
+              "completed_at": "2026-10-14T09:03:18Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:03:18Z",
+              "completed_at": "2026-10-14T09:03:18Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T09:03:18Z",
+              "completed_at": "2026-10-14T09:03:18Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383586/job/115766797558"
+        },
+        {
+          "name": "python-tests",
+          "seconds": 11.0,
+          "runner": "GitHub Actions 1000010894",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:48Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:53:52Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:52Z",
+              "completed_at": "2026-10-14T08:53:52Z"
+            },
+            {
+              "name": "Run make lint test",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:53:52Z",
+              "completed_at": "2026-10-14T08:53:57Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-14T08:53:57Z",
+              "completed_at": "2026-10-14T08:53:57Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:57Z",
+              "completed_at": "2026-10-14T08:53:57Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:57Z",
+              "completed_at": "2026-10-14T08:53:57Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383586/job/115766797622"
+        },
+        {
+          "name": "fpga-bram",
+          "seconds": 214.0,
+          "runner": "GitHub Actions 1000010893",
+          "labels": [
+            "ubuntu-latest"
+          ],
+          "conclusion": "failure",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:49Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:49Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:53:51Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:53:51Z",
+              "completed_at": "2026-10-14T08:54:17Z"
+            },
+            {
+              "name": "Run make synth-fpga",
+              "conclusion": "failure",
+              "started_at": "2026-10-14T08:54:17Z",
+              "completed_at": "2026-10-14T08:57:20Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-14T08:57:20Z",
+              "completed_at": "2026-10-14T08:57:20Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:57:20Z",
+              "completed_at": "2026-10-14T08:57:20Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T08:57:20Z",
+              "completed_at": "2026-10-14T08:57:20Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38538383586/job/115766797623"
+        }
+      ]
+    },
+    {
+      "run": 38625659078,
+      "sha": "4950ead92d8aa5fc6f51d969cb9a21fa4b1fec13",
+      "event": "push",
+      "branch": "main",
+      "conclusion": "success",
+      "workflow_span_seconds": 398.0,
+      "aggregate_job_seconds": 398.0,
+      "trigger_to_last_job_seconds": 401.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38625659078",
+      "jobs": [
+        {
+          "name": "quick",
+          "seconds": 398.0,
+          "runner": "GitHub Actions 1000010904",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:40:35Z",
+              "completed_at": "2026-10-14T19:40:37Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:40:37Z",
+              "completed_at": "2026-10-14T19:40:40Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:40:40Z",
+              "completed_at": "2026-10-14T19:40:40Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:40:40Z",
+              "completed_at": "2026-10-14T19:40:58Z"
+            },
+            {
+              "name": "Smoke and change-selected instruction checks",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:40:58Z",
+              "completed_at": "2026-10-14T19:47:10Z"
+            },
+            {
+              "name": "Publish selected coverage",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:47:10Z",
+              "completed_at": "2026-10-14T19:47:10Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:47:10Z",
+              "completed_at": "2026-10-14T19:47:11Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:47:11Z",
+              "completed_at": "2026-10-14T19:47:11Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:47:11Z",
+              "completed_at": "2026-10-14T19:47:11Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-14T19:47:11Z",
+              "completed_at": "2026-10-14T19:47:11Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38625659078/job/116064025927",
+          "selected_suites": [
+            "tests.test_analyse_startup_slice",
+            "tests.test_boot_reset_lifecycle",
+            "tests.test_debug_ops",
+            "tests.test_mem_t425_dma",
+            "tests.test_mem_t425_programmable",
+            "tests.test_mem_t425_refresh",
+            "tests.test_memory_geometry",
+            "tests.test_memory_startup_hold",
+            "tests.test_rom_entry_bytes",
+            "tests.test_t425_config_scan",
+            "tests.test_t425_memory_boot",
+            "tests.test_t425_memory_boot_boundary",
+            "tests.test_t425_memory_dma",
+            "tests.test_tvs2_move_golden",
+            "tests.test_tvs2_register_tails",
+            "tests.test_tvs2_runner",
+            "tests.test_tvs2_start",
+            "tests.test_tvs2_transport",
+            "tests.test_xword_golden"
+          ],
+          "trace_programs": [
+            "asm/calls.asm",
+            "asm/four_link_concurrent.asm",
+            "asm/prefixes.asm",
+            "asm/read_after_write.asm",
+            "asm/sec_alu.asm",
+            "asm/sec_analyse.asm",
+            "asm/sec_checks.asm",
+            "asm/sec_debug.asm",
+            "asm/sec_div.asm",
+            "asm/sec_errorin.asm",
+            "asm/sec_event.asm",
+            "asm/sec_haltonerror.asm",
+            "asm/sec_lddevid.asm",
+            "asm/sec_ldmemstartval.asm",
+            "asm/sec_long.asm",
+            "asm/sec_misc.asm",
+            "asm/sec_misc2.asm",
+            "asm/sec_move.asm",
+            "asm/sec_ptrstore.asm",
+            "asm/sec_start.asm",
+            "asm/sec_t425_extra.asm",
+            "asm/sec_testreg.asm",
+            "asm/smoke_direct.asm",
+            "asm/timeslice_j.asm",
+            "asm/timeslice_lend.asm",
+            "asm/timeslice_link.asm",
+            "channels/chan_alt.asm",
+            "channels/chan_in_mainfirst.asm",
+            "channels/chan_in_peerfirst.asm",
+            "channels/chan_out_mainfirst.asm",
+            "channels/chan_out_peerfirst.asm",
+            "channels/chan_outbyte.asm",
+            "channels/chan_outword.asm",
+            "channels/chan_resetch.asm",
+            "channels/hard_enbc_disc.asm",
+            "channels/hard_loopback.asm",
+            "channels/hard_resetch.asm",
+            "sched/sched_endp.asm",
+            "sched/sched_ldpri.asm",
+            "sched/sched_runp.asm",
+            "sched/sched_startp.asm",
+            "sched/sched_stopp.asm",
+            "timer/timer_alt_skip.asm",
+            "timer/timer_alt_timer.asm",
+            "timer/timer_dist_queued.asm",
+            "timer/timer_ldtimer.asm",
+            "timer/timer_move_preempt.asm",
+            "timer/timer_softcopy_preempt.asm",
+            "timer/timer_tin_late.asm",
+            "timer/timer_tin_preempt.asm",
+            "timer/timer_tin_wait.asm",
+            "asm/sec_t800_alu.asm",
+            "asm/sec_t800_move2d.asm"
+          ],
+          "broad_trace": true,
+          "runner_version": "2.337.0",
+          "image": {
+            "name": "ubuntu-24.04",
+            "version": "20261004.327.1"
+          },
+          "tools": {
+            "os": "Ubuntu 24.04.5",
+            "verilator_package": "5.020-1",
+            "yosys_package": "0.33-5build2"
+          }
+        }
+      ]
+    },
+    {
+      "run": 38729422856,
+      "sha": "5e692575c64421b932fc21b128b6a776367d565d",
+      "event": "push",
+      "branch": "main",
+      "conclusion": "cancelled",
+      "workflow_span_seconds": 496.0,
+      "aggregate_job_seconds": 496.0,
+      "trigger_to_last_job_seconds": 498.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38729422856",
+      "jobs": [
+        {
+          "name": "quick",
+          "seconds": 496.0,
+          "runner": "GitHub Actions 1000010907",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "cancelled",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:44:01Z",
+              "completed_at": "2026-10-15T11:44:02Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:44:02Z",
+              "completed_at": "2026-10-15T11:44:05Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:44:05Z",
+              "completed_at": "2026-10-15T11:44:05Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:44:05Z",
+              "completed_at": "2026-10-15T11:44:20Z"
+            },
+            {
+              "name": "Smoke and change-selected instruction checks",
+              "conclusion": "cancelled",
+              "started_at": "2026-10-15T11:44:20Z",
+              "completed_at": "2026-10-15T11:52:13Z"
+            },
+            {
+              "name": "Publish selected coverage",
+              "conclusion": "failure",
+              "started_at": "2026-10-15T11:52:13Z",
+              "completed_at": "2026-10-15T11:52:13Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:52:13Z",
+              "completed_at": "2026-10-15T11:52:13Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "skipped",
+              "started_at": "2026-10-15T11:52:13Z",
+              "completed_at": "2026-10-15T11:52:13Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:52:13Z",
+              "completed_at": "2026-10-15T11:52:14Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-15T11:52:14Z",
+              "completed_at": "2026-10-15T11:52:14Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38729422856/job/116403231993",
+          "selected_suites": [
+            "tests.test_analyse_startup_slice",
+            "tests.test_arithmetic_cli",
+            "tests.test_device_ids",
+            "tests.test_event_alt",
+            "tests.test_fp_activation_rtl",
+            "tests.test_fp_arith",
+            "tests.test_fp_convert",
+            "tests.test_fp_execution",
+            "tests.test_fp_ieee",
+            "tests.test_fp_interrupt",
+            "tests.test_fp_lifecycle",
+            "tests.test_fp_numeric_rtl",
+            "tests.test_fp_ops",
+            "tests.test_fp_overlap",
+            "tests.test_fp_predicates",
+            "tests.test_fp_preemption",
+            "tests.test_fp_preemption_rtl",
+            "tests.test_fp_sequences_rtl",
+            "tests.test_fp_special",
+            "tests.test_fpu_memory",
+            "tests.test_fpu_observation",
+            "tests.test_fpu_stack_rtl",
+            "tests.test_fpu_state",
+            "tests.test_latch_gates",
+            "tests.test_mem_t425_dma",
+            "tests.test_mem_t425_programmable",
+            "tests.test_mem_t425_refresh",
+            "tests.test_memory_geometry",
+            "tests.test_memory_startup_hold",
+            "tests.test_quick_checks",
+            "tests.test_release_qualification",
+            "tests.test_rtl_sources",
+            "tests.test_t425_config_scan",
+            "tests.test_t425_memory_boot",
+            "tests.test_t425_memory_boot_boundary",
+            "tests.test_t425_memory_dma",
+            "tests.test_t805_fpu",
+            "tests.test_t805_fpu_rtl",
+            "tests.test_t805_plumbing",
+            "tests.test_tp_isa",
+            "tests.test_tvs1_fp_schemas",
+            "tests.test_tvs1_runner.Tvs1Runner",
+            "tests.test_tvs1_timing",
+            "tests.test_verilatorlink_read_timeout.TestReadLinkTimeout",
+            "tests.test_verilatorlink_read_timeout.TestSimulatorReadProtocol"
+          ],
+          "trace_programs": [
+            "asm/calls.asm",
+            "asm/four_link_concurrent.asm",
+            "asm/prefixes.asm",
+            "asm/read_after_write.asm",
+            "asm/sec_alu.asm",
+            "asm/sec_analyse.asm",
+            "asm/sec_checks.asm",
+            "asm/sec_debug.asm",
+            "asm/sec_div.asm",
+            "asm/sec_errorin.asm",
+            "asm/sec_event.asm",
+            "asm/sec_haltonerror.asm",
+            "asm/sec_lddevid.asm",
+            "asm/sec_ldmemstartval.asm",
+            "asm/sec_long.asm",
+            "asm/sec_misc.asm",
+            "asm/sec_misc2.asm",
+            "asm/sec_move.asm",
+            "asm/sec_ptrstore.asm",
+            "asm/sec_start.asm",
+            "asm/sec_t425_extra.asm",
+            "asm/sec_testreg.asm",
+            "asm/smoke_direct.asm",
+            "asm/timeslice_j.asm",
+            "asm/timeslice_lend.asm",
+            "asm/timeslice_link.asm",
+            "channels/chan_alt.asm",
+            "channels/chan_in_mainfirst.asm",
+            "channels/chan_in_peerfirst.asm",
+            "channels/chan_out_mainfirst.asm",
+            "channels/chan_out_peerfirst.asm",
+            "channels/chan_outbyte.asm",
+            "channels/chan_outword.asm",
+            "channels/chan_resetch.asm",
+            "channels/hard_enbc_disc.asm",
+            "channels/hard_loopback.asm",
+            "channels/hard_resetch.asm",
+            "sched/sched_endp.asm",
+            "sched/sched_ldpri.asm",
+            "sched/sched_runp.asm",
+            "sched/sched_startp.asm",
+            "sched/sched_stopp.asm",
+            "timer/timer_alt_skip.asm",
+            "timer/timer_alt_timer.asm",
+            "timer/timer_dist_queued.asm",
+            "timer/timer_ldtimer.asm",
+            "timer/timer_move_preempt.asm",
+            "timer/timer_softcopy_preempt.asm",
+            "timer/timer_tin_late.asm",
+            "timer/timer_tin_preempt.asm",
+            "timer/timer_tin_wait.asm",
+            "asm/sec_t800_alu.asm",
+            "asm/sec_t800_move2d.asm"
+          ],
+          "broad_trace": true,
+          "runner_version": "2.337.0",
+          "image": {
+            "name": "ubuntu-24.04",
+            "version": "20261012.334.1"
+          },
+          "tools": {
+            "os": "Ubuntu 24.04.5",
+            "verilator_package": "5.020-1",
+            "yosys_package": "0.33-5build2"
+          },
+          "timeout_annotation": "The job has exceeded the maximum execution time of 8m0s"
+        }
+      ]
+    },
+    {
+      "run": 38736665955,
+      "sha": "757f81e68275fac168293d785682fb5a17008cc8",
+      "event": "push",
+      "branch": "main",
+      "conclusion": "success",
+      "workflow_span_seconds": 183.0,
+      "aggregate_job_seconds": 183.0,
+      "trigger_to_last_job_seconds": 186.0,
+      "url": "https://github.com/philpem/veriputer/actions/runs/38736665955",
+      "jobs": [
+        {
+          "name": "quick",
+          "seconds": 183.0,
+          "runner": "GitHub Actions 1000010910",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:42:15Z",
+              "completed_at": "2026-10-15T12:42:21Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:42:21Z",
+              "completed_at": "2026-10-15T12:42:24Z"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:42:24Z",
+              "completed_at": "2026-10-15T12:42:25Z"
+            },
+            {
+              "name": "Run sudo apt-get update && sudo apt-get install -y verilator yosys",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:42:25Z",
+              "completed_at": "2026-10-15T12:42:46Z"
+            },
+            {
+              "name": "Smoke and change-selected instruction checks",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:42:46Z",
+              "completed_at": "2026-10-15T12:45:12Z"
+            },
+            {
+              "name": "Publish selected coverage",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:45:12Z",
+              "completed_at": "2026-10-15T12:45:12Z"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:45:12Z",
+              "completed_at": "2026-10-15T12:45:13Z"
+            },
+            {
+              "name": "Post Run actions/setup-python@v5",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:45:13Z",
+              "completed_at": "2026-10-15T12:45:13Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:45:13Z",
+              "completed_at": "2026-10-15T12:45:14Z"
+            },
+            {
+              "name": "Complete job",
+              "conclusion": "success",
+              "started_at": "2026-10-15T12:45:14Z",
+              "completed_at": "2026-10-15T12:45:14Z"
+            }
+          ],
+          "url": "https://github.com/philpem/veriputer/actions/runs/38736665955/job/116427587606",
+          "selected_suites": [
+            "tests.test_arithmetic_cli",
+            "tests.test_event_alt",
+            "tests.test_release_qualification",
+            "tests.test_timer_rate",
+            "tests.test_tvs1_runner",
+            "tests.test_tvs1_timing",
+            "tests.test_tvs2_transport",
+            "tests.test_verilatorlink_read_timeout.TestReadLinkTimeout",
+            "tests.test_verilatorlink_read_timeout.TestSimulatorReadProtocol"
+          ],
+          "trace_programs": [
+            "asm/calls.asm",
+            "asm/four_link_concurrent.asm",
+            "asm/prefixes.asm",
+            "asm/read_after_write.asm",
+            "asm/sec_alu.asm",
+            "asm/sec_analyse.asm",
+            "asm/sec_checks.asm",
+            "asm/sec_debug.asm",
+            "asm/sec_div.asm",
+            "asm/sec_errorin.asm",
+            "asm/sec_event.asm",
+            "asm/sec_haltonerror.asm",
+            "asm/sec_lddevid.asm",
+            "asm/sec_ldmemstartval.asm",
+            "asm/sec_long.asm",
+            "asm/sec_misc.asm",
+            "asm/sec_misc2.asm",
+            "asm/sec_move.asm",
+            "asm/sec_ptrstore.asm",
+            "asm/sec_start.asm",
+            "asm/sec_t425_extra.asm",
+            "asm/sec_testreg.asm",
+            "asm/smoke_direct.asm",
+            "asm/timeslice_j.asm",
+            "asm/timeslice_lend.asm",
+            "asm/timeslice_link.asm",
+            "channels/chan_alt.asm",
+            "channels/chan_in_mainfirst.asm",
+            "channels/chan_in_peerfirst.asm",
+            "channels/chan_out_mainfirst.asm",
+            "channels/chan_out_peerfirst.asm",
+            "channels/chan_outbyte.asm",
+            "channels/chan_outword.asm",
+            "channels/chan_resetch.asm",
+            "channels/hard_enbc_disc.asm",
+            "channels/hard_loopback.asm",
+            "channels/hard_resetch.asm",
+            "sched/sched_endp.asm",
+            "sched/sched_ldpri.asm",
+            "sched/sched_runp.asm",
+            "sched/sched_startp.asm",
+            "sched/sched_stopp.asm",
+            "timer/timer_alt_skip.asm",
+            "timer/timer_alt_timer.asm",
+            "timer/timer_dist_queued.asm",
+            "timer/timer_ldtimer.asm",
+            "timer/timer_move_preempt.asm",
+            "timer/timer_softcopy_preempt.asm",
+            "timer/timer_tin_late.asm",
+            "timer/timer_tin_preempt.asm",
+            "timer/timer_tin_wait.asm",
+            "asm/sec_t800_alu.asm",
+            "asm/sec_t800_move2d.asm"
+          ],
+          "broad_trace": true,
+          "runner_version": "2.337.0",
+          "image": {
+            "name": "ubuntu-24.04",
+            "version": "20261004.327.1"
+          },
+          "tools": {
+            "os": "Ubuntu 24.04.5",
+            "verilator_package": "5.020-1",
+            "yosys_package": "0.33-5build2"
+          }
+        }
+      ]
+    }
+  ],
+  "cache_real_build_witness": {
+    "scope": "tiny combinational fixture; excludes full-core compilation",
+    "cold": {
+      "wall_seconds": 4.937443271046504,
+      "builds": 1,
+      "hits": 0,
+      "reported_build_seconds": 4.845,
+      "reported_hit_seconds": 0,
+      "events": [
+        {
+          "kind": "build",
+          "key": "e51ad9c4014c",
+          "reported_seconds": 4.845
+        }
+      ]
+    },
+    "warm": {
+      "wall_seconds": 0.14594396704342216,
+      "builds": 0,
+      "hits": 1,
+      "reported_build_seconds": 0,
+      "reported_hit_seconds": 0.069,
+      "events": [
+        {
+          "kind": "hit",
+          "key": "e51ad9c4014c",
+          "reported_seconds": 0.069
+        }
+      ]
+    },
+    "environment": "Docker t425-codex, one CPU/compiler job; separate isolated cache; both executable runs passed"
+  },
+  "warm_cache_measurements": {
+    "environment": "Docker t425-codex, one CPU, MAKEFLAGS empty; full regression running concurrently; compiler invocations rejected",
+    "helper_sha256": "d03936a6ff3c1796a40d3c3a964f415452712b608c1268f944c42b1220d7d1c3",
+    "records": [
+      {
+        "repeat": 1,
+        "class": "tests.test_instruction_timing.TestInstructionTiming",
+        "setup_seconds": 0.3799334920477122,
+        "teardown_seconds": 5.110632628202438e-07,
+        "tests": [
+          {
+            "name": "test_values_latency_alignment_error_timer_reset_and_accelerators",
+            "body_seconds": 2.6893906600307673
+          }
+        ],
+        "executables": {
+          "0": "bf90d297a5d246496ab328297bd88056d1782ae9f29da2b084c8fe79241a2ae3",
+          "1": "3e1e52cdb8ab072d97fd9e8942c2c36470c0b8d51682b01e4de34bcd129e2b1c"
+        },
+        "wall_seconds": 3.0696724640438333,
+        "body_seconds": 2.6893906600307673,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 2,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.185,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bf90d297a5d2",
+            "reported_seconds": 0.095
+          },
+          {
+            "kind": "hit",
+            "key": "3e1e52cdb8ab",
+            "reported_seconds": 0.09
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_mul_core.TestMulCore",
+        "setup_seconds": 1.0587407579878345,
+        "teardown_seconds": 6.820773705840111e-07,
+        "tests": [
+          {
+            "name": "test_batch_protocol_and_standalone_compatibility",
+            "body_seconds": 0.07424346706829965
+          },
+          {
+            "name": "test_halt_on_error_rise_and_sticky_error",
+            "body_seconds": 0.041303607053123415
+          },
+          {
+            "name": "test_reset_pending",
+            "body_seconds": 0.03781935200095177
+          },
+          {
+            "name": "test_values_timing_alignments_flags",
+            "body_seconds": 0.6255493940552697
+          }
+        ],
+        "executables": {
+          "(0, 0)": "e2ec4e48e65856f16f708f3bfdd8381e4acd80d74ef967cf26cee0281ce95493",
+          "(0, 1)": "bddbeb39b6444e2d2db5b99f64b5deae0ccfdda6bf0329c0ae5664483b4298cf",
+          "(1, 0)": "98e9039a2d7a5e927bab7b45aed504bfbaa7390f7ae184851bc23edd9e703906",
+          "(1, 1)": "07fee7589b0df4664308e1d37d1b092cb88cad7ac42c7aad15f9db4294de31a3",
+          "(2, 0)": "871dadf78de61f9c232af27188a20a5d8f218f1bedfe18b43e802b3a7d5a0231",
+          "(2, 1)": "1ccb0e3cdb82851f353bc9b013f6a18afc1823a5e08f7c1a6c4feda7ba357b23"
+        },
+        "wall_seconds": 1.8441490209661424,
+        "body_seconds": 0.7789158201776445,
+        "tests_run": 4,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.532,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "e2ec4e48e658",
+            "reported_seconds": 0.098
+          },
+          {
+            "kind": "hit",
+            "key": "bddbeb39b644",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "98e9039a2d7a",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "07fee7589b0d",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "871dadf78de6",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "1ccb0e3cdb82",
+            "reported_seconds": 0.088
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_div_core_algorithms.TestDivCoreAlgorithms",
+        "setup_seconds": 1.0378099180525169,
+        "teardown_seconds": 4.109460860490799e-07,
+        "tests": [
+          {
+            "name": "test_batch_protocol_and_standalone_compatibility",
+            "body_seconds": 0.0753240049816668
+          },
+          {
+            "name": "test_reset_pending_valid_and_error_results",
+            "body_seconds": 0.11145665403455496
+          },
+          {
+            "name": "test_results_native_timing_errors_flags_alignments_and_ticks",
+            "body_seconds": 1.4693054530071095
+          }
+        ],
+        "executables": {
+          "(0, 0)": "29915af89b21b9e90d926380849bd186fd9f03d5fa397e3c38c3f9bf249bd934",
+          "(0, 1)": "50fd1af15dc39e564ddcbc6cfa10018c88b63ec94e6c1afd245ba214c6c685e4",
+          "(1, 0)": "7977c9fc1d0087f5a97b1bd902008aabc2216f236f32f017dfdb95496ba2b632",
+          "(1, 1)": "70ad67989633f3f2b678df2d0195967db590babb0269c1a0ae4fa25f458996ca",
+          "(2, 0)": "6c020ed27b021ce8da5f53a63431dc26e7f0261b70d5043f7c8a2dadb4e40759",
+          "(2, 1)": "d998461bfdee739e9b7947f2bc49af64bf71cdbf77400fea37b09cace0d76fc6"
+        },
+        "wall_seconds": 2.7066168249584734,
+        "body_seconds": 1.6560861120233312,
+        "tests_run": 3,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.518,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "29915af89b21",
+            "reported_seconds": 0.088
+          },
+          {
+            "kind": "hit",
+            "key": "50fd1af15dc3",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "7977c9fc1d00",
+            "reported_seconds": 0.085
+          },
+          {
+            "kind": "hit",
+            "key": "70ad67989633",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "6c020ed27b02",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "d998461bfdee",
+            "reported_seconds": 0.087
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_norm_core.TestNormCore",
+        "setup_seconds": 0.7121678170515224,
+        "teardown_seconds": 7.304013706743717e-06,
+        "tests": [
+          {
+            "name": "test_values_latency_alignment_flags_ticks_and_reset",
+            "body_seconds": 6.998273985926062
+          }
+        ],
+        "executables": {
+          "(0, 0)": "bf90d297a5d246496ab328297bd88056d1782ae9f29da2b084c8fe79241a2ae3",
+          "(0, 1)": "3ed11fb7ce5f4b93508109028027788415b6c20f666cd345b4ef7485aa5b1196",
+          "(1, 0)": "3e1e52cdb8ab072d97fd9e8942c2c36470c0b8d51682b01e4de34bcd129e2b1c",
+          "(1, 1)": "9081a94f6e13a0c683b6d67c69f33c451dd02e6b34a6b0abd05d64a9a9721cf0"
+        },
+        "wall_seconds": 7.710767543991096,
+        "body_seconds": 6.998273985926062,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 4,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.358,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bf90d297a5d2",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "3ed11fb7ce5f",
+            "reported_seconds": 0.089
+          },
+          {
+            "kind": "hit",
+            "key": "3e1e52cdb8ab",
+            "reported_seconds": 0.088
+          },
+          {
+            "kind": "hit",
+            "key": "9081a94f6e13",
+            "reported_seconds": 0.091
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_bitcnt_core.TestBitcntCore",
+        "setup_seconds": 0.6962807830423117,
+        "teardown_seconds": 5.910405889153481e-07,
+        "tests": [
+          {
+            "name": "test_reset_each_serial_phase_and_reuse",
+            "body_seconds": 0.22646965098101646
+          },
+          {
+            "name": "test_values_cost_alignment_flags_and_ticks",
+            "body_seconds": 2.223920357064344
+          }
+        ],
+        "executables": {
+          "(0, 0)": "a46f2659ae0d25944b75501506164bf2502f0259c265cd613b3c0588562c5dd6",
+          "(0, 1)": "8be99f819a3c30c9af5d7c1e9d0d48ed6a9ad1c6b3810abe0b46f732748114e4",
+          "(1, 0)": "cadec95b99035930cc8227c0e919b5f6250d2bff132c35a8edb19c8bdfa374f1",
+          "(1, 1)": "76a8752f80b75d64e243d0ed2c22b3daccabe1b04e78e7eb0f320a6cb7d12f97"
+        },
+        "wall_seconds": 3.1470479880226776,
+        "body_seconds": 2.4503900080453604,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 4,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.348,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "a46f2659ae0d",
+            "reported_seconds": 0.085
+          },
+          {
+            "kind": "hit",
+            "key": "8be99f819a3c",
+            "reported_seconds": 0.088
+          },
+          {
+            "kind": "hit",
+            "key": "cadec95b9903",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "76a8752f80b7",
+            "reported_seconds": 0.085
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_shift_core.TestShiftCore",
+        "setup_seconds": 0.18678984604775906,
+        "teardown_seconds": 4.100147634744644e-07,
+        "tests": [
+          {
+            "name": "test_reset_cancels_full_unsigned_count",
+            "body_seconds": 0.0076457500690594316
+          },
+          {
+            "name": "test_values_latency_alignment_and_timer",
+            "body_seconds": 0.5613608360290527
+          }
+        ],
+        "executables": {
+          "default": "31e8a39ad332ecfa3b9cecce6f070ebe1a978b88c775464f1317ac5ab653ba74"
+        },
+        "wall_seconds": 0.7562277029501274,
+        "body_seconds": 0.5690065860981122,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.089,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "31e8a39ad332",
+            "reported_seconds": 0.089
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_longshift_algorithms.TestLongshiftAlgorithms",
+        "setup_seconds": 0.9973387570353225,
+        "teardown_seconds": 4.409812390804291e-07,
+        "tests": [
+          {
+            "name": "test_core_values_timing_alignment_flags_ticks_and_reset",
+            "body_seconds": 17.87412015197333
+          },
+          {
+            "name": "test_unit_edges_and_cancellation",
+            "body_seconds": 0.01602034899406135
+          }
+        ],
+        "executables": {
+          "('unit', 0)": "bd2a2c8e3a8978ea540572b1cfc1665c812240e72c06d717708b06d0d1c41cdc",
+          "(0, 0)": "29915af89b21b9e90d926380849bd186fd9f03d5fa397e3c38c3f9bf249bd934",
+          "(0, 1)": "50fd1af15dc39e564ddcbc6cfa10018c88b63ec94e6c1afd245ba214c6c685e4",
+          "('unit', 1)": "d8b8d9dc04f773351b672b8385ac7c178c8c10ce21ce4724f60cf24aa1224e63",
+          "(1, 0)": "c0421c2b880ccc58f3c913e867246317ed6520c7b629265ead76e76b1973f3e1",
+          "(1, 1)": "86354f5b72b2f3bb7e193e06ce654b1e28fc3c67a73b92cd5c2e4e0af7ceab9e"
+        },
+        "wall_seconds": 18.887871684972197,
+        "body_seconds": 17.89014050096739,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.501,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bd2a2c8e3a89",
+            "reported_seconds": 0.073
+          },
+          {
+            "kind": "hit",
+            "key": "29915af89b21",
+            "reported_seconds": 0.085
+          },
+          {
+            "kind": "hit",
+            "key": "50fd1af15dc3",
+            "reported_seconds": 0.088
+          },
+          {
+            "kind": "hit",
+            "key": "d8b8d9dc04f7",
+            "reported_seconds": 0.074
+          },
+          {
+            "kind": "hit",
+            "key": "c0421c2b880c",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "86354f5b72b2",
+            "reported_seconds": 0.091
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_crc_core.TestCrcCore",
+        "setup_seconds": 0.3619356579147279,
+        "teardown_seconds": 5.109468474984169e-07,
+        "tests": [
+          {
+            "name": "test_reset_cancels_pending_word_and_byte",
+            "body_seconds": 0.00709057308267802
+          },
+          {
+            "name": "test_values_latency_alignment_timer_and_preserved_error",
+            "body_seconds": 0.3668233370408416
+          }
+        ],
+        "executables": {
+          "0": "2255eef4edf3603c0b26f85f7aa3523aab8fd80f2e2b03750d37af8b14ff00e3",
+          "1": "53f47e0f2d8139bbc4a3638a90cf6d5358febb14dafe2daff4f03782340c4e4c"
+        },
+        "wall_seconds": 0.7363410430261865,
+        "body_seconds": 0.3739139101235196,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 2,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.176,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "2255eef4edf3",
+            "reported_seconds": 0.088
+          },
+          {
+            "kind": "hit",
+            "key": "53f47e0f2d81",
+            "reported_seconds": 0.088
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_fp_overlap.TestFpOverlap",
+        "setup_seconds": 0.2139386379858479,
+        "teardown_seconds": 5.610054358839989e-07,
+        "tests": [
+          {
+            "name": "test_double_division_overlaps_integer_store_and_interlocks_fp_store",
+            "body_seconds": 0.0075964570278301835
+          },
+          {
+            "name": "test_single_division_overlaps_integer_store_and_interlocks_fp_store",
+            "body_seconds": 0.008200567099265754
+          }
+        ],
+        "executables": {
+          "default": "5a5649dd1e3f2f4ce6eba0dc0359a483cff55b48bb7e88c710f18e29b6074f99"
+        },
+        "wall_seconds": 0.23006969701964408,
+        "body_seconds": 0.015797024127095938,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.101,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "5a5649dd1e3f",
+            "reported_seconds": 0.101
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_fp_lifecycle.TestFpLifecycle",
+        "setup_seconds": 0.17512271797750145,
+        "teardown_seconds": 3.4994445741176605e-07,
+        "tests": [
+          {
+            "name": "test_analyse_halt_preserves_pending_division_until_completion",
+            "body_seconds": 0.015411598957143724
+          },
+          {
+            "name": "test_reset_cancels_pending_division_retains_bank_and_allows_reinitialisation",
+            "body_seconds": 0.015509885968640447
+          }
+        ],
+        "executables": {
+          "default": "a3c6910c7c2b9073e1f322b43ad88b1f731ab673378d8e7bc46f56ccdcdf2e4f"
+        },
+        "wall_seconds": 0.2063382240012288,
+        "body_seconds": 0.03092148492578417,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.085,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "a3c6910c7c2b",
+            "reported_seconds": 0.085
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_fp_interrupt.TestFpInterrupt",
+        "setup_seconds": 0.16750367905478925,
+        "teardown_seconds": 7.51926563680172e-07,
+        "tests": [
+          {
+            "name": "test_event_during_blocked_second_division_preserves_both_jobs_and_low_bank",
+            "body_seconds": 0.026478995918296278
+          }
+        ],
+        "executables": {
+          "default": "703318099aba61033e0d98d16a1d79e9dd79b975f5ebbba0745b7af54c571bc3"
+        },
+        "wall_seconds": 0.19424954301211983,
+        "body_seconds": 0.026478995918296278,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.082,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "703318099aba",
+            "reported_seconds": 0.082
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_fp_arith.TestFpArith",
+        "setup_seconds": 0.14522531197872013,
+        "teardown_seconds": 0.0001406380906701088,
+        "tests": [
+          {
+            "name": "test_exact_finite_vectors_and_transaction_contract",
+            "body_seconds": 2.40993131196592
+          }
+        ],
+        "executables": {
+          "default": "49b61ca348562d534698a70a05d3b94dbb6b38593bb2afebb5237205b9df7ab4"
+        },
+        "wall_seconds": 2.555474989931099,
+        "body_seconds": 2.40993131196592,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.071,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "49b61ca34856",
+            "reported_seconds": 0.071
+          }
+        ]
+      },
+      {
+        "repeat": 1,
+        "class": "tests.test_fp_special.TestFpSpecial",
+        "setup_seconds": 0.1491519899573177,
+        "teardown_seconds": 0.0001128750154748559,
+        "tests": [
+          {
+            "name": "test_cross_product_against_numeric_model",
+            "body_seconds": 0.05198578000999987
+          },
+          {
+            "name": "test_observed_invalid_constants_and_nan_selection",
+            "body_seconds": 0.0026882089441642165
+          }
+        ],
+        "executables": {
+          "default": "342183196679b8af33527a1854e98c8cc7d9a57f5a1e5abd49b4bf8694d7fc08"
+        },
+        "wall_seconds": 0.20413331396412104,
+        "body_seconds": 0.05467398895416409,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.074,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "342183196679",
+            "reported_seconds": 0.074
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_instruction_timing.TestInstructionTiming",
+        "setup_seconds": 0.37473648600280285,
+        "teardown_seconds": 4.209578037261963e-07,
+        "tests": [
+          {
+            "name": "test_values_latency_alignment_error_timer_reset_and_accelerators",
+            "body_seconds": 2.6113868369720876
+          }
+        ],
+        "executables": {
+          "0": "bf90d297a5d246496ab328297bd88056d1782ae9f29da2b084c8fe79241a2ae3",
+          "1": "3e1e52cdb8ab072d97fd9e8942c2c36470c0b8d51682b01e4de34bcd129e2b1c"
+        },
+        "wall_seconds": 2.986412232974544,
+        "body_seconds": 2.6113868369720876,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 2,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.181,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bf90d297a5d2",
+            "reported_seconds": 0.093
+          },
+          {
+            "kind": "hit",
+            "key": "3e1e52cdb8ab",
+            "reported_seconds": 0.088
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_mul_core.TestMulCore",
+        "setup_seconds": 1.0682649180525914,
+        "teardown_seconds": 7.919734343886375e-07,
+        "tests": [
+          {
+            "name": "test_batch_protocol_and_standalone_compatibility",
+            "body_seconds": 0.07582104101311415
+          },
+          {
+            "name": "test_halt_on_error_rise_and_sticky_error",
+            "body_seconds": 0.045068155974149704
+          },
+          {
+            "name": "test_reset_pending",
+            "body_seconds": 0.03848216496407986
+          },
+          {
+            "name": "test_values_timing_alignments_flags",
+            "body_seconds": 0.6061265270691365
+          }
+        ],
+        "executables": {
+          "(0, 0)": "e2ec4e48e65856f16f708f3bfdd8381e4acd80d74ef967cf26cee0281ce95493",
+          "(0, 1)": "bddbeb39b6444e2d2db5b99f64b5deae0ccfdda6bf0329c0ae5664483b4298cf",
+          "(1, 0)": "98e9039a2d7a5e927bab7b45aed504bfbaa7390f7ae184851bc23edd9e703906",
+          "(1, 1)": "07fee7589b0df4664308e1d37d1b092cb88cad7ac42c7aad15f9db4294de31a3",
+          "(2, 0)": "871dadf78de61f9c232af27188a20a5d8f218f1bedfe18b43e802b3a7d5a0231",
+          "(2, 1)": "1ccb0e3cdb82851f353bc9b013f6a18afc1823a5e08f7c1a6c4feda7ba357b23"
+        },
+        "wall_seconds": 1.8386007089866325,
+        "body_seconds": 0.7654978890204802,
+        "tests_run": 4,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.538,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "e2ec4e48e658",
+            "reported_seconds": 0.098
+          },
+          {
+            "kind": "hit",
+            "key": "bddbeb39b644",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "98e9039a2d7a",
+            "reported_seconds": 0.092
+          },
+          {
+            "kind": "hit",
+            "key": "07fee7589b0d",
+            "reported_seconds": 0.086
+          },
+          {
+            "kind": "hit",
+            "key": "871dadf78de6",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "1ccb0e3cdb82",
+            "reported_seconds": 0.085
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_div_core_algorithms.TestDivCoreAlgorithms",
+        "setup_seconds": 1.091710777953267,
+        "teardown_seconds": 5.809124559164047e-07,
+        "tests": [
+          {
+            "name": "test_batch_protocol_and_standalone_compatibility",
+            "body_seconds": 0.07634277397301048
+          },
+          {
+            "name": "test_reset_pending_valid_and_error_results",
+            "body_seconds": 0.10864897794090211
+          },
+          {
+            "name": "test_results_native_timing_errors_flags_alignments_and_ticks",
+            "body_seconds": 1.4597766300430521
+          }
+        ],
+        "executables": {
+          "(0, 0)": "29915af89b21b9e90d926380849bd186fd9f03d5fa397e3c38c3f9bf249bd934",
+          "(0, 1)": "50fd1af15dc39e564ddcbc6cfa10018c88b63ec94e6c1afd245ba214c6c685e4",
+          "(1, 0)": "7977c9fc1d0087f5a97b1bd902008aabc2216f236f32f017dfdb95496ba2b632",
+          "(1, 1)": "70ad67989633f3f2b678df2d0195967db590babb0269c1a0ae4fa25f458996ca",
+          "(2, 0)": "6c020ed27b021ce8da5f53a63431dc26e7f0261b70d5043f7c8a2dadb4e40759",
+          "(2, 1)": "d998461bfdee739e9b7947f2bc49af64bf71cdbf77400fea37b09cace0d76fc6"
+        },
+        "wall_seconds": 2.7466495679691434,
+        "body_seconds": 1.6447683819569647,
+        "tests_run": 3,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.5449999999999999,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "29915af89b21",
+            "reported_seconds": 0.091
+          },
+          {
+            "kind": "hit",
+            "key": "50fd1af15dc3",
+            "reported_seconds": 0.093
+          },
+          {
+            "kind": "hit",
+            "key": "7977c9fc1d00",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "70ad67989633",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "6c020ed27b02",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "d998461bfdee",
+            "reported_seconds": 0.094
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_norm_core.TestNormCore",
+        "setup_seconds": 0.7206138930050656,
+        "teardown_seconds": 7.919734343886375e-07,
+        "tests": [
+          {
+            "name": "test_values_latency_alignment_flags_ticks_and_reset",
+            "body_seconds": 6.956959945033304
+          }
+        ],
+        "executables": {
+          "(0, 0)": "bf90d297a5d246496ab328297bd88056d1782ae9f29da2b084c8fe79241a2ae3",
+          "(0, 1)": "3ed11fb7ce5f4b93508109028027788415b6c20f666cd345b4ef7485aa5b1196",
+          "(1, 0)": "3e1e52cdb8ab072d97fd9e8942c2c36470c0b8d51682b01e4de34bcd129e2b1c",
+          "(1, 1)": "9081a94f6e13a0c683b6d67c69f33c451dd02e6b34a6b0abd05d64a9a9721cf0"
+        },
+        "wall_seconds": 7.677958229905926,
+        "body_seconds": 6.956959945033304,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 4,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.361,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bf90d297a5d2",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "3ed11fb7ce5f",
+            "reported_seconds": 0.096
+          },
+          {
+            "kind": "hit",
+            "key": "3e1e52cdb8ab",
+            "reported_seconds": 0.089
+          },
+          {
+            "kind": "hit",
+            "key": "9081a94f6e13",
+            "reported_seconds": 0.089
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_bitcnt_core.TestBitcntCore",
+        "setup_seconds": 0.7145000509917736,
+        "teardown_seconds": 3.6100391298532486e-07,
+        "tests": [
+          {
+            "name": "test_reset_each_serial_phase_and_reuse",
+            "body_seconds": 0.23004943900741637
+          },
+          {
+            "name": "test_values_cost_alignment_flags_and_ticks",
+            "body_seconds": 2.1168911780696362
+          }
+        ],
+        "executables": {
+          "(0, 0)": "a46f2659ae0d25944b75501506164bf2502f0259c265cd613b3c0588562c5dd6",
+          "(0, 1)": "8be99f819a3c30c9af5d7c1e9d0d48ed6a9ad1c6b3810abe0b46f732748114e4",
+          "(1, 0)": "cadec95b99035930cc8227c0e919b5f6250d2bff132c35a8edb19c8bdfa374f1",
+          "(1, 1)": "76a8752f80b75d64e243d0ed2c22b3daccabe1b04e78e7eb0f320a6cb7d12f97"
+        },
+        "wall_seconds": 3.0618538450216874,
+        "body_seconds": 2.3469406170770526,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 4,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.356,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "a46f2659ae0d",
+            "reported_seconds": 0.092
+          },
+          {
+            "kind": "hit",
+            "key": "8be99f819a3c",
+            "reported_seconds": 0.089
+          },
+          {
+            "kind": "hit",
+            "key": "cadec95b9903",
+            "reported_seconds": 0.089
+          },
+          {
+            "kind": "hit",
+            "key": "76a8752f80b7",
+            "reported_seconds": 0.086
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_shift_core.TestShiftCore",
+        "setup_seconds": 0.19011142302770168,
+        "teardown_seconds": 4.300381988286972e-07,
+        "tests": [
+          {
+            "name": "test_reset_cancels_full_unsigned_count",
+            "body_seconds": 0.006675742915831506
+          },
+          {
+            "name": "test_values_latency_alignment_and_timer",
+            "body_seconds": 0.5627167898928747
+          }
+        ],
+        "executables": {
+          "default": "31e8a39ad332ecfa3b9cecce6f070ebe1a978b88c775464f1317ac5ab653ba74"
+        },
+        "wall_seconds": 0.7599973439937457,
+        "body_seconds": 0.5693925328087062,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.092,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "31e8a39ad332",
+            "reported_seconds": 0.092
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_longshift_algorithms.TestLongshiftAlgorithms",
+        "setup_seconds": 1.0047015310265124,
+        "teardown_seconds": 4.6100467443466187e-07,
+        "tests": [
+          {
+            "name": "test_core_values_timing_alignment_flags_ticks_and_reset",
+            "body_seconds": 17.57250290294178
+          },
+          {
+            "name": "test_unit_edges_and_cancellation",
+            "body_seconds": 0.016298238071613014
+          }
+        ],
+        "executables": {
+          "('unit', 0)": "bd2a2c8e3a8978ea540572b1cfc1665c812240e72c06d717708b06d0d1c41cdc",
+          "(0, 0)": "29915af89b21b9e90d926380849bd186fd9f03d5fa397e3c38c3f9bf249bd934",
+          "(0, 1)": "50fd1af15dc39e564ddcbc6cfa10018c88b63ec94e6c1afd245ba214c6c685e4",
+          "('unit', 1)": "d8b8d9dc04f773351b672b8385ac7c178c8c10ce21ce4724f60cf24aa1224e63",
+          "(1, 0)": "c0421c2b880ccc58f3c913e867246317ed6520c7b629265ead76e76b1973f3e1",
+          "(1, 1)": "86354f5b72b2f3bb7e193e06ce654b1e28fc3c67a73b92cd5c2e4e0af7ceab9e"
+        },
+        "wall_seconds": 18.59390853496734,
+        "body_seconds": 17.58880114101339,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 6,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.502,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "bd2a2c8e3a89",
+            "reported_seconds": 0.073
+          },
+          {
+            "kind": "hit",
+            "key": "29915af89b21",
+            "reported_seconds": 0.087
+          },
+          {
+            "kind": "hit",
+            "key": "50fd1af15dc3",
+            "reported_seconds": 0.089
+          },
+          {
+            "kind": "hit",
+            "key": "d8b8d9dc04f7",
+            "reported_seconds": 0.075
+          },
+          {
+            "kind": "hit",
+            "key": "c0421c2b880c",
+            "reported_seconds": 0.091
+          },
+          {
+            "kind": "hit",
+            "key": "86354f5b72b2",
+            "reported_seconds": 0.087
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_crc_core.TestCrcCore",
+        "setup_seconds": 0.3503592930501327,
+        "teardown_seconds": 5.109468474984169e-07,
+        "tests": [
+          {
+            "name": "test_reset_cancels_pending_word_and_byte",
+            "body_seconds": 0.007079722010530531
+          },
+          {
+            "name": "test_values_latency_alignment_timer_and_preserved_error",
+            "body_seconds": 0.35960451990831643
+          }
+        ],
+        "executables": {
+          "0": "2255eef4edf3603c0b26f85f7aa3523aab8fd80f2e2b03750d37af8b14ff00e3",
+          "1": "53f47e0f2d8139bbc4a3638a90cf6d5358febb14dafe2daff4f03782340c4e4c"
+        },
+        "wall_seconds": 0.7175167559180409,
+        "body_seconds": 0.36668424191884696,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 2,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.177,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "2255eef4edf3",
+            "reported_seconds": 0.09
+          },
+          {
+            "kind": "hit",
+            "key": "53f47e0f2d81",
+            "reported_seconds": 0.087
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_fp_overlap.TestFpOverlap",
+        "setup_seconds": 0.1805687800515443,
+        "teardown_seconds": 7.019843906164169e-07,
+        "tests": [
+          {
+            "name": "test_double_division_overlaps_integer_store_and_interlocks_fp_store",
+            "body_seconds": 0.008091739029623568
+          },
+          {
+            "name": "test_single_division_overlaps_integer_store_and_interlocks_fp_store",
+            "body_seconds": 0.006618132931180298
+          }
+        ],
+        "executables": {
+          "default": "5a5649dd1e3f2f4ce6eba0dc0359a483cff55b48bb7e88c710f18e29b6074f99"
+        },
+        "wall_seconds": 0.19559998402837664,
+        "body_seconds": 0.014709871960803866,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.091,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "5a5649dd1e3f",
+            "reported_seconds": 0.091
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_fp_lifecycle.TestFpLifecycle",
+        "setup_seconds": 0.17028170905541629,
+        "teardown_seconds": 4.5006163418293e-07,
+        "tests": [
+          {
+            "name": "test_analyse_halt_preserves_pending_division_until_completion",
+            "body_seconds": 0.015657658106647432
+          },
+          {
+            "name": "test_reset_cancels_pending_division_retains_bank_and_allows_reinitialisation",
+            "body_seconds": 0.017125042038969696
+          }
+        ],
+        "executables": {
+          "default": "a3c6910c7c2b9073e1f322b43ad88b1f731ab673378d8e7bc46f56ccdcdf2e4f"
+        },
+        "wall_seconds": 0.20339187304489315,
+        "body_seconds": 0.03278270014561713,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.084,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "a3c6910c7c2b",
+            "reported_seconds": 0.084
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_fp_interrupt.TestFpInterrupt",
+        "setup_seconds": 0.17180883698165417,
+        "teardown_seconds": 3.9103906601667404e-07,
+        "tests": [
+          {
+            "name": "test_event_during_blocked_second_division_preserves_both_jobs_and_low_bank",
+            "body_seconds": 0.02580108493566513
+          }
+        ],
+        "executables": {
+          "default": "703318099aba61033e0d98d16a1d79e9dd79b975f5ebbba0745b7af54c571bc3"
+        },
+        "wall_seconds": 0.1978789350250736,
+        "body_seconds": 0.02580108493566513,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.085,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "703318099aba",
+            "reported_seconds": 0.085
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_fp_arith.TestFpArith",
+        "setup_seconds": 0.14491375896614045,
+        "teardown_seconds": 0.00015590700786560774,
+        "tests": [
+          {
+            "name": "test_exact_finite_vectors_and_transaction_contract",
+            "body_seconds": 2.3728346620919183
+          }
+        ],
+        "executables": {
+          "default": "49b61ca348562d534698a70a05d3b94dbb6b38593bb2afebb5237205b9df7ab4"
+        },
+        "wall_seconds": 2.5180894910590723,
+        "body_seconds": 2.3728346620919183,
+        "tests_run": 1,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.072,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "49b61ca34856",
+            "reported_seconds": 0.072
+          }
+        ]
+      },
+      {
+        "repeat": 2,
+        "class": "tests.test_fp_special.TestFpSpecial",
+        "setup_seconds": 0.15160482097417116,
+        "teardown_seconds": 9.410898201167583e-05,
+        "tests": [
+          {
+            "name": "test_cross_product_against_numeric_model",
+            "body_seconds": 0.05484787095338106
+          },
+          {
+            "name": "test_observed_invalid_constants_and_nan_selection",
+            "body_seconds": 0.002500972943380475
+          }
+        ],
+        "executables": {
+          "default": "342183196679b8af33527a1854e98c8cc7d9a57f5a1e5abd49b4bf8694d7fc08"
+        },
+        "wall_seconds": 0.20923278597183526,
+        "body_seconds": 0.05734884389676154,
+        "tests_run": 2,
+        "skipped": 0,
+        "successful": true,
+        "builds": 0,
+        "hits": 1,
+        "reported_build_seconds": 0,
+        "reported_hit_seconds": 0.074,
+        "events": [
+          {
+            "kind": "hit",
+            "key": "342183196679",
+            "reported_seconds": 0.074
+          }
+        ]
+      }
+    ],
+    "totals_by_pass": [
+      {
+        "repeat": 1,
+        "tests_run": 25,
+        "setup_seconds": 6.281939366133884,
+        "body_seconds": 35.94392038928345,
+        "wall_seconds": 42.24896004085895,
+        "hits": 36,
+        "builds": 0
+      },
+      {
+        "repeat": 2,
+        "tests_run": 25,
+        "setup_seconds": 6.334176279138774,
+        "body_seconds": 35.3539087488316,
+        "wall_seconds": 41.70709028886631,
+        "hits": 36,
+        "builds": 0
+      }
+    ]
+  },
+  "cold_cache_compilation": {
+    "scope": "13 migrated arithmetic/FPU classes only; mocked cache-test events excluded by measured real executable keys",
+    "unique_executables": 32,
+    "builds": 32,
+    "hits": 4,
+    "reported_build_seconds": 381.117,
+    "reported_hit_seconds": 0.346,
+    "events": [
+      {
+        "kind": "build",
+        "key": "a46f2659ae0d",
+        "reported_seconds": 12.302
+      },
+      {
+        "kind": "build",
+        "key": "8be99f819a3c",
+        "reported_seconds": 13.145
+      },
+      {
+        "kind": "build",
+        "key": "cadec95b9903",
+        "reported_seconds": 13.189
+      },
+      {
+        "kind": "build",
+        "key": "76a8752f80b7",
+        "reported_seconds": 14.463
+      },
+      {
+        "kind": "build",
+        "key": "2255eef4edf3",
+        "reported_seconds": 11.879
+      },
+      {
+        "kind": "build",
+        "key": "53f47e0f2d81",
+        "reported_seconds": 12.79
+      },
+      {
+        "kind": "build",
+        "key": "29915af89b21",
+        "reported_seconds": 13.19
+      },
+      {
+        "kind": "build",
+        "key": "50fd1af15dc3",
+        "reported_seconds": 14.291
+      },
+      {
+        "kind": "build",
+        "key": "7977c9fc1d00",
+        "reported_seconds": 12.181
+      },
+      {
+        "kind": "build",
+        "key": "70ad67989633",
+        "reported_seconds": 14.076
+      },
+      {
+        "kind": "build",
+        "key": "6c020ed27b02",
+        "reported_seconds": 12.224
+      },
+      {
+        "kind": "build",
+        "key": "d998461bfdee",
+        "reported_seconds": 14.004
+      },
+      {
+        "kind": "build",
+        "key": "49b61ca34856",
+        "reported_seconds": 2.762
+      },
+      {
+        "kind": "build",
+        "key": "703318099aba",
+        "reported_seconds": 11.73
+      },
+      {
+        "kind": "build",
+        "key": "a3c6910c7c2b",
+        "reported_seconds": 11.933
+      },
+      {
+        "kind": "build",
+        "key": "5a5649dd1e3f",
+        "reported_seconds": 12.138
+      },
+      {
+        "kind": "build",
+        "key": "342183196679",
+        "reported_seconds": 2.793
+      },
+      {
+        "kind": "build",
+        "key": "bf90d297a5d2",
+        "reported_seconds": 14.474
+      },
+      {
+        "kind": "build",
+        "key": "3e1e52cdb8ab",
+        "reported_seconds": 13.153
+      },
+      {
+        "kind": "build",
+        "key": "bd2a2c8e3a89",
+        "reported_seconds": 2.756
+      },
+      {
+        "kind": "hit",
+        "key": "29915af89b21",
+        "reported_seconds": 0.084
+      },
+      {
+        "kind": "hit",
+        "key": "50fd1af15dc3",
+        "reported_seconds": 0.087
+      },
+      {
+        "kind": "build",
+        "key": "d8b8d9dc04f7",
+        "reported_seconds": 2.76
+      },
+      {
+        "kind": "build",
+        "key": "c0421c2b880c",
+        "reported_seconds": 14.271
+      },
+      {
+        "kind": "build",
+        "key": "86354f5b72b2",
+        "reported_seconds": 14.63
+      },
+      {
+        "kind": "build",
+        "key": "e2ec4e48e658",
+        "reported_seconds": 13.48
+      },
+      {
+        "kind": "build",
+        "key": "bddbeb39b644",
+        "reported_seconds": 14.361
+      },
+      {
+        "kind": "build",
+        "key": "98e9039a2d7a",
+        "reported_seconds": 12.555
+      },
+      {
+        "kind": "build",
+        "key": "07fee7589b0d",
+        "reported_seconds": 14.155
+      },
+      {
+        "kind": "build",
+        "key": "871dadf78de6",
+        "reported_seconds": 11.962
+      },
+      {
+        "kind": "build",
+        "key": "1ccb0e3cdb82",
+        "reported_seconds": 15.134
+      },
+      {
+        "kind": "hit",
+        "key": "bf90d297a5d2",
+        "reported_seconds": 0.09
+      },
+      {
+        "kind": "build",
+        "key": "3ed11fb7ce5f",
+        "reported_seconds": 12.795
+      },
+      {
+        "kind": "hit",
+        "key": "3e1e52cdb8ab",
+        "reported_seconds": 0.085
+      },
+      {
+        "kind": "build",
+        "key": "9081a94f6e13",
+        "reported_seconds": 13.594
+      },
+      {
+        "kind": "build",
+        "key": "31e8a39ad332",
+        "reported_seconds": 11.947
+      }
+    ]
+  },
+  "validation": {
+    "smoke": {
+      "passed": true,
+      "tests": 246
+    },
+    "full_regression": {
+      "passed": true,
+      "tests": 768,
+      "skipped": 0,
+      "seconds": 1375.322
+    },
+    "synthesis": {
+      "passed": true,
+      "profiles": 18
+    },
+    "mkdocs_strict": {
+      "passed": true
+    },
+    "diff_check": {
+      "passed": true
+    }
+  }
+}

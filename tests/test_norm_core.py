@@ -1,5 +1,6 @@
 """NORM selector x timing tests: independent results, retire budgets and flags."""
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -44,10 +45,7 @@ class TestNormCore(unittest.TestCase):
                     *map(str, sorted(all_sources(ROOT))),
                     str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
                 ]
-                result = subprocess.run(command, capture_output=True, text=True)
-                if result.returncode:
-                    raise RuntimeError(result.stdout + result.stderr)
-                cls.executables[mode, algorithm] = obj / 'instruction_timing_sim'
+                cls.executables[mode, algorithm] = build_model(command)
     def test_values_latency_alignment_flags_ticks_and_reset(self):
         for (mode, algorithm), exe in self.executables.items():
             for name, a, b, c, out, target, native in cases:

@@ -1,5 +1,6 @@
 """T805 nonfinite resolver: observed constants and model cross-checks."""
 from pathlib import Path
+from scripts.verilator_cache import build_model
 import shutil
 import subprocess
 import tempfile
@@ -23,9 +24,7 @@ class TestFpSpecial(unittest.TestCase):
                    '--top-module', 't805_fp_special', '--Mdir', str(cls.build),
                    str(ROOT / 'rtl/t805/fpu/t805_fp_special.v'),
                    str(ROOT / 'tests/fp_special_tb.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise AssertionError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     @classmethod
     def tearDownClass(cls):
@@ -34,7 +33,7 @@ class TestFpSpecial(unittest.TestCase):
     def run_vectors(self, vectors):
         source = ''.join(f'{op} {precision} {a:x} {b:x}\n'
                          for op, precision, a, b in vectors)
-        result = subprocess.run([str(self.build / 'Vt805_fp_special')], input=source,
+        result = subprocess.run([str(self.exe)], input=source,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
