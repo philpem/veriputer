@@ -113,7 +113,9 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'run_case', return_value={
                      'case': 'fixture', 'coverage': 'full', 'status': 'pass',
                      'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
-                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
@@ -133,7 +135,9 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'run_case', return_value={
                      'case': 'fixture', 'coverage': 'full', 'status': 'pass',
                      'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
-                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
@@ -152,7 +156,9 @@ class ArithmeticCli(unittest.TestCase):
                     '--accurate-instruction-timing', '1']
             with mock.patch.object(tvs, 'inventory', return_value=[]), \
                  mock.patch.object(tvs, 'build', return_value=exe) as build, \
-                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
@@ -243,7 +249,9 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'run_case', return_value={
                      'case': 'fixture', 'coverage': 'full', 'status': 'pass',
                      'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
-                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
@@ -264,7 +272,9 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'run_case', return_value={
                      'case': 'fixture', 'coverage': 'full', 'status': 'pass',
                      'input_packets_tested': 1, 'input_packets_total': 1, 'seconds': 0}), \
-                 mock.patch.object(tvs, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)

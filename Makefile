@@ -4,6 +4,7 @@ FUSESOC ?= fusesoc
 
 # Core RTL (everything t425_top pulls in) and the C011/C012 link-adaptor set.
 CORE_RTL = rtl/t425/arithmetic/t425_div.v rtl/t425/arithmetic/t425_mul.v \
+           rtl/t805/fpu/t805_fp_stack.v \
            rtl/t425/arithmetic/t425_shift.v rtl/t425/arithmetic/t425_longshift.v rtl/t425/arithmetic/t425_norm.v rtl/t425/arithmetic/t425_bitcnt.v rtl/t425/arithmetic/t425_crc.v rtl/t425/core/core_regs.v \
            rtl/t425/memory/mem_arb.v rtl/t425/memory/mem_bram.v rtl/t425/memory/mem_core.v \
            rtl/t425/memory/mem_ext.v \
@@ -39,7 +40,7 @@ test-one:
 # enough to run before every commit; the RTL paths are covered by `make test`.
 smoke:
 	PYTHONPATH=tools $(PYTHON) -m unittest -v \
-	    tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_debug_ops \
+	    tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_debug_ops \
 	    tests.test_analyse_golden tests.test_scheduler_golden \
 	    tests.test_timer_golden tests.test_channels_golden \
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden

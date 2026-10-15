@@ -118,12 +118,19 @@ T805_FPU_KNOWN_OPS = {
     'fpadd': 0x87, 'fpsub': 0x89, 'fpmul': 0x8B, 'fpdiv': 0x8C,
     'fpremfirst': 0x8F, 'fpremstep': 0x90,
 }
-# ACWG pp. 150, 157: implemented fpentry controls; no FP stack required.
-T805_FPENTRY_SELECTORS = {'fpuseterr': 0x23, 'fpuclrerr': 0x9C}
-T805_FPU_OPS = frozenset({'fptesterr', 'fpchkerror', 'fpentry'})
+# ACWG Appendix G: implemented error and rounding fpentry controls.
+T805_FPENTRY_SELECTORS = {
+    'fpuseterr': 0x23, 'fpuclrerr': 0x9C,
+    'fpurn': 0x22, 'fpurz': 0x06, 'fpurp': 0x04, 'fpurm': 0x05,
+}
+T805_FPU_OPS = frozenset({
+    'fptesterr', 'fpchkerror', 'fpentry', 'fpdup', 'fprev',
+    'fpldnlsn', 'fpldnldb', 'fpldnlsni', 'fpldnldbi',
+    'fpldzerosn', 'fpldzerodb', 'fpstnlsn', 'fpstnldb',
+})
 T805_FPU_FUTURE_OPS = frozenset(T805_FPU_KNOWN_OPS) - T805_FPU_OPS
 # Only implemented operations enter the encoder/decoder's public table.
-SECONDARY['fpchkerror'] = T805_FPU_KNOWN_OPS['fpchkerror']
+SECONDARY.update({name: T805_FPU_KNOWN_OPS[name] for name in T805_FPU_OPS})
 SECNAMES = {v: k for k, v in SECONDARY.items()}
 
 

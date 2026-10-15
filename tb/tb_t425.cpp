@@ -32,6 +32,7 @@ int main(int argc, char **argv) {
 
     const char *mem_load = nullptr;
     const char *trace_out = nullptr;
+    const char *fp_trace_out = nullptr;
     const char *mem_out = nullptr;
     const char *fst_out = nullptr;
     long mem_base = 0x80000000L;
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--max-instructions") && i + 1 < argc) max_instructions = atol(argv[++i]);
         else if (!strcmp(argv[i], "--max-cycles") && i + 1 < argc) max_cycles = atol(argv[++i]);
         else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
+        else if (!strcmp(argv[i], "--fp-trace-out") && i + 1 < argc) fp_trace_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--fst") && i + 1 < argc) fst_out = argv[++i];
         else if (!strcmp(argv[i], "--loopback")) loopback = true;
@@ -138,6 +140,11 @@ int main(int argc, char **argv) {
 
     // ---- run ----
     FILE *tr = trace_out ? fopen(trace_out, "w") : nullptr;
+    FILE *fp_tr = fp_trace_out ? fopen(fp_trace_out, "w") : nullptr;
+    if (fp_trace_out && !fp_tr) {
+        perror(fp_trace_out);
+        return 1;
+    }
     FILE *pins = pins_out ? fopen(pins_out, "w") : nullptr;
     int exit_code = 3;
     long records = 0;
@@ -218,7 +225,31 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        if (m->trace_valid_o && tr) {
+        if (m->fp_trace_valid_o && !m->trace_valid_o) {
+            fprintf(stderr, "FP observation without CPU commit\n");
+            exit_code = 1;
+        }
+        if (m->trace_valid_o && (tr || fp_tr)) {
+            if (fp_tr && m->fp_trace_valid_o) {
+                static const char *round_names[] = {
+                    "nearest", "zero", "positive", "negative"
+                };
+                fprintf(fp_tr,
+                        "{\"version\":1,\"commit\":%ld,\"pc\":%u,\"op\":%u,"
+                        "\"wdesc\":%u,\"stack\":[{\"bits\":%llu,\"precision\":%u},"
+                        "{\"bits\":%llu,\"precision\":%u},{\"bits\":%llu,\"precision\":%u}],"
+                        "\"rounding\":\"%s\",\"error\":%s}\n",
+                        records, m->trace_pc_o, m->trace_op_o,
+                        m->fp_trace_wdesc_o,
+                        (unsigned long long)m->fp_trace_fa_o,
+                        (m->fp_trace_double_o & 1) ? 64u : 32u,
+                        (unsigned long long)m->fp_trace_fb_o,
+                        (m->fp_trace_double_o & 2) ? 64u : 32u,
+                        (unsigned long long)m->fp_trace_fc_o,
+                        (m->fp_trace_double_o & 4) ? 64u : 32u,
+                        round_names[m->fp_trace_round_o & 3],
+                        m->fp_trace_error_o ? "true" : "false");
+            }
             std::string writes = "[";
             for (size_t i = 0; i < wr_addr_q.size(); i++) {
                 char buf[80];
@@ -227,7 +258,7 @@ int main(int argc, char **argv) {
                 writes += buf;
             }
             writes += "]";
-            fprintf(tr,
+            if (tr) fprintf(tr,
                     "{\"pc\":%u,\"fn\":%u,\"op\":%u,\"A\":%u,\"B\":%u,\"C\":%u,"
                     "\"Wptr\":%u,\"writes\":%s}\n",
                     m->trace_pc_o, (unsigned)m->trace_fn_o, m->trace_op_o,
@@ -261,12 +292,14 @@ int main(int argc, char **argv) {
         }
         m->eventreq_i = ev_level;
         tick();
+        if (exit_code == 1) break;
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
         if (m->halted_o) { exit_code = 0; break; }   // scheduler idle
         if (records >= max_instructions) { exit_code = 0; break; }
     }
 
     if (tr) fclose(tr);
+    if (fp_tr) fclose(fp_tr);
     if (pins) fclose(pins);
 
     // cycle/commit diagnostic (instruction-timing work): cycles per committed

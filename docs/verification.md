@@ -1771,10 +1771,54 @@ fixtures; they establish neither numerical FP correctness nor silicon equivalenc
 Use `--t800 --t805-fpu` with `scripts/run_sim.py` and the golden trace runners.
 The TVS runners already enable integer extensions and accept `--t805-fpu` directly.
 FPU-enabled binaries and their manifests use separate cache identities. FP
-packet/result schemas remain future work in TVS1; exposing the gate does not
-make the current integer-only runner ready for numerical FP acceptance.
+packet/result schemas and explicit T805G selection are now implemented in TVS1;
+the qualified stack/control subset is described below.
 
 The default-off and enabled FP-control branches are covered by `make lint` and
 `make synth-check`. The FPU gate does not change the integer JSONL trace format.
-FP stack, rounding controls, arithmetic and concurrency qualification remain open;
+Numerical arithmetic and concurrency qualification remain open;
 see the [implementation plan](design/t805-fpu-plan.md).
+
+### T805 FPU stack and data movement
+
+The tagged raw stack, single/double loads and stores, indexed loads, zero loads,
+duplication/reversal and rounding/error controls pass all 140 applicable T805G
+TVS1 cases: 180,480 input packets and 7,280,640 output bytes, compared byte for
+byte without masks. This covers the implemented subset, including all rounding
+variants; the remaining numerical FP cases are not implemented. The
+[tracked qualification summary](investigations/t805-fpu-state-qualification.json)
+records source, schema, external-file and configuration hashes and each result.
+It was captured before the implementation commit, so `source_dirty` is true;
+the source hashes identify the tested tree. No downloaded reference bytes are
+included.
+
+`scripts/run_tvs1.py --reference t805g --t805-fpu` explicitly selects that
+reference family; the default remains T425A. Reviewed schemas cover all 14 FP
+input geometries. `tests/test_tvs1_fp_schemas.py` checks packet decoding,
+raw-bit diagnostics, provenance and rejection of stale inventory files.
+
+Original tests in `tests/test_fpu_state.py`, `tests/test_t805_fpu.py` and
+`tests/test_fpu_stack_rtl.py` cover mixed precision tags, NaN payloads, signed
+zero, double word order, eight-byte indexed stride and code-alias store refetch.
+`tests/test_fpu_memory.py` uses public native-memory ports to delay each word,
+checks stable requests and no premature stack/CPU commit, and resets during
+the second read or write. A completed first store word survives cancellation.
+
+Single-core `scripts/run_sim.py --top t425_top --t800 --t805-fpu --golden`
+automatically compares separate `golden_fp.jsonl` and `rtl_fp.jsonl` streams.
+Version 1 records contain `commit` (zero-based CPU commit index), `pc`, `op`,
+`wdesc`, three `{bits, precision}` stack entries, `rounding` and `error`.
+These describe state after the FP commit; blocking execution has no separate
+asynchronous completion event. The comparator rejects missing, malformed,
+stale or different streams. `tests/test_fpu_observation.py` exercises those
+failure paths. Multicore and boot runners still compare CPU traces only.
+The harness and golden CLI also accept `--fp-trace-out` for direct capture.
+
+Yosys process lowering and optimisation remove the FP stack module, rounding,
+FP_Error and partial-transfer registers with `INCLUDE_T805_FPU=0`, and retain
+them with both extension gates enabled.
+
+The [state contract](design/t805-fpu-state.md) distinguishes undefined silicon
+state from model initialisation and operand policies. These checks do not
+establish numerical arithmetic, CPU/FPU concurrency, priority save/restore or
+complete T805 equivalence.

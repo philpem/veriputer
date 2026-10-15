@@ -40,6 +40,7 @@ def main():
     ap.add_argument('--eventreq', action='store_true',
                     help='hold the EventReq input high (Phase 7c)')
     ap.add_argument('--out', required=True)
+    ap.add_argument('--fp-trace-out', help='separate version 1 FP state JSONL')
     args = ap.parse_args()
     if args.t805_fpu and not args.t800:
         ap.error('--t805-fpu requires --t800')
@@ -63,6 +64,10 @@ def main():
                 v = rec[k]
                 out[k] = [list(w) for w in v] if k == 'writes' else v
             f.write(json.dumps(out) + '\n')
+    if args.fp_trace_out:
+        with open(args.fp_trace_out, 'w') as f:
+            for rec in m.fp_trace:
+                f.write(json.dumps(rec) + '\n')
     print(f"golden: {len(m.trace)} records -> {args.out}")
 
 

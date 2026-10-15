@@ -14,6 +14,30 @@ full entries in the [bibliography](reference.md).
 
 ## Corrections to published sources
 
+### Indexed double-length FP load stride
+
+**Source:** [Inmos (1988)](reference.md#inmos-acwg), section 7.3, printed
+page 52; appendix F.2.3, page 130; appendix G, page 152.
+
+**Original reading:** appendix G uses `Index Areg Breg` for `fpldnldbi`.
+Appendix F defines `Index x y = x + bytesperword * y`, implying a four-byte
+stride. Section 7.3 instead defines `fpldnldbi` as `wsubdb; fpldnldb`.
+
+**Corrected reading:** use an eight-byte stride, `A + 8B`, following section 7.3.
+The second word is at the resulting address plus four; only word alignment
+is required.
+
+**Evidence and qualification:** `tests/test_t805_fpu.py`,
+`test_indexed_double_uses_double_stride_discriminating_fixture`, and
+`tests/test_fpu_stack_rtl.py` distinguish the two strides with index one.
+The external T805G TVS1 `fpumidb` input packet 3 (zero-based) has index one
+and memory words `[0, 0x3FF00000, 0, 0xBFF00000]`. Its reference result is
+`0xBFF0000000000000`; four-byte scaling would yield `0x000000003FF00000`.
+The complete case passed with byte-exact comparison as part of the
+[140-case qualification](verification.md#t805-fpu-stack-and-data-movement).
+The tracked summary records reference and input hashes without vendoring
+external bytes. This establishes the adopted reading against that T805G corpus.
+
 ### Error flag retention across reset
 
 **Source:** [SGS-Thomson Microelectronics (1996a)](reference.md#sgs-thomson-t425),

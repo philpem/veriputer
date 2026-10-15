@@ -287,6 +287,60 @@ def diff_traces(got, exp):
     return problems
 
 
+def diff_fp_traces(got, exp):
+    """Compare the complete version 1 state stream without field projection."""
+    keys = {'version', 'commit', 'pc', 'op', 'wdesc', 'stack', 'rounding', 'error'}
+    problems = []
+    for label, records in (('RTL', got), ('golden', exp)):
+        previous = -1
+        for index, record in enumerate(records):
+            valid = (isinstance(record, dict) and set(record) == keys)
+            if valid:
+                valid = (type(record['version']) is int and record['version'] == 1
+                         and type(record['commit']) is int
+                         and record['commit'] > previous
+                         and all(type(record[key]) is int
+                                 and 0 <= record[key] <= 0xffffffff
+                                 for key in ('pc', 'op', 'wdesc'))
+                         and record['rounding'] in
+                         ('nearest', 'zero', 'positive', 'negative')
+                         and type(record['error']) is bool
+                         and isinstance(record['stack'], list)
+                         and len(record['stack']) == 3)
+            if valid:
+                for value in record['stack']:
+                    if not (isinstance(value, dict)
+                            and set(value) == {'bits', 'precision'}
+                            and type(value['precision']) is int
+                            and value['precision'] in (32, 64)
+                            and type(value['bits']) is int
+                            and 0 <= value['bits'] < (1 << value['precision'])):
+                        valid = False
+                        break
+            if not valid:
+                problems.append(f'{label} FP record {index}: invalid version 1 state')
+            else:
+                previous = record['commit']
+    if len(got) != len(exp):
+        problems.append(f'FP record count: got {len(got)}, expected {len(exp)}')
+    for index, (actual, expected) in enumerate(zip(got, exp)):
+        if actual != expected:
+            problems.append(f'FP record {index}: got {actual!r}, expected {expected!r}')
+    return problems
+
+
+def compare_fp_files(actual_path, expected_path):
+    """Missing or malformed observations fail even if CPU traces agree."""
+    try:
+        with open(actual_path) as source:
+            actual = [json.loads(line) for line in source if line.strip()]
+        with open(expected_path) as source:
+            expected = [json.loads(line) for line in source if line.strip()]
+    except (OSError, ValueError) as exc:
+        return [f'FP observation unavailable: {exc}']
+    return diff_fp_traces(actual, expected)
+
+
 def diff_mem(got, exp):
     problems = []
     for k, v in exp.items():
@@ -318,7 +372,7 @@ def main():
     ap.add_argument('--t800', action='store_true',
                     help='build/run with INCLUDE_T800_OPS=1 (ACWG T800 ops)')
     ap.add_argument('--t805-fpu', action='store_true',
-                    help='T805 FPU partial bringup: control instructions only; requires --t800')
+                    help='T805 FPU partial bringup: stack, data movement and controls; requires --t800')
     ap.add_argument('--analyse', action='store_true',
                     help='hold the Analyse input high (Phase 7)')
     ap.add_argument('--errorin', action='store_true',
@@ -617,6 +671,11 @@ def main():
         if args.eventreq:
             gtrace.append('--eventreq')
         gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
+        if args.t805_fpu:
+            golden_fp_path = os.path.join(wd, 'golden_fp.jsonl')
+            if os.path.exists(golden_fp_path):
+                os.unlink(golden_fp_path)
+            gtrace += ['--fp-trace-out', golden_fp_path]
         subprocess.run(gtrace, check=True, cwd=ROOT)
         extra = ['--mem-load', args.prog, '--mem-base', args.entry,
                  '--max-instructions', str(args.steps),
@@ -631,6 +690,12 @@ def main():
             extra.append('--eventreq')
         if args.eventreq_delay is not None:
             extra += ['--eventreq-delay', str(args.eventreq_delay)]
+        if args.t805_fpu:
+            fp_path = os.path.join(wd, 'rtl_fp.jsonl')
+            # A stale stream must never satisfy a run that omitted output.
+            if os.path.exists(fp_path):
+                os.unlink(fp_path)
+            extra += ['--fp-trace-out', fp_path]
         exe = build_model(args.top)
         records, mem = run(args.top, exe, wd, extra)
     else:
@@ -641,6 +706,9 @@ def main():
     with open(expect_path) as f:
         expected = [json.loads(line) for line in f if line.strip()]
     problems = diff_traces(project(records), project(expected))
+    if args.top == 't425_top' and args.t805_fpu and args.golden:
+        problems += compare_fp_files(os.path.join(wd, 'rtl_fp.jsonl'),
+                                     os.path.join(wd, 'golden_fp.jsonl'))
 
     if args.mem_expect:
         data = args.mem_expect

@@ -16,8 +16,7 @@ class TvsTimingProvenance(unittest.TestCase):
     def stamp(self, root, mode):
         executable = root / 'fake-sim'
         executable.write_bytes(b'independent original simulator fixture')
-        parameters = {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
-                      'ACCURATE_INSTRUCTION_TIMING': mode}
+        parameters = tvs1.model_parameters(accurate_instruction_timing=mode)
         stamp = {'sources': {'fixture': 'original'},
                  'parameters': parameters,
                  'executable_sha256': tvs1.digest(executable)}
@@ -115,7 +114,9 @@ class TvsTimingProvenance(unittest.TestCase):
                         '--executable', str(executable),
                         '--accurate-instruction-timing', str(mode)]
                 with mock.patch.object(tvs1, 'inventory', return_value=[]), \
-                     mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                     mock.patch.object(tvs1, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs1.model_parameters(*configuration, **options)}) as verify, \
                      mock.patch.object(tvs1, 'digest', return_value='original'), \
                      mock.patch.object(tvs1, 'write_matrix'), \
                      mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
@@ -168,7 +169,9 @@ class TvsTimingProvenance(unittest.TestCase):
             argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
                     '--executable', str(executable), '--shift-algorithm', 'barrel']
             with mock.patch.object(tvs1, 'inventory', return_value=[]), \
-                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs1.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
@@ -213,7 +216,9 @@ class TvsTimingProvenance(unittest.TestCase):
             argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
                     '--executable', str(executable), '--norm-algorithm', 'parallel']
             with mock.patch.object(tvs1, 'inventory', return_value=[]), \
-                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs1.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
@@ -270,7 +275,9 @@ class TvsTimingProvenance(unittest.TestCase):
             argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
                     '--executable', str(executable), '--bitcnt-algorithm', 'parallel']
             with mock.patch.object(tvs1, 'inventory', return_value=[]), \
-                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs1.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)
@@ -327,7 +334,9 @@ class TvsTimingProvenance(unittest.TestCase):
             argv = ['--tvs-dir', str(root / 'external'), '--output-dir', str(root / 'output'),
                     '--executable', str(executable), '--move2d-algorithm', 'fast']
             with mock.patch.object(tvs1, 'inventory', return_value=[]), \
-                 mock.patch.object(tvs1, 'verify_executable', return_value={}) as verify, \
+                 mock.patch.object(tvs1, 'verify_executable',
+                                   side_effect=lambda executable, *configuration, **options:
+                                   {'parameters': tvs1.model_parameters(*configuration, **options)}) as verify, \
                  mock.patch.object(tvs1, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs1.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs1.main(argv), 0)

@@ -129,12 +129,26 @@ see the [reference interpretation](design/t805-fpu-plan.md#verified-error-and-ro
 for START and Analyse). The Python model starts with false for deterministic
 simulation; that value is not a hardware reset guarantee.
 
-The FP stack, rounding controls, numerical operations and CPU/FPU overlap remain
-unimplemented. Unsupported FP opcodes and selectors take the unimplemented
-instruction path. The implemented error controls require no FP stack or
-rounding state yet; their specified rounding-to-nearest effect must be connected
-when that state is introduced. Follow the [FPU plan](design/t805-fpu-plan.md)
-for the remaining implementation and qualification stages.
+The tagged three-entry FP stack is implemented in `rtl/t805/fpu/t805_fp_stack.v`.
+Raw single/double loads and stores, indexed loads, zero loads, duplication,
+reversal and rounding selectors execute synchronously with CPU commit. The CPU
+owns memory transfers; double operations retain their first word and commit
+once after the second response. Reset cancels an incomplete transfer while
+retaining architectural FP state. An already completed physical store word
+remains visible.
+
+Rounding and FP registers have no reset assignment. The model starts with
+single-length zeros and nearest rounding as deterministic constructor choices.
+Every implemented FP operation resets rounding to nearest except a rounding
+selector, which installs its selected mode. Integer operations retain that mode.
+Raw movement preserves FP_Error and NaN payloads. See the
+[state contract](design/t805-fpu-state.md) for operand limits and undefined tails.
+
+The optional FP observer records all three raw values, precision tags, rounding,
+FP_Error and process descriptor after each FP commit. The ordinary integer
+JSONL contract is unchanged. Arithmetic, conversions, CPU/FPU overlap and
+priority save/restore remain unimplemented; unsupported opcodes and selectors
+fail explicitly. Follow the [FPU plan](design/t805-fpu-plan.md) for next steps.
 
 ### Software floating point support
 

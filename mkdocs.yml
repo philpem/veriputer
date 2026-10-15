@@ -41,6 +41,7 @@ nav:
       - Source and debug tasks: design/t425-structure-debug-todo.md
       - T425 and T805 gap analysis: design/t425-t805-gap-analysis.md
       - T805 FPU implementation plan: design/t805-fpu-plan.md
+      - T805 FP state contract: design/t805-fpu-state.md
       - Scheduler: design/phase3-scheduler.md
       - Internal memory path: design/internal-memory-path.md
       - Fetch-ahead: design/pipelined-core.md

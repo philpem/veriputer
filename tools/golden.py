@@ -11,9 +11,12 @@ diffs these against RTL traces.
 """
 
 from tp_isa import (F, F_OPR, SECONDARY, FNAMES, SECNAMES, decode_next,
-                    TEST_OPS, T800_OPS, T805_FPENTRY_SELECTORS,
+                    TEST_OPS, T800_OPS, T805_FPENTRY_SELECTORS, T805_FPU_OPS,
                     secondary_unavailability,
                     validate_instruction_options)
+
+from fpu import (FpuState, FpValue, ROUND_NEAREST, ROUND_ZERO,
+                 ROUND_POSITIVE, ROUND_NEGATIVE)
 
 M32 = 0xFFFFFFFF
 MIN_INT = 0x80000000
@@ -386,6 +389,7 @@ class Machine:
         self.halted = False
         self.debug_stopped = False
         self.trace = []
+        self.fp_trace = []
         self._writes = []
         self._carry_writes = []
         # INCLUDE_TEST_OPS (matches the RTL parameter): when False the
@@ -404,7 +408,7 @@ class Machine:
         # here is a deterministic initial-model convention, not a silicon
         # reset guarantee; warm reset/Analyse/START preserve this state.
         # FPU errors reach CPU Error only when fpchkerror propagates them.
-        self.fp_error = False
+        self.fpu = FpuState()
         # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
@@ -792,6 +796,15 @@ class Machine:
                 self._halt_snapshot_valid = False
                 self._update_wdesc(NOT_PROCESS_P | 1)   # idle descriptor
 
+    @property
+    def fp_error(self):
+        """Compatibility access to the FPU's independent sticky error flag."""
+        return self.fpu.error
+
+    @fp_error.setter
+    def fp_error(self, value):
+        self.fpu.error = bool(value)
+
     # -- memory -------------------------------------------------------------
     def rword(self, addr):
         return self.mem.r32(addr)
@@ -929,6 +942,7 @@ class Machine:
                     continue
             break
         pc = self.Iptr
+        issue_wdesc = self.WdescReg
         next_iptr, fn, op = decode_next(self._mem_bytes_view, pc)
         self.Iptr = next_iptr & M32
         if fn == F_OPR:
@@ -945,6 +959,12 @@ class Machine:
         if fn == F_OPR and op == 0x1FF:
             # START's record commits before its bootstrap handoff, as in RTL.
             rec.update(zip(('A', 'B', 'C', 'Wptr'), self._start_trace))
+        if (self.include_t805_fpu and fn == F_OPR
+                and SECNAMES.get(op) in T805_FPU_OPS):
+            self.fp_trace.append({
+                'version': 1, 'commit': len(self.trace), 'pc': pc,
+                'op': op, 'wdesc': issue_wdesc, **self.fpu.snapshot(),
+            })
         self.trace.append(rec)
         self._tick_clocks()
         # Phase 7 halts: HaltOnError (Error rose while HaltOnError set) and the
@@ -1564,6 +1584,7 @@ class Machine:
         if self.include_t805_fpu:
             self.push(int(not self.fp_error))
             self.fp_error = False
+            self.fpu.rounding = ROUND_NEAREST
         else:
             self.push(MACHINE_TRUE)
 
@@ -1571,9 +1592,15 @@ class Machine:
         """T805 section 12.6: propagate FP_Error to sticky CPU Error."""
         if self.fp_error:
             self.error = True
+        self.fpu.rounding = ROUND_NEAREST
+
+    _FP_ROUND_SELECTORS = {
+        0x22: ROUND_NEAREST, 0x06: ROUND_ZERO,
+        0x04: ROUND_POSITIVE, 0x05: ROUND_NEGATIVE,
+    }
 
     def _op_fpentry(self):
-        """ACWG pp. 150, 157: error controls consume their selector in A.
+        """ACWG pp. 150, 157: controls consume their selector in A.
 
         C is undefined after fpentry; preserve it as the deterministic model
         convention. Other selectors remain explicitly unimplemented.
@@ -1583,9 +1610,88 @@ class Machine:
             self.fp_error = True
         elif selector == T805_FPENTRY_SELECTORS['fpuclrerr']:
             self.fp_error = False
+        elif selector in self._FP_ROUND_SELECTORS:
+            self.fpu.rounding = self._FP_ROUND_SELECTORS[selector]
+            self.pop()
+            return
         else:
             raise NotImplementedError(f"fpentry selector {selector:#x}")
+        self.fpu.rounding = ROUND_NEAREST
         self.pop()
+
+    def _fp_load(self, precision, indexed=False):
+        """ACWG p.52 indexed-load prose: single words, double word pairs.
+
+        For double indexing this follows the wsubdb equivalence, rather
+        than Appendix G's conflicting word-scaled Index expression.
+        """
+        address = ((self.A + (precision // 8) * self.B) & M32
+                   if indexed else self.A)
+        # Appendix G requires word alignment. Reject the undefined domain
+        # explicitly, rather than inheriting sparse memory's align-down.
+        if address & 3:
+            raise NotImplementedError('unaligned FP memory address')
+        bits = self.rword(address)
+        if precision == 64:
+            bits |= self.rword((address + 4) & M32) << 32
+        self.fpu.push(FpValue(bits, precision))
+        self.pop()
+        if indexed:
+            self.pop()
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _fp_store(self, precision):
+        """Store matching precision without numerical conversion.
+
+        The specification requires the matching tag; silicon does not check
+        it. Reject the undefined mismatched domain as implementation policy,
+        without inventing a conversion or a hardware precision exception.
+        """
+        if self.fpu.fa.precision != precision:
+            raise NotImplementedError('FP store precision mismatch')
+        address, bits = self.A, self.fpu.fa.bits
+        if address & 3:
+            raise NotImplementedError('unaligned FP memory address')
+        self.wword(address, bits & M32)
+        if precision == 64:
+            self.wword((address + 4) & M32, bits >> 32)
+        self.pop()
+        self.fpu.pop()
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpldnlsn(self):
+        self._fp_load(32)
+
+    def _op_fpldnldb(self):
+        self._fp_load(64)
+
+    def _op_fpldnlsni(self):
+        self._fp_load(32, indexed=True)
+
+    def _op_fpldnldbi(self):
+        self._fp_load(64, indexed=True)
+
+    def _op_fpstnlsn(self):
+        self._fp_store(32)
+
+    def _op_fpstnldb(self):
+        self._fp_store(64)
+
+    def _op_fpldzerosn(self):
+        self.fpu.push(FpValue(0, 32))
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpldzerodb(self):
+        self.fpu.push(FpValue(0, 64))
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fpdup(self):
+        self.fpu.push(self.fpu.fa)
+        self.fpu.rounding = ROUND_NEAREST
+
+    def _op_fprev(self):
+        self.fpu.fa, self.fpu.fb = self.fpu.fb, self.fpu.fa
+        self.fpu.rounding = ROUND_NEAREST
 
     def _op_lddevid(self):
         """lddevid (0x17C): push the product identity (t425.pdf table 11.10;
@@ -2439,6 +2545,11 @@ class Machine:
         'fptesterr': _op_fptesterr,
         'fpchkerror': _op_fpchkerror,
         'fpentry': _op_fpentry,
+        'fpldnlsn': _op_fpldnlsn, 'fpldnldb': _op_fpldnldb,
+        'fpldnlsni': _op_fpldnlsni, 'fpldnldbi': _op_fpldnldbi,
+        'fpstnlsn': _op_fpstnlsn, 'fpstnldb': _op_fpstnldb,
+        'fpldzerosn': _op_fpldzerosn, 'fpldzerodb': _op_fpldzerodb,
+        'fpdup': _op_fpdup, 'fprev': _op_fprev,
         'lddevid': _op_lddevid, 'ldmemstartval': _op_ldmemstartval,
         'start': _op_start,
         'ldtimer': _op_ldtimer, 'tin': _op_tin, 'sttimer': _op_sttimer,

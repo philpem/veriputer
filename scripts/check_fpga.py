@@ -15,7 +15,7 @@ from scripts.rtl_sources import source_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (
-    "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc core_regs mem_arb mem_bram mem_core mem_ext "
+    "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc t805_fp_stack core_regs mem_arb mem_bram mem_core mem_ext "
     "link_boot link_port link_engine link_serial t425_core t425_top t425_hw"
 ).split()
 # Representative zero, odd and power-of-two RAM geometries.

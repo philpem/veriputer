@@ -219,6 +219,15 @@ module t425_core #(
     output reg  [31:0] trace_b_o,
     output reg  [31:0] trace_c_o,
     output reg  [31:0] trace_wptr_o,
+    // Separate post-commit FP state observation; integer JSONL is unchanged.
+    output wire        fp_trace_valid_o,
+    output wire [63:0] fp_trace_fa_o,
+    output wire [63:0] fp_trace_fb_o,
+    output wire [63:0] fp_trace_fc_o,
+    output wire [2:0]  fp_trace_double_o,
+    output wire [1:0]  fp_trace_round_o,
+    output wire        fp_trace_error_o,
+    output wire [31:0] fp_trace_wdesc_o,
 
     // write channel (one pulse per write; harness collects; wr_be lanes:
     // 4'hF = word, else a single byte lane - the record granularity follows)
@@ -511,6 +520,11 @@ module t425_core #(
     // uninitialised. Software must clear it before first use; warm reset and
     // START retain it. The disabled gate removes this state and its decode.
     reg        fp_error_r;
+    // RN=0, RZ=1, RP=2, RM=3. Reset leaves FPU state untouched (ACWG9.2).
+    reg [1:0]  fp_round_r;
+    reg        fp_mem_second_r;
+    reg [31:0] fp_mem_low_r;
+    reg [31:0] fp_mem_addr_r;
     reg        boot_hold_r;  // previous boot_hold_i (falling-edge detect)
 
     // debugger / breakpoint support (Phase 6; tn61, t425.pdf 3.8/11.20)
@@ -1109,6 +1123,11 @@ module t425_core #(
                       SEC_FPTESTERR = 32'h9C, // T425: load TRUE (no FPU)
                       SEC_FPCHKERR = 32'h83, // T805: propagate FP_Error to Error
                       SEC_FPENTRY = 32'hAB,  // T805: selector in integer A
+                      SEC_FPLDNLSN = 32'h8E, SEC_FPLDNLDB = 32'h8A,
+                      SEC_FPLDNLSNI = 32'h86, SEC_FPLDNLDBI = 32'h82,
+                      SEC_FPSTNLSN = 32'h88, SEC_FPSTNLDB = 32'h84,
+                      SEC_FPLDZEROSN = 32'h9F, SEC_FPLDZERODB = 32'hA0,
+                      SEC_FPDUP = 32'hA3, SEC_FPREV = 32'hA4,
                       // processor initialisation (t425.pdf table 11.10)
                       SEC_LDDEVID  = 32'h17C, // load device identity
                       SEC_LDMEMSTARTVAL = 32'h7E, // load MemStart value
@@ -1159,6 +1178,70 @@ module t425_core #(
 
     reg        sec_known;
     reg        sec_err;
+
+    function fp_load_op;
+        input [31:0] opcode;
+        begin
+            fp_load_op = (opcode == SEC_FPLDNLSN) || (opcode == SEC_FPLDNLDB) ||
+                         (opcode == SEC_FPLDNLSNI) || (opcode == SEC_FPLDNLDBI);
+        end
+    endfunction
+    function fp_store_op;
+        input [31:0] opcode;
+        begin fp_store_op = (opcode == SEC_FPSTNLSN) || (opcode == SEC_FPSTNLDB); end
+    endfunction
+    function fp_double_op;
+        input [31:0] opcode;
+        begin
+            fp_double_op = (opcode == SEC_FPLDNLDB) || (opcode == SEC_FPLDNLDBI) ||
+                           (opcode == SEC_FPSTNLDB) || (opcode == SEC_FPLDZERODB);
+        end
+    endfunction
+    function fp_indexed_op;
+        input [31:0] opcode;
+        begin fp_indexed_op = (opcode == SEC_FPLDNLSNI) || (opcode == SEC_FPLDNLDBI); end
+    endfunction
+    function fp_state_op;
+        input [31:0] opcode;
+        begin
+            fp_state_op = fp_load_op(opcode) || fp_store_op(opcode) ||
+                (opcode == SEC_FPLDZEROSN) || (opcode == SEC_FPLDZERODB) ||
+                (opcode == SEC_FPDUP) || (opcode == SEC_FPREV) ||
+                (opcode == SEC_FPTESTERR) || (opcode == SEC_FPCHKERR) ||
+                (opcode == SEC_FPENTRY);
+        end
+    endfunction
+    wire [31:0] fp_decode_addr = fp_indexed_op(op_now) ?
+        areg + (breg << ((op_now == SEC_FPLDNLDBI) ? 3 : 2)) : areg;
+    wire [63:0] fp_fa, fp_fb, fp_fc;
+    wire [2:0] fp_double;
+    reg [2:0] fp_stack_op;
+    reg [63:0] fp_stack_data;
+    reg fp_stack_double;
+    wire fp_stack_en;
+    generate
+        if (INCLUDE_T805_FPU != 0) begin : g_fpu
+            t805_fp_stack stack (
+                .clk_i(clk_i), .en_i(fp_stack_en), .op_i(fp_stack_op),
+                .data_i(fp_stack_data), .double_i(fp_stack_double),
+                .fa_o(fp_fa), .fb_o(fp_fb), .fc_o(fp_fc), .double_o(fp_double)
+            );
+        end else begin : g_no_fpu
+            assign fp_fa = 64'd0;
+            assign fp_fb = 64'd0;
+            assign fp_fc = 64'd0;
+            assign fp_double = 3'd0;
+        end
+    endgenerate
+    assign fp_trace_valid_o = (INCLUDE_T805_FPU != 0) && trace_valid_o &&
+                             (trace_fn_o == 4'hF) && fp_state_op(trace_op_o);
+    assign fp_trace_fa_o = fp_fa;
+    assign fp_trace_fb_o = fp_fb;
+    assign fp_trace_fc_o = fp_fc;
+    assign fp_trace_double_o = fp_double;
+    assign fp_trace_round_o = (INCLUDE_T805_FPU != 0) ? fp_round_r : 2'd0;
+    assign fp_trace_error_o = (INCLUDE_T805_FPU != 0) && fp_error_r;
+    assign fp_trace_wdesc_o = (INCLUDE_T805_FPU != 0) ? wdesc : 32'd0;
     reg [31:0] sec_a, sec_b, sec_c;
 
     always @* begin
@@ -1426,14 +1509,30 @@ module t425_core #(
                 end
             end
             SEC_FPENTRY: begin
-                // First bring-up stage implements error controls only. ACWG
-                // p157 specifies selectors #23 (set) and #9C (clear). Consume
-                // A; retain C as a deterministic value in its undefined slot.
+                // ACWG pp152-153/157: rounding and error controls consume A;
+                // retain C as a deterministic value in its undefined slot.
                 if ((INCLUDE_T805_FPU != 0) &&
-                    ((areg == 32'h23) || (areg == 32'h9C))) begin
+                    ((areg == 32'h23) || (areg == 32'h9C) || (areg == 32'h22) ||
+                     (areg == 32'h06) || (areg == 32'h04) || (areg == 32'h05))) begin
                     sec_a = breg; sec_b = creg;
                     sec_known = 1'b1;
                 end
+            end
+            SEC_FPLDNLSN, SEC_FPLDNLDB, SEC_FPLDNLSNI, SEC_FPLDNLDBI: begin
+                // Memory moves are CPU-owned and blocking during bring-up.
+                // Only word alignment is defined, even for binary64.
+                if ((INCLUDE_T805_FPU != 0) && (fp_decode_addr[1:0] == 2'd0))
+                    sec_known = 1'b1;
+            end
+            SEC_FPSTNLSN, SEC_FPSTNLDB: begin
+                // Silicon does not check precision; mismatches are undefined.
+                // The initial implementation rejects them before any write.
+                if ((INCLUDE_T805_FPU != 0) && (areg[1:0] == 2'd0) &&
+                    (fp_double[0] == fp_double_op(op_now)))
+                    sec_known = 1'b1;
+            end
+            SEC_FPLDZEROSN, SEC_FPLDZERODB, SEC_FPDUP, SEC_FPREV: begin
+                if (INCLUDE_T805_FPU != 0) sec_known = 1'b1;
             end
             SEC_LDDEVID: begin
                 // lddevid: push the product identity (t425.pdf table 11.10).
@@ -1853,6 +1952,7 @@ module t425_core #(
         (op_now == SEC_LDPI)    || (op_now == SEC_GAJW)   ||
         (op_now == SEC_GCALL)   || (op_now == SEC_RET)    ||
         (op_now == SEC_POSTNORMSN) ||
+        ((INCLUDE_T805_FPU != 0) && (fp_load_op(op_now) || fp_store_op(op_now))) ||
         (op_now == SEC_LB)      || (op_now == SEC_SB)     ||
         (op_now == SEC_DIVX)    || (op_now == SEC_REMX)   ||
         (op_now == SEC_LDIVX)   || (op_now == SEC_MOVE)   ||
@@ -2324,6 +2424,59 @@ module t425_core #(
             (wdesc[0] && eng_pend1_valid_i) ||
             (wdesc[0] && event_pending && event_pri_r)));
     wire        dec_fast_store = dec_op_ok && ((dfn == 4'hD) || (dfn == 4'hE));
+    // Change the stack on the CPU commit edge. Double transfers retain the
+    // first word and stack ownership across both responses. Reset cancels
+    // transient transfers without assigning architectural FP registers.
+    assign fp_stack_en = (INCLUDE_T805_FPU != 0) && !rst_i && !start_rst_r &&
+        !reset_boot_pending_r && !boot_entry_pending_r && body_en &&
+        (fp_stack_op != 3'd0);
+    always @* begin
+        fp_stack_op = 3'd0;
+        fp_stack_data = 64'd0;
+        fp_stack_double = 1'b0;
+        if (dec_op_ok && (dfn == 4'hF) && sec_known) begin
+            if ((op_now == SEC_FPLDZEROSN) || (op_now == SEC_FPLDZERODB)) begin
+                fp_stack_op = 3'd1;
+                fp_stack_double = fp_double_op(op_now);
+            end else if (op_now == SEC_FPDUP) fp_stack_op = 3'd3;
+            else if (op_now == SEC_FPREV) fp_stack_op = 3'd4;
+        end else if ((state == StRead) && (exe_fn == 4'hF) && fp_load_op(exe_op) &&
+                     (!fp_double_op(exe_op) || fp_mem_second_r)) begin
+            fp_stack_op = 3'd1;
+            fp_stack_double = fp_double_op(exe_op);
+            fp_stack_data = fp_double_op(exe_op) ? {body_rdata, fp_mem_low_r} :
+                                                  {32'd0, body_rdata};
+        end else if ((state == StWrite) && (exe_fn == 4'hF) && fp_store_op(exe_op) &&
+                     (!fp_double_op(exe_op) || fp_mem_second_r))
+            fp_stack_op = 3'd2;
+    end
+
+    task fp_memory_commit;
+        input indexed;
+        begin
+            areg <= indexed ? creg : breg;
+            breg <= creg;
+            // Discarded integer slots retain C, as in the executable model.
+            oreg <= 32'd0;
+            insn_first <= 1'b1;
+            fp_round_r <= 2'd0;
+            fp_mem_second_r <= 1'b0;
+            trace_valid_o <= 1'b1;
+            trace_pc_o <= insn_pc;
+            trace_fn_o <= exe_fn;
+            trace_op_o <= exe_op;
+            trace_wptr_o <= wptr;
+            trace_a_o <= indexed ? creg : breg;
+            trace_b_o <= creg;
+            trace_c_o <= creg;
+            ibyte <= ibyte + 2'd1;
+            if (ibyte == 2'd3) begin
+                fetch_addr <= ibase + 32'd4;
+                fetch_ibyte <= 2'd0;
+                state <= StFetch;
+            end else state <= StDecode;
+        end
+    endtask
     wire [31:0] dec_fwaddr    = (dfn == 4'hE) ? a_nonloc : a_local;
     wire [31:0] dec_fwdata    = (dfn == 4'hE) ? breg     : areg;
     // Only a store into the internal user-RAM window takes the coupled fast
@@ -2668,6 +2821,9 @@ module t425_core #(
                 analyse_wdesc_r <= 32'h0;
             end
             oreg <= 32'h0;
+            fp_mem_second_r <= 1'b0;
+            fp_mem_low_r <= 32'd0;
+            fp_mem_addr_r <= 32'd0;
             // boot descriptor: entry workspace, LOW priority (matches the
             // t4 emulator loader convention Wptr | LoPriority; BootFromROM
             // uses MemStart per t425.pdf table 3.3).
@@ -3591,6 +3747,21 @@ module t425_core #(
                                 4'hF: begin
                                     if (!sec_known) begin
                                         state <= StError;
+                                    end else if ((INCLUDE_T805_FPU != 0) && fp_load_op(op_now)) begin
+                                        fp_mem_second_r <= 1'b0;
+                                        fp_mem_addr_r <= fp_decode_addr;
+                                        rd_addr <= fp_decode_addr;
+                                        state <= StRead;
+                                    end else if ((INCLUDE_T805_FPU != 0) && fp_store_op(op_now)) begin
+                                        fp_mem_second_r <= 1'b0;
+                                        fp_mem_addr_r <= areg;
+                                        ram_wr_o <= 1'b1;
+                                        wr_valid_o <= 1'b1;
+                                        ram_waddr_o <= areg;
+                                        wr_addr_o <= areg;
+                                        ram_wdata_o <= fp_fa[31:0];
+                                        wr_data_o <= fp_fa[31:0];
+                                        state <= StWrite;
                                     end else if (op_now == SEC_START) begin
                                         // start (0x1FF): soft reset. Emit the
                                         // single committed record with the
@@ -4260,10 +4431,19 @@ module t425_core #(
                                         if (op_now == SEC_CLRHALTERR) status_reg[7] <= 1'b0;
                                         if (op_now == SEC_TESTERR)   status_reg[31] <= 1'b0;
                                         if (INCLUDE_T805_FPU != 0) begin
+                                            if (fp_state_op(op_now)) fp_round_r <= 2'd0;
                                             if (op_now == SEC_FPTESTERR)
                                                 fp_error_r <= 1'b0;
-                                            else if (op_now == SEC_FPENTRY)
-                                                fp_error_r <= (areg == 32'h23);
+                                            else if (op_now == SEC_FPENTRY) begin
+                                                case (areg)
+                                                    32'h23: fp_error_r <= 1'b1;
+                                                    32'h9C: fp_error_r <= 1'b0;
+                                                    32'h06: fp_round_r <= 2'd1;
+                                                    32'h04: fp_round_r <= 2'd2;
+                                                    32'h05: fp_round_r <= 2'd3;
+                                                    default: begin end
+                                                endcase
+                                            end
                                         end
                                         if (INCLUDE_TEST_OPS != 0) begin
                                             // store-register test ops: the
@@ -4319,7 +4499,13 @@ module t425_core #(
                 // ------------------------------------------------------
                 // ldl/ldnl/ret/endp/lend read complete
                 StRead: begin
-                    if ((exe_fn == 4'hF) && (exe_op == SEC_ENDP)) begin
+                    if ((INCLUDE_T805_FPU != 0) && (exe_fn == 4'hF) && fp_load_op(exe_op)) begin
+                        if (fp_double_op(exe_op) && !fp_mem_second_r) begin
+                            fp_mem_low_r <= body_rdata;
+                            fp_mem_second_r <= 1'b1;
+                            rd_addr <= fp_mem_addr_r + 32'd4;
+                        end else fp_memory_commit(fp_indexed_op(exe_op));
+                    end else if ((exe_fn == 4'hF) && (exe_op == SEC_ENDP)) begin
                         // end process: two phases (count at A+4, then record
                         // Iptr at A). A/B/C unchanged in the trace.
                         if (endp_phase == 1'b0) begin
@@ -6063,6 +6249,17 @@ module t425_core #(
                 // ------------------------------------------------------
                 // stl/stnl write complete
                 StWrite: begin
+                    if ((INCLUDE_T805_FPU != 0) && (exe_fn == 4'hF) && fp_store_op(exe_op)) begin
+                        if (fp_double_op(exe_op) && !fp_mem_second_r) begin
+                            fp_mem_second_r <= 1'b1;
+                            ram_wr_o <= 1'b1;
+                            wr_valid_o <= 1'b1;
+                            ram_waddr_o <= fp_mem_addr_r + 32'd4;
+                            wr_addr_o <= fp_mem_addr_r + 32'd4;
+                            ram_wdata_o <= fp_fa[63:32];
+                            wr_data_o <= fp_fa[63:32];
+                        end else fp_memory_commit(1'b0);
+                    end else begin
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
                     trace_valid_o <= 1'b1;
@@ -6086,6 +6283,7 @@ module t425_core #(
                         state       <= StFetch;
                     end else begin
                         state <= StDecode;
+                    end
                     end
                 end
 

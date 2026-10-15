@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = {
+    'fpu': ('t805_fp_stack',),
     'core': ('t425_core', 'core_regs'),
     'arithmetic': ('t425_mul', 't425_div', 't425_shift', 't425_longshift',
                    't425_norm', 't425_bitcnt', 't425_crc'),
@@ -13,12 +14,13 @@ GROUPS = {
     'adapters': ('c011_mode1', 'c011_mode2', 'c011_serial', 'c012'),
     'simulation': ('tb_stub', 'soc2', 'ispy2', 'ispy_net'),
 }
-PATHS = {name + '.v': ('rtl/' + group if group in ('adapters', 'simulation')
+PATHS = {name + '.v': ('rtl/t805/fpu' if group == 'fpu' else
+                      'rtl/' + group if group in ('adapters', 'simulation')
                        else 'rtl/t425/' + group) + '/' + name + '.v'
          for group, names in GROUPS.items() for name in names}
 HEADERS = ('rtl/t425/t425_algorithms.vh', 'rtl/t425/t425_memory_presets.vh',
            'rtl/t425/t425_device_ids.vh')
-CORE = (*GROUPS['arithmetic'], *GROUPS['core'], 'mem_arb', 'mem_bram',
+CORE = (*GROUPS['arithmetic'], *GROUPS['fpu'], *GROUPS['core'], 'mem_arb', 'mem_bram',
         'mem_core', 'mem_ext', *GROUPS['links'], 't425_top')
 ALIASES = {'ispy': 't425_top', 'boot': 't425_top', 'timer': 't425_top',
            'boot_serial': 't425_top', 'soc2_boot': 'soc2'}
@@ -55,10 +57,10 @@ def sources_for(top, root=ROOT):
         if top == 'c012':
             names = (*names, top)
     elif top == 't425_core':
-        names = (*GROUPS['arithmetic'], *GROUPS['core'])
+        names = (*GROUPS['arithmetic'], *GROUPS['fpu'], *GROUPS['core'])
     elif top == 'link_engine':
         names = ('link_boot', 'link_port', top)
-    elif top in (*GROUPS['arithmetic'], 'core_regs', 'mem_arb', 'mem_bram',
+    elif top in (*GROUPS['arithmetic'], *GROUPS['fpu'], 'core_regs', 'mem_arb', 'mem_bram',
                  'mem_core', 'mem_ext', 'mem_t425bus', 'mem_t425_bridge',
                  'link_boot', 'link_port', 'link_serial', 'c011_mode1',
                  'c011_mode2', 'tb_stub'):

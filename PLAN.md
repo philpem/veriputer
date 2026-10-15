@@ -30,6 +30,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
 | T805 FPU gate and validation | INCLUDE_T805_FPU=0 preserves T425 defaults; enabling it selects T805 instruction exclusions and FP semantics and requires INCLUDE_T800_OPS=1. No DEVICE_PROFILE parameter or hybrid mode. DEVICE_ID remains independent. TVS2 qualifies integer memory effects; TVS1 T805G supplies numerical FP references. CPU/FPU concurrency needs independent fixtures. Contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
+| T805 FP state contract | Raw binary32/binary64 tagged stack, blocking CPU-owned memory, retained FP state through reset; constructor zeros are model conventions. Rounding selectors persist through integer operations; FP moves/controls reset RN. Indexed double uses A+8B, correcting ACWG appendix G against section 7.3 and TVS1 T805G. Undefined mismatched stores/unaligned operands reject explicitly. Contract: docs/design/t805-fpu-state.md |
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
@@ -2658,3 +2659,84 @@ Next implementation steps:
 
 Preserve the pre-existing local PLAN notes and `.opencode/` directory. Commit
 only this milestone's PLAN changes with its implementation.
+
+### T805 FPU raw stack/data movement — done (2026-10-15)
+
+Branch: `work/t805-fpu`; phase 6 remains in progress. Implemented the blocking
+raw-state milestone in `tools/fpu.py`, `tools/golden.py`,
+`rtl/t805/fpu/t805_fp_stack.v` and `rtl/t425/core/t425_core.v`: three tagged raw
+binary32/binary64 values, direct/indexed loads, stores, zero loads, duplication,
+reversal, four rounding selectors and rounding effects of the existing error
+controls. The CPU owns all memory transfers; double operations reuse StRead /
+StWrite, capture the first word and commit only after the second response. The
+core FSM width and integer JSONL commit contract are unchanged.
+
+Version 1 FP post-commit observations contain CPU commit index, PC/op, issue
+process descriptor, all three raw values/tags, rounding and FP_Error.
+`tb/tb_t425.cpp` and `tools/golden_trace.py` accept `--fp-trace-out`;
+`scripts/run_sim.py` automatically compares both streams for single-core
+FPU-enabled golden runs. Missing/malformed/stale streams fail. Boot/multicore
+runners still compare CPU state only; asynchronous events remain future work.
+
+`scripts/tvs1_schemas.py` reviews all 14 FP input geometries and validates boot
+IN/OUT lengths. `scripts/run_tvs1.py --reference t805g` selects T805G explicitly;
+default T425A remains unchanged. Replay records schema/configuration/source and
+external file hashes and rejects changed inventory files. All 140 supported
+stack/control cases pass in full: 180,480 packets, 7,280,640 output bytes,
+byte-exact and unmasked. The tracked metadata-only record is
+`docs/investigations/t805-fpu-state-qualification.json`; no external bytes are
+vendored. This is not numerical arithmetic or complete T805 qualification.
+
+Locked state decisions: raw IEEE bits plus precision tags are an implementation
+representation, not a claim about physical Inmos registers. Constructor zeros,
+nearest rounding and false FP_Error are deterministic model conventions; RTL
+retains architectural FP state through reset/Analyse/START and has no FP reset
+initialisation. Ordinary descheduling leaves FP registers architecturally
+undefined; priority save/restore is not implemented. Undefined stack tails hold
+the old FC/integer C. Mismatched store precision and unaligned operands fail
+explicitly as scoped policies, not silicon exceptions. Doubles require only
+word alignment; low word precedes high word. Raw moves preserve FP_Error even
+for NaNs/infinity. Integer operations preserve rounding; FP moves/controls reset
+to nearest except explicit rounding selectors.
+
+Published source correction: ACWG 7.3 p.52 defines `fpldnldbi` as
+`wsubdb;fpldnldb` (A+8B); appendix G p.152 uses the word-scaled Index expression.
+Implement A+8B, supported by T805G TVS1 fpumidb packet 3 and original model/RTL
+discriminating fixtures. Details are in `docs/reference-errata.md` and
+`docs/design/t805-fpu-state.md`.
+
+Validation: 201 smoke tests and all 665 full regression tests pass without
+skips (1278.313 s); `make synth-check`, strict MkDocs and diff/tracked-reference
+review pass. All 140 complete external cases pass. A real single-core runner
+check matches CPU and FP streams across ten instructions. Yosys process/opt
+inspection removes FP stack/error/rounding/partial-transfer state with the gate
+disabled and retains it when enabled. Native-memory fixtures check delayed
+ready stability, exact word order, no premature FP/int commit and cancellation
+during the second read/write with retained FP state. Completed physical writes
+are not rolled back.
+
+Integration gotchas: TVS CLI mocks must supply the verified parameter stamp now
+used in replay provenance. Pin-only harness runs must remain cycle-controlled;
+FP-only capture counts commits independently of a CPU trace file. The first full
+run exposed five stale mocks and a pin-only instruction-limit regression; both
+were repaired and the complete required gate rerun passed.
+
+Next numerical/concurrency implementation steps:
+
+1. Implement exact-bit numerical helpers in `tools/fpu.py` from ACWG appendix G
+   (scanned original), beginning conversions/comparisons. Define tags, rounding,
+   exceptional inputs, FP_Error and undefined outcomes per operation before RTL.
+   Do not use host floating-point as a bit-exact oracle.
+2. Extend `tools/tp_isa.py`, model and gated RTL family by family. The 292 other
+   FP-related TVS1 cases remain unqualified. Use explicit T805G selection, full
+   packets, byte-exact comparison and existing schema/provenance checks.
+3. Add add/subtract, multiply/divide, scaling, remainder and square-root
+   sequences, measuring binary64 synthesis area before multicore commitments.
+4. Define issue/completion ordering and extend FP observation to async events
+   before overlap, priority auxiliary save/restore and ordinary rescheduling
+   integration. Test queue/timer/link/Event activation, stalls and reset/Analyse.
+5. Continue separate breakpoint/MOVE/timing/physical-interface and generic-ID
+   bootloader qualification from `docs/design/t805-fpu-plan.md`.
+
+Preserve the pre-existing 550 local PLAN lines and `.opencode/`. Stage only this
+milestone's appended handoff with its final implementation commit.

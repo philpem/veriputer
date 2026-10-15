@@ -13,6 +13,7 @@ filesets:
       - arithmetic/t425_norm.v
       - arithmetic/t425_bitcnt.v
       - arithmetic/t425_crc.v
+      - ../t805/fpu/t805_fp_stack.v
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v
@@ -41,6 +42,7 @@ filesets:
       - arithmetic/t425_norm.v
       - arithmetic/t425_bitcnt.v
       - arithmetic/t425_crc.v
+      - ../t805/fpu/t805_fp_stack.v
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v
@@ -87,7 +89,7 @@ parameters:
     datatype: int
     paramtype: vlogparam
     default: 0
-    description: "T805 FPU partial bringup: control instructions only; requires INCLUDE_T800_OPS"
+    description: "T805 FPU partial bringup: stack, data movement and controls; requires INCLUDE_T800_OPS"
   SELF_TICK:
     datatype: int
     paramtype: vlogparam

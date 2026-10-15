@@ -218,7 +218,10 @@ class TestInstructionAvailability(unittest.TestCase):
         self.assertEqual(encode_opr(SECONDARY['fptesterr']), b'\x29\xfc')
         self.assertEqual(encode_opr(SECONDARY['fpentry']), b'\x2a\xfb')
         # ACWG p.157: these are selector values, not secondary opcodes.
-        self.assertEqual(T805_FPENTRY_SELECTORS, {'fpuseterr': 0x23, 'fpuclrerr': 0x9c})
+        self.assertEqual(T805_FPENTRY_SELECTORS, {
+            'fpuseterr': 0x23, 'fpuclrerr': 0x9c, 'fpurn': 0x22,
+            'fpurz': 0x06, 'fpurp': 0x04, 'fpurm': 0x05,
+        })
 
 
 if __name__ == '__main__':

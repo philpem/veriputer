@@ -1,9 +1,12 @@
 # T805 FPU implementation plan
 
 Assessment date: 14 October 2026; control-reference update: 15 October 2026.
-Initial FPU gate plumbing, opcode inventory and error controls are implemented.
-FP numerical modelling, FP stack/data movement, arithmetic, numerical harness
-extensions and CPU/FPU concurrency have not started. Preserve the default T425
+FPU gate plumbing, opcode inventory, error and rounding controls, tagged stack,
+raw data movement and separate FP commit observations are implemented. TVS1
+selects T805G explicitly and has reviewed FP packet schemas. All 140 applicable
+stack/control cases pass in full. Arithmetic, conversions and CPU/FPU concurrency
+have not started. See the [state contract](t805-fpu-state.md) and
+[qualification evidence](../verification.md#t805-fpu-stack-and-data-movement). Preserve the default T425
 configuration and add hardware floating point behind `INCLUDE_T805_FPU`. Complete
 T805 compatibility also requires scheduler integration and qualification of
 device-specific behaviour.
@@ -23,21 +26,20 @@ stepping. Keep IDs 2 and 16 for T425C/T805G reference qualification.
 
 ## Current implementation and feature gaps
 
-The assessment inspected `tools/tp_isa.py`, `tools/golden.py`,
+The implementation spans `tools/tp_isa.py`, `tools/golden.py`,
 `rtl/t425/core/t425_core.v`, the three public wrappers, `scripts/run_sim.py`,
-`scripts/run_tvs1.py` and `tb/tb_tvs1.cpp`. Existing qualification results remain
-those reported in [Verification](../verification.md); this assessment did not
-rerun hardware regression or establish a new passing baseline.
+`scripts/run_tvs1.py` and `tb/tb_tvs1.cpp`. Qualification results and their
+scope are reported in [Verification](../verification.md).
 
 | Feature | Current status | Required T805 work |
 |---|---|---|
 | Additional integer operations | `INCLUDE_T800_OPS=0` by default; implements `dup`, four `move2d*` operations, `crcword`, `crcbyte`, `bitcnt`, `bitrevword`, `bitrevnbits`, `wsubdb` | Enable all 11 when `INCLUDE_T805_FPU=1` and qualify against T805 references |
 | Device identity | Core/model, public wrappers/FuseSoC, simulation tops and ordinary/TVS runners expose `DEVICE_ID` with symbolic names | Qualify generic T32 with FPU-aware tools; retain family fallback and explicit oracle IDs |
 | Opcode availability | Shared gated Python inventory and T805 exclusions implemented | Apply the same inventory to assembler, model, RTL tests and runners |
-| FP stack and execution | Stack and numerical execution absent; `fpentry` supports error controls | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
-| FP errors | Initial gated error controls implemented; default T425 `fptesterr` pushes true | Connect rounding-state effects when that state is added; qualify numerical FP_Error rules |
+| FP stack and execution | Tagged stack, raw movement and rounding/error selectors implemented; numerical execution absent | Three tagged 64-bit stack entries, binary32/binary64 arithmetic and selector dispatch |
+| FP errors | Initial gated error controls implemented; default T425 `fptesterr` pushes true | Qualify numerical FP_Error rules |
 | CPU/FPU concurrency | Absent | Asynchronous issue/completion, synchronisation and priority save/restore |
-| FP observation | Commit trace contains integer registers and writes | Separate FP issue/completion/state observations |
+| FP observation | Version 1 FP post-commit observations for blocking execution | Extend to asynchronous issue/completion and save/restore events |
 | Interrupted MOVE | Existing byte checkpoints and selected word-transfer optimisations | Audit T805 word-boundary interruption and repeated last-word write |
 | Timing and physical interfaces | T425-oriented implementations and partial timing evidence | Audit T805 services, memory configuration, links and cycle tables; qualify separately |
 
@@ -87,9 +89,10 @@ points and correct completion ownership when a process changes.
 
 ## Instruction inventory and numerical specification
 
-Numerical and FP stack/data-movement families remain unimplemented. T805 tables 12.23–12.29 identify:
+Stack/data movement and rounding/error controls are implemented. Numerical
+families remain unimplemented. T805 tables 12.23–12.29 identify:
 
-| Group | Instructions to specify and implement |
+| Group | Instruction families |
 |---|---|
 | Loads/stores | `fpldnlsn/db`, indexed variants, zero loads, `fpstnlsn/db`, `fpstnli32`, load-and-add/multiply single/double |
 | Stack/entry | `fpdup`, `fprev`, `fpentry` |
@@ -213,8 +216,9 @@ agreement for those supplied vectors.
 TVS2 integration and corrections are complete. The production
 ordered lifecycle now passes all 690 T425C and all 690 T805G integer snapshots;
 see the [qualification evidence](../investigations/tvs2-qualification.md). FPU
-gate plumbing and initial error controls are implemented; FP stack, numerical execution
-and concurrency have not started. Device identity preparation adds symbolic
+gate plumbing, tagged raw stack/data movement, rounding/error controls and
+FP commit observations are implemented. Numerical execution and concurrency
+have not started. Device identity preparation adds symbolic
 constants and completes ordinary runner plumbing; revision-dependent behaviour
 remains a separate reference and qualification task.
 
@@ -236,14 +240,17 @@ These checks do not establish numerical FPU or complete T805 equivalence.
    vendoring TVS. Run TVS2 with
    both extension gates enabled as soon as the existing integer corpus can
    execute; classify T805-versus-T425 differences before changing semantics.
-2. **Numerical model and observation (not started).** Implement `tools/fpu.py`, model state
-   integration and a separate versioned FP observation stream. Associate issue
+2. **Numerical model and observation (in progress).** `tools/fpu.py`, tagged model state
+   and version 1 post-commit observations are implemented for blocking raw moves
+   and controls. Next implement exact numerical semantics. Associate issue
    and completion with instruction/process identifiers; include tags, rounding,
    FP_Error and save/restore events. Keep one existing CPU commit record per
    committed instruction and no scheduler-only records. Define CPU commit
    versus FP completion ordering before trace comparison.
-3. **Gated state and data movement (not started).** Add FP stack, tags,
-   zero/load/store and stack operations after the initial error controls. Verify
+3. **Gated state and data movement (done, 15 October 2026).** Tagged FP stack,
+   zero/load/store, indexed loads, duplication/reversal and rounding selectors
+   pass 140 complete T805G cases. Native-memory fixtures cover delayed ready
+   and reset during the second word. Verify
    both gates disabled, the integer extension alone and both gates enabled;
    verify rejection of an FPU enabled without the integer extension. Synthesis must
    demonstrate removal of disabled FP logic.
