@@ -372,7 +372,7 @@ def main():
     ap.add_argument('--t800', action='store_true',
                     help='build/run with INCLUDE_T800_OPS=1 (ACWG T800 ops)')
     ap.add_argument('--t805-fpu', action='store_true',
-                    help='T805 FPU partial bringup: stack, data movement and controls; requires --t800')
+                    help='enable T805 floating-point instructions, state and CPU overlap; requires --t800')
     ap.add_argument('--analyse', action='store_true',
                     help='hold the Analyse input high (Phase 7)')
     ap.add_argument('--errorin', action='store_true',

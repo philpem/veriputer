@@ -30,6 +30,30 @@ class QuickSelection(unittest.TestCase):
         self.assertIn('tests.test_crc_block', plan['tests'])
         self.assertIn('asm/sec_t800_alu.asm', plan['programs'])
 
+    def test_each_fp_source_selects_enabled_execution_without_integer_fallback(self):
+        for path, selected in quick.FPU_SOURCES.items():
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertTrue(set(selected).issubset(plan['tests']))
+                self.assertIn('tests.test_fp_numeric_rtl', plan['tests'])
+                self.assertIn('tests.test_fp_overlap', plan['tests'])
+                self.assertFalse(plan['broad_trace'])
+                self.assertEqual(set(plan['programs']), set(quick.SMOKE))
+
+    def test_fp_stack_changes_check_auxiliary_priority_restore(self):
+        plan = quick.plan_changes(['rtl/t805/fpu/t805_fp_stack.v'])
+        self.assertIn('tests.test_fpu_stack_rtl', plan['tests'])
+        self.assertIn('tests.test_fp_preemption_rtl', plan['tests'])
+
+    def test_shared_core_changes_keep_enabled_fpu_coverage(self):
+        for path in ('rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v',
+                     'rtl/t425/memory/mem_core.v'):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertTrue(plan['broad_trace'])
+                self.assertIn('tests.test_fp_numeric_rtl', plan['tests'])
+                self.assertIn('tests.test_fp_overlap', plan['tests'])
+
     def test_shared_core_change_cannot_silently_pass_only_smoke(self):
         plan = quick.plan_changes(['rtl/t425/core/t425_core.v'])
         self.assertTrue(plan['broad_trace'])

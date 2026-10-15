@@ -345,7 +345,7 @@ def main(argv=None):
     parser.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_A,
                         help='LDDEVID identity name or unsigned 32-bit value')
     parser.add_argument('--t805-fpu', action='store_true',
-                        help='enable the implemented T805 FPU subset; integer extensions already enabled')
+                        help='enable T805 floating-point instructions, state and CPU overlap; integer extensions already enabled')
     parser.add_argument('--list',action='store_true')
     args=parser.parse_args(argv)
     feature_options = {'include_t805_fpu': True} if args.t805_fpu else {}

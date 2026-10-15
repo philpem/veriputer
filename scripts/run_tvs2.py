@@ -358,7 +358,7 @@ def main(argv=None):
     parser.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_C,
                         help='lddevid value; default T425 identity 2, independent of reference selection')
     parser.add_argument('--t805-fpu', action='store_true',
-                        help='T805 FPU partial bringup: control instructions only; integer extensions already enabled')
+                        help='enable T805 floating-point instructions, state and CPU overlap; integer extensions already enabled')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--cases', nargs='+')
     parser.add_argument('--workers', type=int, choices=(1,2,3), default=1,

@@ -239,7 +239,11 @@ module t805_fp_arith (
                     rem_division_q <= 1'b0;
                     op_q <= op_i;
                     double_q <= double_i;
-                    round_q <= round_i;
+                    // Remainder is independent of the selected rounding mode.
+                    // Ordinary SN/DB remainders are exact, but NOROUND can
+                    // retain extra bits behind an SN tag: quantize those
+                    // to nearest, matching the scalar remainder policy.
+                    round_q <= (op_i == 3'd6) ? 2'd0 : round_i;
                     scale_q <= {{2{scale_i[12]}}, scale_i};
                     sign_a_q <= (source_double_a ? a_i[63] : a_i[31]) ^ (op_i == 1);
                     sign_b_q <= source_double_b ? b_i[63] : b_i[31];

@@ -299,6 +299,12 @@ A boot re-arm must not replace an outstanding memory request. Stop new launches,
 
 Stop the lint recipe on the first failing command so a later successful check cannot hide an earlier RTL error.
 
+Keep latch warnings fatal with `-Werror-LATCH`, even when other warnings use
+`-Wno-fatal`. Every generic synthesis profile must reject remaining latch
+cells explicitly: Yosys `check -assert` accepts legal latches. The negative
+controls in `tests/test_latch_gates.py` exercise both Makefile gates with an
+intentional latch; preserve those checks when changing the tool commands.
+
 ### Repair: required-yosys
 
 A required synthesis check must not silently succeed without its tool. Honour

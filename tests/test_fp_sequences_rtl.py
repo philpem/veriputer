@@ -126,6 +126,29 @@ rem_done:
                     self.assertEqual(fp[-1]['error'], error)
                     self.assertEqual(any(frame['op'] == 0x90 for frame in fp), continuation)
 
+    def test_noround_remainder_ignores_directed_rounding(self):
+        # Retained-precision extension: 1 + 2**-24 + 2**-30 is just above
+        # an SN midpoint. With divisor +/-4 its exact remainder is itself;
+        # quantizing the shadow must use nearest for every selected mode.
+        # Plain SN/DB remainders are exact and cannot expose this boundary.
+        for negative in (False, True):
+            for divisor_negative in (False, True):
+                for mode in ROUND_SELECTORS:
+                    raw = 0x3ff0000010400000 | (int(negative) << 63)
+                    divisor = 0x40800000 | (int(divisor_negative) << 31)
+                    body = seed(DATA, *words(raw, 64), divisor)
+                    body += f'ldc {DATA}\nfpldnldb\n' + selector(0x0d)
+                    body += f'ldc {DATA+8}\nfpldnlsn\n'
+                    body += selector(ROUND_SELECTORS[mode]) + 'fpremfirst\n'
+                    body += f'ldc {OUTPUT}\nfpstnlsn\n' + readback(OUTPUT, 1)
+                    with self.subTest(negative=negative, divisor_negative=divisor_negative,
+                                      mode=mode):
+                        cpu, fp, labels = self.run_fp(body)
+                        self.assert_readback(cpu, labels,
+                                             (0x3f800001 | (int(negative) << 31),))
+                        self.assertFalse(fp[-1]['error'])
+                        self.assertEqual(fp[-1]['rounding'], 'nearest')
+
     def test_int64_to_single_preserves_noround_significands(self):
         # Original integer 2**62 + 2**38 + 1 lies just above an SN midpoint.
         # ACWG p64 converts each 32-bit half exactly before tagging both SN;

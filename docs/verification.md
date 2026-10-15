@@ -54,6 +54,12 @@ faster arithmetic selectors. These checks catch unsynthesisable RTL. `make lint`
 the simulation wrappers (`soc2`, `ispy2`, `ispy_net`) through Verilator elaboration. `t425_hw`
 is the separate hardware integration boundary.
 
+Latch inference fails both gates: Verilator uses `-Werror-LATCH`, including
+profiles whose other warnings are nonfatal, and every `make synth-check`
+profile rejects generic or mapped latch cells with a Yosys selection assertion.
+`tests/test_latch_gates.py` injects an incomplete combinational assignment
+through the actual Makefile targets and checks that each gate rejects it.
+
 `make synth-fpga` runs `scripts/check_fpga.py` to check Xilinx memory mapping
 for representative zero, tiny, odd and power-of-two RAM geometries and
 selected instruction configurations. This
@@ -1415,6 +1421,12 @@ multiplier, divider, shift, NORM, BITCNT and CRC files. Optional-instruction cas
 enable the T800 integer group explicitly. Changed test modules run directly;
 full ISPY discovery stays a release gate even when its test code changes.
 
+FPU module and model changes select their relevant FP unit suites plus
+enabled-core numerical execution and CPU/FPU overlap tests. Stack changes also
+select priority save/restore checks. Shared-core and memory-wrapper changes
+include enabled-FPU execution: the default assembly corpus alone cannot cover
+parameter-gated FP paths.
+
 The selected suites and programs are printed in CI and recorded in the job
 summary. Renames include both old and new paths. Shared-core, memory, link or
 unclassified implementation changes broaden coverage to the existing assembly
@@ -1437,11 +1449,12 @@ it is measured.
 Local pre-commit requirements remain `make smoke`, `make test` and
 `make synth-check`. CI's shorter feedback loop does not waive those gates.
 
-The October 2026 full regression took approximately 11–19 minutes locally and
-25 minutes on the two-CPU hosted runner. Older 90-second estimates no longer
-represent the expanded suite. PR timing must be measured separately from these
-complete gates. The short job installs Yosys for selected fast elaboration
-checks; it does not run full synthesis automatically.
+Measured October 2026 full regressions took approximately 11–41 minutes
+locally. The 25-minute two-CPU hosted measurement predates the expanded FPU
+suite. Older 90-second estimates no longer represent the expanded suite. PR
+timing must be measured separately from these complete gates. The short job
+installs Yosys for selected fast elaboration checks; it does not run full
+synthesis automatically.
 
 ## Native external-memory checks
 

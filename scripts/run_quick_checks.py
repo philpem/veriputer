@@ -25,6 +25,19 @@ BLOCKS = {
     't425_bitcnt.v': (('tests.test_bitcnt',), ('asm/sec_t800_alu.asm',)),
     't425_crc.v': (('tests.test_crc_block',), ('asm/sec_t800_alu.asm',)),
 }
+# The assembly trace corpus exercises the default, FPU-disabled processor.
+# Select enabled-core witnesses explicitly for FP changes; broadening that
+# corpus alone would leave all of these parameter-gated paths untested.
+FPU_INTEGRATION = ('tests.test_fp_numeric_rtl', 'tests.test_fp_overlap')
+FPU_SOURCES = {
+    'rtl/t805/fpu/t805_fp_arith.v': ('tests.test_fp_arith', 'tests.test_fp_sequences_rtl'),
+    'rtl/t805/fpu/t805_fp_convert.v': ('tests.test_fp_convert', 'tests.test_fp_sequences_rtl'),
+    'rtl/t805/fpu/t805_fp_special.v': ('tests.test_fp_special',),
+    'rtl/t805/fpu/t805_fp_stack.v': ('tests.test_fpu_stack_rtl', 'tests.test_fp_preemption_rtl'),
+    'tools/fp_ieee.py': ('tests.test_fp_ieee', 'tests.test_fp_arith', 'tests.test_fp_convert'),
+    'tools/fp_ops.py': ('tests.test_fp_ops', 'tests.test_fp_sequences_rtl'),
+    'tools/fpu.py': ('tests.test_fpu_state', 'tests.test_fp_preemption_rtl'),
+}
 RUNNER_TESTS = ('tests.test_arithmetic_cli', 'tests.test_tvs1_timing',
                 'tests.test_release_qualification', 'tests.test_tvs1_runner.Tvs1Runner')
 TRANSPORT_TESTS = ('tests.test_verilatorlink_read_timeout.TestReadLinkTimeout',
@@ -106,7 +119,11 @@ def plan_changes(paths):
         if path == 'rtl/t425/' + name and name in PATHS:
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
-        if path in MEMORY_FULL_FIXTURES:
+        if path in FPU_SOURCES:
+            tests.update(FPU_SOURCES[path])
+            tests.update(FPU_INTEGRATION)
+            reasons.append(f'{path}: FP unit checks plus enabled-core execution and overlap')
+        elif path in MEMORY_FULL_FIXTURES:
             tests.add(MEMORY_FULL_FIXTURES[path])
             reasons.append(f'{path}: preserve full edited memory assertions')
         elif path in MEMORY_OPTIONAL_FILES or path in MEMORY_SHORT_FIXTURES:
@@ -115,10 +132,13 @@ def plan_changes(paths):
         elif path == 'rtl/t425/core/t425_core.v':
             tests.update(('tests.test_memory_startup_hold',
                           'tests.test_analyse_startup_slice'))
+            tests.update(FPU_INTEGRATION)
+            tests.add('tests.test_fp_preemption_rtl')
             broad = True
             reasons.append(f'{path}: shared core trace coverage plus startup hold')
         elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.update(MEMORY_FOCUSED)
+            tests.update(FPU_INTEGRATION)
             tests.add('tests.test_memory_geometry')
             broad = True
             reasons.append(f'{path}: shared trace, geometry and attached-memory coverage')

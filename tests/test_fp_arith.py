@@ -23,12 +23,14 @@ def exact(bits, precision):
 
 
 def expected(op, precision, mode, scale, a, b, a_extended=0, b_extended=0):
+    av = (unary('noround', FpValue(a, 64))[0] if a_extended else FpValue(a, precision))
+    bv = (unary('noround', FpValue(b, 64))[0] if b_extended else FpValue(b, precision))
     if op == 5:
-        result, error = unary('sqrt', FpValue(a, precision), MODES[mode])
+        result, error = unary('sqrt', av, MODES[mode])
         return result.bits, int(error), 0
     if op == 6:
-        result, quotient = remainder(FpValue(b, precision), FpValue(a, precision))
-        quotient_bits = remainder_quotient(FpValue(b, precision), FpValue(a, precision)).bits
+        result, quotient = remainder(bv, av)
+        quotient_bits = remainder_quotient(bv, av).bits
         return result.bits, 0, quotient_bits
     pa = 64 if a_extended else precision
     pb = 64 if b_extended else precision
@@ -138,11 +140,13 @@ class TestFpArith(unittest.TestCase):
                          0xde800000, 0x33800000]
         for raw in shadows:
             for plain in single_values:
-                for op in range(5):
+                for op in range(7):
                     for mode in range(4):
                         for a, b, ae, be in ((raw, plain, 1, 0), (plain, raw, 0, 1),
                                               (raw, raw ^ (1 << 63), 1, 1)):
-                            if op == 3 and exact(a, 64 if ae else 32) == 0:
+                            if op in (3, 6) and exact(a, 64 if ae else 32) == 0:
+                                continue
+                            if op == 5 and exact(a, 64 if ae else 32) < 0:
                                 continue
                             vectors.append((op, 32, mode, 0, a, b, ae, be))
         source = ''.join(f'{op} {precision} {mode} {scale} {a:x} {b:x} {ae} {be}\n'

@@ -36,7 +36,7 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument("--t800", action="store_true", help="enable additional integer instructions")
     ap.add_argument("--t805-fpu", action="store_true",
-                    help="T805 FPU partial bringup: stack, data movement and controls; requires --t800")
+                    help="enable T805 floating-point instructions, state and CPU overlap; requires --t800")
     args = ap.parse_args()
     if args.t805_fpu and not args.t800:
         ap.error("--t805-fpu requires --t800")

@@ -95,7 +95,7 @@ parameters:
     datatype: int
     paramtype: vlogparam
     default: 0
-    description: "T805 FPU partial bringup: stack, data movement and controls; requires INCLUDE_T800_OPS"
+    description: "T805 floating-point instructions, state and CPU overlap; requires INCLUDE_T800_OPS"
   SELF_TICK:
     datatype: int
     paramtype: vlogparam

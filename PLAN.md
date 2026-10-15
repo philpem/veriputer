@@ -34,6 +34,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | T805 numerical state | Exact integer implementation of binary32/binary64 arithmetic and conversions; hidden 53-bit NOROUND precision survives movement, sequences and auxiliary saves. Undefined-domain and observed-silicon policies are qualified in docs/design/t805-fpu-numerics.md. Core FSM uses eight bits with StFpuExec=128. |
 | T805 FP concurrency | One outstanding numerical job; integer CPU work proceeds after issue, following FP work interlocks. Completion is observed separately and associated with issuing CPU commit. Priority transitions wait for completion, save low FP context on low-to-high, preserve it across high-to-high, and restore on low resumption. Reset/START cancels pending jobs and invalidates auxiliary ownership while retaining architectural FP values. Timing is functional, not cycle-exact. |
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
+| Latch inference | Forbidden: Verilator LATCH diagnostics are fatal even with other nonfatal warnings; every generic synthesis profile explicitly rejects generic and mapped latch cells. Intentional-latch negative controls must fail both Makefile gates. |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
@@ -2816,3 +2817,58 @@ Next steps are outside this completed functional FPU goal:
 The phase commit intentionally leaves the earlier 550 local PLAN lines and
 `.opencode/` outside the commit. All implementation, authored tests, contracts,
 reference interpretations and current qualification metadata ship together.
+
+
+### T805 FPU adversarial landing review — done (2026-10-15)
+
+Independent numeric, concurrency and verification-gate reviews covered the
+branch from `aa5e1c5`. Three findings were fixed and qualified:
+
+- Remainder incorrectly used directed rounding when a NOROUND operand retained
+  extra precision behind an SN tag. For raw DB `0x3ff0000010400000` modulo SN
+  four, RZ stored `0x3f800000` instead of `0x3f800001`. Ordinary SN/DB
+  remainder operands are exact; this finding concerns the documented retained
+  precision extension. `rtl/t805/fpu/t805_fp_arith.v` now captures nearest for
+  remainder. `tests/test_fp_arith.py` extends hidden-precision square-root and
+  remainder vectors across all modes; `tests/test_fp_sequences_rtl.py` adds
+  sixteen whole-core signed/divisor-sign/mode regressions. An independent
+  48,000-vector review found no other numeric defects (40,000 ordinary finite
+  vectors passed before the fix).
+- FPU-only source changes previously selected no FP execution tests in PR CI.
+  `scripts/run_quick_checks.py` now selects relevant FP unit suites and enabled
+  numerical/overlap integration tests, with priority save/restore checks for
+  stack changes. Shared-core and memory-wrapper changes retain enabled-FPU
+  coverage. `tests/test_quick_checks.py` checks these selections.
+- Existing Verilator latch warnings were nonfatal; Yosys `check -assert`
+  accepts legal latches. `Makefile` now uses `-Werror-LATCH` for lint and
+  rejects generic/mapped latch cells in every synthesis profile.
+  `tests/test_latch_gates.py` injects a latch through both real Makefile targets
+  and verifies rejection. A separate process-level structural audit found zero
+  latches in all four FP modules and the complete enabled FPU core.
+
+Public runner and HDL-package help now describes complete FP execution rather
+than earlier partial bring-up. The concurrency review found no functional
+blocker in captured inputs/rounding, FP interlocks, priority drain/save/restore,
+reset/START cancellation or delayed observer ownership. Reset with a valid low
+auxiliary bank remains covered directly by the model; a dedicated RTL witness
+for that exact state is optional follow-up, not a reproduced defect.
+
+Validation: root `make smoke` passed 232 tests; `make test` passed 750 tests
+with no skips in 2460.457 seconds; all 18 `make synth-check` profiles passed
+with the explicit latch assertion. Strict MkDocs and both diff checks passed.
+All six changed runner help commands executed successfully. The refreshed
+`docs/investigations/t805-fpu-qualification.json` records all 432 full unmasked
+T805G cases passing: 1,819,648 input packets and 74,821,120 matching output
+bytes. Its source hashes match the final implementation. Generated replay
+results are in `sim/build/tvs1-fpu-review/results.json`; tracked metadata is
+the durable evidence and contains no reference bytes.
+
+No remaining functional landing blocker was found. Observe the actual PR job:
+its prospective selection is 40 suites plus 53 assembly programs, and cold
+hosted runtime against the eight-minute quick-job limit remains unmeasured.
+Existing focused/local timings do not prove an overrun. Continue the separate
+cycle timing, physical-device and FPGA-fit qualification in the preceding
+phase; this review does not expand the functional compatibility claim.
+
+The fixes and this handoff ship together. The earlier 550 local PLAN lines
+and `.opencode/` remain outside the commit.
