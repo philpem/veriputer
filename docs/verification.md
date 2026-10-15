@@ -92,12 +92,23 @@ directories.
 
 ### Reusing regression executables
 
-The arithmetic core fixtures and selected FP fixtures use
+The arithmetic core fixtures, selected FP fixtures and static SystemVerilog
+fixtures use
 `scripts/verilator_cache.py` to share completed executables under
 `obj/test-cache/`. Test images and outputs remain private to each fixture.
-The key includes effective parameter overrides, compiler flags, repository
-RTL and testbench contents, included headers, build environment and toolchain
-identity. Explicit numeric selector defaults share an entry with omitted
+The key includes effective parameter overrides, compiler flags, source
+contents, included headers, build environment and toolchain identity.
+The default dependency scope conservatively hashes repository RTL and testbench
+trees. Audited HDL-only `--binary` fixtures use an explicit scope: listed sources
+and their literal include closure are hashed, including potential include
+shadows in the source, root and `-I` directories. Verilator's generated
+dependency file must confirm that every consumed input was fingerprinted
+before the executable can be published. This scope accepts only the audited
+fixture options. Macro includes, symlink lookup paths and injected native
+compiler/linker inputs are outside this scope. Unrelated source edits can
+retain compatible explicit-scope builds.
+
+Explicit numeric selector defaults share an entry with omitted
 defaults; unrecognised default expressions remain distinct. Output directory,
 executable name and compiler job count do not affect the key.
 
@@ -115,7 +126,8 @@ The workflow uses the cache action's
 [restore-prefix support](https://github.com/actions/cache/blob/main/README.md#inputs)
 to carry compatible executables between revisions.
 
-Multiply and divide core tests submit independent cases in batches. Each case
+Multiply, divide, long-shift, NORM and BITCNT core tests submit independent cases
+in batches. Each case
 constructs a fresh DUT and performs the original reset/load sequence. The
 scoreboards retain result, latency, alignment, flag, halt and cancellation
 checks. Batch failures report the record number and complete arguments;

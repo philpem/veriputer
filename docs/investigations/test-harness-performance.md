@@ -106,7 +106,7 @@ Another 34 temporary SystemVerilog configurations across 20 modules still
 rebuilt, consuming 515.709 seconds in their build commands, about 52% of this
 run. Their source assertions remain necessary; the compilation is reusable.
 
-| Largest remaining temporary builders | Configurations | Build time |
+| Largest temporary builders in that run | Configurations | Build time |
 |---|---:|---:|
 | `tests/test_mem_t425_wait.py` | 1 | 104.883 s |
 | `tests/test_mem_t425_zero.py` | 1 | 52.808 s |
@@ -115,18 +115,16 @@ run. Their source assertions remain necessary; the compilation is reusable.
 | `tests/test_native_store_order.py` | 3 | 35.499 s |
 | `tests/test_rom_entry_bytes.py` | 1 | 33.053 s |
 
-The memory-wait simulator itself ran in 0.017 seconds. Its build is the first
-cache-migration target. Extend that work to the remaining static builders before
-attempting general parallel test workers. The existing helper deliberately
-hashes all repository RTL and testbench sources; introduce a checked explicit
-dependency scope for standalone fixtures so unrelated edits can retain their
-compatible executables. Preserve source, header, toolchain and mutation checks.
+The memory-wait simulator itself ran in 0.017 seconds. This split motivated
+the static-fixture migration described below. At this revision the helper
+conservatively hashed all repository RTL and testbench sources. The next phase
+introduced a checked explicit dependency scope for standalone fixtures to retain
+compatible builds after unrelated edits.
 
-Long-shift, NORM and BITCNT tests still make 8,242 simulator launches, consuming
-24.251 seconds in those processes in this run. Their core cases already use the
-instruction-timing harness with batch support. Batch them with distinct images
-and unchanged reset, flag, alignment and latency assertions. This is a smaller
-measured target than the temporary builds.
+Long-shift, NORM and BITCNT tests made 8,242 simulator launches, consuming
+24.251 seconds in those processes in this run. Their core cases already used
+the instruction-timing harness with batch support, making them a smaller
+measured batching target than the temporary builds.
 
 ISPY single, line and multi-link discovery test bodies totalled 162.916 seconds.
 They exercise integration behavior and are not redundant compilation. Preserve
@@ -139,6 +137,80 @@ and content hashes before cache migration; stripping paths alone could hide
 different inputs or include resolution. Keep that change separate from the
 static-builder migration.
 
+## Static fixture reuse and remaining batches
+
+The next implementation migrates all 34 static configurations in the 20-module
+inventory to the executable cache. Their build flags, source lists, parameter
+profiles, timeouts, runtime arguments and semantic assertions are preserved.
+Negative lint/synthesis checks still execute. Simulators use private working
+directories and retain runtime images through execution.
+
+The helper's default scope still conservatively hashes repository source trees.
+The new explicit scope supports audited HDL-only `--binary` fixtures. It hashes
+listed sources and the recursive literal include closure, including existing
+lookup candidates that could shadow an include. Before publishing, it checks
+Verilator's dependency file against those inputs and the fingerprinted tool
+binary/runtime. Unknown consumed files reject publication. Unsupported options,
+macro includes, symlink lookup paths and injected native inputs fail closed;
+source changes during compilation still reject publication. Fourteen new unit
+tests cover this scope, and helper changes select a real refresh-fixture
+execution in quick CI.
+
+Long-shift, NORM and BITCNT now run their 8,240 core records in 14 batches,
+with the two standalone long-shift unit launches retained: 8,242 processes
+become 16. An ordered HEAD-versus-working-tree capture matched every executable,
+non-image argument and image SHA256. Every case retains its original reset,
+flag, halt, alignment and latency checks. Images have distinct names and remain
+available until their batch completes.
+
+A same-executable comparison ran all 8,240 core cases both standalone and
+batched. Standalone process wall time totalled 23.027 seconds; the 14 batches
+totalled 3.770 seconds. Both paths passed every scoreboard. This focused
+comparison excludes build setup and image generation; it does not describe
+whole-suite runtime.
+
+The full cold-entry gate passed 782 tests without skips in 1,459.682 seconds
+(24 minutes 20 seconds), excluding preceding lint. All 66 entries for the new
+helper version were cold: 34 static builds totalled 555.583 seconds in cache
+build logging, and 32 repository-scope builds totalled 405.069 seconds. Legacy
+model directories were retained. Synthesis ran concurrently during the earlier
+portion, so this cold run is not a controlled comparison with earlier timings.
+The separate smoke gate passed 260 tests and synthesis passed all 18 profiles.
+
+The unchanged warm run passed all 782 tests without skips in 457.964 seconds
+(7 minutes 38 seconds). The previous warm profile took 994.608 seconds
+(16 minutes 35 seconds): an observed reduction of 536.644 seconds, about 54%.
+Both profiles ran serially without concurrent validation. This is one local
+sample pair; the new run adds 14 cache unit tests and cache-request timing
+wrappers. It does not establish hosted CI runtime.
+
+All 70 real cache requests hit 66 existing executables: 36 repository-scope
+requests used 32 entries, and 34 explicit-scope requests used 34 entries.
+Complete lookup time totalled 6.374 and 4.991 seconds respectively. None of the
+34 static configurations invoked Verilator compilation. MemWait's entire
+warm test, including lookup and simulation, took 0.150 seconds.
+
+The [phase measurement record](test-harness-static-cache-profile.json) retains
+source hashes, cold/warm results, per-module lookup costs, the same-executable
+batch comparison and remaining setup/test costs. Raw diagnostic logs remain
+under ignored `sim/build/`.
+
+The largest remaining execution cost is ISPY topology discovery: 160.623 seconds
+across single, line and multi-link test bodies. Preserve this integration
+coverage. The next straightforward build-reuse candidates use tracked C++
+harnesses with the existing conservative cache scope:
+
+| Fixture | Warm-run class setup | Build inputs |
+|---|---:|---|
+| `tests/test_start_buffer.py` | 18.609 s | `tb/tb_start_buffer.cpp` plus core RTL |
+| `tests/test_core_link_commands.py` | 12.187 s | `tb/core_link_commands_dut.v`, `tb/tb_core_link_commands.cpp` plus core RTL |
+| `tests/test_postnormsn_edges.py` (`TestPostnormsnStall`) | 12.103 s | `tb/postnormsn_stall_dut.v`, `tb/tb_postnormsn_stall.cpp` plus core RTL |
+
+Generated-source setup also remains: current-word coherence took 19.301 seconds,
+FP activation 12.399 seconds and engine-wake 10.333 seconds. Those fixtures
+need stable logical source identities with content/include/override validation;
+keep their migration separate from the static C++ fixtures.
+
 ## Next measurements and concurrency
 
 After the branch first runs in Actions, compare the same selected workload
@@ -147,6 +219,11 @@ toolchain, selected suites, setup/build/execution split, cache restore/save
 time and job conclusion. Retain the eight-minute limit as an unverified bound
 for broad cold workloads until that comparison passes. A cache hit never skips
 selected test execution.
+
+Preserve the same base revision or saved selection for both hosted runs.
+`workflow_dispatch` supplies no PR base: its default quick run broadens the
+trace corpus but does not reproduce the PR's selected test modules. A successful
+dispatch with that different selection cannot validate the PR workload.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
 mode also changes surrounding core paths. Introduce parallel test workers

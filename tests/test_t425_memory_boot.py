@@ -1,4 +1,5 @@
 """Attached pad-ROM boot and early internal link loading before memory readiness."""
+from scripts.verilator_cache import build_model
 from scripts.rtl_sources import all_sources
 
 from pathlib import Path
@@ -25,9 +26,8 @@ class TestAttachedMemoryBoot(unittest.TestCase):
                        '-Wno-PINMISSING', '--top-module', 'tb_memory_boot',
                        '-I' + str(ROOT / 'rtl/t425'), '--Mdir', directory,
                        *map(str, rtl), str(ROOT / 'tb/tb_memory_boot.sv')]
-            result = subprocess.run(command, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / 'Vtb_memory_boot')],
+            executable = build_model(command, root=ROOT, dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('attached pad ROM FE/LDC42 and early internal link hold PASS',

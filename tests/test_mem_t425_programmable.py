@@ -1,4 +1,5 @@
 """Atomic memory timing loads, manual refresh, and consecutive initialization."""
+from scripts.verilator_cache import build_model
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,15 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 class ProgrammableMemory(unittest.TestCase):
     def run_fixture(self, top, expected_marker):
         with tempfile.TemporaryDirectory(prefix="mem_t425_programmable_") as directory:
-            result = subprocess.run([
+            executable = build_model([
                 "verilator", "--binary", "--timing", "-j", "2",
                 "--top-module", top, "--Mdir", directory,
                 "-I" + str(ROOT / "rtl/t425"),
                 str(ROOT / f"tb/{top}.sv"),
                 str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / f"V{top}")],
+            ], dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn(expected_marker, result.stdout)

@@ -39,6 +39,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
+| Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -3024,3 +3025,71 @@ ISPY topology bodies consume 162.916 s and exercise separate integration
 contracts; preserve their assertions. No further implementation or coverage
 reduction was performed in this review. Documentation-only publication uses
 strict MkDocs and diff/link/JSON checks; no new synthesis is required.
+
+### Static fixture reuse and remaining arithmetic batches — done (2026-10-15)
+
+Implemented the next two measured targets on `work/test-harness-improvements`:
+
+- `scripts/verilator_cache.py` now has a checked explicit dependency scope for
+  audited HDL-only `--binary` fixtures. It hashes source/include contents and
+  possible literal include shadows, retains environment/toolchain/parameter
+  identity and pre/post-build mutation checks, and validates Verilator's
+  `__ver.d` consumed-input list before publishing. Unsupported options, macro
+  includes, symlink lookup and native flag injection fail closed. Existing
+  C++/core fixtures retain conservative repository scope.
+- Migrated all 34 static configurations in the warm-profile inventory's
+  20 modules. All simulator assertions, sources, parameters, timeouts and
+  negative lint/synthesis controls remain. Simulator working directories and
+  runtime images are private. Generated-source fixtures remain separate work.
+- Longshift, NORM and BITCNT preserve 8,240 ordered core records in 14 batches;
+  the two standalone longshift unit tests remain. Unique images survive until
+  their batch completes. HEAD-versus-working-tree command/image capture proves
+  exact case preservation, including reset, flags, alignment and timing modes.
+- Cache-helper CI selection includes a real explicit-scope refresh execution
+  witness alongside provenance tests and existing core/FP reuse witnesses.
+
+Validation and measurements:
+
+- `make smoke`: 260 tests pass. `make test`: syntax/lint plus 782 tests pass
+  without skips in 1459.682 seconds (24m20s) with all 66 new-version cache
+  entries cold; legacy model directories retained. Earlier concurrent
+  synthesis makes this a cold-entry gate, not a controlled historical ratio.
+- `make synth-check`: all 18 profiles pass.
+- Unchanged warm discovery: 782 tests pass without skips in 457.964 seconds
+  (7m38s), compared with the previous 994.608 seconds (16m35s). Observed local
+  reduction: 536.644 seconds, about 54%; both profiled without concurrent
+  validation. Fourteen new cache unit tests are the test-count difference.
+- All 70 warm requests hit 66 executables (36 requests/32 repository entries,
+  34 requests/34 explicit entries). The 34 static builds do not recompile;
+  complete explicit lookup time totals 4.991 seconds. MemWait's whole warm
+  test takes 0.150 seconds after its 114.318-second cold cache build.
+- Same executables and 8240 records: standalone 23.027 seconds versus 14
+  batches 3.770 seconds, excluding setup/image generation. All scoreboards pass.
+- Evidence: `docs/investigations/test-harness-performance.md` and
+  `docs/investigations/test-harness-static-cache-profile.json`, including
+  measured source hashes, cache inventory and remaining costs. Raw logs stay
+  ignored under `sim/build/harness-performance-phase2/`.
+
+Next steps, in order:
+
+1. Measure the identical hosted Actions selection cold and restored, including
+   archive overhead and the eight-minute bound. No branch Actions result yet.
+   Inspect `.github/workflows/ci.yml`, `scripts/run_quick_checks.py` and
+   `scripts/report_actions_runtime.py`. A default manual quick dispatch has no
+   PR base and does not reproduce the PR's selected test modules; preserve an
+   explicit base or saved selection for both runs. Do not infer hosted results
+   from local Docker timings.
+2. Migrate remaining static C++ builds using the existing repository scope:
+   `tests/test_start_buffer.py` (18.609s warm setup),
+   `tests/test_core_link_commands.py` (12.187s) and
+   `tests/test_postnormsn_edges.py::TestPostnormsnStall` (12.103s). Their tracked
+   harnesses are listed in the performance report. Preserve runtime isolation,
+   images and assertions; no new dependency-scope extension is needed.
+3. Handle generated-source identities separately for
+   `tests/test_current_word_coherence.py` (19.301s setup),
+   `tests/test_fp_activation_rtl.py` (12.399s) and
+   `tests/test_engine_wake_pc.py` (10.333s). Retain source contents, include
+   resolution and override variants; do not merely strip tempfile paths.
+4. ISPY topology bodies now total 160.623s and remain required integration
+   coverage. Profile transport/execution before changing them. Keep general
+   workers deferred until the remaining legacy build/run paths are isolated.

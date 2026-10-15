@@ -8,6 +8,8 @@ import tempfile
 import unittest
 import sys
 
+from scripts.verilator_cache import build_model
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from golden import Machine, MEM_START, ROM_ENTRY
@@ -58,19 +60,18 @@ class TestRomEntryGolden(unittest.TestCase):
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class TestRomEntryRtl(unittest.TestCase):
     def test_reset_start_analyse_link_and_algorithm_profiles(self):
-        with tempfile.TemporaryDirectory(prefix="rom_entry_") as directory:
-            sources = [p for p in sorted(all_sources(ROOT))
-                       if p.name != "mem_ext.v"]
-            result = subprocess.run([
-                "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
-                "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
-                "--top-module", "tb_rom_entry", "--Mdir", directory,
-                str(ROOT / "tb/tb_rom_entry.sv"), *map(str, sources),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_rom_entry")],
-                                    capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for fast in (0, 1):
-                for accurate in (0, 1):
-                    self.assertIn(f"ROM entry fast{fast} accurate{accurate}", result.stdout)
+        sources = [p for p in sorted(all_sources(ROOT))
+                   if p.name != "mem_ext.v"]
+        executable = build_model([
+            "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
+            "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
+            "--top-module", "tb_rom_entry", "--Mdir", "unused",
+            str(ROOT / "tb/tb_rom_entry.sv"), *map(str, sources),
+        ], dependency_scope="explicit")
+        with tempfile.TemporaryDirectory(prefix="rom_entry_bytes_run_") as directory:
+            result = subprocess.run([str(executable)],
+                                    cwd=directory, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for fast in (0, 1):
+            for accurate in (0, 1):
+                self.assertIn(f"ROM entry fast{fast} accurate{accurate}", result.stdout)
