@@ -92,8 +92,8 @@ directories.
 
 ### Reusing regression executables
 
-The arithmetic core fixtures, selected FP fixtures and static SystemVerilog
-fixtures use
+The arithmetic core fixtures, selected FP fixtures, static SystemVerilog
+fixtures and selected C++ control fixtures use
 `scripts/verilator_cache.py` to share completed executables under
 `obj/test-cache/`. Test images and outputs remain private to each fixture.
 The key includes effective parameter overrides, compiler flags, source
@@ -132,6 +132,50 @@ constructs a fresh DUT and performs the original reset/load sequence. The
 scoreboards retain result, latency, alignment, flag, halt and cancellation
 checks. Batch failures report the record number and complete arguments;
 standalone invocations remain available for reproducing a case.
+
+### Measuring hosted cache reuse
+
+The manual `ci.yml` validation choice `performance` runs two diagnostic jobs
+at the same head revision and explicit base commit. The cold job restores
+nothing and saves its successful executable cache under a unique run key.
+The key uses the regular cache prefix so compatible entries can also seed
+quick checks; the comparison's restored job requests its exact key.
+The second job requires that exact archive and repeats the same smoke, lint
+and selected checks. Both jobs use Ubuntu 24.04 and Python 3.11. Their
+35-minute diagnostic ceiling allows cold measurements to finish; the regular
+quick job retains its eight-minute limit.
+
+Push the tested branch before dispatching the comparison. Supply a full base
+commit SHA matching the intended change selection. For example, this compares
+the harness branch with its original base:
+
+```sh
+gh workflow run ci.yml --ref work/test-harness-improvements \
+  -f validation=performance \
+  -f comparison_base=757f81e68275fac168293d785682fb5a17008cc8
+```
+
+The comparison rejects missing or invalid bases. `selection.json` is written
+before test loading and records head, base, suites, trace programs and a
+workload digest. Compare those identities before comparing timings.
+Artifacts also retain runner/tool versions, archive identity, cache manifests,
+results and streaming `profile.jsonl` diagnostics. The regular quick job
+uploads the early selection too, including when no final results are available.
+Rerun the complete comparison pair: a new attempt gets a new archive key.
+
+An archive restoration does not guarantee executable hits: the helper still
+checks all build fingerprints. Profile events distinguish a validated hit
+from a rebuild of an executable that was present. Cache request time includes
+fingerprinting and any build; its nested subprocess durations overlap and
+must not be added to it. Build requests can be incremental no-ops. Direct
+`Popen` calls and subprocesses inside Python child drivers are not intercepted;
+retain that unclassified time as execution and harness overhead.
+
+`results.json` times selected unittest execution, including fixture setup;
+it excludes preceding smoke/lint and archive transfer. Use
+`scripts/report_actions_runtime.py` for end-to-end job and individual step
+durations. A successful diagnostic with a larger ceiling does not establish
+that the production quick job completes within eight minutes.
 
 ## Test programs
 

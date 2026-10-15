@@ -1,0 +1,103 @@
+{
+  "date": "2026-10-16",
+  "base_revision": "c5f17f1",
+  "methodology": "Five unittest methods, 44 unchanged simulator cases; same toolchain and source tree cold then warm. Class setup wrappers measure full lookup/build time; cache outcomes and printed timer durations come from helper stdout. Concurrent synthesis was active during both runs; this focused pair excludes lint and is not whole-suite or hosted timing.",
+  "environment": {
+    "image": "t425-codex",
+    "verilator": "5.032",
+    "compiler_jobs": 1,
+    "cpu_limit": 10,
+    "concurrent_synthesis": true
+  },
+  "source_sha256": {
+    "tests/test_start_buffer.py": "632b6ffef5acdd188a32ad722b3cee08551f5e38d89b924cf620a133456f899e",
+    "tests/test_core_link_commands.py": "d109519ea508375841be35e66792655011fef4d307dc539106c7b734fa32b3dd",
+    "tests/test_postnormsn_edges.py": "f76dd99914ebd9f2cc8d4618bfd53cfd021399de3daeae6492e0ce6d6ef5c8b8"
+  },
+  "matrix_proof": "HEAD versus worktree compile argv (Mdir normalized), ordered simulator argv/image bytes and assertion ASTs match; 1 START,40 core-link,3 POSTNORMSN cases.",
+  "runs": [
+    {
+      "mode": "cold",
+      "seconds": 52.53539345005993,
+      "tests_run": 5,
+      "fixtures": [
+        {
+          "name": "tests.test_start_buffer.TestStartBufferedInput",
+          "seconds": 24.876738782040775
+        },
+        {
+          "name": "tests.test_core_link_commands.TestCoreLinkCommands",
+          "seconds": 14.181727470015176
+        },
+        {
+          "name": "tests.test_postnormsn_edges.TestPostnormsnStall",
+          "seconds": 13.361133922007866
+        }
+      ],
+      "cache_events": [
+        {
+          "key_prefix": "35ffda97fa3c",
+          "helper_timer_seconds": 23.048,
+          "outcome": "build"
+        },
+        {
+          "key_prefix": "13f191d3ce47",
+          "helper_timer_seconds": 14.098,
+          "outcome": "build"
+        },
+        {
+          "key_prefix": "fdb4c56c35b6",
+          "helper_timer_seconds": 13.275,
+          "outcome": "build"
+        }
+      ]
+    },
+    {
+      "mode": "warm",
+      "seconds": 0.6278549369890243,
+      "tests_run": 5,
+      "fixtures": [
+        {
+          "name": "tests.test_start_buffer.TestStartBufferedInput",
+          "seconds": 0.18547945097088814
+        },
+        {
+          "name": "tests.test_core_link_commands.TestCoreLinkCommands",
+          "seconds": 0.1654480529250577
+        },
+        {
+          "name": "tests.test_postnormsn_edges.TestPostnormsnStall",
+          "seconds": 0.1663182700285688
+        }
+      ],
+      "cache_events": [
+        {
+          "key_prefix": "35ffda97fa3c",
+          "helper_timer_seconds": 0.098,
+          "outcome": "hit"
+        },
+        {
+          "key_prefix": "13f191d3ce47",
+          "helper_timer_seconds": 0.081,
+          "outcome": "hit"
+        },
+        {
+          "key_prefix": "fdb4c56c35b6",
+          "helper_timer_seconds": 0.079,
+          "outcome": "hit"
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "smoke_tests": 260,
+    "full_tests": 788,
+    "full_unittest_seconds": 503.18,
+    "full_skips": 0,
+    "concurrent_synthesis": true,
+    "synthesis_profiles": 18,
+    "focused_cache_selection_tests": 49,
+    "actionlint": "1.7.7",
+    "mkdocs_strict": true
+  }
+}

@@ -9,8 +9,12 @@ on:
       validation:
         description: Select checks to run
         type: choice
-        options: [quick, regression, synthesis, packaging, full]
+        options: [quick, regression, synthesis, packaging, full, performance]
         default: quick
+      comparison_base:
+        description: Immutable base commit for performance selection
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,6 +24,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  performance-cold:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validation == 'performance' }}
+    uses: ./.github/workflows/harness-performance.yml
+    with:
+      comparison_base: ${{ inputs.comparison_base }}
+      cache_mode: cold
+
+  performance-restored:
+    needs: performance-cold
+    uses: ./.github/workflows/harness-performance.yml
+    with:
+      comparison_base: ${{ inputs.comparison_base }}
+      cache_mode: restored
+
   quick:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.validation == 'quick' }}
     runs-on: ubuntu-24.04
@@ -49,12 +67,17 @@ jobs:
         run: make quick-check QUICK_ARGS="--base $QUICK_BASE"
       - name: Publish selected coverage
         if: always()
-        run: cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          if test -f sim/build/quick-check/results.md; then
+            cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: quick-check-selection
-          path: sim/build/quick-check/results.*
+          path: |
+            sim/build/quick-check/results.*
+            sim/build/quick-check/selection.json
           if-no-files-found: warn
 
   # Full regression incl. the Verilator corpus (installs the same tools as dev)

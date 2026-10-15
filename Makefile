@@ -51,7 +51,7 @@ smoke:
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/verilator_cache.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_tvs2.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/verilator_cache.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_tvs2.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/quick_profile.py scripts/report_actions_runtime.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/links/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \

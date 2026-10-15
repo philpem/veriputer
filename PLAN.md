@@ -40,6 +40,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
+| Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs; keep production quick timeout at eight minutes. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -3093,3 +3094,50 @@ Next steps, in order:
 4. ISPY topology bodies now total 160.623s and remain required integration
    coverage. Profile transport/execution before changing them. Keep general
    workers deferred until the remaining legacy build/run paths are isolated.
+
+### Static C++ reuse and hosted measurement runner — done (2026-10-16)
+
+Continue on `work/test-harness-improvements` after `c5f17f1`:
+
+- Migrated `tests/test_start_buffer.py`, `tests/test_core_link_commands.py` and
+  `tests/test_postnormsn_edges.py::TestPostnormsnStall` to existing conservative
+  `build_model` reuse. Build flags, source lists, simulator arguments and
+  assertions remain; run files/cwd are private. Exact HEAD-versus-working-tree
+  capture proves unchanged 44 simulator cases/image contents and assertions.
+- Focused five-method cold/warm pair passes: 52.535s with three builds, then
+  0.628s with three hits. Concurrent synthesis was active in both samples;
+  these are focused fixture timings, not whole-suite or hosted results.
+  Tracked record: `docs/investigations/test-harness-cpp-cache-profile.json`.
+- Added manual `performance` validation to `.github/workflows/ci.yml`, calling
+  `.github/workflows/harness-performance.yml` sequentially for cold/restored.
+  Both jobs use one head/base and exact run-specific archive key; warm requires
+  the cold archive. The key uses the existing helper-hash cache prefix to seed
+  compatible regular quick checks after successful diagnostics. The diagnostic ceiling is 35 minutes; production quick
+  remains eight minutes. Neither archive restoration nor successful longer
+  diagnostics proves the production bound.
+- `scripts/run_quick_checks.py --require-base --profile` rejects missing/invalid
+  comparison bases, writes `selection.json` before loading/executing tests,
+  and streams timing through `scripts/quick_profile.py`. Compare head/base and
+  selection digest. Cache events distinguish present executables from actual
+  hits/rebuilds, and include full fingerprint time. Nested durations overlap;
+  direct Popen/child-driver work is outside interception. Exclude temporary
+  fake cache roots from real reuse counts. Production artifacts now retain
+  early selections if final results are absent.
+- New tests exercise a real temporary Git repository comparison, strict-base
+  failures, early artifact retention and observational profiling. In review,
+  misplaced changed_paths code was caught and corrected before gates; the
+  real-Git boundary regression covers that failure. actionlint passes.
+
+Validation: `make smoke` passes 260 tests; `make test` passes syntax/lint and
+788 tests without skips in 503.180 seconds with concurrent synthesis. All 18
+`make synth-check` profiles pass. Focused cache/selection tests (49), command/
+image equivalence, actionlint 1.7.7, strict MkDocs and diff checks pass.
+
+### Hosted cold/restored measurement — in progress (2026-10-16)
+
+Next: push the tested implementation and dispatch performance against full base SHA
+`757f81e68275fac168293d785682fb5a17008cc8`. Retain identical selection/head/base,
+runner toolchains, archive restore/save overhead, real cache hit/build counts,
+selected check time and API job/step times. Publish hosted results in the
+performance investigation and update this phase's status. Preserve generated
+source identities/ISPY follow-up from the preceding handoff.

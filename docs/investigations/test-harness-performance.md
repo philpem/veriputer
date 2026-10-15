@@ -197,8 +197,8 @@ under ignored `sim/build/`.
 
 The largest remaining execution cost is ISPY topology discovery: 160.623 seconds
 across single, line and multi-link test bodies. Preserve this integration
-coverage. The next straightforward build-reuse candidates use tracked C++
-harnesses with the existing conservative cache scope:
+coverage. The remaining static C++ build candidates identified in that profile use
+tracked harnesses with the existing conservative cache scope:
 
 | Fixture | Warm-run class setup | Build inputs |
 |---|---:|---|
@@ -210,6 +210,32 @@ Generated-source setup also remains: current-word coherence took 19.301 seconds,
 FP activation 12.399 seconds and engine-wake 10.333 seconds. Those fixtures
 need stable logical source identities with content/include/override validation;
 keep their migration separate from the static C++ fixtures.
+
+## Static C++ fixture reuse
+
+The three C++ fixtures identified above now use the existing conservative
+executable cache. Their build flags, source lists, runtime arguments and
+assertions are unchanged. A HEAD-versus-working-tree capture matched every
+build argument after output-directory normalisation, ordered simulator
+arguments, image contents and semantic assertion. The fixtures retain all
+44 simulator cases: one START, 40 core-link and three POSTNORMSN cases.
+
+A focused five-method pair passed cold and warm. The cold run took 52.535
+seconds and built three executables; the immediate warm run took 0.628
+seconds and hit all three entries. Synthesis ran concurrently during both
+samples. These focused times exclude lint and do not describe whole-suite
+or hosted runtime. The [C++ measurement record](test-harness-cpp-cache-profile.json)
+preserves source hashes, per-class setup times and helper build/hit diagnostics.
+
+Hosted comparison support now runs sequential cold/restored diagnostic jobs
+against one head and explicit base. The restored job requires the exact cold
+archive; selection identities and executable fingerprints remain independent
+checks. The [verification guide](../verification.md#measuring-hosted-cache-reuse)
+describes dispatch and evidence. Local gates passed 260 smoke tests, 788
+regression tests without skips, all 18 synthesis profiles, strict MkDocs and
+actionlint. The full regression took 503.180 seconds with concurrent synthesis;
+this is a gate timing, not a controlled comparison with the earlier warm profile.
+Hosted results are pending the first dispatch; the production eight-minute bound remains unverified.
 
 ## Next measurements and concurrency
 
