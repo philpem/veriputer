@@ -132,7 +132,7 @@ def build_directory(accurate_instruction_timing=0, mul_algorithm='serial', div_a
     device_id = parse_device_id(device_id)
     if device_id != DEVICE_ID_T425_A:
         suffix += f'_devid_{device_id:08x}'
-    return ROOT / ('obj_dir_tvs1' + suffix)
+    return ROOT / 'obj' / ('tvs1' + suffix)
 
 
 def verify_executable(executable, accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A, include_t805_fpu=False):

@@ -22,7 +22,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISPY_SRC = os.path.join(ROOT, 'third_party', 'INMOS-ispy')
-EXE = os.path.join(ROOT, 'obj_dir_ispy2', 'ispy2_sim')
+EXE = os.path.join(ROOT, 'obj', 'ispy2', 'ispy2_sim')
 
 
 def have(tool):

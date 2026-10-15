@@ -197,4 +197,4 @@ docs-serve:
 	python3 -m mkdocs serve
 
 clean:
-	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj_dir* sim/build
+	rm -rf __pycache__ tools/__pycache__ tests/__pycache__ obj obj_dir* sim/build

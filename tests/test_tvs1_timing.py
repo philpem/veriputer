@@ -82,8 +82,8 @@ class TvsTimingProvenance(unittest.TestCase):
                     tvs1.verify_executable(executable)
 
     def test_build_uses_the_requested_parameter_and_separate_default_caches(self):
-        self.assertEqual(tvs1.build_directory(), ROOT / 'obj_dir_tvs1')
-        self.assertEqual(tvs1.build_directory(1), ROOT / 'obj_dir_tvs1_accurate')
+        self.assertEqual(tvs1.build_directory(), ROOT / 'obj' / 'tvs1')
+        self.assertEqual(tvs1.build_directory(1), ROOT / 'obj' / 'tvs1_accurate')
         with tempfile.TemporaryDirectory() as tmp:
             for mode in (0, 1):
                 directory = Path(tmp) / str(mode)

@@ -409,7 +409,7 @@ def main(argv=None):
         # still protect files reached through a symlinked corpus directory.
         protected_files = [path for path in suite.rglob('*') if path.is_file()]
         protected_files += case_inputs(inventory_cases) + [suite / 'two/ref' / (args.reference + '.cmd')]
-        build_dir = ROOT / (f'obj_dir_tvs2_device_{args.device_id}' + ('_t805_fpu' if args.t805_fpu else ''))
+        build_dir = ROOT / 'obj' / (f'tvs2_device_{args.device_id}' + ('_t805_fpu' if args.t805_fpu else ''))
         generated = session_paths(prefix, directory)
         if not args.executable:
             generated += [build_dir / name for name in ('build.log', 'build-manifest.json', 'tvs2_sim')]

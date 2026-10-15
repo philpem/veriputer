@@ -84,7 +84,11 @@ write channel.
 
 A failure prints up to twenty differing fields, including the record index.
 Start at that index. The runner writes traces to `sim/build/<test>/rtl.jsonl` and `golden.jsonl` for side-by-side
-inspection.
+inspection. Generated Verilator models and their build files are cached under
+the ignored top-level `obj/` directory, in separate subdirectories for each
+top and parameter profile. Traces, reports and temporary fixtures remain in
+`sim/build/`. `make clean` removes both trees and legacy root-level `obj_dir*`
+directories.
 
 ## Test programs
 
@@ -219,7 +223,7 @@ sides, auto-acknowledging received bytes.
 The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4), (8,8), (10,10),
 (16,8), (16,16), and (40,8); the loopback runs over (4,4), (8,8), (10,10), and
 (40,8). The build directory is `sim/build/link_serial/`, and the Verilator models are cached per
-parameter set under `obj_dir_*`.
+parameter set under `obj/`.
 
 ## C011/C012 link adaptor tests
 
@@ -253,7 +257,7 @@ its own, so a failure points at the front end rather than the wire.
 - a round trip between Mode 1 and Mode 2 adaptors over a bit-serial engine
   (`tb/c011_pair.v`)
 
-The round-trip build writes to `sim/build/c011/`; the front-end models are cached under `obj_dir_c011_*`.
+The round-trip build writes to `sim/build/c011/`; the front-end models are cached under `obj/c011_*`.
 
 The [host adaptor interface](hdl-user-guide.md#host-link-adaptors)
 describes the chosen status-register write rule and static LinkSpeed handling
@@ -422,7 +426,7 @@ python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
     --entry 0x80000070 --steps 20000
 ```
 
-The stub and the core have separate Verilator object directories (`obj_dir_tb_stub`, `obj_dir_t425_top`);
+The stub and the core have separate Verilator object directories (`obj/tb_stub`, `obj/t425_top`);
 builds are incremental.
 
 ## Hardware event channel (Phase 7c)

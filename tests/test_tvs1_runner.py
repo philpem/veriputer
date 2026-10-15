@@ -191,7 +191,7 @@ class Tvs1Transport(unittest.TestCase):
         import shutil
         if not shutil.which('verilator'):
             raise unittest.SkipTest('verilator required')
-        cls.executable=tvs1.build(ROOT/'obj_dir_tvs1')
+        cls.executable=tvs1.build(ROOT/'obj'/'tvs1')
 
     def simulate(self, source, expected):
         sys.path.insert(0,str(ROOT/'tools'))

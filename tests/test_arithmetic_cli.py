@@ -33,12 +33,26 @@ class ArithmeticCli(unittest.TestCase):
                      mock.patch.object(sim.subprocess, 'run') as compile_call, \
                      contextlib.redirect_stdout(io.StringIO()):
                     paths.append(sim.build(top, mul_algorithm=algorithm))
+                    self.assertEqual(Path(paths[-1]).parent.parent, ROOT / 'obj')
                     self.assertIn(f'-GMUL_ALGORITHM={value}',
                                   compile_call.call_args.args[0])
             self.assertNotIn('_booth', paths[0])
             self.assertIn('_booth', paths[1])
             self.assertIn('_dsp', paths[2])
             self.assertEqual(len(set(paths)), 3)
+
+    def test_sim_creates_build_parent_before_compilation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def compile_fixture(command, **kwargs):
+                directory = Path(command[command.index('--Mdir') + 1])
+                self.assertEqual(directory.parent, root / 'obj')
+                self.assertTrue(directory.parent.is_dir())
+            with mock.patch.object(sim, 'ROOT', str(root)), \
+                 mock.patch.object(sim.subprocess, 'run', side_effect=compile_fixture), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                executable = Path(sim.build('tb_stub'))
+            self.assertEqual(executable, root / 'obj' / 'tb_stub' / 'tb_stub_sim')
 
     def test_sim_cli_selects_booth(self):
         argv = ['run_sim.py', '--top', 'ispy_net', '--build-only',
@@ -76,11 +90,11 @@ class ArithmeticCli(unittest.TestCase):
             tvs.model_parameters(mul_algorithm='unknown')
 
     def test_tvs_build_cache_and_provenance_distinguish_algorithms(self):
-        self.assertEqual(tvs.build_directory(), ROOT / 'obj_dir_tvs1')
+        self.assertEqual(tvs.build_directory(), ROOT / 'obj' / 'tvs1')
         self.assertEqual(tvs.build_directory(1, 'booth'),
-                         ROOT / 'obj_dir_tvs1_booth_accurate')
+                         ROOT / 'obj' / 'tvs1_booth_accurate')
         self.assertEqual(tvs.build_directory(1, 'dsp', 'two-bit'),
-                         ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate')
+                         ROOT / 'obj' / 'tvs1_dsp_div2bit_accurate')
         self.assertEqual(len({tvs.build_directory(mul_algorithm=a)
                               for a in ('serial', 'booth', 'dsp')}), 3)
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +176,7 @@ class ArithmeticCli(unittest.TestCase):
                  mock.patch.object(tvs, 'digest', return_value='fixture'), \
                  mock.patch.object(tvs.subprocess, 'check_output', return_value='fixture'):
                 self.assertEqual(tvs.main(argv), 0)
-            build.assert_called_once_with(ROOT / 'obj_dir_tvs1_dsp_div2bit_accurate',
+            build.assert_called_once_with(ROOT / 'obj' / 'tvs1_dsp_div2bit_accurate',
                                           1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
             verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
 
@@ -214,13 +228,13 @@ class ArithmeticCli(unittest.TestCase):
             sim.main()
         self.assertEqual(build.call_args.kwargs['div_algorithm'], 'four-bit')
         self.assertEqual(tvs.build_directory(1, 'booth', 'four-bit'),
-                         ROOT / 'obj_dir_tvs1_booth_div_four_bit_accurate')
+                         ROOT / 'obj' / 'tvs1_booth_div_four_bit_accurate')
 
     def test_tvs_divide_cache_build_and_replay_provenance(self):
         self.assertEqual(tvs.build_directory(div_algorithm='two-bit'),
-                         ROOT / 'obj_dir_tvs1_div2bit')
+                         ROOT / 'obj' / 'tvs1_div2bit')
         self.assertEqual(tvs.build_directory(1, 'booth', 'two-bit'),
-                         ROOT / 'obj_dir_tvs1_booth_div2bit_accurate')
+                         ROOT / 'obj' / 'tvs1_booth_div2bit_accurate')
         with tempfile.TemporaryDirectory() as tmp:
             for algorithm, value in (('serial', 0), ('two-bit', 1), ('four-bit', 2)):
                 directory = Path(tmp) / algorithm

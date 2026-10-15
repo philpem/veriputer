@@ -18,7 +18,7 @@ spec.loader.exec_module(tvs2)
 class Tvs2Transport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.executable = tvs2.build(ROOT / 'obj_dir_tvs2_transport_fixtures')
+        cls.executable = tvs2.build(ROOT / 'obj' / 'tvs2_transport_fixtures')
 
     def replay(self, stream, *options):
         with tempfile.TemporaryDirectory() as directory:

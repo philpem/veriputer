@@ -36,6 +36,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | Latch inference | Forbidden: Verilator LATCH diagnostics are fatal even with other nonfatal warnings; every generic synthesis profile explicitly rejects generic and mapped latch cells. Intentional-latch negative controls must fail both Makefile gates. |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
+| Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -2872,3 +2873,44 @@ phase; this review does not expand the functional compatibility claim.
 
 The fixes and this handoff ship together. The earlier 550 local PLAN lines
 and `.opencode/` remain outside the commit.
+
+
+### Consolidate generated model directories — done (2026-10-15)
+
+User requested a clean repository root with Verilator builds under top-level
+`obj/`. `scripts/run_sim.py`, `scripts/run_tvs1.py` and `scripts/run_tvs2.py`
+now use `obj/<old suffix>` (for example, `obj/t425_top` and
+`obj/tvs1_t805_fpu_devid_00000010`). Top, topology, arithmetic, timing, identity
+and FPU suffixes remain distinct. The simulation runner creates the parent
+before invoking Verilator; TVS runners already create parents recursively.
+`tests/test_event_alt.py` and fixed executable paths in eight other test files
+follow the layout. `tests/test_arithmetic_cli.py` verifies the parent exists
+on an empty checkout and checks all processor harnesses use `obj/`.
+
+`/obj/` is ignored, legacy ignores remain, and `make clean` removes the new
+object tree plus legacy `obj_dir*` and existing `sim/build` output. Current
+workspace migration moved all 129 root build directories under `obj/`; two
+old caches whose replacements had already been rebuilt were preserved under
+`obj/legacy/`. No generated cache is staged. Existing checkouts can remove
+legacy root builds with `make clean`; this layout does not require a runtime
+migration mechanism. Historical qualification JSON/PLAN paths remain unchanged
+because they describe the runs that produced those records.
+
+Independent test/doc updates passed 53 focused path, timing, FPU plumbing and
+identity tests, including two actual RTL builds. An isolated dummy workspace
+confirmed `make clean` removes both layouts and preserves source files. Docs
+and agent instructions describe the new layout; no RTL or trace contract
+changed.
+
+Root validation passed: `make smoke` 232 tests; `make test` 751 tests with
+no skips in 1896.796 seconds; all 18 `make synth-check` profiles; strict MkDocs
+and both diff checks. The actual stub executable under `obj/tb_stub` matched
+five trace records and the three-word memory image. After the full regression,
+`obj/` is the only root object-build directory; no legacy folder was recreated.
+An independent read-only audit found no remaining executable old-path consumers
+or new cache collisions. Normal runners regenerate moved makefiles before
+building; timestamp-only event fixtures can safely reuse the unchanged binary.
+
+Implementation is complete on `work/build-output-layout`. This phase changes
+only generated paths and their consumers, tests, cleanup and documentation.
+The earlier 550 local PLAN additions and `.opencode/` remain uncommitted.

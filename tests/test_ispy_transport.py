@@ -32,7 +32,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, 'tools')
-EXE = os.path.join(ROOT, 'obj_dir_t425_top_ispy', 'ispy_sim')
+EXE = os.path.join(ROOT, 'obj', 't425_top_ispy', 'ispy_sim')
 
 FRAME_D = ord('D')
 FRAME_d = ord('d')
@@ -116,7 +116,7 @@ class TestIspyTransport(unittest.TestCase):
             check=True, cwd=ROOT,
             env={**os.environ, 'PYTHONPATH': TOOLS})
 
-        # build the ispy model (fixed object dir: obj_dir_t425_top_ispy)
+        # build the ispy model (fixed object dir: obj/t425_top_ispy)
         r = subprocess.run(
             [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
              '--top', 'ispy', '--build-only'],

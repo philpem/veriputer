@@ -57,7 +57,7 @@ Reproduce with:
 ```
 python3 scripts/run_sim.py --top t425_top --build-only
 PYTHONPATH=tools python3 tools/tpasm.py <prog>.asm -o <prog>.bin -l <prog>.lst
-TB_TIMING=1 ./obj_dir_t425_top/t425_top_sim --mem-load <prog>.bin \
+TB_TIMING=1 ./obj/t425_top/t425_top_sim --mem-load <prog>.bin \
     --mem-base 0x80000070 --max-instructions N --max-cycles M --trace-out t.jsonl
 ```
 

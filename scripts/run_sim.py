@@ -107,7 +107,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         tag += '_accurate'
     if device_id != DEVICE_ID_T425_A:
         tag += f'_devid_{device_id:08x}'
-    obj = os.path.join(ROOT, f'obj_dir_{top}{tag}')
+    obj = os.path.join(ROOT, 'obj', f'{top}{tag}')
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
     modname = top
@@ -121,7 +121,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy.cpp')
         modname = 't425_top'
-        obj = os.path.join(ROOT, 'obj_dir_t425_top_ispy' + tag)
+        obj = os.path.join(ROOT, 'obj', 't425_top_ispy' + tag)
         exe_name = 'ispy_sim'
         # The harness drives tick_i (an N-MHz real-time tick, or the core's own
         # tmr_step_o fed back for the fast mode), so disable the top's self-tick.
@@ -133,13 +133,13 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy2.cpp')
         modname = 'ispy2'
-        obj = os.path.join(ROOT, 'obj_dir_ispy2' + tag)
+        obj = os.path.join(ROOT, 'obj', 'ispy2' + tag)
         exe_name = 'ispy2_sim'
     elif top == 'ispy_net':
         # Parameterised 1..3-node network. rtl/simulation/ispy_net.v selects the
         # topology via -GTOPOLOGY/-GNODES; harness tb/tb_ispy_net.cpp is the
         # socket host + node0 Link0 lane driver. Each topology builds into a
-        # distinct obj_dir (obj_dir_ispy_net_<name>) via the tag below.
+        # distinct obj/ispy_net_<name> directory via the tag below.
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy_net.cpp')
         modname = 'ispy_net'
@@ -157,7 +157,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_timer.cpp')
         modname = 't425_top'
-        obj = os.path.join(ROOT, 'obj_dir_t425_top_timer' + tag)
+        obj = os.path.join(ROOT, 'obj', 't425_top_timer' + tag)
         exe_name = 'timer_sim'
         genvars = list(genvars or []) + ['-GSELF_TICK=0']
     elif top == 'soc2':
@@ -211,6 +211,8 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
+    # Verilator creates the per-model directory; its parent must already exist.
+    os.makedirs(os.path.dirname(obj), exist_ok=True)
     print('$', ' '.join(cmd))
     subprocess.run(cmd, check=True, cwd=ROOT)
     return os.path.join(obj, exe_name)

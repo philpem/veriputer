@@ -120,7 +120,7 @@ class TestIspyTopologies(unittest.TestCase):
             if r.returncode != 0:
                 raise RuntimeError(f'ispy_net {top} build failed:\n'
                                    f'{r.stdout}\n{r.stderr}')
-            exe = os.path.join(ROOT, f'obj_dir_ispy_net_{top}_external_tick', 'ispy_net_sim')
+            exe = os.path.join(ROOT, 'obj', f'ispy_net_{top}_external_tick', 'ispy_net_sim')
             assert os.path.exists(exe), f'missing {exe}'
             cls.exe[top] = exe
         cls.bindir = tempfile.mkdtemp(prefix='ispy_net_bin_')

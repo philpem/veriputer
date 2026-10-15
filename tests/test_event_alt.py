@@ -13,13 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def build_harness(name, genvars=(), tag=''):
-    obj = ROOT / ('obj_dir_' + name + tag + '_focused')
+    obj = ROOT / 'obj' / (name + tag + '_focused')
     wrapper = ROOT / 'tb' / (name + '_dut.v')
     top = name + '_dut' if wrapper.exists() else 't425_top'
     inputs = list(all_sources(ROOT, headers=True)) + [ROOT / 'tb' / ('tb_' + name + '.cpp')]
     if wrapper.exists(): inputs.append(wrapper)
     if (obj / name).exists() and (obj / name).stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
         return str(obj / name)
+    obj.parent.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '--top-module', top, '--Mdir', str(obj), '-o', name,
            '-CFLAGS', '-std=c++17']

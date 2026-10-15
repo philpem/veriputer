@@ -100,7 +100,7 @@ class TestTimerRate(unittest.TestCase):
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
         # The timer top has a distinct object directory from tb_t425.
         # Reuse this one external-tick model for all four workload runs.
-        exe = os.path.join(ROOT, 'obj_dir_t425_top_timer', 'timer_sim')
+        exe = os.path.join(ROOT, 'obj', 't425_top_timer', 'timer_sim')
         observations = {}
         for workload, operation in [('register', 'rev'), ('divide', 'div')]:
             source = '''

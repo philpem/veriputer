@@ -106,7 +106,7 @@ golden-model-only, `make test` still guards the corpus — run it anyway.
   invisible in the trace (no record of their own).
 - **Never commit:** downloaded `docs/external/` contents (mirror via
   `scripts/fetch_docs.sh`; keep copyright out of the repo), `FINDINGS.md`
-  (uncommitted errata scratchpad by design), build outputs (`obj_dir*`,
+  (uncommitted errata scratchpad by design), build outputs (`obj/`, legacy `obj_dir*`,
   `sim/build`). The tracked `docs/external/README.md` is repository
   documentation, not a downloaded reference.
 - **Docs:** follow the tech-doc-style skill for prose. Extend
