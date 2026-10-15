@@ -8,6 +8,7 @@ An unrelated held output keeps the engine busy without pump progress, a legal
 condition that prevents background prefetch from obscuring the command test.
 """
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 import pathlib
 import shutil
@@ -34,9 +35,7 @@ class TestCoreLinkCommands(unittest.TestCase):
                    *[str(source_path(name + ".v", ROOT))
                      for name in ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_longshift', 't425_norm', 't425_bitcnt', 't425_crc')],
                    str(ROOT / 'tb/tb_core_link_commands.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     def run_case(self, mode, reply_delay, memory_delay, link):
         channel = 0x80000010 + 4 * link
@@ -51,11 +50,12 @@ class TestCoreLinkCommands(unittest.TestCase):
             source += f'ldc 0x80001e00\nldc {channel}\nldc 1\nin\n'
         source += 'ldc 0x1357\nstopp\n'
         blob, _ = assemble(source)
-        binary = pathlib.Path(self.build_dir.name) / 'program.bin'
+        binary = pathlib.Path(self.build_dir.name) / f'{mode}-{reply_delay}-{memory_delay}-{link}.bin'
         binary.write_bytes(blob)
-        result = subprocess.run([self.build_dir.name + '/Vcore_link_commands_dut',
+        result = subprocess.run([str(self.exe),
                                  str(binary), mode, str(reply_delay),
                                  str(memory_delay), str(4 + link)],
+                                cwd=self.build_dir.name,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

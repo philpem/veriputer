@@ -197,8 +197,8 @@ under ignored `sim/build/`.
 
 The largest remaining execution cost is ISPY topology discovery: 160.623 seconds
 across single, line and multi-link test bodies. Preserve this integration
-coverage. The next straightforward build-reuse candidates use tracked C++
-harnesses with the existing conservative cache scope:
+coverage. The remaining static C++ build candidates identified in that profile use
+tracked harnesses with the existing conservative cache scope:
 
 | Fixture | Warm-run class setup | Build inputs |
 |---|---:|---|
@@ -211,14 +211,154 @@ FP activation 12.399 seconds and engine-wake 10.333 seconds. Those fixtures
 need stable logical source identities with content/include/override validation;
 keep their migration separate from the static C++ fixtures.
 
-## Next measurements and concurrency
+## Static C++ fixture reuse
 
-After the branch first runs in Actions, compare the same selected workload
-with an empty cache and a restored cache. Record the revision, runner image,
-toolchain, selected suites, setup/build/execution split, cache restore/save
-time and job conclusion. Retain the eight-minute limit as an unverified bound
-for broad cold workloads until that comparison passes. A cache hit never skips
-selected test execution.
+The three C++ fixtures identified above now use the existing conservative
+executable cache. Their build flags, source lists, runtime arguments and
+assertions are unchanged. A HEAD-versus-working-tree capture matched every
+build argument after output-directory normalisation, ordered simulator
+arguments, image contents and semantic assertion. The fixtures retain all
+44 simulator cases: one START, 40 core-link and three POSTNORMSN cases.
+
+A focused five-method pair passed cold and warm. The cold run took 52.535
+seconds and built three executables; the immediate warm run took 0.628
+seconds and hit all three entries. Synthesis ran concurrently during both
+samples. These focused times exclude lint and do not describe whole-suite
+or hosted runtime. The [C++ measurement record](test-harness-cpp-cache-profile.json)
+preserves source hashes, per-class setup times and helper build/hit diagnostics.
+
+Hosted comparison support now runs sequential cold/restored diagnostic jobs
+against one head and explicit base. The restored job requires the exact cold
+archive; selection identities and executable fingerprints remain independent
+checks. The [verification guide](../verification.md#measuring-hosted-cache-reuse)
+describes dispatch and evidence. Local gates passed 260 smoke tests, 788
+regression tests without skips, all 18 synthesis profiles, strict MkDocs and
+actionlint. The full regression took 503.180 seconds with concurrent synthesis;
+this is a gate timing, not a controlled comparison with the earlier warm profile.
+The first hosted dispatch exposed the runtime-path parsing defect described
+below. The corrected paired measurement establishes restored performance for
+this selection; broad cold checks exceed the production eight-minute budget.
+
+## Current whole-suite warm profile
+
+At `8c4056c`, unchanged unittest discovery passes all 791 tests without skips in
+441.340 seconds (7 minutes 21 seconds), excluding preceding lint. No other
+local validation containers ran during the measurement. The
+[current warm record](test-harness-current-warm-profile.json) preserves source
+hashes, tool identity, cache inventory and ranked fixture/execution costs.
+
+All 73 real cache requests hit 69 existing executables: 39 repository-scope
+requests across 35 entries, and 34 explicit requests across 34 entries. Helper
+diagnostics agree with the profile; temporary cache-unit-test builds are
+excluded. The three migrated C++ fixture setups total 0.729 seconds, compared
+with 42.899 seconds in the earlier warm profile. The whole suite is 16.624
+seconds below the previous 457.964-second sample, with nine additional harness
+unit tests. These observed samples do not isolate a causal speedup ratio.
+
+ISPY's three topology bodies total 167.722 seconds and remain required
+integration coverage. Other Verilator build requests total 144.182 seconds;
+that includes incremental checks and is not compiler-only time. Direct native
+compiler requests total 28.654 seconds. Current-word, FP-activation and
+engine-wake class setup takes 19.525, 13.517 and 10.617 seconds respectively;
+these totals include work beyond compilation.
+
+The residual audit identifies another 20 static C++ configurations that can use
+the existing conservative scope. Their files are unchanged by this phase.
+The following are fresh build-call times from the earlier 457.964-second local
+warm profile, not measured savings from an implemented migration:
+
+| Remaining group | Configurations | Observed build time |
+|---|---:|---:|
+| MUL, DIV, BITCNT, NORM, SHL/SHR and CRC unit fixtures | 14 | 38.521 s |
+| Retained-input ACK, boot handover, boot-wire handover and memory reset | 4 | 23.633 s |
+| Link engine and link port | 2 | 10.127 s |
+
+Prioritise these straightforward migrations before extending generated-source
+identity handling. Preserve each RTL parameter/C++ macro pair, DIV build/run
+timeouts and memory-reset `--x-initial unique`. Retained-input ACK and boot
+handover use different C++ drivers despite sharing HDL; their executable
+identities must remain distinct. The C++ measurement record retains the
+per-file/request evidence.
+
+The standalone FP conversion test also generates its C++ driver, so it needs
+separate source handling. Debug-break, control-record and branch-timing class
+setup includes native relinking against shared generated archives; its total
+setup time should not be counted as fresh RTL compilation.
+
+## Hosted runtime fingerprint correction
+
+The first paired diagnostic attempt,
+[run 38826676621](https://github.com/philpem/veriputer/actions/runs/38826676621)
+at `0786aa3`, failed its cold job after 1,848 seconds. Its selected-check step
+took 1,821 seconds for 38 suites and 53 trace programs against base `757f81e`.
+All 34 explicit HDL builds compiled but failed dependency validation for
+`/usr/share/verilator/include/verilated_std.sv`. The archive save and restored
+job were skipped, so this attempt supplies no successful cold/restored ratio.
+
+Ubuntu's Verilator 5.020 prints a compiled-in `VERILATOR_ROOT` followed by an
+empty environment assignment. The helper's whitespace expression crossed
+that empty line and captured `Supported` from the following heading, producing
+`Supported/include` and an empty runtime fingerprint. The corrected parser
+keeps assignments within individual lines, ignores empty values and validates
+that the runtime directory contains `verilated.h`. It continues hashing runtime
+files and rejecting dependencies whose contents changed during compilation.
+Regression tests cover the observed output, explicit environment overrides,
+missing runtime directories and runtime-file mutation.
+
+The failed attempt published 35 repository-scope executables, with four further
+within-job hits. All 34 rejected explicit builds remained unpublished. These
+counts exclude 21 events from temporary cache unit-test roots. The
+[failed-run record](test-harness-hosted-failure.json) preserves the selection,
+timings, cache counts and API/artifact identifiers.
+
+## Identical hosted cold and restored checks
+
+[Run 38838874946](https://github.com/philpem/veriputer/actions/runs/38838874946)
+passes both diagnostics at `8c4056c`, against base `757f81e`. Both select the
+same 38 suites and 53 trace programs and pass 121 unittest tests. Selection
+digest, all 69 executable manifests, build environments and toolchains match.
+The [hosted record](test-harness-hosted-profile.json) retains identities, cache
+inventory, archive evidence and official job/step timestamps.
+
+| Measured scope | Cold | Restored |
+|---|---:|---:|
+| Job wall time | 1,776 s (29m36s) | 149 s (2m29s) |
+| Smoke, lint and selected-check step | 1,748 s | 123 s |
+| Selected runner | 1,737.807 s | 113.566 s |
+| Real cache builds / hits | 69 / 4 | 0 / 73 |
+| Full cache-request time | 1,641.612 s | 12.780 s |
+
+Both jobs use Ubuntu image `20261012.334.1`, Python 3.11.17 and Verilator 5.020.
+The exact 9,956,390-byte archive contains the 69 requested executables. Saving
+took two seconds at API timestamp resolution; restoration completed within
+one second. The API reports a zero-second restore step because its timestamps
+have one-second resolution. Temporary cache unit-test roots are excluded from
+reuse counts; helper stdout agrees with the request profile.
+
+The restored run still makes one legacy trace-model build outside this cache,
+taking 27.565 seconds. Its log identifies `obj/t425_top` and `tb/tb_t425.cpp`;
+it is not a cache miss. Subprocess/request durations overlap, and child-driver
+internals are outside the profiler's interception.
+
+The restored diagnostic fits eight minutes for this workload. The cold
+diagnostic exceeds that budget; neither result is a production quick-job pass
+or a guarantee for other selections. Production quick remains limited to eight
+minutes. A cache hit still executes the selected tests.
+
+## Next steps and concurrency
+
+Decide how broad cold selections reach required coverage within CI: a separate
+cold build path or jobs with isolated workspaces need evaluation. Restored
+performance alone cannot make an empty-cache eight-minute gate viable. The
+diagnostic archive uses the same helper-hash prefix as compatible quick checks.
+Verify actual archive restoration and executable hits for the target CI event.
+
+The next measured hosted reuse target is the 27.565-second legacy trace-model
+build in `scripts/run_sim.py`. Preserve wrapper/parameter identity, private
+runtime images and trace outputs when extending reuse. For local whole-suite
+cost, migrate the remaining 20 static C++ configurations before introducing
+generated-source identities. Preserve ISPY integration checks and profile their
+transport/execution separately.
 
 Preserve the same base revision or saved selection for both hosted runs.
 `workflow_dispatch` supplies no PR base: its default quick run broadens the

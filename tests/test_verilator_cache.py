@@ -443,5 +443,89 @@ class TestExplicitVerilatorCache(unittest.TestCase):
         self.assertFalse(list(self.directory.glob('.build-*')))
 
 
+class TestVerilatorToolchain(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='transputer-toolchain-test-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.runtime = self.root / 'share/verilator/include'
+        self.runtime.mkdir(parents=True)
+        (self.runtime / 'verilated.h').write_text('// native runtime\n')
+        (self.runtime / 'verilated_std.sv').write_text('// HDL runtime\n')
+        self.binaries = self.root / 'bin'
+        self.binaries.mkdir()
+        for name in ('verilator', 'verilator_bin', 'c++', 'make'):
+            (self.binaries / name).write_text(name)
+        # Verilator 5.020 reports both its compiled default and an empty
+        # environment assignment. This is the hosted Ubuntu failure layout.
+        self.version = f'''Verilator 5.020 2024-01-01 rev (Debian 5.020-1)
+
+Summary of configuration:
+  Compiled in defaults if not in environment:
+    VERILATOR_ROOT     = {self.runtime.parent}
+    SystemC system-wide = 1
+
+Environment:
+    VERILATOR_BIN      =
+    VERILATOR_ROOT     =
+
+Supported features (compiled-in or forced by environment):
+    COROUTINES         = 1
+'''
+        for patcher in (mock.patch.dict(cache.os.environ, {}, clear=True),
+                        mock.patch.object(cache.platform, 'platform', return_value='fixture platform'),
+                        mock.patch.object(cache.shutil, 'which',
+                                          side_effect=lambda name: str(self.binaries / name)),
+                        mock.patch.object(cache.subprocess, 'run', side_effect=self.identify)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def identify(self, command, **kwargs):
+        return subprocess.CompletedProcess(command, 0,
+                                           self.version if command == ['verilator', '-V']
+                                           else 'fixture version\n', '')
+
+    def test_empty_environment_assignment_keeps_compiled_runtime_and_hashes(self):
+        identity = cache.toolchain()
+        self.assertEqual(identity['verilator_runtime_root'], str(self.runtime))
+        self.assertEqual(identity['verilator_runtime'], {
+            name: cache.digest(self.runtime / name)
+            for name in ('verilated.h', 'verilated_std.sv')})
+        output = self.root / 'generated'
+        output.mkdir()
+        runtime_source = self.runtime / 'verilated_std.sv'
+        (output / 'Vfixture__ver.d').write_text(f'Vfixture.cpp: {runtime_source}\n')
+        manifest = {'files': {}, 'toolchain': identity}
+        self.assertEqual(cache.validate_hdl_dependencies(output, self.root, manifest),
+                         ['$ROOT/share/verilator/include/verilated_std.sv'])
+        runtime_source.write_text('// changed HDL runtime\n')
+        self.assertNotEqual(identity['verilator_runtime'], cache.toolchain()['verilator_runtime'])
+        with self.assertRaisesRegex(RuntimeError, 'changed'):
+            cache.validate_hdl_dependencies(output, self.root, manifest)
+
+    def test_explicit_environment_root_overrides_compiled_default(self):
+        override = self.root / 'override/include'
+        override.mkdir(parents=True)
+        (override / 'verilated.h').write_text('// alternate native runtime\n')
+        (override / 'verilated_std.sv').write_text('// alternate HDL runtime\n')
+        with mock.patch.dict(cache.os.environ, {'VERILATOR_ROOT': str(override.parent)}):
+            identity = cache.toolchain()
+        self.assertEqual(identity['verilator_runtime_root'], str(override))
+        self.assertEqual(identity['verilator_runtime']['verilated_std.sv'],
+                         cache.digest(override / 'verilated_std.sv'))
+
+    def test_invalid_or_unreported_runtime_fails_clearly(self):
+        empty = self.root / 'empty/include'
+        empty.mkdir(parents=True)
+        for root in (self.root / 'missing', empty.parent, empty):
+            with self.subTest(root=root), mock.patch.dict(
+                    cache.os.environ, {'VERILATOR_ROOT': str(root)}):
+                with self.assertRaisesRegex(RuntimeError, 'Invalid Verilator runtime include directory'):
+                    cache.toolchain()
+        self.version = 'Environment:\n    VERILATOR_ROOT =\n\nSupported features:\n'
+        with self.assertRaisesRegex(RuntimeError, 'Cannot determine Verilator runtime root'):
+            cache.toolchain()
+
+
 if __name__ == '__main__':
     unittest.main()

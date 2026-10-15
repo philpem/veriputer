@@ -40,6 +40,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
+| Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs; keep production quick timeout at eight minutes. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -3093,3 +3094,120 @@ Next steps, in order:
 4. ISPY topology bodies now total 160.623s and remain required integration
    coverage. Profile transport/execution before changing them. Keep general
    workers deferred until the remaining legacy build/run paths are isolated.
+
+### Static C++ reuse and hosted measurement runner — done (2026-10-16)
+
+Continue on `work/test-harness-improvements` after `c5f17f1`:
+
+- Migrated `tests/test_start_buffer.py`, `tests/test_core_link_commands.py` and
+  `tests/test_postnormsn_edges.py::TestPostnormsnStall` to existing conservative
+  `build_model` reuse. Build flags, source lists, simulator arguments and
+  assertions remain; run files/cwd are private. Exact HEAD-versus-working-tree
+  capture proves unchanged 44 simulator cases/image contents and assertions.
+- Focused five-method cold/warm pair passes: 52.535s with three builds, then
+  0.628s with three hits. Concurrent synthesis was active in both samples;
+  these are focused fixture timings, not whole-suite or hosted results.
+  Tracked record: `docs/investigations/test-harness-cpp-cache-profile.json`.
+- Added manual `performance` validation to `.github/workflows/ci.yml`, calling
+  `.github/workflows/harness-performance.yml` sequentially for cold/restored.
+  Both jobs use one head/base and exact run-specific archive key; warm requires
+  the cold archive. The key uses the existing helper-hash cache prefix to seed
+  compatible regular quick checks after successful diagnostics. The diagnostic ceiling is 35 minutes; production quick
+  remains eight minutes. Neither archive restoration nor successful longer
+  diagnostics proves the production bound.
+- `scripts/run_quick_checks.py --require-base --profile` rejects missing/invalid
+  comparison bases, writes `selection.json` before loading/executing tests,
+  and streams timing through `scripts/quick_profile.py`. Compare head/base and
+  selection digest. Cache events distinguish present executables from actual
+  hits/rebuilds, and include full fingerprint time. Nested durations overlap;
+  direct Popen/child-driver work is outside interception. Exclude temporary
+  fake cache roots from real reuse counts. Production artifacts now retain
+  early selections if final results are absent.
+- New tests exercise a real temporary Git repository comparison, strict-base
+  failures, early artifact retention and observational profiling. In review,
+  misplaced changed_paths code was caught and corrected before gates; the
+  real-Git boundary regression covers that failure. actionlint passes.
+
+Validation: `make smoke` passes 260 tests; `make test` passes syntax/lint and
+788 tests without skips in 503.180 seconds with concurrent synthesis. All 18
+`make synth-check` profiles pass. Focused cache/selection tests (49), command/
+image equivalence, actionlint 1.7.7, strict MkDocs and diff checks pass.
+
+### Hosted cold/restored measurement — done (2026-10-16)
+
+Implementation commit `0786aa31eac41f01421b541514473bc215e05b66` is pushed.
+Hosted comparison run: https://github.com/philpem/veriputer/actions/runs/38826676621
+against base `757f81e68275fac168293d785682fb5a17008cc8`. Expected selection:
+38 suites, 53 trace programs, digest
+`13cba787d6b42353fa3bd522f488ddbeecc761c3eb055ff7c5b67c2a6300f398`. Retain identical selection/head/base,
+runner toolchains, archive restore/save overhead, real cache hit/build counts,
+selected check time and API job/step times.
+
+The first cold job failed after 1848 seconds: all 34 explicit HDL builds
+compiled but rejected Verilator's own `verilated_std.sv` dependency. Ubuntu
+Verilator 5.020 prints an empty environment `VERILATOR_ROOT` before a
+`Supported features` heading; the old newline-permitting regex captured
+`Supported`, overriding the valid compiled-in root. The fix in
+`scripts/verilator_cache.py` parses within lines and validates `verilated.h`;
+strict runtime hashing and changed-dependency rejection remain. Regression
+tests cover the observed layout, overrides, invalid roots and mutation.
+Actual Ubuntu 24.04/Verilator 5.020 refresh fixture cold and warm checks pass.
+The failed run saved no archive and skipped restored validation; it is not a
+successful performance comparison. Correction gates pass: 263 smoke tests,
+791 regression tests without skips in 1548.937 seconds (cold new-helper entries
+with concurrent synthesis), all 18 synthesis profiles and strict MkDocs.
+Final Ubuntu checks pass 31 cache tests and two real refresh-cache hits without
+altering the process platform identity. Correction `8c4056c` is pushed; rerun
+https://github.com/philpem/veriputer/actions/runs/38838874946 uses the same base
+and verified selection digest. Both jobs pass with the same 121 tests and 53
+trace programs: cold job 1776 seconds, restored 149 seconds; smoke/lint/check
+steps 1748/123 seconds; selected runners 1737.807/113.566 seconds. Cold makes
+69 builds and four within-job hits; restored makes 73 hits and zero cache
+builds. All 69 complete executable manifests match, including source inputs,
+build environment/toolchain and executable hashes. Exact archive: 9956390
+bytes; save two seconds, restore subsecond (API timestamps report zero seconds
+at one-second resolution). Twenty-one fake cache-test events are excluded.
+Tracked evidence: `docs/investigations/test-harness-hosted-profile.json` and
+`docs/investigations/test-harness-performance.md`. First failure remains a
+separate tracked diagnostic record. The restored diagnostic fits eight minutes
+for this workload; cold does not. Production quick remains eight minutes and
+was not run by this diagnostic dispatch.
+
+Next hosted work: decide how broad cold selections reach required coverage
+(separate cold path or jobs with isolated workspaces); caching alone cannot
+make this cold workload fit eight minutes. Then evaluate the one remaining
+legacy `QuickCorpus` trace-model build in `scripts/run_sim.py`: restored still
+spends 27.565 seconds compiling `obj/t425_top` with `tb/tb_t425.cpp`. Preserve
+wrapper/parameter identity and private runtime images/traces; do not equate
+an archive restore with an executable hit. The existing diagnostic archive
+shares the production helper-hash prefix; verify the target event's actual
+restore and hit counts rather than assuming cache availability.
+
+The remaining static audit in
+`docs/investigations/test-harness-cpp-cache-profile.json` identifies 20
+configurations in 12 files consuming 72.281 seconds of fresh build calls in
+the earlier warm profile. Prioritise existing conservative-scope migrations
+before generated-source extensions: arithmetic unit fixtures (14 configs),
+retained ACK/boot handover/boot-wire/memory reset (four), link engine/port
+(two). Preserve parameter/macro pairs, DIV timeouts, memory-reset x-initial
+and distinct C++ drivers. These are potential costs to remove, not measured
+savings. Preserve generated-source identity and ISPY follow-up above.
+
+### Current complete warm profile — done (2026-10-16)
+
+At `8c4056c`, unchanged unittest discovery passes all 791 tests without skips
+in 441.340 seconds (7m21s), excluding preceding lint, with no concurrent local
+validation. All 73 real requests hit 69 existing executables (39 requests/35
+repository entries, 34 requests/34 explicit entries); helper stdout and profile
+agree, with fake cache-test builds excluded. Three migrated fixture setups
+total 0.729 seconds versus historical 42.899 seconds. The 457.964-second
+previous whole-suite sample had nine fewer harness unit tests; the observed
+16.624-second difference is not an isolated causal speedup ratio.
+
+Tracked evidence: `docs/investigations/test-harness-current-warm-profile.json`.
+ISPY's three topology bodies total 167.722 seconds. Remaining Verilator build
+requests total 144.182 seconds including incremental no-ops; direct native
+compiler requests total 28.654 seconds. Do not treat these overlapping request,
+fixture and test timings as additive wall-time accounting. Preserve the static
+configuration priorities above and defer general test workers until legacy
+build/run paths are isolated.

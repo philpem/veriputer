@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Select PR instruction checks while keeping full TVS and ISPY as release gates."""
 import argparse
+from contextlib import nullcontext
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -108,6 +110,29 @@ def changed_paths(base):
         return None
 
 
+def require_base(base):
+    """Resolve an explicit comparison base, refusing the broad fallback."""
+    if not base or set(base) == {'0'}:
+        raise ValueError('--require-base needs a valid explicit --base commit')
+    try:
+        return subprocess.check_output(
+            ['git', 'rev-parse', '--verify', base + '^{commit}'],
+            cwd=ROOT, text=True, stderr=subprocess.PIPE).strip()
+    except subprocess.CalledProcessError as error:
+        raise ValueError('--base must resolve to a commit') from error
+
+
+def write_selection(directory, plan, base):
+    """Persist the chosen workload before tests can fail or time out."""
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    workload = {key: plan[key] for key in ('tests', 'programs', 'broad_trace')}
+    digest = hashlib.sha256(json.dumps(workload, sort_keys=True).encode()).hexdigest()
+    selection = dict(plan, head=head, base=base, selection_sha256=digest)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'selection.json').write_text(json.dumps(selection, indent=2) + '\n')
+    return selection
+
+
 def plan_changes(paths):
     tests, programs, reasons = set(), set(SMOKE), []
     broad = paths is None
@@ -160,7 +185,7 @@ def plan_changes(paths):
             tests.add('tests.test_memory_geometry')
         elif path == 'scripts/check_fpga.py':
             tests.add('tests.test_memory_geometry.FpgaDepthArguments')
-        elif path == '.github/workflows/ci.yml':
+        elif path in ('.github/workflows/ci.yml', '.github/workflows/harness-performance.yml'):
             tests.update(('tests.test_quick_checks', 'tests.test_memory_geometry'))
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
         elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
@@ -168,7 +193,7 @@ def plan_changes(paths):
                           'tests.test_norm_core', 'tests.test_fp_overlap',
                           'tests.test_mem_t425_refresh'))
             reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
-        elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py'):
+        elif path in ('scripts/run_quick_checks.py', 'scripts/quick_profile.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
         elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py', 'scripts/rtl_sources.py'):
             tests.update(RUNNER_TESTS)
@@ -217,24 +242,42 @@ def main():
     global CASES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', help='PR base SHA or push previous SHA; missing base broadens coverage')
+    parser.add_argument('--require-base', action='store_true', help='Fail unless the explicit base resolves to a commit')
+    parser.add_argument('--profile', action='store_true', help='Stream subprocess and cache-request timing diagnostics')
     parser.add_argument('--smoke-only', action='store_true', help='Explicit minimal local execution probe')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'sim/build/quick-check')
     args = parser.parse_args()
+    if args.require_base:
+        if args.smoke_only:
+            parser.error('--require-base cannot be combined with --smoke-only')
+        try:
+            args.base = require_base(args.base)
+        except ValueError as error:
+            parser.error(str(error))
     for tool in ('verilator', 'gcc', 'g++'):
         if shutil.which(tool) is None:
             raise SystemExit(f'Quick checks require {tool}; skipped checks cannot pass CI')
     paths = [] if args.smoke_only else changed_paths(args.base)
     plan = plan_changes(paths)
+    if args.require_base and paths is None:
+        parser.error('Cannot compare the required base with HEAD')
     CASES = plan['programs']
     print(json.dumps(plan, indent=2), flush=True)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    selection = write_selection(args.output_dir, plan, args.base)
     start = time.monotonic()
-    loader = unittest.defaultTestLoader
-    suite = loader.loadTestsFromNames(plan['tests'])
-    suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if args.profile:
+        from scripts.quick_profile import record
+        profiling = record(args.output_dir / 'profile.jsonl')
+    else:
+        profiling = nullcontext()
+    with profiling:
+        loader = unittest.defaultTestLoader
+        suite = loader.loadTestsFromNames(plan['tests'])
+        suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
     plan.update(seconds=round(time.monotonic() - start, 3), tests_run=result.testsRun,
-                passed=result.wasSuccessful() and not result.skipped, base=args.base)
+                passed=result.wasSuccessful() and not result.skipped, base=args.base,
+                head=selection['head'], selection_sha256=selection['selection_sha256'])
     (args.output_dir / 'results.json').write_text(json.dumps(plan, indent=2) + '\n')
     (args.output_dir / 'results.md').write_text(
         '# Targeted CI checks\n\n'

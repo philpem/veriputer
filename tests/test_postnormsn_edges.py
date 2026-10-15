@@ -1,5 +1,6 @@
 """Literal post-normalization RTL results and workspace preservation."""
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 from tests.core_edge_utils import BaseCoreRtl
 from tests.postnormsn_vectors import VECTORS, source
@@ -41,16 +42,16 @@ class TestPostnormsnStall(unittest.TestCase):
         cmd += [str(source_path(f'{name}.v', ROOT)) for name in
                 ('t425_core', 'core_regs', 't425_div', 't425_mul', 't425_shift', 't425_longshift', 't425_norm', 't425_bitcnt', 't425_crc')]
         cmd += [str(ROOT/'tb/tb_postnormsn_stall.cpp')]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode: raise RuntimeError(result.stdout+result.stderr)
+        cls.exe = build_model(cmd)
 
     def test_external_workspace_response_stalls(self):
         blob, _ = assemble('ajw -8\nldc 0\nldc 1\nldc 1\npostnormsn\n')
         image = pathlib.Path(self.build.name)/'image.bin'; image.write_bytes(blob)
         for delay in (0, 1, 13):
             with self.subTest(delay=delay):
-                result = subprocess.run([self.build.name+'/Vpostnormsn_stall_dut',
+                result = subprocess.run([str(self.exe),
                                          str(image), str(delay)],
+                                        cwd=self.build.name,
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
                 self.assertIn('reads=1', result.stdout)
