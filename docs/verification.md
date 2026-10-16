@@ -108,6 +108,27 @@ fixture options. Macro includes, symlink lookup paths and injected native
 compiler/linker inputs are outside this scope. Unrelated source edits can
 retain compatible explicit-scope builds.
 
+Generated-HDL fixtures can pass a `GeneratedSources.capture(directory)`
+snapshot as `generated_sources=` to `build_model`. The snapshot freezes relative
+HDL paths and bytes before compiler outputs exist. Equal trees captured in
+different temporary directories share a key. Compilation uses a private copy
+with the same directory layout; source operands and joined `-I` paths are
+relocated explicitly, while tracked source/header paths keep their original
+lookup. The original tree and private copy must remain unchanged, and the
+Verilator dependency file must validate consumed inputs before publication.
+
+This interface retains repository dependency scope. It accepts the audited
+C++ fixture flags and rejects generated native sources, unsafe paths, symlinks,
+response files, injected native inputs and path-sensitive HDL constructs.
+The engine-wake and current-word fixtures preserve their core-override hooks;
+only selected bytes enter the snapshot, without adding the override file's
+sibling directory to include lookup. The generated FP activation peer keeps
+its tracked production inputs and public-port wrapper. Their build calls use
+`timeout=None` to preserve the previous unbounded compilation policy.
+`tests/test_generated_source_cache.py` compiles a small mixed generated/tracked
+fixture to check relocation reuse and observable invalidation for generated
+HDL, generated/tracked includes and a native header.
+
 Explicit numeric selector defaults share an entry with omitted
 defaults; unrecognised default expressions remain distinct. Output directory,
 executable name and compiler job count do not affect the key.

@@ -5,6 +5,7 @@ t414b.occ: j/cj update IptrReg (1166-1177); Run saves that register
 (2176-2182). Real input-lane arrivals exercise RunRequest and ReadyRequest.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import GeneratedSources, build_model
 
 import os
 from pathlib import Path
@@ -93,15 +94,14 @@ class TestEngineWakePcRtl(unittest.TestCase):
             shutil.copy2(src, rtl / src.name)
         if os.environ.get('T425_ENGINE_WAKE_CORE'):
             shutil.copy2(os.environ['T425_ENGINE_WAKE_CORE'], rtl / 't425_core.v')
+        snapshot = GeneratedSources.capture(wd)
         obj = wd / 'obj'
         cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
                '--top-module', 't425_top', '-GSELF_TICK=0', '--Mdir', str(obj),
                '-o', 'engine_wake_pc', '-CFLAGS', '-std=c++17']
         cmd += [str(p) for p in sorted(rtl.glob('*.v'))]
         cmd += [str(ROOT / 'tb/tb_engine_wake_pc.cpp')]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode: raise RuntimeError(result.stdout + result.stderr)
-        cls.exe = str(obj / 'engine_wake_pc')
+        cls.exe = str(build_model(cmd, root=ROOT, generated_sources=snapshot, timeout=None))
 
     def test_real_link_wakes_after_taken_branch(self):
         for ready in (False, True):

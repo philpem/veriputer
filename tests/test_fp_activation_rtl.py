@@ -15,6 +15,7 @@ from tests.test_fpu_stack_rtl import BASE, DATA, OUTPUT, INITIALISE, seed, readb
 from tests.test_fp_preemption_rtl import entry, initialise_high, register_process
 from tpasm import assemble
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import GeneratedSources, build_model
 
 
 HIGH_WS, LOW_WS = 0x80000c00, 0x80001000
@@ -54,15 +55,14 @@ class TestFpActivationRtl(BaseCoreRtl):
         wrapper.write_text('module fp_activation_peer(\n'+declarations+'\n);\n'
             "t425_top #(.INCLUDE_T800_OPS(1),.INCLUDE_T805_FPU(1)) core(\n"+
             connections+'\n);\nendmodule\n')
+        snapshot = GeneratedSources.capture(directory)
         command = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
                    '-I'+str(ROOT/'rtl/t425'), '--top-module', 'fp_activation_peer',
                    '--prefix', 'Vt425_top', '--Mdir', str(directory/'obj'),
                    '-o', 'fp_activation_peer', '-CFLAGS', '-O2 -std=c++17',
                    *map(str, all_sources(ROOT)), str(wrapper), str(ROOT/'tb/tb_t425.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout+result.stderr)
-        cls.peer_exe = str(directory/'obj/fp_activation_peer')
+        cls.peer_exe = str(build_model(
+            command, root=ROOT, generated_sources=snapshot, timeout=None))
 
     def run_activation(self, body, *arguments, exe=None):
         blob, labels = assemble(INITIALISE+body+'\nstopp\n')

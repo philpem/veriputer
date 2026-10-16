@@ -277,6 +277,208 @@ class TestVerilatorCache(unittest.TestCase):
         self.assertFalse(list(self.directory.glob('.build-*')))
 
 
+class TestGeneratedVerilatorCache(unittest.TestCase):
+    """Relocated HDL snapshots retain actual private inputs and provenance."""
+    setUp = TestVerilatorCache.setUp
+    compiler = staticmethod(TestVerilatorCache.compiler)
+
+    def configure(self, name='fixture'):
+        tree = self.root / name
+        (tree / 'rtl/nested').mkdir(parents=True)
+        (tree / 'rtl/top.v').write_text('`include "nested/local.vh"\n'
+                                      '`include "selectors.vh"\n' + self.source.read_text())
+        (tree / 'rtl/nested/local.vh').write_text('// local captured header\n')
+        (tree / 'rtl/unlisted.v').write_text('module unused; endmodule\n')
+        self.native_header = self.harness.with_suffix('.h')
+        self.native_header.write_text('// native tracked header\n')
+        command = self.command[:-2] + ['-I' + str(self.root / 'rtl'),
+                  '-I' + str(tree / 'rtl'), str(tree / 'rtl/top.v'), str(self.harness)]
+        return tree, command, cache.GeneratedSources.capture(tree)
+
+    def describe(self, command, snapshot):
+        return cache.describe(command, self.root, generated_sources=snapshot)
+
+    def build(self, command, snapshot, **kwargs):
+        return cache.build_model(command, root=self.root, cache_dir=self.directory,
+                                 generated_sources=snapshot, **kwargs)
+
+    def generated_compiler(self, command, **kwargs):
+        result = self.compiler(command, **kwargs)
+        output = Path(command[command.index('--Mdir') + 1])
+        private = output.parent / 'inputs'
+        self.assertTrue(private.is_dir())
+        self.assertIn('--MMD', command)
+        self.assertIn(str(private / 'rtl/top.v'), command)
+        self.assertIn('-I' + str(private / 'rtl'), command)
+        self.assertIn(str(self.harness), command)
+        self.assertEqual((private / 'rtl/nested/local.vh').read_text(), '// local captured header\n')
+        inputs = [*private.rglob('*.v'), *private.rglob('*.vh'), self.header,
+                  self.harness, self.native_header]
+        (output / 'Vt425_top__ver.d').write_text('model.cpp: ' +
+            ' '.join(str(path).replace(' ', '\\ ') for path in inputs) + '\n')
+        return result
+
+    def test_equal_relocated_trees_reuse_private_build_and_cache_only_hit(self):
+        first, command, snapshot = self.configure()
+        second, other, relocated = self.configure('relocated')
+        self.assertEqual(self.describe(command, snapshot), self.describe(other, relocated))
+        _, manifest = self.describe(command, snapshot)
+        self.assertNotIn(str(first), str(manifest))
+        self.assertIn('$GENERATED/rtl/unlisted.v', manifest['files'])
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.generated_compiler) as compiler:
+            executable = self.build(command, snapshot)
+            self.assertEqual(self.build(other, relocated, allow_build=False), executable)
+            self.assertEqual(compiler.call_count, 1)
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_source_header_variant_layout_and_order_invalidate(self):
+        tree, command, snapshot = self.configure()
+        baseline = self.describe(command, snapshot)[0]
+        for path in (tree / 'rtl/top.v', tree / 'rtl/nested/local.vh', tree / 'rtl/unlisted.v',
+                     self.header, self.native_header):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original + b'// changed\n')
+                fresh = cache.GeneratedSources.capture(tree)
+                self.assertNotEqual(baseline, self.describe(command, fresh)[0])
+                path.write_bytes(original)
+        changed = command[:-2] + command[-2:][::-1]
+        self.assertNotEqual(baseline, self.describe(changed, snapshot)[0])
+        variant = tree / 'slow.v'
+        variant.write_bytes((tree / 'rtl/top.v').read_bytes().replace(b'nested/local.vh', b'rtl/nested/local.vh'))
+        self.assertNotEqual(baseline, self.describe(command[:-2] + [str(variant), command[-1]],
+                            cache.GeneratedSources.capture(tree))[0])
+
+    def test_snapshot_is_immutable_and_original_mutation_is_rejected(self):
+        tree, command, snapshot = self.configure()
+        with self.assertRaises(AttributeError):
+            snapshot.entries += (('extra.v', b'module extra; endmodule'),)
+        original = dict(snapshot.entries)['rtl/top.v']
+        (tree / 'rtl/top.v').write_bytes(original + b'// changed\n')
+        self.assertEqual(dict(snapshot.entries)['rtl/top.v'], original)
+        with self.assertRaisesRegex(RuntimeError, 'changed after capture'):
+            self.describe(command, snapshot)
+
+    def test_direct_snapshot_construction_copies_mutable_inputs(self):
+        tree, command, snapshot = self.configure()
+        content = bytearray(b'module isolated; endmodule\n')
+        entries = [['isolated.v', content]]
+        frozen = cache.GeneratedSources(tree, entries)
+        content[:] = b'changed'
+        entries.clear()
+        self.assertEqual(frozen.entries, (('isolated.v', b'module isolated; endmodule\n'),))
+
+    def test_unused_repository_path_sensitive_sources_stay_conservatively_hashed(self):
+        _, command, snapshot = self.configure()
+        baseline = self.describe(command, snapshot)[0]
+        unused = self.root / 'tb/unused.sv'
+        unused.write_text('module unused; initial $readmemh("image", memory); endmodule\n')
+        changed = self.describe(command, snapshot)[0]
+        self.assertNotEqual(baseline, changed)
+        unused.write_text(unused.read_text() + '// changed unused source\n')
+        self.assertNotEqual(changed, self.describe(command, snapshot)[0])
+
+    def test_cache_only_miss_does_not_materialize_or_compile(self):
+        _, command, snapshot = self.configure()
+        with mock.patch.object(cache.GeneratedSources, 'materialize') as materialize, \
+             mock.patch.object(cache.subprocess, 'run') as compiler:
+            with self.assertRaises(cache.CacheMiss):
+                self.build(command, snapshot, allow_build=False)
+        compiler.assert_not_called()
+        materialize.assert_not_called()
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_mutation_or_failed_build_never_publishes_and_cleans_stage(self):
+        tree, command, snapshot = self.configure()
+        key = self.describe(command, snapshot)[0]
+        for target in ('original', 'private', 'failed', 'undeclared'):
+            with self.subTest(target=target):
+                original = (tree / 'rtl/top.v').read_bytes()
+                def compiler(argv, **kwargs):
+                    result = self.generated_compiler(argv, **kwargs)
+                    output = Path(argv[argv.index('--Mdir') + 1])
+                    if target == 'original':
+                        (tree / 'rtl/top.v').write_bytes(original + b'// mutation\n')
+                    if target == 'private':
+                        (output.parent / 'inputs/rtl/top.v').write_bytes(b'// mutation\n')
+                    if target == 'undeclared':
+                        extra = self.root / 'unhashed.v'
+                        extra.write_text('module hidden; endmodule\n')
+                        with (output / 'Vt425_top__ver.d').open('a') as stream:
+                            stream.write(str(extra) + '\n')
+                    return (subprocess.CompletedProcess(argv, 1, 'failed', '')
+                            if target == 'failed' else result)
+                with mock.patch.object(cache.subprocess, 'run', side_effect=compiler):
+                    with self.assertRaises(RuntimeError):
+                        self.build(command, snapshot)
+                (tree / 'rtl/top.v').write_bytes(original)
+                self.assertFalse((self.directory / key).exists())
+                self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_original_tree_change_while_waiting_for_lock_is_rejected(self):
+        tree, command, snapshot = self.configure()
+        def lock(*args):
+            (tree / 'rtl/top.v').write_text('// changed while waiting\n')
+        with mock.patch.object(cache.fcntl, 'flock', side_effect=lock), \
+             mock.patch.object(cache.subprocess, 'run') as compiler:
+            with self.assertRaisesRegex(RuntimeError, 'changed after capture'):
+                self.build(command, snapshot)
+        compiler.assert_not_called()
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_missing_compiler_dependency_output_prevents_publication(self):
+        _, command, snapshot = self.configure()
+        key = self.describe(command, snapshot)[0]
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler):
+            with self.assertRaisesRegex(RuntimeError, '__ver.d'):
+                self.build(command, snapshot)
+        self.assertFalse((self.directory / key).exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_source_parent_shadow_header_changes_identity(self):
+        tree, command, snapshot = self.configure()
+        baseline = self.describe(command, snapshot)[0]
+        (tree / 'rtl/selectors.vh').write_bytes(self.header.read_bytes())
+        self.assertNotEqual(baseline, self.describe(command, cache.GeneratedSources.capture(tree))[0])
+
+    def test_unsafe_paths_symlinks_collisions_and_generated_native_files_rejected(self):
+        tree, command, snapshot = self.configure()
+        for name in ('../bad.v', '/bad.v', 'rtl//bad.v', 'rtl/./bad.v', 'bad\\name.v', 'driver.cpp'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                cache.GeneratedSources(tree, ((name, b'content'),))
+        with self.assertRaisesRegex(ValueError, 'unique'):
+            cache.GeneratedSources(tree, (('same.v', b'a'), ('same.v', b'b')))
+        with self.assertRaisesRegex(ValueError, 'collision'):
+            cache.GeneratedSources(tree, (('same.v', b'a'), ('same.v/child.v', b'b')))
+        (tree / 'driver.cpp').write_text('native source')
+        with self.assertRaises(ValueError):
+            cache.GeneratedSources.capture(tree)
+        (tree / 'driver.cpp').unlink()
+        (tree / 'alias.v').symlink_to(tree / 'rtl/top.v')
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            cache.GeneratedSources.capture(tree)
+
+    def test_injected_options_and_path_sensitive_hdl_are_rejected(self):
+        tree, command, snapshot = self.configure()
+        for flags in (['-f', str(tree / 'rtl/top.v')], ['@inputs.rsp'], ['-y', str(tree)],
+                      ['-CFLAGS', '-include ' + str(tree / 'rtl/top.v')], ['-I', str(tree)]):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                self.describe(command + flags, snapshot)
+        for variable in ('CPATH', 'CFLAGS'):
+            with mock.patch.dict(cache.os.environ, {variable: str(tree)}), self.assertRaises(ValueError):
+                self.describe(command, snapshot)
+        original = (tree / 'rtl/top.v').read_bytes()
+        for directive in ('`include "../outside.vh"', '`include "/absolute.vh"',
+                          '`include MACRO', '`__FILE__', '`line 2 "name.v" 0',
+                          '$readmemh("file", mem);'):
+            with self.subTest(directive=directive):
+                (tree / 'rtl/top.v').write_bytes(original + directive.encode() + b'\n')
+                with self.assertRaises(ValueError):
+                    self.describe(command, cache.GeneratedSources.capture(tree))
+        (tree / 'rtl/top.v').write_bytes(original + b'// `__FILE__\n/* `include MACRO */\n')
+        self.describe(command, cache.GeneratedSources.capture(tree))
+
+
 class TestExplicitVerilatorCache(unittest.TestCase):
     """Standalone static HDL builds retain only their proven dependency closure."""
     setUp = TestVerilatorCache.setUp
