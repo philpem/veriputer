@@ -1,0 +1,107 @@
+name: Set up HDL tools
+description: Install the normal HDL package set with verified APT archive reuse
+inputs:
+  cache-mode:
+    description: normal, cold (skip restore), or restored (require exact hit)
+    default: normal
+  report-path:
+    description: Installation evidence JSON path
+    default: sim/build/quick-check/hdl-tools.json
+  cache-generation:
+    description: Optional archive namespace generation; defaults to the current UTC ISO week
+    default: ''
+  expected-cache-key:
+    description: Optional exact key required before restoring or installing
+    default: ''
+outputs:
+  cache-key:
+    description: Image, architecture, implementation and generation cache key
+    value: ${{ steps.identity.outputs.cache-key }}
+  cache-hit:
+    description: Whether the exact archive cache was restored
+    value: ${{ steps.restore.outputs.cache-hit || 'false' }}
+  report-path:
+    description: Installation evidence JSON path
+    value: ${{ inputs.report-path }}
+runs:
+  using: composite
+  steps:
+    - name: Identify package archive namespace
+      id: identity
+      shell: bash
+      env:
+        CACHE_MODE: ${{ inputs.cache-mode }}
+        CACHE_GENERATION: ${{ inputs.cache-generation }}
+        EXPECTED_CACHE_KEY: ${{ inputs.expected-cache-key }}
+      run: |
+        python3 - <<'PY'
+        from datetime import datetime, timezone
+        import hashlib
+        import os
+        from pathlib import Path
+        import re
+        assert os.environ['CACHE_MODE'] in ('normal', 'cold', 'restored')
+        values = [os.environ[name] for name in ('RUNNER_OS', 'ImageOS', 'ImageVersion', 'RUNNER_ARCH')]
+        assert all(re.fullmatch(r'[A-Za-z0-9_.-]+', value) for value in values), values
+        assert values[0] == 'Linux', 'APT setup requires a Linux runner'
+        action = Path(os.environ['GITHUB_ACTION_PATH'])
+        workspace = Path(os.environ['GITHUB_WORKSPACE'])
+        implementation = hashlib.sha256()
+        for name, path in [('action.yml', action / 'action.yml'),
+                           ('scripts/setup_hdl_tools.py', workspace / 'scripts/setup_hdl_tools.py')]:
+            implementation.update(name.encode() + b'\0' + path.read_bytes() + b'\0')
+        generation = os.environ['CACHE_GENERATION'] or datetime.now(timezone.utc).strftime('%G-%V')
+        assert re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', generation), 'Invalid cache generation'
+        key = 't425-apt-v1-' + '-'.join(values) + '-' + generation + '-' + implementation.hexdigest()
+        expected = os.environ['EXPECTED_CACHE_KEY']
+        assert not expected or key == expected, 'Package archive cache identity differs from expected key'
+        archives = Path(os.environ['RUNNER_TEMP']) / 't425-apt-archives'
+        archives.mkdir(parents=True, exist_ok=True)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write('cache-key=' + key + '\narchive-dir=' + str(archives) + '\n')
+        PY
+    - name: Restore package archives
+      id: restore
+      if: ${{ inputs.cache-mode != 'cold' }}
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.identity.outputs.archive-dir }}/*.deb
+        key: ${{ steps.identity.outputs.cache-key }}
+        fail-on-cache-miss: ${{ inputs.cache-mode == 'restored' }}
+    - name: Install and verify HDL tools
+      shell: bash
+      env:
+        APT_ARCHIVES: ${{ steps.identity.outputs.archive-dir }}
+        REPORT_PATH: ${{ inputs.report-path }}
+        ARCHIVE_CACHE_KEY: ${{ steps.identity.outputs.cache-key }}
+        ARCHIVE_MATCHED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+        ARCHIVE_CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        ARCHIVE_CACHE_MODE: ${{ inputs.cache-mode }}
+      run: |
+        python3 "$GITHUB_WORKSPACE/scripts/setup_hdl_tools.py" --archive-dir "$APT_ARCHIVES" --report "$REPORT_PATH"
+        python3 - <<'PY'
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+        path = Path(os.environ['REPORT_PATH'])
+        report = json.loads(path.read_text())
+        report['archive_cache'] = {
+            'key': os.environ['ARCHIVE_CACHE_KEY'],
+            'matched_key': os.environ['ARCHIVE_MATCHED_KEY'],
+            'hit': os.environ['ARCHIVE_CACHE_HIT'] == 'true',
+            'mode': os.environ['ARCHIVE_CACHE_MODE']}
+        workspace = Path(os.environ['GITHUB_WORKSPACE'])
+        report['source'] = {
+            'head': os.environ['GITHUB_SHA'],
+            'sha256': {name: hashlib.sha256((workspace / name).read_bytes()).hexdigest()
+                       for name in ('.github/actions/setup-hdl-tools/action.yml',
+                                    'scripts/setup_hdl_tools.py', 'scripts/verilator_cache.py')}}
+        path.write_text(json.dumps(report, indent=2) + '\n')
+        PY
+    - name: Save package archives
+      if: ${{ success() && steps.restore.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.identity.outputs.archive-dir }}/*.deb
+        key: ${{ steps.identity.outputs.cache-key }}

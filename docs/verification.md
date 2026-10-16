@@ -194,11 +194,51 @@ scoreboards retain result, latency, alignment, flag, halt and cancellation
 checks. Batch failures report the record number and complete arguments;
 standalone invocations remain available for reproducing a case.
 
+### Reusing hosted HDL packages
+
+The quick, regression, packaging and performance jobs use
+`.github/actions/setup-hdl-tools/action.yml` to reuse downloaded Verilator and Yosys packages. Standard GitHub-hosted jobs
+start in fresh VMs; the cache retains package archives across those jobs
+(GitHub, n.d., [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+and [Dependency caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching)).
+
+The action refreshes authenticated APT indexes, validates restored `.deb` bytes
+against the corresponding package, version and architecture hashes, and runs
+the usual `apt-get install` with package recommendations unchanged. Invalid or
+obsolete cached archives are removed before installation. A cache miss or a
+new package version can still download packages; APT and installation failures
+remain failures. The normal eight-minute quick limit is unchanged.
+
+Cache keys include runner image version, architecture, setup implementation
+and UTC ISO week. Exact keys are immutable; weekly rotation refreshes the
+archive, while new package versions can cause repeated downloads before that
+rotation. Only completed `.deb` files are archived, excluding locks and
+partial downloads. Executable caches continue to fingerprint actual tools;
+package-cache restoration alone does not prove executable compatibility.
+Setup evidence is saved as `sim/build/quick-check/hdl-tools.json` and included
+in the quick and performance artifacts.
+
+To measure provisioning on two fresh hosted jobs at the same source revision:
+
+```sh
+gh workflow run ci.yml --ref work/test-harness-improvements -f validation=toolchain
+```
+
+The first job skips package-cache restoration, installs and saves its archives.
+The second requires the exact cache key from the first job. This diagnostic
+uses an isolated run/attempt generation; rerun the complete pair. Artifacts
+retain setup timings,
+package hashes, installed package versions and actual compiler, Verilator and
+Yosys identities. The diagnostic compares both identities and archive bytes;
+its ten-minute setup-only ceiling is separate from routine quick checks.
+An index refresh still uses the package network. A prebuilt tool image would
+also need its own image transfer and compatibility measurements.
+
 ### Measuring hosted cache reuse
 
 The manual `ci.yml` validation choice `performance` runs two diagnostic jobs
-at the same head revision and explicit base commit. The cold job restores
-nothing and saves its successful executable cache under a unique run key.
+at the same head revision and explicit base commit. The cold job starts with an empty executable cache and saves its successful
+executables under a unique run key. HDL package archives are reused separately.
 The key uses the regular cache prefix so compatible entries can also seed
 quick checks; the comparison's restored job requests its exact key.
 The second job requires that exact archive and repeats the same smoke, lint
@@ -1580,7 +1620,7 @@ minutes. Use actual hosted measurements before choosing a regular CI schedule.
 
 ## Routine PR checks
 
-`make quick-check QUICK_ARGS="--base BASE_SHA"` runs smoke and lint, then three
+`QUICK_ARGS="--base BASE_SHA" make quick-check` runs smoke and lint, then three
 real RTL programs checking primary instructions, arithmetic and RAM ordering.
 The existing golden/RTL comparator checks committed results and memory writes.
 It adds instruction-block unit checks and relevant assembly cases for changed

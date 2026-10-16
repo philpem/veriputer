@@ -188,8 +188,12 @@ def plan_changes(paths):
             tests.add('tests.test_memory_geometry')
         elif path == 'scripts/check_fpga.py':
             tests.add('tests.test_memory_geometry.FpgaDepthArguments')
-        elif path in ('.github/workflows/ci.yml', '.github/workflows/harness-performance.yml'):
-            tests.update(('tests.test_quick_checks', 'tests.test_quick_ci', 'tests.test_memory_geometry'))
+        elif (path in ('.github/workflows/ci.yml', '.github/workflows/harness-performance.yml',
+                       '.github/workflows/toolchain-cache.yml', 'scripts/setup_hdl_tools.py',
+                       'tests/test_setup_hdl_tools.py')
+              or path.startswith('.github/actions/setup-hdl-tools/')):
+            tests.update(('tests.test_quick_checks', 'tests.test_quick_ci',
+                          'tests.test_memory_geometry', 'tests.test_setup_hdl_tools'))
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
         elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             tests.update(('tests.test_verilator_cache', 'tests.test_instruction_timing',
@@ -216,6 +220,10 @@ def plan_changes(paths):
         elif path.startswith('tests/fixtures/ispy-routing/'):
             tests.add('tests.test_ispy_topologies.TestIspyLinkRouting')
             reasons.append(f'{path}: routing fixture coverage without network discovery')
+        elif path.startswith('tests/fixtures/fp-convert/'):
+            tests.add('tests.test_fp_convert')
+        elif path.startswith('tests/fixtures/ispy-pacing/'):
+            tests.add('tests.test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':

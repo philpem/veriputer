@@ -45,6 +45,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Routing probe build reuse | Keep stable routing C++ in tracked fixture headers/topology wrappers outside `tb/`; capture only generated boundary HDL and publish final executables through the existing cache. Preserve all routing checks and full-network release policy; hosted inventories distinguish ordinary models from complete control bundles. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
 | Hosted cache environment | Retain MAKEFLAGS in conservative cache fingerprints. Pass diagnostic QUICK_ARGS through the environment, preserving the empty MAKEFLAGS used by routine quick checks; a command-line Make override creates incompatible keys. Keep within-pair diagnostic reuse separate from verified routine routing. |
+| Hosted HDL package reuse | Cache only completed APT archives under exact image/architecture/implementation keys with weekly refresh. Refresh authenticated indexes, verify package/version/architecture/SHA256 before normal full-recommendation installation, and propagate failures. Setup diagnostics use isolated run/attempt keys and exact cold-key binding; package restoration and executable reuse remain separate measurements. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -3746,7 +3747,7 @@ This verifies routine reuse of the normal cold archive. A corrected diagnostic
 pair and diagnostic-to-production archive transfer remain unmeasured; do not
 claim them from the earlier MAKEFLAGS-contaminated pair.
 
-## Test harness improvement phase 9: remaining fixtures and hosted setup (planned)
+## Test harness improvement phase 9: remaining fixtures and hosted setup (in progress)
 
 Hosted setup is now the largest observed restored-job cost: tool installation
 varied from 18 s to 388 s on otherwise matching runner images. The restored
@@ -3788,3 +3789,48 @@ tb_t425.cpp. Four independent model builds add cold work and require an
 explicit tradeoff. Preserve four tests, 56 trace/timing launches, seven wake and four reset
 launches, physical word strobes, resumable journal, complete golden records
 and reset phases 113–116. Its shared runtime BUILD still requires serial work.
+
+
+### Phase 9 implementation scope (2026-10-16)
+
+Continue from `6a18b36` on `work/test-harness-improvements`. User prioritised
+reusing runner/tool setup to avoid slow package downloads. Standard hosted
+jobs use fresh VMs; implement shared provisioning that caches only private
+APT package archives, keyed by runner image/architecture, implementation and
+refresh generation. Retain authenticated index refreshes and existing full
+package recommendations, validate restored package bytes against indexed
+hashes, and leave ordinary APT resolution/installation failures visible.
+Cache misses or newly selected versions may still download. Save completed
+`.deb` files only, excluding locks and partial downloads. Keep the eight-minute
+quick ceiling and actual installed-tool cache fingerprints unchanged.
+
+In parallel migrate the three small fixture builds listed above. Preserve
+native bytes, HDL recipes, runtime cases/assertions and existing timeouts;
+measure original / empty cache / build-forbidden warm execution. Root owns
+quick selection and workflow integration, reviews delegated diffs and runs
+all required gates. Publish hosted setup cold/restored evidence independently
+of selected test/cache timings. Preserve the 664 user-added PLAN lines and
+`.opencode/`; do not stage this entire file.
+
+Phase-9 implementation checkpoint: throughput, FP-conversion and pacing now
+reuse final executables. Original/cold/warm samples preserve seventeen tests
+and simulator runs; summed times 9.595/9.943/0.807 s, compiler requests 3/3/0.
+All three cold/warm keys and executable hashes match; FP retains 39,842 rows.
+Proof and scope: `docs/investigations/test-harness-phase9-fixtures-profile.json`.
+
+Shared action `.github/actions/setup-hdl-tools/action.yml` invokes
+`scripts/setup_hdl_tools.py`; APT archives are checked in one metadata batch.
+Actual Ubuntu 24.04 probes reject same-size corruption and wrong version names,
+and a fresh-container warm rehearsal retains all 173 archive/tool/package
+identities with zero package archive bytes downloaded. Indexes still refresh.
+Normal cache generation is UTC ISO week; setup-only diagnostic uses run/attempt
+and an expected cold-key guard. Dispatch via existing `ci.yml` choice
+`toolchain` to call `.github/workflows/toolchain-cache.yml` on this branch.
+This avoids requiring a new dispatch workflow on the default branch.
+
+Executable source is frozen. Thirteen provisioning tests and 34 quick-selection
+tests pass; actionlint passes all three changed workflows. All eighteen
+synthesis profiles pass in 901.086 s with unchanged RTL/Makefile hashes. Smoke
+passes all 323 tests in 1.709 s. Full regression passes all 868 tests without skips in 270.021 s, after
+synthesis and with all implementation source hashes unchanged. Keep phase 9 in progress until local gates and
+hosted package cold/restored plus normal quick validation are recorded.
