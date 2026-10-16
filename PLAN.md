@@ -40,6 +40,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
+| Generated HDL cache identity | Capture immutable relative HDL trees before outputs exist; fingerprint logical paths/bytes and preserve operand order/include layout. Compile private snapshots under repository scope, validate consumed dependencies and reject original/private mutation or unsupported path-sensitive inputs. Preserve core override bytes and caller timeout policy; identical trees at different locations share executables. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
@@ -3439,3 +3440,113 @@ helper's 300-second default would change behaviour. Preserve runtime argv,
 private images/traces, cwd and assertion bodies. A helper change invalidates
 existing helper-hashed keys, so plan fresh cold/warm evidence and required
 code gates; do not infer savings from historical build times alone.
+
+### Generated-HDL snapshot reuse — done (2026-10-16)
+
+Continue after `de6cf20`. Implemented `GeneratedSources.capture(directory)` and
+`generated_sources=` in `scripts/verilator_cache.py`. The frozen logical HDL
+tree is fingerprinted independently of temporary roots; source/include
+operands relocate into private staged inputs, retaining original hierarchy,
+source order and tracked include lookup. Conservative repository scope stays
+in force. Original/private mutation, unsafe paths, unsupported path-sensitive
+HDL and undeclared compiler dependencies prevent publication. Per-key locks,
+cache-only routing, executable verification and atomic publication remain.
+
+Migrated `tests/test_engine_wake_pc.py`, `tests/test_current_word_coherence.py`
+and only the generated peer in `tests/test_fp_activation_rtl.py`. Current-word
+generates both fast/slow variants before one capture. All runtime helpers and
+test ASTs remain unchanged; original build argv/order/source bytes match after
+normalising private paths. Both core override hooks exclude sibling headers;
+all migrated calls preserve unbounded compilation with `timeout=None`.
+
+Twelve new unit tests bring the cache suite to 46. The real mixed-source
+`tests/test_generated_source_cache.py` witness passes relocation reuse and
+observable invalidation for generated HDL, generated/tracked includes and a
+native header. Helper changes select this witness and all three migrated
+fixtures in `scripts/run_quick_checks.py`; routing assertions pass.
+
+Isolated ten-CPU Docker samples, unchanged source hashes throughout:
+
+- Original fixtures: 7 tests in 44.777s, four uncached generated builds and an
+  already-cached ordinary FPU model.
+- Migrated fresh isolated cache: 7 tests / 64 simulator launches in 60.152s,
+  five builds including the ordinary FPU model; this is a broader cold build
+  than the original baseline, not a direct cold-time comparison.
+- Warm: same 7 tests / 64 launches in 2.079s, five hits.
+- Identical override bytes at another path: same coverage in 2.070s, same five
+  keys/executable hashes; deliberately invalid sibling header not included.
+- Changed core bytes at the same override path: 5 tests / 62 launches pass,
+  three distinct affected model keys/builds. This check ran alongside gates;
+  its runtime is validation only.
+
+All required gates pass: smoke 298 tests, full regression 835 tests in
+1765.592s after fresh managed-key builds (partly alongside synthesis), and all
+18 synthesis profiles. Strict docs/source/evidence/diff checks pass. A separate
+isolated warm discovery passes all 835 tests in 279.918s (4m40s), with 152
+observed managed requests reusing 117 existing executables, no managed misses
+and unchanged source hashes. This excludes preceding lint; child cache calls
+and direct legacy compilers are outside the managed observer. The dedicated
+small provenance witness deliberately compiles five fresh models.
+
+Self-contained evidence ships in
+`docs/investigations/test-harness-generated-cache-profile.json` and
+`docs/investigations/test-harness-warm-generated-profile.json`, with the wider
+build inventory below. Verification, maintenance and performance guides cover
+the new interface and its limits. This phase is complete; all runtime/assertion
+checks and core override policies are preserved. User's existing 664 PLAN
+additions and `.opencode/` remain outside this phase's commit.
+
+The next phase should target measured setup/compiler cost below. Do not add
+a native cache without source/header/toolchain provenance and a cold/warm
+comparison.
+General worker parallelism still requires all fixture/run paths to be isolated.
+
+Scope correction from the wider call-site audit: these three named migrations
+are not a complete cache conversion. Nineteen direct Verilator build sites
+remain across eighteen test files, plus two TVS runner build functions and
+separate native links. Some already use incremental or mtime/manifest reuse;
+site/configuration counts do not establish fresh compiler work or runtime cost.
+`T425_CACHE_ONLY` governs managed calls only. The published inventory and
+warm profile distinguish static, generated-native and mixed candidates for the
+next phase; the present generated snapshot API is HDL-only.
+
+The tracked inventory is
+`docs/investigations/test-harness-remaining-build-audit.json` (33 source hashes,
+AST callable locations and caller relationships verified). Fifteen direct
+Verilator sites use tracked inputs; four generate native/mixed sources:
+`test_fp_convert`, `test_ispy_pacing`, `test_move_words` and the routing method
+in `test_ispy_topologies`. Ordinary `build_model` candidates include the
+control-record/shared branch/debug setups, event/ALT helper, MOVE2D, scheduler
+matrices/timing and transport fixtures. Preserve existing named executable and
+archive paths or explicitly redesign their native relinks. TVS builders keep
+separate provenance and require their own cache/manifest compatibility review.
+
+Next phase, ranked by the isolated warm sample's compiler-request wall time
+(requests can be incremental; do not call these fresh compilation counts):
+
+1. `tests/test_control_records.py`, `tests/test_branch_timing.py` and
+   `tests/test_debug_break_rtl.py`: 35 combined requests / 23.353s. Design
+   executable/native-link reuse for their shared model/archive dependencies.
+   Ordinary `build_model` publishes only one executable and discards generated
+   makefiles/archives, so a mechanical substitution would break downstream
+   relinks. Compare immutable output bundles with consolidating tracked
+   harnesses; preserve configurations, trace assertions and caller ownership.
+2. `tests/test_ispy_topologies.py::TestIspyLinkRouting`: three requests / 7.833s.
+   It generates both a Verilog stub and C++; current snapshots support HDL
+   only. Prefer stable tracked C++ harness inputs where practical, or design
+   native snapshots with source/header/path provenance. Preserve every routing
+   topology and asymmetric acknowledgement assertion.
+3. `tests/test_move_words.py`: four requests / 3.774s, generated native probe
+   plus links; `tests/test_link_throughput.py`: one request / 3.460s (tracked
+   inputs); `tests/test_fp_convert.py`: one request / 2.673s, generated native
+   input; `tests/test_ispy_pacing.py`: one request / 2.589s. Keep all timing,
+   state-reset, numeric and transport checks. The static link-throughput model
+   is a small independent candidate if the shared native-link design needs
+   more investigation.
+
+ISPY's first topology method accounts for 104.563s of warm wall time including
+all five overlapping pairs, not line-only cost. Corpus execution is 16.157s.
+The new provenance witness takes 14.330s including 13.113s of intentional real
+compiler calls; keep that correctness workload distinct from optimisation
+candidates. Do not introduce broad parallel test workers without fixture/run
+isolation or trim coverage to improve timing figures.

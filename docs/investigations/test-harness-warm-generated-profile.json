@@ -1,0 +1,4569 @@
+{
+  "schema": 1,
+  "base_revision": "de6cf20923b05129e74dc82b5404f6379d5d68a0",
+  "measured_revision": "Uncommitted implementation based on base_revision, identified by working source hashes below.",
+  "summary": {
+    "seconds": 279.91802883299533,
+    "tests_run": 835,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": true,
+    "sources_unchanged": true
+  },
+  "scope": "Same unittest discovery as make test, warm caches, excludes preceding lint. subprocess.run timings are inclusive; direct Popen work is captured only in fixture/test wall time. Test durations include setUp/tearDown.",
+  "environment": {
+    "MAKEFLAGS": "",
+    "T425_CACHE_ONLY": "1",
+    "cpu_limit": 10,
+    "other_validation_containers": 0
+  },
+  "source_sha256": {
+    "scripts/verilator_cache.py": "d382c8ddba8e4cb964be17604a58d448a439b47dcbc0583a0849b7a3fb2bfd40",
+    "tests/test_fp_execution.py": "d7c88259ba008d77c1fa487790901c9135b06325d64635d7ee9ebad810f07e15",
+    "tests/test_quick_ci.py": "4676a5637035cffa7680e1edc6f2127cf5657dc87ec4133549a2d6239f94573f",
+    "tests/test_mem_t425_presets.py": "eebfdc55a369b3679f632be3b02875b3f988a6980245184a0906fccac3911bba",
+    "tests/test_retained_input_ack.py": "6b65033a0b6af5ddce9d96d47f566b31f21542933249b5d33c3fd9d0bd84bcfe",
+    "tests/test_fp_overlap.py": "c5f8fbd39e2688d5493b5faf5b311164b5861cc5a7c88aebbbea740d6f2b1524",
+    "tests/test_sim_stub.py": "3520280a083579cd8bc31a6044e825aec676e5dc7a7229adb1badf00b9899eeb",
+    "tests/test_link_serial.py": "7e97d9a70c259bb8c254b769599e2e45c3ee29830588303beb98cae6e1735e40",
+    "tests/test_xword.py": "7a4da709adbe09d2c6f8e5a30a4bc0768d2c45bc0dba61bbebf5ffa46eb87965",
+    "tests/test_fp_convert.py": "1142c10981f0b81d38270c122f7d3612e5dfaef2561bf79af590dbc285be08b7",
+    "tests/test_rom_entry_bytes.py": "4460cf764bc00ff9e6267a1cc8b62ee2c307c9ceef2c3547f35fcf21024eb25d",
+    "tests/test_scheduler_resume_timing.py": "8bab8d23f016516d0e23d8a7712570cd0cd1c5f50bb8afc2ab0c2b1f693bace1",
+    "tests/test_mem_arb.py": "a7ddf6a81e8c59fbb6b11589344c7d4df2ec214d7509757630b65fc2f8d64790",
+    "tests/test_analyse_bootstrap.py": "833f2085a35aba686356045669408cc57bedb46382f261aec6780139ab114b1c",
+    "tests/test_transport_fairness.py": "4b9f7c68c3e44f5c3a6aedc4c1b9cae3fe594f5f3d0e88163486abbe82a8789d",
+    "tests/test_shift_core.py": "2339b43fc64bb3b4ab85b56cfa2be7bc296501858926f86eaf4a3575b0f620aa",
+    "tests/test_bitcnt_core.py": "33770242026a3445185d4d27f275b28ddafda5388c1f82ef6da428b912fbe6c2",
+    "tests/test_roundsn.py": "831034f7d537669f5c31e419294bd353eedd41217ae1f6a0169bde122b11778d",
+    "tests/test_instruction_timing.py": "7c8973f8a47290eac4da679d6dabb63e457ad86da338126f219d22a28de46d79",
+    "tests/test_lsum_edges.py": "717f7b61545b88a1f1e4544d94a1f3c267b3418edf42d61538dd522ef034ca53",
+    "tests/test_norm_core.py": "f10ebe80cbb703d3d3a15c3b4dccfcde76e8f271eb0c7edee53486bcea29a088",
+    "tests/test_move_wakes.py": "b6401220056924765715c6d50a2477fde0f81585c76c0025c24bfc09779ac2bd",
+    "tests/test_t425_memory_integration.py": "323a6f873f106f2c50fd8dd3ff76b9ea5e45b195b5787cc8cc85441cda65a53c",
+    "tests/test_occam_btl.py": "6230ece2bc5e4bbb3b17b222426903cb4bd754e52df131e3ba3ebe077305438d",
+    "tests/test_native_store_order.py": "bbf048c671fe31fbe4b51ffa22cb82236906d1e4612a2341e0cb964038f9f0bf",
+    "tests/test_move2d_word.py": "77a8f98e7363b079160f59fd09cbd0a534fe25940f49374ee8de735c211021e8",
+    "tests/test_device_ids.py": "2d3c270d662437d18a239ef8a8d65d0e728a7b2d01f8ee7e54c89415ebd83ff3",
+    "tests/test_ispy_transport.py": "cffa80bd1f074adab3a64769a2f3bb03287e5553e4000d55cbda33c5a499fab4",
+    "tests/test_mul_edges.py": "83874e08c9d2f988a4fe1bb8645899e969be6a497f321f74de1dd5401f8bc532",
+    "tests/test_occam_virtual.py": "7b46042a0656b2a27dd717ce1f4023cf9cd3e47a358ffe158966fe8d4439c252",
+    "tests/test_boot_serial_retirement.py": "f2e57d6de4907d3a180f412b08663584a8c0192dc320fc55925ec5bb6907a93f",
+    "tests/test_scheduler_golden.py": "6f09c24f79b7a488dce8ad69bd17633b61ad8891ac5df724ccecfea716c9c7da",
+    "tests/test_move_words.py": "927f9310846a37a9accd00e8baa4d8a4f0bbb6540813198b4ffbd45db4ebee84",
+    "tests/test_lmul_tail_golden.py": "ec50ea82f4b6027cb52c787d0e5943d1fb5f3af8f6c07313ae9f475a677f5dcd",
+    "tests/test_fpu_stack_rtl.py": "ef07099982686c68ebc3a0b52b8b1ff19ee0e2ed8ea06c8055e6635f49ae3c21",
+    "tests/test_boot_serial.py": "f00bced18b2c8e8526c2988e6c43984c4d0cd600376d303a939b3af4b16f4b76",
+    "tests/test_longshift.py": "76526e1fae169bb836ae6604734312eb125799712d3ec0f082aff443b1014561",
+    "tests/test_branch_timing.py": "3159adfa7207792be511a85c9de6107ae52f1a2a51fb833db37c849c352a17bf",
+    "tests/test_boot.py": "250fda13f67cc26b21b994d634ac6322d4a91cd8ad8e7a0d772c42b20c723e00",
+    "tests/test_scheduler_matrix.py": "fd0e18683bafcd16e2af0ff4d1c573425eaf339a7538019905db02c08918d0cb",
+    "tests/test_event_fetch_adoption.py": "3a739d5446d6a135f50ede51228902ef4c41e7afe6a2b097b5d0a32462ba4880",
+    "tests/test_memory_reset.py": "7c4d43ee7e60cee63084b99742924ef350be2e4402ce38908c7cdbe1c7e298df",
+    "tests/test_timer_golden.py": "4aa28ae95cedca476e4a6f8196992591a5538af8af97c871a3723f44d6c0b204",
+    "tests/test_rtl_sources.py": "bc49f385d28e9c3b03e95209b632e585ab4b8fbf557d0cd3b65cb611b440a2e8",
+    "tests/test_fp_interrupt.py": "1f0fa88b0d489f4471f9ec8603a0c1aa6ad58f563a74c01432641171e5773c92",
+    "tests/test_mem_t425_wait.py": "63c698ffd647509d09fdedcd296c85a85d120b622c256d077eba832107bd76c6",
+    "tests/test_link_engine.py": "8625d3ea9fe077178c19fdfbc2fda8957f9018170dea905d8971dd2f290d96d0",
+    "tests/test_longshift_algorithms.py": "5d4b2d7fdb8b874d89996efcc04ff30d1dd8aebf710b276e05252ff3b0337fdf",
+    "tests/test_boot_handover.py": "8b79516794e00b074b9f66eb1f0a6d498f74205419808356553bba8c7b6f0654",
+    "tests/test_mul_core.py": "87b8f8fbc110474f489b0007e54993a7575cc3ba6a1b41a87d91e51356202a54",
+    "tests/test_verilator_cache.py": "e2f6d10bb99cc166a3faf4a81074d3d6afc689d9a1ddffae54be9aea8a6b6a51",
+    "tests/test_event_pins.py": "11355f18c71834671f8b5971a226f69896837ccd29c8840f53582135cf26ec44",
+    "tests/test_fp_predicates.py": "9fc938be578e0353884fa17564671c507b480571fa0a38ecea452602ecd90464",
+    "tests/test_fmul_edges.py": "1062f0496e993be449fe758b5c6e24cf955df9e43c75c48ccb4dacdda0210f46",
+    "tests/test_fpu_state.py": "1b9ed47122dbe340119fc967a5e092a9838d6dad819a739c7420a80cc0bbab9b",
+    "tests/test_div_core_algorithms.py": "39ef4107fb57219e639cb6ded80cb451567111510fd5258fed38bf494a2b6e73",
+    "tests/test_cflerr.py": "d5f18ee91f6edccab6c6b03b331d0de5050074e4f6d1a8a61643cf0d8b1bdea4",
+    "tests/test_shift.py": "8b7d809d33708808234b553b3ced4739dbaee1fced5e2bb1b7d487e828e3682b",
+    "tests/test_tvs1_timing.py": "d2dabd2641db54b72e3272b7101da9c6429077206d5e54e86784ade55229750a",
+    "tests/test_memory_startup_hold.py": "b4975bb59997ff9ca54ca1f42968e45cc7fe288b410dacd773b5509836293bd5",
+    "tests/test_xword_golden.py": "7515afcc9795e9750dadfc88a682edac29ab71e44dc7b47a8e073080dfd3e484",
+    "tests/test_core_link_commands.py": "d109519ea508375841be35e66792655011fef4d307dc539106c7b734fa32b3dd",
+    "tests/test_scheduler_overhead.py": "603963db430f470866a488b9d5b134cdab5b306d9b497218752b36063b3c2801",
+    "tests/test_fpu_memory.py": "8652ac9b7cb7eca3c80459e231a55c24f5c62becf3d864383d9ed2e4ef69cbf6",
+    "tests/test_div_edges.py": "361efa3895207e9097fffb64362e0e37d065ef94200f8e880f0b88a7b2450006",
+    "tests/test_lmul_tail.py": "da1ed3f79ef41e280bcd064e704a260fcffa250b1553ac51693b47d4cda14adf",
+    "tests/test_shr_edges.py": "c1d4bdc8c419343bf9b69d47a19a911b3da74808d04c4d15f043faa949794c4a",
+    "tests/test_ispy_map.py": "56ae5d99400bdf28a24959ffc96b0ae280e335f7c05b0c17523e964dbd535b9a",
+    "tests/test_native_memory.py": "ff3b6730fad5973362855a01ae7999b44114aaabcf00155da53ad6051febb049",
+    "tests/test_mem_t425_dma.py": "1c37ace8fd38e24aa1e04624a3209fbf40f6954ceece57a0b81caadfceb01b97",
+    "tests/test_timer_rate.py": "e410d4477d4d2e3c78d1a6d78513b23d1a04ddfe5abb1896a55e10f319d3fe19",
+    "tests/test_mem_t425_refresh.py": "44703ebf2878a3eb66b7222223adb5cef06748f65d26c3d709ad6826cf34fd4a",
+    "tests/test_bootfromrom.py": "251f67be5fbf502665e86c270bc491f94f7e4511444277b32d8f0102ba27a321",
+    "tests/test_fp_preemption.py": "f3da8d2127f75afb4e6b87d8f2df1f84998f5548128d24f4128240cc222c443d",
+    "tests/test_t805_fpu.py": "14bb354790aee7fcd4442a62ffb8c7eea336bad8ea23cdc31c3bf7dc2dba1a34",
+    "tests/test_current_word_coherence.py": "a55a25e87393767c694ace4096cb3f994d53ac8f76cdac8cc1ef94b5863781e1",
+    "tests/test_start_buffer.py": "632b6ffef5acdd188a32ad722b3cee08551f5e38d89b924cf620a133456f899e",
+    "tests/test_c011.py": "c982b4bf63056af1e7d90dd2f896b01f46384e42e860dd5d08c96524cdeacf02",
+    "tests/test_debug_timers.py": "4de6e149693c9e8586861bd704e411214a777fcb263ed90227b98451a5111dcf",
+    "tests/test_ldinf_golden.py": "c5207b215a96119802e128ecd81aceca343bbb050c8bab880310d07c9c2987e3",
+    "tests/test_fpu_observation.py": "0a35d0651e645f6be4dce1f676971fc69af6a406e6f64c7868611b379ee403f1",
+    "tests/test_ptrstore_golden.py": "0088175539077fb43d27bb0472110b92a4b8f0fc43270e66279325a0cb44017e",
+    "tests/test_t425_memory_dma.py": "21a05de3d801a43ee05e66030c5873e1741d7bfcb3a17cd9bfe4e411d2cff184",
+    "tests/test_unpacksn_golden.py": "f095195b9abde89a95507278abfaf24ccec955acdf603deea06f84d54b9a7c4d",
+    "tests/test_generated_source_cache.py": "abef36db82e2fdd9aac1a8a82e2c30ebf900ad29b6907e6f9ca3025a94f1249a",
+    "tests/test_unpacksn.py": "182adbc6ca347ffbbfac35a57feea6ea5dfb69af90e04fb44150bb1d5620f7b4",
+    "tests/test_diss_fetch_route.py": "bc20df4191419517c8b1c40c2068ed45e15786fc898286f2c5e86cfa9f5177ea",
+    "tests/test_tp_isa.py": "dd56a218d199de7cc7d69b4537bd3d51facb5c6aa10d769fc03ece8ddf302a24",
+    "tests/test_arithmetic_cli.py": "4de6b188e10c485aa2ffeabd3a7d048015b402f5c475ef3efe59e0458db961ed",
+    "tests/test_fp_arith.py": "3d85e8436896d43e5fbfca5be8246caf17f914eb1fb3ffdc07fbe264c157e934",
+    "tests/test_fp_special.py": "2a890e1e93ba2a43355a6dba73719255d8084a2e608e1901ae95240db588ffbb",
+    "tests/test_soft_channel_alt.py": "abac7772e705ff8ee566147a8f4f9f3ffe36e4c577fa941f147ece125563b292",
+    "tests/test_tvs2_register_tails.py": "2eeaa2a5267f983d27f680884d160fbee53914872cdb2ad4a154f4263409dfbd",
+    "tests/test_sim_t425.py": "84f118ed14f69279a9afa73fb2dfbb19c5cd0e11d29dab7c92e08c1987854209",
+    "tests/test_fp_sequences_rtl.py": "3de0aa7ed6eac1b7249bb5b449e3872f17c5c06b736f0952007d20fa89e86e72",
+    "tests/test_boot_reset_lifecycle.py": "b98ec9675fbd052f36e98c296cf862d6a6ffd0fa41696f22e8d058c9cb5b40f9",
+    "tests/test_timer_delete_deadline.py": "14942db7d6f089932971bd26c890731d5e9c67d92b32cfa0d5799f7543f919a1",
+    "tests/test_fetch_coherence.py": "aac439c06d795c3900a7818223ccd1692c436492a8075195d1e42bed9917976b",
+    "tests/test_roundsn_golden.py": "57e583b18c0c2a9ebc5f740365c385fa133b8805d65ee372342706ad2224024a",
+    "tests/test_debug_break_rtl.py": "f542bea6b435e73be0e64d2c27b47b529a7dcb6bd7b00a5b7635777e6f2ffffc",
+    "tests/test_verilatorlink_read_timeout.py": "3d9d98a2b25e62d8e455fa7d5d384ac679cf8a222a86291c7bfcf7799736e21c",
+    "tests/test_event_channel_golden.py": "e421c2bc92ebeaf677894f482ec593f8f7988bfcb5f8a440e4d878bce590095d",
+    "tests/test_crc_block.py": "b6e50d4f3ec08ed4e88f5763a9dea54851deb605c471086bb6a2e5638e827c8a",
+    "tests/test_link_register_bytes.py": "ae7a4a854fff7580fbbcab4be8305b877b88faf3fefa98e37ab5df27eb66aff5",
+    "tests/test_mem_t425_bridge.py": "2b377a8ae48245ef1ab20f78bab6d1ef336ce182b6060090160986a95f5aa06a",
+    "tests/test_build_gates.py": "2fc220dd54af068d63d1cd34aeb5238e08d40b71cc66f9a8ccaba1dd4d938d8c",
+    "tests/test_scheduler_safety.py": "7556fcc17ca71babe64c6f674abda61043cfe441662006b11ddac3a63c407147",
+    "tests/test_quick_checks.py": "65a9f609a2bf644e355d5e52c3f55d98ff07883835570d6d8f0caa0c4772f9d2",
+    "tests/test_analyse_golden.py": "50ec43ba02ed608c1d2137343897f47ae2f55a73e2b9a20db066cc7c597c9a10",
+    "tests/test_bitcnt.py": "5640101326d00f79629e5893a4719188cdcb88adc62c7b8fa92d6463d8ebea1d",
+    "tests/test_hard_alt_wakeup.py": "05f8a6deb81e8405f8b05edd4593b2308abbfe82e99fd4e627354c5d978bb391",
+    "tests/test_link_port.py": "d7c1ac9eedf882dec77d499f5e756ea3aa995bb7b42197c9573fe3d357f1f732",
+    "tests/test_mem_t425_zero.py": "ca41cc18bcb89f169bae8f10911ea7b6936bfa9f36ecd292c95524ddc5988e24",
+    "tests/test_tvs2_runner.py": "9df859843e77d8f36ba232406907aa5d46faab3653e60d7cae99d7a244f4ea14",
+    "tests/test_release_qualification.py": "99ee020d232bf515e43c232ffc800fe676964bd3126190d9774475c019f4c261",
+    "tests/test_event_alt.py": "f4e35e7833ab4d3f5f0b3ec370f2a74d977b29df20a1d34910aca6fc182aa199",
+    "tests/test_debug_ops.py": "6c862a65938658909dab8555eec2e36988bca3b51f65aebd786fcc5af4c07043",
+    "tests/test_soc2_boot.py": "03baedc23aa98c29fe96e166e31f7ddf246f6eb4ed8dfd96800b2bd4328fd691",
+    "tests/test_tvs2_move_golden.py": "b5af69d506fe96eba756d4daf9c5843a71a91daef584350d39107f3bd105be69",
+    "tests/test_tpasm_golden.py": "b33a72c319cc9e3a39eacd6d17e437b96bbe2f9dbecb59b4b7c971d2a5f47228",
+    "tests/test_division_tail_edges.py": "94f38b10f41291a5a634dc154d7ba384fecb29f6a78903ab0a411006d7852e75",
+    "tests/test_longshift_golden.py": "264add701e0fbca248cbbc1fe995044cfaad20cd5831df11a19f83c07b3e14b6",
+    "tests/test_ispy_pacing.py": "d36ac9e7b1400ddbffa927b79bc9a62d227b7ff2c3a1ce63eadea26058e388d6",
+    "tests/test_timer_rollover.py": "d081a4ce33d3ffa0e61e2539a3b887ec2e0d70109b73f8974e70a3354fbaf50b",
+    "tests/test_tvs1_fp_schemas.py": "0a540c403fcea9213524240f02d9cef2c4f226f47310465751605a1ea9d38993",
+    "tests/test_cflerr_golden.py": "ce4cbc98f7a6571b2afee7ef2e5e93aef9ebb921fa6b148d58e211b394d54f98",
+    "tests/test_mem_t425bus.py": "95c8d221d94841eee827f311408eb7f165a7496b6b04ee3085a009e1f4091222",
+    "tests/test_timer_resume.py": "ee69f4f8c85ef2445c0fb926f19a9e0c8cca11e64d256f527742113130307fad",
+    "tests/test_fp_numeric_rtl.py": "d1b4e8b339fc044cfb190c6afd921b1a87fde48ba0a2db34752d1c160afd20fe",
+    "tests/test_div_block.py": "2faa7e89163a32cf1682c271d522f81789e20c6f548e3d5f89699f7f967883fe",
+    "tests/test_t805_fpu_rtl.py": "fa026c594b876f0a777fbe53b8126c7965bff5442a8e7a57347d972bedbcc291",
+    "tests/test_t425_memory_boot.py": "60f387f771b5cb1d6a56affdb029edf01bf1ddff3492a9a8573a173250616fd1",
+    "tests/test_tvs1_runner.py": "527274ca337c84c525178731ae0235606ea5b564b193e24ac197b747b9d02c11",
+    "tests/test_boot_wire_handover.py": "0a630f87c9240b38edf0f6895e84a7e155f3b235640311a8be49343888fc975c",
+    "tests/test_t425_memory_boot_boundary.py": "e77c5359e4895aa1cb1525ca0c113254f04c26d6a5fde7cf62d99a0feaeff774",
+    "tests/test_fp_preemption_rtl.py": "3c22d2a7ddbde3da07ddd72105596075075570f322b54a23d2064ceb91ef376f",
+    "tests/test_channels_golden.py": "fcd83e925085d6095e591a48c31390469372ddfa8b95480641b3394744fff180",
+    "tests/test_crc_core.py": "97772165967e013e9d5ff619e4ca8ba298da93cd2bedafbe06cc5de52aa637e4",
+    "tests/test_link_throughput.py": "e7ca51f88766a505353c75d58c9d6e6ab4a8288a386d4873335fd4cfb666cc10",
+    "tests/test_tvs2_transport.py": "cddb1d97fa7a2dc9ae62744a033a47f42781bfceee7df77ceff4eff677e23b70",
+    "tests/test_ispy2_network.py": "db7e0b26570f62721d5d60a72ba76702a7ee10064618097ac290605410f11b23",
+    "tests/test_t425_config_scan.py": "282d53e0aec9329d03a06f1e69076e6c90dd59b6ccc54b26d1aeb00950e6daa0",
+    "tests/test_mul_block.py": "960b47ba9b748c88df290e792377b87efb4fdc280d0af7c84bafc04a608f05fe",
+    "tests/test_norm.py": "6972b5b649e2a0d04f28a3be757a91fe6404d4a091c5a30d9a399ac64402b3b5",
+    "tests/test_fp_lifecycle.py": "eb262f7a9e6c1aedbc24e3bad8b83cfe107f7726d5b0ecb36b88d9135de49cee",
+    "tests/test_timeslice_golden.py": "78d6ee8ad83824ffb93fe879261bbb379a242bc7956f6ca90be630b2303237f8",
+    "tests/test_ispy_topologies.py": "0975058d54751370124aa336b198ee02d19d4e886d6e666ba581766e10f4fbd1",
+    "tests/test_soc2.py": "45f233b3de5ae1565513ef25684c62746d4cdba6ba0d7f7006e0d347bd92b478",
+    "tests/test_tvs2_start.py": "ceb6358f770a8bfe15d0e7514db283bab9a2f0c0a9fe19f32c5ebd3225e57f42",
+    "tests/test_scheduler_timing.py": "2c6d03197c5fe5d858d7045e380b4239429f69141e5407101dc3954925d4259e",
+    "tests/test_fp_activation_rtl.py": "0bd99d909ceb3b652b85887d320cc0fc14d408564f3907635d190d62143c29ea",
+    "tests/test_engine_wake_pc.py": "6ad8d7540ff9ecb9fc7dc0e4170b07c62d7f90ab35f4f5fe1386a74bfb723992",
+    "tests/test_throughput.py": "bf4ea11ad8bc736095e8c88c892a881e372f0c6b87e8b5b5835f9fb9360699b1",
+    "tests/test_ldinf.py": "43ba32def38e27643619167f02634206dc15fa15afcdfe6b72876b827d137ce1",
+    "tests/test_memory_geometry.py": "16db85b1ed51a5587d3ffd7ac8213338b05fca5ce802b86355fd7ff89629ea22",
+    "tests/test_mem_t425_programmable.py": "c3e3b0c9e8d67219929d528ed1c392776f5eaa3d5f99c929951f0e0e1610e129",
+    "tests/test_analyse_startup_slice.py": "96fbea757339ca6796da03b92be13489c50f61e7d6bf24fd6b6c88331c1d2010",
+    "tests/test_postnormsn_edges.py": "f76dd99914ebd9f2cc8d4618bfd53cfd021399de3daeae6492e0ce6d6ef5c8b8",
+    "tests/test_latch_gates.py": "7e515a786b39671ed96d5c28e4f0bcd383611e80bff7d2cecdef84ddbfcad545",
+    "tests/test_scheduler_alias.py": "60ae38847d4f38a2fadf5ad0317320cab604a28801d2641f291cb06f6131a3d4",
+    "tests/test_taltwt_ready.py": "f0150b36bdf91fec3260f41268d270e2373ae52543a2554e97e94b75b82d28f3",
+    "tests/test_fp_ieee.py": "eaee60708aa74a1e71fb0ae2a5f5c96993dfccf1b8df6bc804917ed3bd8b5681",
+    "tests/test_fp_ops.py": "7933684494f0243c337e232e9fc55071f9f3a838d48cdc909d8ee696a7fe3a87",
+    "tests/test_control_records.py": "8ba944551f0df9e4ad2c5667502812c8b3067605da808993d4d108f43c315110",
+    "tests/test_ispy_overlap_lifecycle.py": "f4eca0578f5d7ef7f24a291eb14f40c47f0cb34eb469b554136523e19500616e",
+    "tests/test_t805_plumbing.py": "5aca84acf36b722144266374252603120d277afb7209e548f9593b265a3d380e",
+    "tests/test_ispy_timer_cli.py": "bf097061eeecea50c188604fff15847a0eaa01f977fad83a9b5a8510242633f7",
+    "tests/test_required_builds.py": "ec354a80f95699780fb6c70f93b7d2d85a29dbe75e60a5ba2e6670bb75a7c3b2"
+  },
+  "working_source_set_sha256": "c75c00deab497ae4ea66fe1c4082031a78a53f73a368eeab9ccdb51e65d24d00",
+  "instrumentation_hash_metadata": {
+    "full_discovery_profiler": "e38c3149aef6dfbf64fb7d61f486db0e30b957d0d0a846ef6d672ef449a77fff"
+  },
+  "toolchain": {
+    "identity_sha256": "95d2075f30fd0eee795321a382a08bb505c69648e8e925289ea6f21ca4fc80dd",
+    "versions": {
+      "verilator": "Verilator 5.032 2025-01-01 rev (Debian 5.032-1+b2)",
+      "compiler": "c++ (Debian 14.2.0-19) 14.2.0",
+      "make": "GNU Make 4.4.1"
+    },
+    "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.41",
+    "machine": "x86_64"
+  },
+  "verification": {
+    "all_source_paths_tracked": true,
+    "source_hashes_match_current_working_tree": true,
+    "four_frozen_helper_fixture_hashes_match_isolated_profile": true,
+    "all117_manifest_input_hashes_match_keys": true,
+    "all117_executable_hashes_match_manifests": true,
+    "all117_helpers_match_frozen_helper_sha256": "d382c8ddba8e4cb964be17604a58d448a439b47dcbc0583a0849b7a3fb2bfd40",
+    "all117_toolchains_match_isolated_profile": true
+  },
+  "fixtures": [
+    {
+      "context": "test_debug_break_rtl.DebugBreakRTL.setUpClass",
+      "seconds": 9.493193936999887
+    },
+    {
+      "context": "test_branch_timing.BranchTimingTest.setUpClass",
+      "seconds": 8.323067445890047
+    },
+    {
+      "context": "test_control_records.ControlRecordsTest.setUpClass",
+      "seconds": 5.780998855014332
+    },
+    {
+      "context": "test_move_words.MoveWordsTest.setUpClass",
+      "seconds": 3.8206548009766266
+    },
+    {
+      "context": "test_link_throughput.TestLinkThroughput.setUpClass",
+      "seconds": 3.461025608005002
+    },
+    {
+      "context": "test_fp_convert.TestFpConvert.setUpClass",
+      "seconds": 2.67307110899128
+    },
+    {
+      "context": "test_ispy_topologies.TestIspyTopologies.setUpClass",
+      "seconds": 1.6787400169996545
+    },
+    {
+      "context": "test_mul_core.TestMulCore.setUpClass",
+      "seconds": 1.0770262160804123
+    },
+    {
+      "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+      "seconds": 1.0478417449630797
+    },
+    {
+      "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+      "seconds": 0.9851992450421676
+    },
+    {
+      "context": "test_occam_btl.TestOccamBtlEndToEnd.setUpClass",
+      "seconds": 0.8622544900281355
+    },
+    {
+      "context": "test_bitcnt_core.TestBitcntCore.setUpClass",
+      "seconds": 0.7436146140098572
+    },
+    {
+      "context": "test_norm_core.TestNormCore.setUpClass",
+      "seconds": 0.6992489519761875
+    },
+    {
+      "context": "test_occam_virtual.TestOccamVirtualLinkage.setUpClass",
+      "seconds": 0.6072113789850846
+    },
+    {
+      "context": "test_fpu_observation.TestAsyncFpHarness.setUpClass",
+      "seconds": 0.5728804550599307
+    },
+    {
+      "context": "test_current_word_coherence.TestCurrentWordCoherence.setUpClass",
+      "seconds": 0.47999659297056496
+    },
+    {
+      "context": "test_fp_activation_rtl.TestFpActivationRtl.setUpClass",
+      "seconds": 0.37456195801496506
+    },
+    {
+      "context": "test_crc_core.TestCrcCore.setUpClass",
+      "seconds": 0.36597985692787915
+    },
+    {
+      "context": "test_instruction_timing.TestInstructionTiming.setUpClass",
+      "seconds": 0.3508194610476494
+    },
+    {
+      "context": "test_occam_btl.TestOccamBtlVsEmulator.setUpClass",
+      "seconds": 0.3100497260456905
+    },
+    {
+      "context": "test_ispy_transport.TestIspyTransport.setUpClass",
+      "seconds": 0.25372726598288864
+    },
+    {
+      "context": "test_move2d_word.Move2DWordTest.setUpClass",
+      "seconds": 0.24401374498847872
+    },
+    {
+      "context": "test_engine_wake_pc.TestEngineWakePcRtl.setUpClass",
+      "seconds": 0.23956308304332197
+    },
+    {
+      "context": "test_ispy2_network.TestIspy2Network.setUpClass",
+      "seconds": 0.23904433194547892
+    },
+    {
+      "context": "test_throughput.TestThroughput.setUpClass",
+      "seconds": 0.23343297408428043
+    },
+    {
+      "context": "test_shift_core.TestShiftCore.setUpClass",
+      "seconds": 0.18033127905800939
+    },
+    {
+      "context": "test_fpu_stack_rtl.TestFpuStackRtl.setUpClass",
+      "seconds": 0.18015079200267792
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestRtlDemandReads.setUpClass",
+      "seconds": 0.17992821906227618
+    },
+    {
+      "context": "test_start_buffer.TestStartBufferedInput.setUpClass",
+      "seconds": 0.17966268199961632
+    },
+    {
+      "context": "test_hard_alt_wakeup.TestRtl.setUpClass",
+      "seconds": 0.17962636100128293
+    },
+    {
+      "context": "test_fp_preemption_rtl.TestFpPreemptionRtl.setUpClass",
+      "seconds": 0.1788999509299174
+    },
+    {
+      "context": "test_lmul_tail.TestLmulTailRtl.setUpClass",
+      "seconds": 0.17865340097341686
+    },
+    {
+      "context": "test_soft_channel_alt.TestRtl.setUpClass",
+      "seconds": 0.17688949196599424
+    },
+    {
+      "context": "test_fpu_memory.FpuMemory.setUpClass",
+      "seconds": 0.17666177195496857
+    },
+    {
+      "context": "test_fp_sequences_rtl.TestFpSequencesRtl.setUpClass",
+      "seconds": 0.1763061350211501
+    },
+    {
+      "context": "test_bootfromrom.TestBootFromRom.setUpClass",
+      "seconds": 0.1755735509796068
+    },
+    {
+      "context": "test_cflerr.TestCflerrRtl.setUpClass",
+      "seconds": 0.17554920900147408
+    },
+    {
+      "context": "test_fp_interrupt.TestFpInterrupt.setUpClass",
+      "seconds": 0.17548434005584568
+    },
+    {
+      "context": "test_longshift.TestLongshiftRtl.setUpClass",
+      "seconds": 0.1734357390087098
+    },
+    {
+      "context": "test_fp_predicates.TestFpPredicatesRtl.setUpClass",
+      "seconds": 0.17206178605556488
+    },
+    {
+      "context": "test_fpu_observation.TestAsyncFpObservationRtl.setUpClass",
+      "seconds": 0.17190164199564606
+    },
+    {
+      "context": "test_unpacksn.TestUnpacksnRtl.setUpClass",
+      "seconds": 0.17099923000205308
+    },
+    {
+      "context": "test_timer_rollover.TestRtl.setUpClass",
+      "seconds": 0.1709805140271783
+    },
+    {
+      "context": "test_xword.TestXwordRtl.setUpClass",
+      "seconds": 0.170966328936629
+    },
+    {
+      "context": "test_division_tail_edges.TestDivisionTailsRtl.setUpClass",
+      "seconds": 0.16997331706807017
+    },
+    {
+      "context": "test_fetch_coherence.TestRtl.setUpClass",
+      "seconds": 0.16992587794084102
+    },
+    {
+      "context": "test_fp_numeric_rtl.TestFpNumericRtl.setUpClass",
+      "seconds": 0.16955661796964705
+    },
+    {
+      "context": "test_tvs2_register_tails.TestTvs2RegisterTailsRtl.setUpClass",
+      "seconds": 0.1694714620243758
+    },
+    {
+      "context": "test_lsum_edges.TestRtl.setUpClass",
+      "seconds": 0.1688818910624832
+    },
+    {
+      "context": "test_fp_lifecycle.TestFpLifecycle.setUpClass",
+      "seconds": 0.1686611040495336
+    },
+    {
+      "context": "test_postnormsn_edges.TestPostnormsnRtl.setUpClass",
+      "seconds": 0.1684554199455306
+    },
+    {
+      "context": "test_t805_fpu_rtl.TestT805FpuRtl.setUpClass",
+      "seconds": 0.168291294015944
+    },
+    {
+      "context": "test_shr_edges.TestRtl.setUpClass",
+      "seconds": 0.16818984609562904
+    },
+    {
+      "context": "test_taltwt_ready.TestRtl.setUpClass",
+      "seconds": 0.16818849893752486
+    },
+    {
+      "context": "test_ldinf.TestLdinfRtl.setUpClass",
+      "seconds": 0.16770888399332762
+    },
+    {
+      "context": "test_link_register_bytes.TestRtl.setUpClass",
+      "seconds": 0.16728159098420292
+    },
+    {
+      "context": "test_mul_edges.TestRtl.setUpClass",
+      "seconds": 0.1671418360201642
+    },
+    {
+      "context": "test_roundsn.TestRoundsnRtl.setUpClass",
+      "seconds": 0.166884801001288
+    },
+    {
+      "context": "test_fmul_edges.TestFmulRtl.setUpClass",
+      "seconds": 0.1664593709865585
+    },
+    {
+      "context": "test_timer_delete_deadline.TestRtl.setUpClass",
+      "seconds": 0.16636832407675683
+    },
+    {
+      "context": "test_event_pins.TestEventPins.setUpClass",
+      "seconds": 0.16591702797450125
+    },
+    {
+      "context": "test_core_link_commands.TestCoreLinkCommands.setUpClass",
+      "seconds": 0.1652986230328679
+    },
+    {
+      "context": "test_fp_overlap.TestFpOverlap.setUpClass",
+      "seconds": 0.164240921032615
+    },
+    {
+      "context": "test_div_edges.TestRtl.setUpClass",
+      "seconds": 0.16207845299504697
+    },
+    {
+      "context": "test_postnormsn_edges.TestPostnormsnStall.setUpClass",
+      "seconds": 0.1612172620370984
+    },
+    {
+      "context": "test_boot_wire_handover.TestBootWireHandover.setUpClass",
+      "seconds": 0.1610971799818799
+    },
+    {
+      "context": "test_c011.TestC011RoundTrip.setUpClass",
+      "seconds": 0.15456639602780342
+    },
+    {
+      "context": "test_boot_handover.TestBootHandover.setUpClass",
+      "seconds": 0.1537677199812606
+    },
+    {
+      "context": "test_link_engine.TestLink.setUpClass",
+      "seconds": 0.15176567598246038
+    },
+    {
+      "context": "test_memory_reset.TestMemoryReset.setUpClass",
+      "seconds": 0.15061916806735098
+    },
+    {
+      "context": "test_mem_arb.TestMemArb.setUpClass",
+      "seconds": 0.14998772402759641
+    },
+    {
+      "context": "test_c011.TestC011Mode2.setUpClass",
+      "seconds": 0.14941884903237224
+    },
+    {
+      "context": "test_fp_special.TestFpSpecial.setUpClass",
+      "seconds": 0.1492614719318226
+    },
+    {
+      "context": "test_c011.TestC011Mode1.setUpClass",
+      "seconds": 0.14490259403828532
+    },
+    {
+      "context": "test_link_port.TestLink.setUpClass",
+      "seconds": 0.14238375704735518
+    },
+    {
+      "context": "test_fp_arith.TestFpArith.setUpClass",
+      "seconds": 0.14176706492435187
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestReadLinkTimeout.setUpClass",
+      "seconds": 0.1077478090301156
+    },
+    {
+      "context": "test_tvs1_runner.Tvs1Transport.setUpClass",
+      "seconds": 0.10320493089966476
+    },
+    {
+      "context": "test_timer_resume.TestTimerResume.setUpClass",
+      "seconds": 0.05660205299500376
+    },
+    {
+      "context": "test_boot.TestBootRtl.setUpClass",
+      "seconds": 0.04868688795249909
+    },
+    {
+      "context": "test_boot_serial.TestBootSerialRtl.setUpClass",
+      "seconds": 0.022763491957448423
+    },
+    {
+      "context": "test_tvs2_start.StartBootstrapRtl.setUpClass",
+      "seconds": 0.002948253066278994
+    },
+    {
+      "context": "test_tvs2_transport.Tvs2Transport.setUpClass",
+      "seconds": 0.002761216019280255
+    },
+    {
+      "context": "test_debug_timers.TestDebugTimerRtl.setUpClass",
+      "seconds": 0.0012824209406971931
+    },
+    {
+      "context": "test_analyse_bootstrap.TestAnalyseRtl.setUpClass",
+      "seconds": 0.0009369129547849298
+    },
+    {
+      "context": "test_move_wakes.TestMoveWakesRtl.setUpClass",
+      "seconds": 0.000868974020704627
+    },
+    {
+      "context": "test_boot_reset_lifecycle.BootResetLifecycle.setUpClass",
+      "seconds": 0.0008075869409367442
+    },
+    {
+      "context": "test_event_alt.TestEventAltRtl.setUpClass",
+      "seconds": 0.0005930990446358919
+    },
+    {
+      "context": "test_event_fetch_adoption.TestEventFetchAdoption.setUpClass",
+      "seconds": 0.0005126959877088666
+    },
+    {
+      "context": "test_diss_fetch_route.TestDissFetchRoute.setUpClass",
+      "seconds": 0.0005066749872639775
+    },
+    {
+      "context": "test_memory_geometry.FpgaDepthArguments.setUpClass",
+      "seconds": 0.0003051810199394822
+    },
+    {
+      "context": "test_fp_special.TestFpSpecial.tearDownClass",
+      "seconds": 0.0001510769361630082
+    },
+    {
+      "context": "test_fp_arith.TestFpArith.tearDownClass",
+      "seconds": 0.00013386399950832129
+    },
+    {
+      "context": "test_ispy_topologies.TestIspyTopologies.tearDownClass",
+      "seconds": 0.0001217119861394167
+    },
+    {
+      "context": "test_link_serial.TestLinkSerial.setUpClass",
+      "seconds": 8.633395191282034e-05
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestRtlDemandReads.tearDownClass",
+      "seconds": 2.995016984641552e-06
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestSimulatorReadProtocol.setUpClass",
+      "seconds": 2.5549670681357384e-06
+    },
+    {
+      "context": "test_xword_golden.TestXwordGolden.setUpClass",
+      "seconds": 1.7939601093530655e-06
+    },
+    {
+      "context": "test_verilator_cache.TestVerilatorCache.tearDownClass",
+      "seconds": 1.302105374634266e-06
+    },
+    {
+      "context": "test_verilator_cache.TestVerilatorToolchain.setUpClass",
+      "seconds": 1.1919764801859856e-06
+    },
+    {
+      "context": "test_sim_t425.TestT425Golden.tearDownClass",
+      "seconds": 1.1320225894451141e-06
+    },
+    {
+      "context": "test_debug_timers.TestDebugTimerRtl.tearDownClass",
+      "seconds": 1.0629883036017418e-06
+    },
+    {
+      "context": "test_longshift_golden.TestLongshiftGolden.setUpClass",
+      "seconds": 1.0220101103186607e-06
+    },
+    {
+      "context": "test_soc2.TestSoc2Exchange.setUpClass",
+      "seconds": 9.320210665464401e-07
+    },
+    {
+      "context": "test_boot.TestBootGolden.setUpClass",
+      "seconds": 9.110663086175919e-07
+    },
+    {
+      "context": "test_event_alt.TestEventAltGolden.setUpClass",
+      "seconds": 8.610077202320099e-07
+    },
+    {
+      "context": "test_retained_input_ack.TestRetainedInputAck.tearDownClass",
+      "seconds": 8.119968697428703e-07
+    },
+    {
+      "context": "test_event_pins.TestEventPins.tearDownClass",
+      "seconds": 7.710186764597893e-07
+    },
+    {
+      "context": "test_link_engine.TestLink.tearDownClass",
+      "seconds": 7.509952411055565e-07
+    },
+    {
+      "context": "test_norm.TestNormBlock.tearDownClass",
+      "seconds": 7.509952411055565e-07
+    },
+    {
+      "context": "test_ptrstore_golden.TestQueuePointerStores.setUpClass",
+      "seconds": 7.409835234284401e-07
+    },
+    {
+      "context": "test_scheduler_matrix.TestSchedulerMatrix.tearDownClass",
+      "seconds": 7.220078259706497e-07
+    },
+    {
+      "context": "test_analyse_bootstrap.TestAnalyseGolden.tearDownClass",
+      "seconds": 7.210765033960342e-07
+    },
+    {
+      "context": "test_xword.TestXwordRtl.tearDownClass",
+      "seconds": 7.210765033960342e-07
+    },
+    {
+      "context": "test_diss_fetch_route.TestDissFetchRoute.tearDownClass",
+      "seconds": 7.119961082935333e-07
+    },
+    {
+      "context": "test_event_alt.TestEventAltRtl.tearDownClass",
+      "seconds": 7.110647857189178e-07
+    },
+    {
+      "context": "test_tvs1_runner.Tvs1Transport.tearDownClass",
+      "seconds": 7.010530680418015e-07
+    },
+    {
+      "context": "test_lmul_tail.TestLmulTailRtl.tearDownClass",
+      "seconds": 6.919726729393005e-07
+    },
+    {
+      "context": "test_timer_delete_deadline.TestGolden.tearDownClass",
+      "seconds": 6.820773705840111e-07
+    },
+    {
+      "context": "test_boot_wire_handover.TestBootWireHandover.tearDownClass",
+      "seconds": 6.819609552621841e-07
+    },
+    {
+      "context": "test_transport_fairness.TestTransportFairness.tearDownClass",
+      "seconds": 6.710179150104523e-07
+    },
+    {
+      "context": "test_move_wakes.TestMoveWakesRtl.tearDownClass",
+      "seconds": 6.4109917730093e-07
+    },
+    {
+      "context": "test_analyse_startup_slice.AnalyseRomStartupSlice.tearDownClass",
+      "seconds": 6.320187821984291e-07
+    },
+    {
+      "context": "test_fmul_edges.TestFmulRtl.tearDownClass",
+      "seconds": 6.310874596238136e-07
+    },
+    {
+      "context": "test_postnormsn_edges.TestPostnormsnStall.tearDownClass",
+      "seconds": 6.310874596238136e-07
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestReadLinkTimeout.tearDownClass",
+      "seconds": 6.310874596238136e-07
+    },
+    {
+      "context": "test_ispy_transport.TestIspyTransport.tearDownClass",
+      "seconds": 6.309710443019867e-07
+    },
+    {
+      "context": "test_link_throughput.TestLinkThroughput.tearDownClass",
+      "seconds": 6.309710443019867e-07
+    },
+    {
+      "context": "test_tvs2_start.StartExternalResetCollision.setUpClass",
+      "seconds": 6.220070645213127e-07
+    },
+    {
+      "context": "test_device_ids.TestDeviceIds.setUpClass",
+      "seconds": 6.210757419466972e-07
+    },
+    {
+      "context": "test_ptrstore_golden.TestQueuePointerStores.tearDownClass",
+      "seconds": 6.210757419466972e-07
+    },
+    {
+      "context": "test_div_edges.TestRtl.tearDownClass",
+      "seconds": 6.209593266248703e-07
+    },
+    {
+      "context": "test_ispy_map.TestIspyMapParser.setUpClass",
+      "seconds": 6.109476089477539e-07
+    },
+    {
+      "context": "test_latch_gates.LatchGateRejection.tearDownClass",
+      "seconds": 6.109476089477539e-07
+    },
+    {
+      "context": "test_cflerr.TestCflerrRtl.tearDownClass",
+      "seconds": 6.019836291670799e-07
+    },
+    {
+      "context": "test_native_memory.NativeBackendSelection.tearDownClass",
+      "seconds": 6.019836291670799e-07
+    },
+    {
+      "context": "test_control_records.ControlRecordsTest.tearDownClass",
+      "seconds": 6.010523065924644e-07
+    },
+    {
+      "context": "test_native_memory.NativeMemory.tearDownClass",
+      "seconds": 6.010523065924644e-07
+    },
+    {
+      "context": "test_fpu_observation.TestAsyncFpObservationRtl.tearDownClass",
+      "seconds": 6.009358912706375e-07
+    },
+    {
+      "context": "test_t425_memory_boot_boundary.BootBoundary.tearDownClass",
+      "seconds": 6.009358912706375e-07
+    },
+    {
+      "context": "test_fp_numeric_rtl.TestFpNumericRtl.tearDownClass",
+      "seconds": 5.910405889153481e-07
+    },
+    {
+      "context": "test_longshift_algorithms.TestLongshiftAlgorithms.tearDownClass",
+      "seconds": 5.910405889153481e-07
+    },
+    {
+      "context": "test_native_store_order.NativeStoreOrdering.setUpClass",
+      "seconds": 5.909241735935211e-07
+    },
+    {
+      "context": "test_t425_memory_dma.AttachedDma.setUpClass",
+      "seconds": 5.909241735935211e-07
+    },
+    {
+      "context": "test_fp_preemption.FpPreemptionTests.setUpClass",
+      "seconds": 5.810288712382317e-07
+    },
+    {
+      "context": "test_soc2_boot.TestSoc2Boot.tearDownClass",
+      "seconds": 5.810288712382317e-07
+    },
+    {
+      "context": "test_mem_t425_dma.ExternalDma.setUpClass",
+      "seconds": 5.710171535611153e-07
+    },
+    {
+      "context": "test_tvs2_transport.Tvs2Transport.tearDownClass",
+      "seconds": 5.710171535611153e-07
+    },
+    {
+      "context": "test_div_core_algorithms.TestDivCoreAlgorithms.tearDownClass",
+      "seconds": 5.610054358839989e-07
+    },
+    {
+      "context": "test_memory_startup_hold.StartupHold.tearDownClass",
+      "seconds": 5.610054358839989e-07
+    },
+    {
+      "context": "test_mul_block.TestMulBlock.tearDownClass",
+      "seconds": 5.610054358839989e-07
+    },
+    {
+      "context": "test_tvs2_start.StartExternalResetCollision.tearDownClass",
+      "seconds": 5.51925040781498e-07
+    },
+    {
+      "context": "test_current_word_coherence.TestCurrentWordCoherence.tearDownClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_engine_wake_pc.TestEngineWakePcRtl.tearDownClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_fp_execution.FpExecutionTests.setUpClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_ldinf.TestLdinfRtl.tearDownClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_memory_geometry.MemoryGeometry.tearDownClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_scheduler_golden.TestSchedulerGolden.setUpClass",
+      "seconds": 5.509937182068825e-07
+    },
+    {
+      "context": "test_move2d_word.Move2DWordTest.tearDownClass",
+      "seconds": 5.41098415851593e-07
+    },
+    {
+      "context": "test_fp_interrupt.TestFpInterrupt.tearDownClass",
+      "seconds": 5.409820005297661e-07
+    },
+    {
+      "context": "test_lmul_tail_golden.TestLmulTailGolden.tearDownClass",
+      "seconds": 5.409820005297661e-07
+    },
+    {
+      "context": "test_t425_memory_integration.ControllerIntegration.tearDownClass",
+      "seconds": 5.409820005297661e-07
+    },
+    {
+      "context": "test_tvs1_fp_schemas.FpSchemas.tearDownClass",
+      "seconds": 5.409820005297661e-07
+    },
+    {
+      "context": "test_unpacksn.TestUnpacksnRtl.tearDownClass",
+      "seconds": 5.409820005297661e-07
+    },
+    {
+      "context": "test_arithmetic_cli.ArithmeticCli.tearDownClass",
+      "seconds": 5.310866981744766e-07
+    },
+    {
+      "context": "test_memory_geometry.TopMemoryGeometry.tearDownClass",
+      "seconds": 5.310866981744766e-07
+    },
+    {
+      "context": "test_shr_edges.TestRtl.tearDownClass",
+      "seconds": 5.310866981744766e-07
+    },
+    {
+      "context": "test_verilator_cache.TestGeneratedVerilatorCache.tearDownClass",
+      "seconds": 5.210749804973602e-07
+    },
+    {
+      "context": "test_build_gates.HardwareGate.setUpClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_generated_source_cache.TestGeneratedSourceCache.tearDownClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_ispy2_network.TestIspy2Network.tearDownClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_latch_gates.LatchGateRejection.setUpClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_rom_entry_bytes.TestRomEntryGolden.setUpClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_sim_stub.TestSimStub.tearDownClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_timer_rate.TestTimerRate.tearDownClass",
+      "seconds": 5.209585651755333e-07
+    },
+    {
+      "context": "test_fp_overlap.TestFpOverlap.tearDownClass",
+      "seconds": 5.110632628202438e-07
+    },
+    {
+      "context": "test_memory_geometry.MemoryParameterBounds.tearDownClass",
+      "seconds": 5.110632628202438e-07
+    },
+    {
+      "context": "test_soft_channel_alt.TestGolden.setUpClass",
+      "seconds": 5.110632628202438e-07
+    },
+    {
+      "context": "test_tvs2_register_tails.TestTvs2RegisterTailsRtl.tearDownClass",
+      "seconds": 5.110632628202438e-07
+    },
+    {
+      "context": "test_tvs2_start.StartBootstrapRtl.tearDownClass",
+      "seconds": 5.110632628202438e-07
+    },
+    {
+      "context": "test_div_block.TestDivBlock.tearDownClass",
+      "seconds": 5.109468474984169e-07
+    },
+    {
+      "context": "test_fpu_observation.TestAsyncFpHarness.tearDownClass",
+      "seconds": 5.109468474984169e-07
+    },
+    {
+      "context": "test_ispy_timer_cli.TestIspyTimerCli.setUpClass",
+      "seconds": 5.109468474984169e-07
+    },
+    {
+      "context": "test_move_wakes.TestMove2DRealTimeWakes.tearDownClass",
+      "seconds": 5.109468474984169e-07
+    },
+    {
+      "context": "test_move_words.MoveWordsTest.tearDownClass",
+      "seconds": 5.109468474984169e-07
+    },
+    {
+      "context": "test_timer_rollover.TestRtl.tearDownClass",
+      "seconds": 5.100155249238014e-07
+    },
+    {
+      "context": "test_core_link_commands.TestCoreLinkCommands.tearDownClass",
+      "seconds": 5.010515451431274e-07
+    },
+    {
+      "context": "test_fpu_stack_rtl.TestFpuStackRtl.tearDownClass",
+      "seconds": 5.010515451431274e-07
+    },
+    {
+      "context": "test_boot_reset_lifecycle.BootResetLifecycle.tearDownClass",
+      "seconds": 5.009351298213005e-07
+    },
+    {
+      "context": "test_branch_timing.BranchTimingTest.tearDownClass",
+      "seconds": 5.009351298213005e-07
+    },
+    {
+      "context": "test_c011.TestC011Mode1.tearDownClass",
+      "seconds": 5.009351298213005e-07
+    },
+    {
+      "context": "test_start_buffer.TestStartBufferedInput.tearDownClass",
+      "seconds": 5.009351298213005e-07
+    },
+    {
+      "context": "test_arithmetic_cli.NormCli.tearDownClass",
+      "seconds": 5.00003807246685e-07
+    },
+    {
+      "context": "test_crc_block.TestCrcBlock.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_ispy_overlap_lifecycle.TopologyOverlapLifecycle.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_native_store_order.NativeStoreOrdering.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_occam_btl.TestOccamBtlEndToEnd.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_occam_btl.TestOccamBtlVsEmulator.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_timer_resume.TestTimerResume.tearDownClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_verilator_cache.TestGeneratedVerilatorCache.setUpClass",
+      "seconds": 4.91039827466011e-07
+    },
+    {
+      "context": "test_analyse_golden.TestHaltOnError.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_division_tail_edges.TestDivisionTailsRtl.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_fp_sequences_rtl.TestFpSequencesRtl.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_ispy_pacing.TestIspyPacing.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_longshift.TestLongshiftRtl.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_verilator_cache.TestExplicitVerilatorCache.tearDownClass",
+      "seconds": 4.909234121441841e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestRemainderErratum.tearDownClass",
+      "seconds": 4.899920895695686e-07
+    },
+    {
+      "context": "test_boot_serial_retirement.TestBootSerialRetirement.setUpClass",
+      "seconds": 4.810281097888947e-07
+    },
+    {
+      "context": "test_fetch_coherence.TestRtl.tearDownClass",
+      "seconds": 4.810281097888947e-07
+    },
+    {
+      "context": "test_fp_predicates.TestFpPredicatesRtl.tearDownClass",
+      "seconds": 4.810281097888947e-07
+    },
+    {
+      "context": "test_taltwt_ready.TestRtl.tearDownClass",
+      "seconds": 4.810281097888947e-07
+    },
+    {
+      "context": "test_tvs2_runner.TVS2RunnerTests.tearDownClass",
+      "seconds": 4.810281097888947e-07
+    },
+    {
+      "context": "test_cflerr_golden.TestCflerrGolden.setUpClass",
+      "seconds": 4.809116944670677e-07
+    },
+    {
+      "context": "test_engine_wake_pc.TestEngineWakePcGolden.tearDownClass",
+      "seconds": 4.800967872142792e-07
+    },
+    {
+      "context": "test_build_gates.LintGate.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_debug_break_rtl.DebugBreakRTL.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_event_fetch_adoption.TestEventFetchAdoption.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_fp_lifecycle.TestFpLifecycle.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_link_port.TestLink.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_mem_arb.TestMemArb.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_mem_t425_bridge.MemoryClockBridge.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_mem_t425_refresh.PeriodicMemoryRefresh.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_mul_edges.TestRtl.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_native_memory.NativeMemory.setUpClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_norm_core.TestNormCore.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_quick_checks.QuickSelection.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_rom_entry_bytes.TestRomEntryRtl.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_roundsn.TestRoundsnRtl.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_t425_memory_boot.TestAttachedMemoryBoot.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_t425_memory_boot_boundary.BootBoundary.setUpClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_tvs1_fp_schemas.FpSchemas.setUpClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_tvs1_timing.TvsTimingProvenance.tearDownClass",
+      "seconds": 4.7101639211177826e-07
+    },
+    {
+      "context": "test_bitcnt.TestBitcntBlock.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_boot_serial.TestBootSerialRtl.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_instruction_timing.TestInstructionTiming.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_lmul_tail_golden.TestLmulTailGolden.setUpClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_mem_t425_zero.TestMemT425Zero.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_mul_core.TestMulCore.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_postnormsn_edges.TestPostnormsnRtl.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_quick_checks.QuickSelection.setUpClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_shift.TestShiftBlock.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_shift_core.TestShiftCore.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_shr_edges.TestGolden.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_t425_config_scan.ConfigScan.setUpClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_throughput.TestThroughput.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_timer_golden.TestTimerGolden.setUpClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_xword_golden.TestXwordGolden.tearDownClass",
+      "seconds": 4.6100467443466187e-07
+    },
+    {
+      "context": "test_c011.TestC011RoundTrip.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_fp_convert.TestFpConvert.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_fp_preemption_rtl.TestFpPreemptionRtl.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_fpu_observation.TestFpuObservation.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_link_register_bytes.TestRtl.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_occam_virtual.TestOccamVirtualLinkage.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_scheduler_resume_timing.TestSchedulerResumeTiming.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_soft_channel_alt.TestRtl.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_t805_fpu_rtl.TestT805FpuRtl.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_timer_delete_deadline.TestRtl.tearDownClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_tvs1_runner.Tvs1Runner.setUpClass",
+      "seconds": 4.5099295675754547e-07
+    },
+    {
+      "context": "test_mem_t425bus.TestMemT425Bus.tearDownClass",
+      "seconds": 4.5006163418293e-07
+    },
+    {
+      "context": "test_move_wakes.TestMove2DRealTimeWakes.setUpClass",
+      "seconds": 4.4994521886110306e-07
+    },
+    {
+      "context": "test_tvs2_register_tails.TestTvs2RegisterTailsGolden.tearDownClass",
+      "seconds": 4.4994521886110306e-07
+    },
+    {
+      "context": "test_fp_ieee.IeeeEncodingTests.tearDownClass",
+      "seconds": 4.41097654402256e-07
+    },
+    {
+      "context": "test_tvs1_timing.TvsTimingProvenance.setUpClass",
+      "seconds": 4.41097654402256e-07
+    },
+    {
+      "context": "test_boot.TestBootRtl.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_boot_handover.TestBootHandover.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_boot_serial_retirement.TestBootSerialRetirement.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_crc_block.TestCrcBlock.setUpClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_crc_core.TestCrcCore.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_mem_t425_dma.ExternalDma.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_scheduler_alias.TestSchedulerAlias.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_scheduler_timing.TestSchedulerTiming.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_sim_stub.TestSimStub.setUpClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_tvs2_move_golden.TestTvs2MoveGolden.setUpClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_verilatorlink_read_timeout.TestSimulatorReadProtocol.tearDownClass",
+      "seconds": 4.409812390804291e-07
+    },
+    {
+      "context": "test_hard_alt_wakeup.TestRtl.tearDownClass",
+      "seconds": 4.3993350118398666e-07
+    },
+    {
+      "context": "test_lsum_edges.TestGolden.tearDownClass",
+      "seconds": 4.310859367251396e-07
+    },
+    {
+      "context": "test_mem_t425_programmable.ProgrammableMemory.tearDownClass",
+      "seconds": 4.310859367251396e-07
+    },
+    {
+      "context": "test_fpu_memory.FpuMemory.tearDownClass",
+      "seconds": 4.309695214033127e-07
+    },
+    {
+      "context": "test_link_serial.TestLinkSerial.tearDownClass",
+      "seconds": 4.309695214033127e-07
+    },
+    {
+      "context": "test_memory_geometry.TopMemoryGeometry.setUpClass",
+      "seconds": 4.309695214033127e-07
+    },
+    {
+      "context": "test_shr_edges.TestGolden.setUpClass",
+      "seconds": 4.309695214033127e-07
+    },
+    {
+      "context": "test_analyse_bootstrap.TestAnalyseRtl.tearDownClass",
+      "seconds": 4.210742190480232e-07
+    },
+    {
+      "context": "test_analyse_startup_slice.AnalyseRomStartupSlice.setUpClass",
+      "seconds": 4.210742190480232e-07
+    },
+    {
+      "context": "test_lsum_edges.TestRtl.tearDownClass",
+      "seconds": 4.210742190480232e-07
+    },
+    {
+      "context": "test_mem_t425bus.TestMemT425Bus.setUpClass",
+      "seconds": 4.210742190480232e-07
+    },
+    {
+      "context": "test_arithmetic_cli.BitcntCli.tearDownClass",
+      "seconds": 4.209578037261963e-07
+    },
+    {
+      "context": "test_memory_geometry.MemoryParameterBounds.setUpClass",
+      "seconds": 4.209578037261963e-07
+    },
+    {
+      "context": "test_memory_startup_hold.StartupHold.setUpClass",
+      "seconds": 4.209578037261963e-07
+    },
+    {
+      "context": "test_unpacksn_golden.TestUnpacksnGolden.tearDownClass",
+      "seconds": 4.209578037261963e-07
+    },
+    {
+      "context": "test_t425_memory_dma.AttachedDma.tearDownClass",
+      "seconds": 4.200264811515808e-07
+    },
+    {
+      "context": "test_analyse_bootstrap.TestAnalyseGolden.setUpClass",
+      "seconds": 4.1106250137090683e-07
+    },
+    {
+      "context": "test_c011.TestC011Mode2.tearDownClass",
+      "seconds": 4.1106250137090683e-07
+    },
+    {
+      "context": "test_memory_reset.TestMemoryReset.tearDownClass",
+      "seconds": 4.1106250137090683e-07
+    },
+    {
+      "context": "test_scheduler_safety.TestSchedulerSafety.setUpClass",
+      "seconds": 4.1106250137090683e-07
+    },
+    {
+      "context": "test_build_gates.HardwareGate.tearDownClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_cflerr_golden.TestCflerrGolden.tearDownClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_fpu_state.TestFpuState.setUpClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_move_wakes.TestMoveWakesGolden.setUpClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_scheduler_overhead.TestSchedulerOverhead.tearDownClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_scheduler_resume_timing.TestSchedulerResumeTiming.setUpClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_unpacksn_golden.TestUnpacksnGolden.setUpClass",
+      "seconds": 4.109460860490799e-07
+    },
+    {
+      "context": "test_ispy_timer_cli.TestIspyTimerCli.tearDownClass",
+      "seconds": 4.100147634744644e-07
+    },
+    {
+      "context": "test_verilator_cache.TestVerilatorToolchain.tearDownClass",
+      "seconds": 4.100147634744644e-07
+    },
+    {
+      "context": "test_analyse_golden.TestTestpranal.tearDownClass",
+      "seconds": 4.0105078369379044e-07
+    },
+    {
+      "context": "test_device_ids.TestDeviceIds.tearDownClass",
+      "seconds": 4.0105078369379044e-07
+    },
+    {
+      "context": "test_ispy_map.TestIspyMapParser.tearDownClass",
+      "seconds": 4.0105078369379044e-07
+    },
+    {
+      "context": "test_soc2.TestSoc2Exchange.tearDownClass",
+      "seconds": 4.0105078369379044e-07
+    },
+    {
+      "context": "test_soft_channel_alt.TestGolden.tearDownClass",
+      "seconds": 4.0105078369379044e-07
+    },
+    {
+      "context": "test_bitcnt_core.TestBitcntCore.tearDownClass",
+      "seconds": 4.009343683719635e-07
+    },
+    {
+      "context": "test_tvs1_runner.Tvs1Runner.tearDownClass",
+      "seconds": 4.009343683719635e-07
+    },
+    {
+      "context": "test_build_gates.RequiredSynthGate.tearDownClass",
+      "seconds": 4.00003045797348e-07
+    },
+    {
+      "context": "test_bootfromrom.TestBootFromRom.tearDownClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardLoopback.tearDownClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_fp_predicates.TestFpPredicatesGolden.tearDownClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_timer_delete_deadline.TestGolden.setUpClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestSliceCountDivider.setUpClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_verilator_cache.TestVerilatorCache.setUpClass",
+      "seconds": 3.9103906601667404e-07
+    },
+    {
+      "context": "test_engine_wake_pc.TestEngineWakePcGolden.setUpClass",
+      "seconds": 3.909226506948471e-07
+    },
+    {
+      "context": "test_fp_activation_rtl.TestFpActivationRtl.tearDownClass",
+      "seconds": 3.909226506948471e-07
+    },
+    {
+      "context": "test_ldinf_golden.TestLdinfGolden.setUpClass",
+      "seconds": 3.909226506948471e-07
+    },
+    {
+      "context": "test_mem_t425_wait.MemoryWait.tearDownClass",
+      "seconds": 3.909226506948471e-07
+    },
+    {
+      "context": "test_analyse_golden.TestAnalyseHalt.setUpClass",
+      "seconds": 3.8102734833955765e-07
+    },
+    {
+      "context": "test_fp_predicates.TestFpPredicatesGolden.setUpClass",
+      "seconds": 3.8102734833955765e-07
+    },
+    {
+      "context": "test_release_qualification.ReleaseContracts.tearDownClass",
+      "seconds": 3.8102734833955765e-07
+    },
+    {
+      "context": "test_scheduler_golden.TestSchedulerGolden.tearDownClass",
+      "seconds": 3.8102734833955765e-07
+    },
+    {
+      "context": "test_t425_config_scan.ConfigScan.tearDownClass",
+      "seconds": 3.8102734833955765e-07
+    },
+    {
+      "context": "test_mem_t425_presets.TestMemT425Presets.tearDownClass",
+      "seconds": 3.7997961044311523e-07
+    },
+    {
+      "context": "test_tvs2_move_golden.TestTvs2MoveGolden.tearDownClass",
+      "seconds": 3.7997961044311523e-07
+    },
+    {
+      "context": "test_fp_preemption.FpPreemptionTests.tearDownClass",
+      "seconds": 3.7101563066244125e-07
+    },
+    {
+      "context": "test_quick_ci.QuickRouting.tearDownClass",
+      "seconds": 3.7101563066244125e-07
+    },
+    {
+      "context": "test_tvs2_runner.TVS2RunnerTests.setUpClass",
+      "seconds": 3.7101563066244125e-07
+    },
+    {
+      "context": "test_div_block.TestDivBlock.setUpClass",
+      "seconds": 3.708992153406143e-07
+    },
+    {
+      "context": "test_tp_isa.TestSecondaryEncoding.tearDownClass",
+      "seconds": 3.708992153406143e-07
+    },
+    {
+      "context": "test_rtl_sources.SourceInventory.tearDownClass",
+      "seconds": 3.6996789276599884e-07
+    },
+    {
+      "context": "test_move_wakes.TestMoveWakesGolden.tearDownClass",
+      "seconds": 3.6100391298532486e-07
+    },
+    {
+      "context": "test_native_memory.NativeBackendSelection.setUpClass",
+      "seconds": 3.6100391298532486e-07
+    },
+    {
+      "context": "test_scheduler_overhead.TestSchedulerOverhead.setUpClass",
+      "seconds": 3.6100391298532486e-07
+    },
+    {
+      "context": "test_sim_t425.TestT425Golden.setUpClass",
+      "seconds": 3.6100391298532486e-07
+    },
+    {
+      "context": "test_analyse_golden.TestArchitecturalStop.setUpClass",
+      "seconds": 3.5995617508888245e-07
+    },
+    {
+      "context": "test_mem_t425_refresh.PeriodicMemoryRefresh.setUpClass",
+      "seconds": 3.5995617508888245e-07
+    },
+    {
+      "context": "test_soc2_boot.TestSoc2Boot.setUpClass",
+      "seconds": 3.5995617508888245e-07
+    },
+    {
+      "context": "test_analyse_golden.TestErrorPin.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_fp_execution.FpExecutionTests.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_ispy_overlap_lifecycle.TopologyOverlapLifecycle.setUpClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_scheduler_safety.TestSchedulerSafety.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_t805_plumbing.TestT805Plumbing.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_tp_isa.TestDevzendoVectors.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_tp_isa.TestInstructionAvailability.tearDownClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_tp_isa.TestSecondaryEncoding.setUpClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_tvs2_start.StartBootstrapGolden.setUpClass",
+      "seconds": 3.5099219530820847e-07
+    },
+    {
+      "context": "test_ispy_topologies.TestIspyLinkRouting.tearDownClass",
+      "seconds": 3.50060872733593e-07
+    },
+    {
+      "context": "test_norm.TestNormBlock.setUpClass",
+      "seconds": 3.50060872733593e-07
+    },
+    {
+      "context": "test_analyse_golden.TestArchitecturalStop.tearDownClass",
+      "seconds": 3.4994445741176605e-07
+    },
+    {
+      "context": "test_mul_block.TestMulBlock.setUpClass",
+      "seconds": 3.4994445741176605e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestSliceCountDivider.tearDownClass",
+      "seconds": 3.4994445741176605e-07
+    },
+    {
+      "context": "test_build_gates.LintGate.setUpClass",
+      "seconds": 3.41096892952919e-07
+    },
+    {
+      "context": "test_analyse_golden.TestAnalyseHalt.tearDownClass",
+      "seconds": 3.4098047763109207e-07
+    },
+    {
+      "context": "test_mem_t425_programmable.ProgrammableMemory.setUpClass",
+      "seconds": 3.4098047763109207e-07
+    },
+    {
+      "context": "test_mem_t425_wait.MemoryWait.setUpClass",
+      "seconds": 3.4098047763109207e-07
+    },
+    {
+      "context": "test_t425_memory_integration.ControllerIntegration.setUpClass",
+      "seconds": 3.4098047763109207e-07
+    },
+    {
+      "context": "test_t805_plumbing.TestT805Plumbing.setUpClass",
+      "seconds": 3.4098047763109207e-07
+    },
+    {
+      "context": "test_scheduler_timing.TestSchedulerTiming.setUpClass",
+      "seconds": 3.400491550564766e-07
+    },
+    {
+      "context": "test_t805_fpu.TestT805FpuGolden.setUpClass",
+      "seconds": 3.400491550564766e-07
+    },
+    {
+      "context": "test_tvs2_start.StartBootstrapGolden.tearDownClass",
+      "seconds": 3.400491550564766e-07
+    },
+    {
+      "context": "test_memory_geometry.MemoryGeometry.setUpClass",
+      "seconds": 3.3993273973464966e-07
+    },
+    {
+      "context": "test_shift.TestShiftBlock.setUpClass",
+      "seconds": 3.3993273973464966e-07
+    },
+    {
+      "context": "test_debug_ops.TestT800Ops.setUpClass",
+      "seconds": 3.310851752758026e-07
+    },
+    {
+      "context": "test_fpu_observation.TestFpuObservation.setUpClass",
+      "seconds": 3.310851752758026e-07
+    },
+    {
+      "context": "test_fpu_state.TestFpuState.tearDownClass",
+      "seconds": 3.310851752758026e-07
+    },
+    {
+      "context": "test_mem_t425_zero.TestMemT425Zero.setUpClass",
+      "seconds": 3.309687599539757e-07
+    },
+    {
+      "context": "test_quick_ci.QuickRouting.setUpClass",
+      "seconds": 3.300374373793602e-07
+    },
+    {
+      "context": "test_arithmetic_cli.CombinedNormalizerBitcounterCache.tearDownClass",
+      "seconds": 3.2992102205753326e-07
+    },
+    {
+      "context": "test_bitcnt.TestBitcntBlock.setUpClass",
+      "seconds": 3.210734575986862e-07
+    },
+    {
+      "context": "test_event_alt.TestEventAltGolden.tearDownClass",
+      "seconds": 3.210734575986862e-07
+    },
+    {
+      "context": "test_build_gates.RequiredSynthGate.setUpClass",
+      "seconds": 3.209570422768593e-07
+    },
+    {
+      "context": "test_debug_ops.TestUndocumentedRegisterTests.tearDownClass",
+      "seconds": 3.209570422768593e-07
+    },
+    {
+      "context": "test_fp_ops.FpOpsTests.setUpClass",
+      "seconds": 3.200257197022438e-07
+    },
+    {
+      "context": "test_ispy_pacing.TestIspyPacing.setUpClass",
+      "seconds": 3.200257197022438e-07
+    },
+    {
+      "context": "test_event_channel_golden.TestEventEnbc.setUpClass",
+      "seconds": 3.110617399215698e-07
+    },
+    {
+      "context": "test_arithmetic_cli.BitcntCli.setUpClass",
+      "seconds": 3.109453245997429e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardAltGuard.tearDownClass",
+      "seconds": 3.109453245997429e-07
+    },
+    {
+      "context": "test_debug_ops.TestStackCompletions.setUpClass",
+      "seconds": 3.109453245997429e-07
+    },
+    {
+      "context": "test_ispy_topologies.TestIspyLinkRouting.setUpClass",
+      "seconds": 3.109453245997429e-07
+    },
+    {
+      "context": "test_channels_golden.TestEnbcDisc.setUpClass",
+      "seconds": 3.100140020251274e-07
+    },
+    {
+      "context": "test_debug_ops.TestBreakSwap.tearDownClass",
+      "seconds": 3.100140020251274e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestDivisionTailsGolden.tearDownClass",
+      "seconds": 3.100140020251274e-07
+    },
+    {
+      "context": "test_generated_source_cache.TestGeneratedSourceCache.setUpClass",
+      "seconds": 3.098975867033005e-07
+    },
+    {
+      "context": "test_t425_memory_boot.TestAttachedMemoryBoot.setUpClass",
+      "seconds": 3.0105002224445343e-07
+    },
+    {
+      "context": "test_tp_isa.TestDecodeSemantics.setUpClass",
+      "seconds": 3.0105002224445343e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestAsmGolden.setUpClass",
+      "seconds": 3.0105002224445343e-07
+    },
+    {
+      "context": "test_debug_ops.TestXwordCword.setUpClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_mem_t425_bridge.MemoryClockBridge.setUpClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_t805_fpu.TestT805FpuGolden.tearDownClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestTimesliceOnLend.setUpClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_tp_isa.TestDecodeSemantics.tearDownClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestPostnormsnGolden.tearDownClass",
+      "seconds": 3.009336069226265e-07
+    },
+    {
+      "context": "test_boot.TestBootGolden.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_channels_golden.TestEnbcDisc.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardPark.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardStepBoundary.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_longshift_golden.TestLongshiftGolden.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_mem_t425_presets.TestMemT425Presets.setUpClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_required_builds.TestRequiredBuilds.tearDownClass",
+      "seconds": 3.00002284348011e-07
+    },
+    {
+      "context": "test_release_qualification.ReleaseContracts.setUpClass",
+      "seconds": 2.9103830456733704e-07
+    },
+    {
+      "context": "test_roundsn_golden.TestRoundsnGolden.setUpClass",
+      "seconds": 2.9103830456733704e-07
+    },
+    {
+      "context": "test_rtl_sources.SourceInventory.setUpClass",
+      "seconds": 2.9103830456733704e-07
+    },
+    {
+      "context": "test_timer_golden.TestTimerGolden.tearDownClass",
+      "seconds": 2.9103830456733704e-07
+    },
+    {
+      "context": "test_fp_ops.FpOpsTests.tearDownClass",
+      "seconds": 2.909218892455101e-07
+    },
+    {
+      "context": "test_roundsn_golden.TestRoundsnGolden.tearDownClass",
+      "seconds": 2.909218892455101e-07
+    },
+    {
+      "context": "test_debug_ops.TestBreakSwap.setUpClass",
+      "seconds": 2.899905666708946e-07
+    },
+    {
+      "context": "test_event_channel_golden.TestEventEnbc.tearDownClass",
+      "seconds": 2.899905666708946e-07
+    },
+    {
+      "context": "test_scheduler_matrix.TestSchedulerMatrix.setUpClass",
+      "seconds": 2.899905666708946e-07
+    },
+    {
+      "context": "test_tp_isa.TestDevzendoVectors.setUpClass",
+      "seconds": 2.899905666708946e-07
+    },
+    {
+      "context": "test_arithmetic_cli.NormCli.setUpClass",
+      "seconds": 2.8102658689022064e-07
+    },
+    {
+      "context": "test_arithmetic_cli.CombinedNormalizerBitcounterCache.setUpClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_arithmetic_cli.Move2dCli.tearDownClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardDisc.tearDownClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_debug_ops.TestStart.setUpClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_tp_isa.TestInstructionAvailability.setUpClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestAsmGolden.tearDownClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestDivisionTailsGolden.setUpClass",
+      "seconds": 2.7997884899377823e-07
+    },
+    {
+      "context": "test_arithmetic_cli.ArithmeticCli.setUpClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_arithmetic_cli.Move2dCli.setUpClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_memory_geometry.FpgaDepthArguments.tearDownClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_scheduler_alias.TestSchedulerAlias.setUpClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_taltwt_ready.TestGolden.setUpClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_timer_rate.TestTimerRate.setUpClass",
+      "seconds": 2.7101486921310425e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardPark.setUpClass",
+      "seconds": 2.7008354663848877e-07
+    },
+    {
+      "context": "test_analyse_golden.TestErrorPin.setUpClass",
+      "seconds": 2.6996713131666183e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardResetch.tearDownClass",
+      "seconds": 2.6996713131666183e-07
+    },
+    {
+      "context": "test_debug_ops.TestStackCompletions.tearDownClass",
+      "seconds": 2.6996713131666183e-07
+    },
+    {
+      "context": "test_retained_input_ack.TestRetainedInputAck.setUpClass",
+      "seconds": 2.6996713131666183e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardResetch.setUpClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_debug_ops.TestTimerInterruptEnable.setUpClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_ldinf_golden.TestLdinfGolden.tearDownClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_required_builds.TestRequiredBuilds.setUpClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestFmulGolden.tearDownClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestRemainderErratum.setUpClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_verilator_cache.TestExplicitVerilatorCache.setUpClass",
+      "seconds": 2.6100315153598785e-07
+    },
+    {
+      "context": "test_rom_entry_bytes.TestRomEntryGolden.tearDownClass",
+      "seconds": 2.600718289613724e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestPostnormsnGolden.setUpClass",
+      "seconds": 2.600718289613724e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestTimesliceOnJump.setUpClass",
+      "seconds": 2.5995541363954544e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestTimesliceOnJump.tearDownClass",
+      "seconds": 2.5995541363954544e-07
+    },
+    {
+      "context": "test_tpasm_golden.TestFmulGolden.setUpClass",
+      "seconds": 2.5995541363954544e-07
+    },
+    {
+      "context": "test_channels_golden.TestInput.setUpClass",
+      "seconds": 2.50060111284256e-07
+    },
+    {
+      "context": "test_event_channel_golden.TestEventPark.tearDownClass",
+      "seconds": 2.50060111284256e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardDisc.setUpClass",
+      "seconds": 2.4097971618175507e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardLoopback.setUpClass",
+      "seconds": 2.4097971618175507e-07
+    },
+    {
+      "context": "test_debug_ops.TestT800Ops.tearDownClass",
+      "seconds": 2.4097971618175507e-07
+    },
+    {
+      "context": "test_analyse_golden.TestTestpranal.setUpClass",
+      "seconds": 2.400483936071396e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardAltGuard.setUpClass",
+      "seconds": 2.400483936071396e-07
+    },
+    {
+      "context": "test_timeslice_golden.TestTimesliceOnLend.tearDownClass",
+      "seconds": 2.400483936071396e-07
+    },
+    {
+      "context": "test_tvs2_register_tails.TestTvs2RegisterTailsGolden.setUpClass",
+      "seconds": 2.400483936071396e-07
+    },
+    {
+      "context": "test_channels_golden.TestHardStepBoundary.setUpClass",
+      "seconds": 2.3993197828531265e-07
+    },
+    {
+      "context": "test_debug_ops.TestUndocumentedRegisterTests.setUpClass",
+      "seconds": 2.3993197828531265e-07
+    },
+    {
+      "context": "test_fp_ieee.IeeeEncodingTests.setUpClass",
+      "seconds": 2.3993197828531265e-07
+    },
+    {
+      "context": "test_debug_ops.TestXwordCword.tearDownClass",
+      "seconds": 2.3096799850463867e-07
+    },
+    {
+      "context": "test_debug_ops.TestTimerInterruptEnable.tearDownClass",
+      "seconds": 2.300366759300232e-07
+    },
+    {
+      "context": "test_rom_entry_bytes.TestRomEntryRtl.setUpClass",
+      "seconds": 2.300366759300232e-07
+    },
+    {
+      "context": "test_taltwt_ready.TestGolden.tearDownClass",
+      "seconds": 2.2992026060819626e-07
+    },
+    {
+      "context": "test_analyse_golden.TestHaltOnError.setUpClass",
+      "seconds": 2.2095628082752228e-07
+    },
+    {
+      "context": "test_lsum_edges.TestGolden.setUpClass",
+      "seconds": 2.2095628082752228e-07
+    },
+    {
+      "context": "test_channels_golden.TestResetchHard.setUpClass",
+      "seconds": 2.200249582529068e-07
+    },
+    {
+      "context": "test_debug_ops.TestStart.tearDownClass",
+      "seconds": 2.200249582529068e-07
+    },
+    {
+      "context": "test_channels_golden.TestOutput.setUpClass",
+      "seconds": 2.0104926079511642e-07
+    },
+    {
+      "context": "test_channels_golden.TestResetchHard.tearDownClass",
+      "seconds": 2.00001522898674e-07
+    },
+    {
+      "context": "test_channels_golden.TestOutput.tearDownClass",
+      "seconds": 1.9103754311800003e-07
+    },
+    {
+      "context": "test_event_channel_golden.TestEventPark.setUpClass",
+      "seconds": 1.8998980522155762e-07
+    },
+    {
+      "context": "test_transport_fairness.TestTransportFairness.setUpClass",
+      "seconds": 1.8998980522155762e-07
+    },
+    {
+      "context": "test_channels_golden.TestInput.tearDownClass",
+      "seconds": 1.809094101190567e-07
+    }
+  ],
+  "slowest30_tests": [
+    {
+      "test": "test_ispy_topologies.TestIspyTopologies.test_line",
+      "seconds": 104.56281262193806
+    },
+    {
+      "test": "test_sim_t425.TestT425Golden.test_corpus",
+      "seconds": 16.157333396025933
+    },
+    {
+      "test": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+      "seconds": 14.329728376003914
+    },
+    {
+      "test": "test_ispy2_network.TestIspy2Network.test_both_nodes_discovered",
+      "seconds": 10.761373567976989
+    },
+    {
+      "test": "test_native_memory.NativeBackendSelection.test_backend_selector_elaboration",
+      "seconds": 8.72694710304495
+    },
+    {
+      "test": "test_ispy_topologies.TestIspyLinkRouting.test_asymmetric_link_ack",
+      "seconds": 7.843757226015441
+    },
+    {
+      "test": "test_verilatorlink_read_timeout.TestRtlDemandReads.test_empty_api_100ms_expires_after_exact_two_million_cycles",
+      "seconds": 4.203587138094008
+    },
+    {
+      "test": "test_longshift_algorithms.TestLongshiftAlgorithms.test_core_values_timing_alignment_flags_ticks_and_reset",
+      "seconds": 3.0257455561077222
+    },
+    {
+      "test": "test_move2d_word.Move2DWordTest.test_partial_unaligned_and_row_strides",
+      "seconds": 2.782157097943127
+    },
+    {
+      "test": "test_memory_geometry.MemoryParameterBounds.test_valid_arbitrary_depth_elaborates",
+      "seconds": 2.6635809839935973
+    },
+    {
+      "test": "test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay",
+      "seconds": 2.593211943982169
+    },
+    {
+      "test": "test_instruction_timing.TestInstructionTiming.test_values_latency_alignment_error_timer_reset_and_accelerators",
+      "seconds": 2.452108630910516
+    },
+    {
+      "test": "test_fp_arith.TestFpArith.test_exact_finite_vectors_and_transaction_contract",
+      "seconds": 1.9840592419495806
+    },
+    {
+      "test": "test_move_wakes.TestMove2DRealTimeWakes.test_filtered_words_resume_after_event_and_link",
+      "seconds": 1.9548040510853752
+    },
+    {
+      "test": "test_debug_break_rtl.DebugBreakRTL.test_banks_offsets_disabled_j0_and_response_delays",
+      "seconds": 1.6514885670039803
+    },
+    {
+      "test": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+      "seconds": 1.5713591870153323
+    },
+    {
+      "test": "test_div_core_algorithms.TestDivCoreAlgorithms.test_results_native_timing_errors_flags_alignments_and_ticks",
+      "seconds": 1.4516102900961414
+    },
+    {
+      "test": "test_branch_timing.BranchTimingTest.test_all_opcode_and_target_alignments",
+      "seconds": 1.3578523319447413
+    },
+    {
+      "test": "test_move2d_word.Move2DWordTest.test_every_zero_lane_mask",
+      "seconds": 1.245616098982282
+    },
+    {
+      "test": "test_norm_core.TestNormCore.test_values_latency_alignment_flags_ticks_and_reset",
+      "seconds": 1.2205192390829325
+    },
+    {
+      "test": "test_mem_t425_presets.TestMemT425Presets.test_unimplemented_or_invalid_direct_configuration_rejected",
+      "seconds": 0.9891851319698617
+    },
+    {
+      "test": "test_move2d_word.Move2DWordTest.test_aligned_rows_timing_and_filters",
+      "seconds": 0.9449818979483098
+    },
+    {
+      "test": "test_link_serial.TestLinkSerial.test_loopback",
+      "seconds": 0.9416013640584424
+    },
+    {
+      "test": "test_scheduler_matrix.TestSchedulerMatrix.test_semantics_and_measurement",
+      "seconds": 0.9063842230243608
+    },
+    {
+      "test": "test_mem_t425_refresh.PeriodicMemoryRefresh.test_periodic_pin_timeline",
+      "seconds": 0.7151771850185469
+    },
+    {
+      "test": "test_memory_geometry.MemoryParameterBounds.test_invalid_depth_rejected_before_array_expansion",
+      "seconds": 0.6909616410266608
+    },
+    {
+      "test": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+      "seconds": 0.6315131700830534
+    },
+    {
+      "test": "test_mul_core.TestMulCore.test_values_timing_alignments_flags",
+      "seconds": 0.6071321340277791
+    },
+    {
+      "test": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+      "seconds": 0.6010325469542295
+    },
+    {
+      "test": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+      "seconds": 0.5842653319705278
+    }
+  ],
+  "subprocess_category_totals": [
+    {
+      "category": "compile",
+      "requests": 79,
+      "seconds": 60.35005667724181,
+      "returncodes": {
+        "0": 79
+      }
+    },
+    {
+      "category": "other",
+      "requests": 3172,
+      "seconds": 40.4013831326738,
+      "returncodes": {
+        "0": 3115,
+        "2": 32,
+        "3": 3,
+        "1": 12,
+        "255": 1,
+        "5": 8,
+        "6": 1
+      }
+    },
+    {
+      "category": "python_driver",
+      "requests": 158,
+      "seconds": 23.185317888041027,
+      "returncodes": {
+        "0": 151,
+        "1": 1,
+        "2": 6
+      }
+    },
+    {
+      "category": "tool_identity",
+      "requests": 970,
+      "seconds": 15.167365735862404,
+      "returncodes": {
+        "0": 970
+      }
+    },
+    {
+      "category": "simulator",
+      "requests": 1342,
+      "seconds": 11.798167895292863,
+      "returncodes": {
+        "0": 1330,
+        "2": 12
+      }
+    },
+    {
+      "category": "lint",
+      "requests": 28,
+      "seconds": 1.3884293199516833,
+      "returncodes": {
+        "1": 28
+      }
+    }
+  ],
+  "compiler_requests": {
+    "meaning": "Timed subprocess.run requests classified compile, including incremental checks; neither request count nor wall duration is an actual compilation count.",
+    "all_requests": 79,
+    "all_seconds": 60.35005667724181,
+    "dedicated_real_generated_cache_witness": {
+      "requests": 5,
+      "seconds": 13.112529948004521,
+      "events": [
+        {
+          "context": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+          "verb": "verilator",
+          "category": "compile",
+          "seconds": 2.639301220071502,
+          "returncode": 0,
+          "top": "tiny"
+        },
+        {
+          "context": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+          "verb": "verilator",
+          "category": "compile",
+          "seconds": 2.6859261599602178,
+          "returncode": 0,
+          "top": "tiny"
+        },
+        {
+          "context": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+          "verb": "verilator",
+          "category": "compile",
+          "seconds": 2.603982066968456,
+          "returncode": 0,
+          "top": "tiny"
+        },
+        {
+          "context": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+          "verb": "verilator",
+          "category": "compile",
+          "seconds": 2.6098669139901176,
+          "returncode": 0,
+          "top": "tiny"
+        },
+        {
+          "context": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+          "verb": "verilator",
+          "category": "compile",
+          "seconds": 2.573453587014228,
+          "returncode": 0,
+          "top": "tiny"
+        }
+      ],
+      "scope": "Intentional five tiny builds inside a fake repository. Production cache-only policy deliberately permits these provenance assertions."
+    },
+    "remaining_requests": 74,
+    "remaining_seconds": 47.23752672923729,
+    "remaining_groups_by_context_verb_top": [
+      {
+        "context": "test_debug_break_rtl.DebugBreakRTL.setUpClass",
+        "verb": "g++",
+        "top": null,
+        "requests": 10,
+        "seconds": 9.155080960248597,
+        "returncodes": {
+          "0": 10
+        }
+      },
+      {
+        "context": "test_branch_timing.BranchTimingTest.setUpClass",
+        "verb": "g++",
+        "top": null,
+        "requests": 9,
+        "seconds": 8.061055148835294,
+        "returncodes": {
+          "0": 9
+        }
+      },
+      {
+        "context": "test_ispy_topologies.TestIspyLinkRouting.test_asymmetric_link_ack",
+        "verb": "verilator",
+        "top": "ispy_net",
+        "requests": 3,
+        "seconds": 7.833488401025534,
+        "returncodes": {
+          "0": 3
+        }
+      },
+      {
+        "context": "test_control_records.ControlRecordsTest.setUpClass",
+        "verb": "g++",
+        "top": null,
+        "requests": 6,
+        "seconds": 5.561886337120086,
+        "returncodes": {
+          "0": 6
+        }
+      },
+      {
+        "context": "test_link_throughput.TestLinkThroughput.setUpClass",
+        "verb": "verilator",
+        "top": "link_engine_dut",
+        "requests": 1,
+        "seconds": 3.4601099939318374,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_fp_convert.TestFpConvert.setUpClass",
+        "verb": "verilator",
+        "top": "t805_fp_convert",
+        "requests": 1,
+        "seconds": 2.6727041710400954,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay",
+        "verb": "verilator",
+        "top": "ispy_lane_delay",
+        "requests": 1,
+        "seconds": 2.5893103980924934,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_move_words.MoveWordsTest.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 2.1102691259002313,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_move_words.MoveWordsTest.setUpClass",
+        "verb": "g++",
+        "top": null,
+        "requests": 2,
+        "seconds": 1.663507688906975,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_fpu_observation.TestAsyncFpHarness.setUpClass",
+        "verb": "g++",
+        "top": null,
+        "requests": 1,
+        "seconds": 0.5722872770857066,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_ispy_topologies.TestIspyTopologies.setUpClass",
+        "verb": "gcc",
+        "top": null,
+        "requests": 1,
+        "seconds": 0.5220479300478473,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_ispy2_network.TestIspy2Network.test_both_nodes_discovered",
+        "verb": "gcc",
+        "top": null,
+        "requests": 1,
+        "seconds": 0.5135506500955671,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_verilatorlink_read_timeout.TestSimulatorReadProtocol.test_cycle_deadlines_and_buffer_ownership",
+        "verb": "g++",
+        "top": null,
+        "requests": 1,
+        "seconds": 0.4872520830249414,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_move2d_word.Move2DWordTest.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 4,
+        "seconds": 0.2420858150580898,
+        "returncodes": {
+          "0": 4
+        }
+      },
+      {
+        "context": "test_debug_break_rtl.DebugBreakRTL.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 4,
+        "seconds": 0.23694905103184283,
+        "returncodes": {
+          "0": 4
+        }
+      },
+      {
+        "context": "test_control_records.ControlRecordsTest.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 3,
+        "seconds": 0.17041654197964817,
+        "returncodes": {
+          "0": 3
+        }
+      },
+      {
+        "context": "test_branch_timing.BranchTimingTest.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 3,
+        "seconds": 0.167837739107199,
+        "returncodes": {
+          "0": 3
+        }
+      },
+      {
+        "context": "test_boot_serial_retirement.TestBootSerialRetirement.test_serial_peek_retirement_and_final_byte_handover",
+        "verb": "verilator",
+        "top": "boot_serial_retirement_dut",
+        "requests": 3,
+        "seconds": 0.14811684703454375,
+        "returncodes": {
+          "0": 3
+        }
+      },
+      {
+        "context": "test_scheduler_resume_timing.TestSchedulerResumeTiming.test_saved_move_checkpoints_native_and_accurate",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.12431525299325585,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_scheduler_overhead.TestSchedulerOverhead.test_scheduler_occupancy_and_context",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.11705605499446392,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_scheduler_alias.TestSchedulerAlias.test_code_aliases_use_current_memory_and_preserve_ordered_writes",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.11240940890274942,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_transport_fairness.TestTransportFairness.test_low_dma_high_service_and_reset",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.11185795289929956,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_scheduler_timing.TestSchedulerTiming.test_event_response_and_register_transfers",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.11107808398082852,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_verilatorlink_read_timeout.TestReadLinkTimeout.setUpClass",
+        "verb": "gcc",
+        "top": null,
+        "requests": 1,
+        "seconds": 0.10732943296898156,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_scheduler_matrix.TestSchedulerMatrix.test_semantics_and_measurement",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 2,
+        "seconds": 0.10650761309079826,
+        "returncodes": {
+          "0": 2
+        }
+      },
+      {
+        "context": "test_scheduler_resume_timing.TestSchedulerResumeTiming.test_real_interrupted_timer_checkpoints_and_safety",
+        "verb": "verilator",
+        "top": "scheduler_resume_timing",
+        "requests": 1,
+        "seconds": 0.05844054091721773,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_scheduler_safety.TestSchedulerSafety.test_analyse_reset_and_long_stall",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 1,
+        "seconds": 0.057657210039906204,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_tvs1_runner.Tvs1Transport.setUpClass",
+        "verb": "verilator",
+        "top": "t425_top",
+        "requests": 1,
+        "seconds": 0.05732752394396812,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_timer_resume.TestTimerResume.setUpClass",
+        "verb": "verilator",
+        "top": "timer_resume_e2e",
+        "requests": 1,
+        "seconds": 0.05603157600853592,
+        "returncodes": {
+          "0": 1
+        }
+      },
+      {
+        "context": "test_boot_serial_retirement.TestBootSerialRetirement.test_parallel_peek_retirement_and_final_byte_handover",
+        "verb": "verilator",
+        "top": "boot_serial_retirement_dut",
+        "requests": 1,
+        "seconds": 0.049559918930754066,
+        "returncodes": {
+          "0": 1
+        }
+      }
+    ]
+  },
+  "managed_cache": {
+    "scope": "Observed parent helper calls for the real repository default cache only. This is not a complete child-process cache inventory.",
+    "requests": 152,
+    "unique_keys": 117,
+    "existing_at_start_requests": 152,
+    "request_seconds": 24.49069766292814,
+    "all_requests": [
+      {
+        "context": "test_analyse_startup_slice.AnalyseRomStartupSlice.test_held_rom_boot_matches_immediate_release",
+        "seconds": 0.19920600403565913,
+        "scope": "explicit",
+        "key": "6df66f07e7aee665f6e38d6ff0337119c205424f3a2ba8a4874afbb496ffc2c2",
+        "existing_at_start": true,
+        "top": "tb_analyse_startup_slice"
+      },
+      {
+        "context": "test_bitcnt.TestBitcntBlock.test_algorithms",
+        "seconds": 0.14800478203687817,
+        "scope": "repository",
+        "key": "76b5d662086fdfcf34b426d8653b24ccd2c6258ecc2916c372581dead077c9df",
+        "existing_at_start": true,
+        "top": "t425_bitcnt"
+      },
+      {
+        "context": "test_bitcnt.TestBitcntBlock.test_algorithms",
+        "seconds": 0.14953422197140753,
+        "scope": "repository",
+        "key": "3372ce4198bdb251499e2b059014c000f9fde0b87d6b07b1c26dc95cb75a1bab",
+        "existing_at_start": true,
+        "top": "t425_bitcnt"
+      },
+      {
+        "context": "test_bitcnt_core.TestBitcntCore.setUpClass",
+        "seconds": 0.18806456099264324,
+        "scope": "repository",
+        "key": "bc54e82de9eb77ec77d201d31c80468792a76ed6da05bcb720380c907bc8e334",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_bitcnt_core.TestBitcntCore.setUpClass",
+        "seconds": 0.18887173698749393,
+        "scope": "repository",
+        "key": "58babc918fa6b5e26b48ddf324b2897b61d0c716919b3db8f3e514ae4cf14c85",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_bitcnt_core.TestBitcntCore.setUpClass",
+        "seconds": 0.18109107995405793,
+        "scope": "repository",
+        "key": "deea063eff165db13452bda76fdfb7ddc13bf045c49f2f18c3293b7646382b15",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_bitcnt_core.TestBitcntCore.setUpClass",
+        "seconds": 0.1841531969839707,
+        "scope": "repository",
+        "key": "562161154aee8e99d9dfbd91b3a1cb4072bda657d9f878688551b958c807f348",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_boot_handover.TestBootHandover.setUpClass",
+        "seconds": 0.15353900496847928,
+        "scope": "repository",
+        "key": "b2e1d4280a0861a360afd0dd1745dd76535f5c90f68d955ebd14a880e7c4916d",
+        "existing_at_start": true,
+        "top": "boot_handover_dut"
+      },
+      {
+        "context": "test_boot_wire_handover.TestBootWireHandover.setUpClass",
+        "seconds": 0.1608686950057745,
+        "scope": "repository",
+        "key": "aacc0e4145ac81509b946dc4bdeeb3662ec4a86e27fcfac22e751abc71c1badd",
+        "existing_at_start": true,
+        "top": "boot_wire_handover_dut"
+      },
+      {
+        "context": "test_bootfromrom.TestBootFromRom.setUpClass",
+        "seconds": 0.1747538800118491,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_c011.TestC011Mode1.setUpClass",
+        "seconds": 0.1442501809215173,
+        "scope": "repository",
+        "key": "412a3792dd49990ba9bb5d7e64fdab618c41f9d945a101bbe8adef8529cb8790",
+        "existing_at_start": true,
+        "top": "c011_mode1"
+      },
+      {
+        "context": "test_c011.TestC011Mode2.setUpClass",
+        "seconds": 0.14885910402517766,
+        "scope": "repository",
+        "key": "abebcaefad0dd90b8e07a0b0e1c34bc8169e1c31b0346c5ccc60c3d5ddcc16e4",
+        "existing_at_start": true,
+        "top": "c011_mode2"
+      },
+      {
+        "context": "test_c011.TestC011RoundTrip.setUpClass",
+        "seconds": 0.15397656301502138,
+        "scope": "repository",
+        "key": "8200ce421de56db5102217e11fcc00f0b26deff8d23e9afcb4e330784b2cd562",
+        "existing_at_start": true,
+        "top": "c011_pair"
+      },
+      {
+        "context": "test_cflerr.TestCflerrRtl.setUpClass",
+        "seconds": 0.1746803760761395,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_core_link_commands.TestCoreLinkCommands.setUpClass",
+        "seconds": 0.16502139600925148,
+        "scope": "repository",
+        "key": "00a7556d267dc9f3e07df56e5f7f39ef0e5331b163e259e44dff1dfad97f1b47",
+        "existing_at_start": true,
+        "top": "core_link_commands_dut"
+      },
+      {
+        "context": "test_crc_block.TestCrcBlock.test_serial_and_parallel_interfaces",
+        "seconds": 0.14988651091698557,
+        "scope": "repository",
+        "key": "fb11c89530a567d3b843d2feb94a44a961a0dd7b809433f53b96f685173f3389",
+        "existing_at_start": true,
+        "top": "t425_crc"
+      },
+      {
+        "context": "test_crc_block.TestCrcBlock.test_serial_and_parallel_interfaces",
+        "seconds": 0.152838159003295,
+        "scope": "repository",
+        "key": "7eb339918b9c7975e1dbb01676f5df53c30dc97e20b611d1d5185719d6a7b48e",
+        "existing_at_start": true,
+        "top": "t425_crc"
+      },
+      {
+        "context": "test_crc_core.TestCrcCore.setUpClass",
+        "seconds": 0.17347951303236187,
+        "scope": "repository",
+        "key": "12756a8f175a61e2bb40d88a9169eaa33ed4181f614e39224c7e54a12ff617f8",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_crc_core.TestCrcCore.setUpClass",
+        "seconds": 0.19165697903372347,
+        "scope": "repository",
+        "key": "f60d6ef3fa515475dbd406ddecb2aa6a9435f16f4b73164260120ec2da67b4dd",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_current_word_coherence.TestCurrentWordCoherence.setUpClass",
+        "seconds": 0.23640679696109146,
+        "scope": "repository",
+        "key": "153e89d08c52baf4b6d8e1ecf728ac831d3ba8e268d6da3b7d91fb410a4a99a0",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_current_word_coherence.TestCurrentWordCoherence.setUpClass",
+        "seconds": 0.234674800070934,
+        "scope": "repository",
+        "key": "f4f5ddc2f6daf8d09d6501164110951d3517c2c77820ae22c95b55eb058bfb44",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+        "seconds": 0.14915990398731083,
+        "scope": "repository",
+        "key": "4897af6355fd5f39d13872179fcceb364b16ff90b503e9d952a9a82234ce2486",
+        "existing_at_start": true,
+        "top": "t425_div"
+      },
+      {
+        "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+        "seconds": 0.14630863710772246,
+        "scope": "repository",
+        "key": "604e1993bcab090914424a5f80dfe8463c453478cd136344ef50217d8cbb6d50",
+        "existing_at_start": true,
+        "top": "t425_div"
+      },
+      {
+        "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+        "seconds": 0.1627700470853597,
+        "scope": "repository",
+        "key": "ab1134f877f93425a7e1d6a33658f9cad1dec012f6507e0800bd4ab86216bd1c",
+        "existing_at_start": true,
+        "top": "t425_div"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.16699688194785267,
+        "scope": "repository",
+        "key": "7a879eb168103b5fc573b60ca8847e3980e28e1e15b25aee94a4fed4f1a99476",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.16894652298651636,
+        "scope": "repository",
+        "key": "e212e370385f97bf663816524fe4a68e6702a2f45383c2479ed66061ae853627",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.17640878504607826,
+        "scope": "repository",
+        "key": "f9fd84017c7fa9c88ddb7b960bf2ec7f8848e77ea964a8d81f76f6c5b56fcd42",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.17419806797988713,
+        "scope": "repository",
+        "key": "2f4fc5918364a73b36d2a26b960c775b3f96a14ee22e7f01a7e7d4817b42ebfd",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.18107054708525538,
+        "scope": "repository",
+        "key": "e5287db10b478fc5737e3aae56d4fc1dca23414114367aea4516365b6a93f0c0",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_core_algorithms.TestDivCoreAlgorithms.setUpClass",
+        "seconds": 0.17831236799247563,
+        "scope": "repository",
+        "key": "ffb647d80991200f8a5fd9de745e1eeab4df2a3f6c67f225f16bc40d530e1ecc",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_div_edges.TestRtl.setUpClass",
+        "seconds": 0.1614007130265236,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_division_tail_edges.TestDivisionTailsRtl.setUpClass",
+        "seconds": 0.16928707098122686,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_engine_wake_pc.TestEngineWakePcRtl.setUpClass",
+        "seconds": 0.2308883030200377,
+        "scope": "repository",
+        "key": "4a5e6816f1313b4ebfb2ed8704df22560bb824e630148ebec381f2efa82a0bc7",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_event_pins.TestEventPins.setUpClass",
+        "seconds": 0.16526925493963063,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fetch_coherence.TestRtl.setUpClass",
+        "seconds": 0.16919565806165338,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fmul_edges.TestFmulRtl.setUpClass",
+        "seconds": 0.16558509599417448,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_activation_rtl.TestFpActivationRtl.setUpClass",
+        "seconds": 0.1663130020024255,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_activation_rtl.TestFpActivationRtl.setUpClass",
+        "seconds": 0.20623155601788312,
+        "scope": "repository",
+        "key": "8d7070aa99fd0f21f0836c836851b7378fff6e47ee01f6e4e787099e36923f02",
+        "existing_at_start": true,
+        "top": "fp_activation_peer"
+      },
+      {
+        "context": "test_fp_arith.TestFpArith.setUpClass",
+        "seconds": 0.14160909492056817,
+        "scope": "repository",
+        "key": "dd50786b660426ca88221f45bbbe739443ab30cf14d37c3780134fdd11a9ea5c",
+        "existing_at_start": true,
+        "top": "t805_fp_arith"
+      },
+      {
+        "context": "test_fp_interrupt.TestFpInterrupt.setUpClass",
+        "seconds": 0.17517783597577363,
+        "scope": "repository",
+        "key": "1f651ea6f3f1f583f591fb4ada72b5e33b608105dbfb5ff6135874312f574f9c",
+        "existing_at_start": true,
+        "top": "tb_fp_interrupt"
+      },
+      {
+        "context": "test_fp_lifecycle.TestFpLifecycle.setUpClass",
+        "seconds": 0.1683239130070433,
+        "scope": "repository",
+        "key": "31d8d2da140ebcd47e6c089546c7a0829cd44c5b26fc2e4febd1e14037141689",
+        "existing_at_start": true,
+        "top": "tb_fp_lifecycle"
+      },
+      {
+        "context": "test_fp_numeric_rtl.TestFpNumericRtl.setUpClass",
+        "seconds": 0.16867797600571066,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_overlap.TestFpOverlap.setUpClass",
+        "seconds": 0.16398591606412083,
+        "scope": "repository",
+        "key": "8f5174b2a41dbfbee3926f72f3cb9978fa93959a14566f7786797c07ae391719",
+        "existing_at_start": true,
+        "top": "tb_fp_overlap"
+      },
+      {
+        "context": "test_fp_predicates.TestFpPredicatesRtl.setUpClass",
+        "seconds": 0.17140087799634784,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_preemption_rtl.TestFpPreemptionRtl.setUpClass",
+        "seconds": 0.1782525290036574,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_sequences_rtl.TestFpSequencesRtl.setUpClass",
+        "seconds": 0.17558463104069233,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fp_special.TestFpSpecial.setUpClass",
+        "seconds": 0.14910490403417498,
+        "scope": "repository",
+        "key": "98e5a3008609b71f6d0e2f39afbb4e41bfc3c901bf3afabaac8570c978864f3a",
+        "existing_at_start": true,
+        "top": "t805_fp_special"
+      },
+      {
+        "context": "test_fpu_memory.FpuMemory.setUpClass",
+        "seconds": 0.1763816480524838,
+        "scope": "explicit",
+        "key": "95f08c8747d9a1dce17cb6c628c2f7d1ce094617fcbb86c15808c7d584f3575f",
+        "existing_at_start": true,
+        "top": "tb_fpu_memory"
+      },
+      {
+        "context": "test_fpu_observation.TestAsyncFpObservationRtl.setUpClass",
+        "seconds": 0.1711850690189749,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_fpu_stack_rtl.TestFpuStackRtl.setUpClass",
+        "seconds": 0.17945653095375746,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_hard_alt_wakeup.TestRtl.setUpClass",
+        "seconds": 0.1788105679443106,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_instruction_timing.TestInstructionTiming.setUpClass",
+        "seconds": 0.17386529594659805,
+        "scope": "repository",
+        "key": "bc2e4c0ebbe157d3da25070695ee064c1e9b12ee4b6f711d9107be38042bc0c0",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_instruction_timing.TestInstructionTiming.setUpClass",
+        "seconds": 0.1762688000453636,
+        "scope": "repository",
+        "key": "a5844855790df2dab01eabb6cc89e4924bb859ec40da1630e15868d9a6d48dfd",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_ispy_pacing.TestIspyPacing.test_host_transport_preserves_bytes_at_each_delay",
+        "seconds": 0.16966381610836834,
+        "scope": "repository",
+        "key": "175f37fcfe94d03a0f75d39aa98192544d197f35ef67947f94c457cf7f165622",
+        "existing_at_start": true,
+        "top": "ispy_net"
+      },
+      {
+        "context": "test_ispy_pacing.TestIspyPacing.test_host_transport_preserves_bytes_at_each_delay",
+        "seconds": 0.17475252004805952,
+        "scope": "repository",
+        "key": "85a0c4271a787671a072b0969f545d1a9f39cf96f36919fe1bbf7a6c8a7c1f48",
+        "existing_at_start": true,
+        "top": "ispy_net"
+      },
+      {
+        "context": "test_ldinf.TestLdinfRtl.setUpClass",
+        "seconds": 0.1669582260074094,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_link_engine.TestLink.setUpClass",
+        "seconds": 0.150715846917592,
+        "scope": "repository",
+        "key": "5d5ccc74b9fdaa0b800caf535c0b4004d9e7408ed847389ea9dae5d8be7fd598",
+        "existing_at_start": true,
+        "top": "link_engine_dut"
+      },
+      {
+        "context": "test_link_port.TestLink.setUpClass",
+        "seconds": 0.14141959103289992,
+        "scope": "repository",
+        "key": "3fa17d1f5cb960dc84bd5f9e1244ff30e2fe234e92591146c25aba79e7e7e295",
+        "existing_at_start": true,
+        "top": "link_port_dut"
+      },
+      {
+        "context": "test_link_register_bytes.TestRtl.setUpClass",
+        "seconds": 0.16664273501373827,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14711640495806932,
+        "scope": "repository",
+        "key": "970de0a51e50d74a6ecf4a848585449a2ab9a3aaf412116ccb10353f10539746",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14660314796492457,
+        "scope": "repository",
+        "key": "c584b2a4d8da9b239ceba37090b2cdc00cb8dc3ca8b96fe113ed559142d56e46",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14932279603090137,
+        "scope": "repository",
+        "key": "bf8ac23e40fe6b8d9cc93a7c00b24c0bef0535ba21d67a4251e6e312987d959a",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14146342501044273,
+        "scope": "repository",
+        "key": "f25ac23750ed1517220db6165b75e5648832bf36336e1406dff50869077a0ce2",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14802403305657208,
+        "scope": "repository",
+        "key": "c3560655521604c6c95e71badbcc0dfe618648dcbd5068366e3f989448966b3c",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14872522896621376,
+        "scope": "repository",
+        "key": "fa7e168a1d8045ce79ec956cde90018907e040decd92618a3ef2fcab6dbb78dc",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.15316682308912277,
+        "scope": "repository",
+        "key": "29356bfbed475dba23d10aa92f88e9654862702306c75a1a330874420426742b",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.14646310301031917,
+        "scope": "repository",
+        "key": "e03b255b35077999cf69ff1f35a122a21bd6717bc8395ef3b7fd6a94ac470741",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.1489337459206581,
+        "scope": "repository",
+        "key": "7c1072827c895b84fb66356a02e828f58d86534a4b641483e25670019b3f1ad6",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_ack_token_ownership_and_overlap",
+        "seconds": 0.1534774850588292,
+        "scope": "repository",
+        "key": "cccb32413336d4f0e8727db778a60f65c5044cf52707d242b9a5cfb555ae14b7",
+        "existing_at_start": true,
+        "top": "link_serial_dut"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.14247362792957574,
+        "scope": "repository",
+        "key": "b45339d0f22530d57485191c31e8aa3a17ed0489b099447a57688c3156644442",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.14187880605459213,
+        "scope": "repository",
+        "key": "4595df84a4f61a1ef95c2fe9501dc45a8253b2363c6c58190de389662385413c",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.15389894705731422,
+        "scope": "repository",
+        "key": "90f09f6c2cb5b6e4ff1b30d90d24e43bb0280d0f8a827d7be974b50cce06bfeb",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.14426873601041734,
+        "scope": "repository",
+        "key": "26a421bcecb3c3f89bd0084dd8cfcf497774ac497e568417001f02ceed85801f",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.14793298102449626,
+        "scope": "repository",
+        "key": "3239aac35b503cec506f163925d3757baa40ba511a2e94e3d5120c8b89de06e0",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_link_serial.TestLinkSerial.test_loopback",
+        "seconds": 0.1566910030087456,
+        "scope": "repository",
+        "key": "bc9ded6e9a5ce16dd2d8bc98bb3f6508b24e6ba0c92999ac8d4b91e92d178160",
+        "existing_at_start": true,
+        "top": "link_serial_pair"
+      },
+      {
+        "context": "test_lmul_tail.TestLmulTailRtl.setUpClass",
+        "seconds": 0.17796099290717393,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_longshift.TestLongshiftRtl.setUpClass",
+        "seconds": 0.17269561998546124,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.14622513100039214,
+        "scope": "repository",
+        "key": "f8c5f3a8e3397869dc57d17fe739e2f8620ceaa76e4d9c3e1192fb0283a067d9",
+        "existing_at_start": true,
+        "top": "t425_longshift"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.1664083410287276,
+        "scope": "repository",
+        "key": "7a879eb168103b5fc573b60ca8847e3980e28e1e15b25aee94a4fed4f1a99476",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.17004390188958496,
+        "scope": "repository",
+        "key": "e212e370385f97bf663816524fe4a68e6702a2f45383c2479ed66061ae853627",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.14569879998452961,
+        "scope": "repository",
+        "key": "bc489fc4990c2e63a3b0035cd9007dcfb6d6989a96e05beaba75c96bd225c071",
+        "existing_at_start": true,
+        "top": "t425_longshift"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.1786982959602028,
+        "scope": "repository",
+        "key": "2c7547fd9dcb111eefd049186eb38f7fde01592eb92d2127e4315516e6dce0d2",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_longshift_algorithms.TestLongshiftAlgorithms.setUpClass",
+        "seconds": 0.17684920702595264,
+        "scope": "repository",
+        "key": "2b15e9393f3fe20135b980d3af5c270c2762f516c24f1484069465ba02f0330e",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_lsum_edges.TestRtl.setUpClass",
+        "seconds": 0.16818573500495404,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mem_arb.TestMemArb.setUpClass",
+        "seconds": 0.14944290788844228,
+        "scope": "repository",
+        "key": "c4b3ea0b83c38b563fb46045422f2198b715bd9fb2c1b9c8b87a2fd30e93b61b",
+        "existing_at_start": true,
+        "top": "tb_mem_arb"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "seconds": 0.12639185797888786,
+        "scope": "explicit",
+        "key": "19f2e4d4507b0495c10f3442d8169e52400a62b09251a9b17270d82ca89d1846",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge_latency"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "seconds": 0.11894934007432312,
+        "scope": "explicit",
+        "key": "841dae47b1a1257ca74405499f3b988767eb65b514a77429d91ca8553e6764b8",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge_latency"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "seconds": 0.1271306339185685,
+        "scope": "explicit",
+        "key": "8c29c413e5b33fe07fb6bdb22f89ea28e24dd2ddb94289f08ffe4942b01d126e",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge_latency"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "seconds": 0.12018880003597587,
+        "scope": "explicit",
+        "key": "b12ac0fc10ae0d4fb643d2fd0664f0941763bcb8d07b4464faf501022f5d0397",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "seconds": 0.12485465209465474,
+        "scope": "explicit",
+        "key": "454639d4443cf41c1457abbb180ee6933dfe393b06df9859717c2cf3d1f61ac0",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "seconds": 0.12178110098466277,
+        "scope": "explicit",
+        "key": "fe4ba9d5dd36a296c499f53cacb8f80b681b544fe8a626989cd3b9f47280371c",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "seconds": 0.12315402401145548,
+        "scope": "explicit",
+        "key": "5cdb55d6f04def32779a618cc870a559ff8b25fe6774cd221e4741e95369b2ce",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge"
+      },
+      {
+        "context": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "seconds": 0.1184050040319562,
+        "scope": "explicit",
+        "key": "2bd7eddda67e8fff00d1d1768965413b292b80c13f8a9db9bb5f16e4ab4f6277",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_bridge"
+      },
+      {
+        "context": "test_mem_t425_dma.ExternalDma.test_falling_apertures_and_ownership",
+        "seconds": 0.12218115292489529,
+        "scope": "explicit",
+        "key": "9e820fd0550cab45be21658aebc64b437cdec24886682d463125b8b648c24890",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_dma"
+      },
+      {
+        "context": "test_mem_t425_presets.TestMemT425Presets.test_all17_presets_read_and_write_masks",
+        "seconds": 0.12258109403774142,
+        "scope": "explicit",
+        "key": "0c2c6e915cee557500280d2db3b76a53415f6e83b3ae6e46c3716484a564314a",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_presets"
+      },
+      {
+        "context": "test_mem_t425_programmable.ProgrammableMemory.test_atomic_fields_manual_cycles_and_periodic_cadence",
+        "seconds": 0.12594445596914738,
+        "scope": "explicit",
+        "key": "3f6f1c0292385cfbabed6fa7b5444b3ae6cf5d1f3837bd940e7e307eea664e8b",
+        "existing_at_start": true,
+        "top": "tb_programmable"
+      },
+      {
+        "context": "test_mem_t425_programmable.ProgrammableMemory.test_consecutive_physical_and_dummy_initialization",
+        "seconds": 0.12414752598851919,
+        "scope": "explicit",
+        "key": "1304248e71cb75e9f5324b4fd27448d808ae9b0b6397a46c937b9a84c07c44f8",
+        "existing_at_start": true,
+        "top": "tb_burst"
+      },
+      {
+        "context": "test_mem_t425_refresh.PeriodicMemoryRefresh.test_periodic_pin_timeline",
+        "seconds": 0.12245706806425005,
+        "scope": "explicit",
+        "key": "0c8da713e38ea10d6393af9e3a93a014636c34e12edbc90bef06dc15c8a00c7c",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_refresh"
+      },
+      {
+        "context": "test_mem_t425_wait.MemoryWait.test_wait_waveforms_and_ownership",
+        "seconds": 0.1241319359978661,
+        "scope": "explicit",
+        "key": "c8a978369754f44889b8e66d9696ac2fedc89167aa666c73a9211127cb2e2853",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_wait"
+      },
+      {
+        "context": "test_mem_t425_zero.TestMemT425Zero.test_zero_strobes_t6_e_waits_and_write_masks",
+        "seconds": 0.12208483996801078,
+        "scope": "explicit",
+        "key": "e1413dee62ec6fd5e21021c2b8e31c165674295a2248c2f1519bfc9fb252e85a",
+        "existing_at_start": true,
+        "top": "tb_mem_t425_zero"
+      },
+      {
+        "context": "test_mem_t425bus.TestMemT425Bus.test_pin_timeline",
+        "seconds": 0.12035044794902205,
+        "scope": "explicit",
+        "key": "bfe090fb48b9f14aada21bd4f0de05a2b078c526155f63578cf9aad7a8cbeba5",
+        "existing_at_start": true,
+        "top": "tb_mem_t425bus"
+      },
+      {
+        "context": "test_memory_geometry.MemoryGeometry.test_arbitrary_depth_ports_and_reset",
+        "seconds": 0.12442778993863612,
+        "scope": "explicit",
+        "key": "babeadd3c7b8884a60d18c78501a3903cb7ee5886994d47e94571495507b4f19",
+        "existing_at_start": true,
+        "top": "tb_memory_geometry"
+      },
+      {
+        "context": "test_memory_geometry.TopMemoryGeometry.test_public_loader_and_exact_boundary",
+        "seconds": 0.1664451250107959,
+        "scope": "explicit",
+        "key": "7ac7e2d46c79291281755c6d1f5c1efea2147f5005a79c8f3d146d041fa8711d",
+        "existing_at_start": true,
+        "top": "tb_memory_geometry_top"
+      },
+      {
+        "context": "test_memory_reset.TestMemoryReset.setUpClass",
+        "seconds": 0.1503884589765221,
+        "scope": "repository",
+        "key": "1ec7184f91d1d5563d673f34332a50397ecb845ceefcc68adabfaf5380b9e8a9",
+        "existing_at_start": true,
+        "top": "memory_reset_dut"
+      },
+      {
+        "context": "test_memory_startup_hold.StartupHold.test_rom_link_and_engine_registers",
+        "seconds": 0.17606211209204048,
+        "scope": "explicit",
+        "key": "e937f5d3bd69d007e14580cfaf3db3b63b31f52aa315b3ab672967588759b3c0",
+        "existing_at_start": true,
+        "top": "tb_memory_startup_hold"
+      },
+      {
+        "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+        "seconds": 0.14460838900413364,
+        "scope": "repository",
+        "key": "52169330c7da9a6a178d12013de091a8ba4849bdabd4774c503fc4e09f49b3f1",
+        "existing_at_start": true,
+        "top": "t425_mul"
+      },
+      {
+        "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+        "seconds": 0.14990289905108511,
+        "scope": "repository",
+        "key": "f1274984379d29e27f1306fd6bb530eece645dbc078596936b0e4ce5ffba9be4",
+        "existing_at_start": true,
+        "top": "t425_mul"
+      },
+      {
+        "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+        "seconds": 0.15154002606868744,
+        "scope": "repository",
+        "key": "c4a7be674aae53f6352c88dfb74ff6e4de786cf2e1811d0e8b06141f32b6348b",
+        "existing_at_start": true,
+        "top": "t425_mul"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.18362857995089144,
+        "scope": "repository",
+        "key": "b4f710967f6512ef08b61d486fa47394337d56195fbba3d431ff2565e3c10207",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.17416415305342525,
+        "scope": "repository",
+        "key": "a1ce4a50802c55686f73b7992a30c564d6d08c865fbcfc1d30c0cffe97ad3f31",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.1794857339700684,
+        "scope": "repository",
+        "key": "55ef260cd40218921afe7eb61cbd90af683ee2d97442465ffef81bd0491b1797",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.1761465669842437,
+        "scope": "repository",
+        "key": "b9bc3b6d39b9f8b1f82459aa1337dbce6592c89848cd14ff50c76cf42631322e",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.18118527892511338,
+        "scope": "repository",
+        "key": "0fe8cce461bf377c4470951326b7f83aa50e4dc08a4a04d2a3c60371ba91d998",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_core.TestMulCore.setUpClass",
+        "seconds": 0.18030709703452885,
+        "scope": "repository",
+        "key": "360bcf2a937f90dd8a80c4c559cd060ce878ba808cc7b6d7ad4378dbc3fd58df",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_mul_edges.TestRtl.setUpClass",
+        "seconds": 0.16634846606757492,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_native_memory.NativeMemory.test_bootstrap_crosses_internal_boundary",
+        "seconds": 0.17326676798984408,
+        "scope": "explicit",
+        "key": "ca433d0118d0c56c228c6ff8b04b63e9fcb9dc850c85a11a92f7b1425c1b3289",
+        "existing_at_start": true,
+        "top": "tb_native_memory"
+      },
+      {
+        "context": "test_native_memory.NativeMemory.test_rom_bootstrap_and_sram",
+        "seconds": 0.17500918498262763,
+        "scope": "explicit",
+        "key": "cf03c730eee2c20ff186afd92a07b3961534d97a65d43240eb9d93fa6ace8127",
+        "existing_at_start": true,
+        "top": "tb_native_memory"
+      },
+      {
+        "context": "test_native_store_order.NativeStoreOrdering.test_byte_store_waits_for_prefetch",
+        "seconds": 0.16970870492514223,
+        "scope": "explicit",
+        "key": "b3497c356be19bbe00a991f50883774eda73b90c9b4a8b98229cd342a0efa0bf",
+        "existing_at_start": true,
+        "top": "tb_native_store_order"
+      },
+      {
+        "context": "test_native_store_order.NativeStoreOrdering.test_multistate_talt_writes_wait_for_prefetch",
+        "seconds": 0.17468154104426503,
+        "scope": "explicit",
+        "key": "4b62b747b97fa7e6740e7a311eaaf88fd5bf919f145a25ed376bdd88a86586f0",
+        "existing_at_start": true,
+        "top": "tb_native_store_order"
+      },
+      {
+        "context": "test_native_store_order.NativeStoreOrdering.test_word_store_waits_for_prefetch",
+        "seconds": 0.16832833702210337,
+        "scope": "explicit",
+        "key": "b0c41144c4d03f50ddb83e2ff96d3aa9d44fb18f7ff7652fdf10d9bb9ab26f94",
+        "existing_at_start": true,
+        "top": "tb_native_store_order"
+      },
+      {
+        "context": "test_norm.TestNormBlock.test_algorithms",
+        "seconds": 0.14448703196831048,
+        "scope": "repository",
+        "key": "84d4573a9cdc12aa4f18c7fa4a25c161ba27186f13f018a61b9662f48694d2e4",
+        "existing_at_start": true,
+        "top": "t425_norm"
+      },
+      {
+        "context": "test_norm.TestNormBlock.test_algorithms",
+        "seconds": 0.15019243396818638,
+        "scope": "repository",
+        "key": "5e340276e9a5a40aefd897efb2a3de0a0181f6e9edf77a6127731f418f578101",
+        "existing_at_start": true,
+        "top": "t425_norm"
+      },
+      {
+        "context": "test_norm_core.TestNormCore.setUpClass",
+        "seconds": 0.1777781859273091,
+        "scope": "repository",
+        "key": "bc2e4c0ebbe157d3da25070695ee064c1e9b12ee4b6f711d9107be38042bc0c0",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_norm_core.TestNormCore.setUpClass",
+        "seconds": 0.1798407529713586,
+        "scope": "repository",
+        "key": "1dd92ccef5091f118bbd0e297d5b4bb699eaa22b4d31a4b746a2ac299b130c05",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_norm_core.TestNormCore.setUpClass",
+        "seconds": 0.1701472399290651,
+        "scope": "repository",
+        "key": "a5844855790df2dab01eabb6cc89e4924bb859ec40da1630e15868d9a6d48dfd",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_norm_core.TestNormCore.setUpClass",
+        "seconds": 0.1700141669716686,
+        "scope": "repository",
+        "key": "fff03eb80b651e208e738847699d55d9c310989bfb892acebcf0afc211a60b44",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_postnormsn_edges.TestPostnormsnRtl.setUpClass",
+        "seconds": 0.1677710770163685,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_postnormsn_edges.TestPostnormsnStall.setUpClass",
+        "seconds": 0.16100315400399268,
+        "scope": "repository",
+        "key": "996b94e2b4201782d7c2a7d553254fae078fdbb5f95a1ba065ffb7142cb344bf",
+        "existing_at_start": true,
+        "top": "postnormsn_stall_dut"
+      },
+      {
+        "context": "test_retained_input_ack.TestRetainedInputAck.test_ack_owner_all_ports_and_rearm",
+        "seconds": 0.15103065001312643,
+        "scope": "repository",
+        "key": "e35987522ac3bc5c2d2d6c9f4127b7cd7ff2424bd48df1cf63de975b5d1cf065",
+        "existing_at_start": true,
+        "top": "boot_handover_dut"
+      },
+      {
+        "context": "test_rom_entry_bytes.TestRomEntryRtl.test_reset_start_analyse_link_and_algorithm_profiles",
+        "seconds": 0.16961315495427698,
+        "scope": "explicit",
+        "key": "f9fcc75741ee5af36dfed35e186a02d594d139b6b665de01af88456de0b3dcd8",
+        "existing_at_start": true,
+        "top": "tb_rom_entry"
+      },
+      {
+        "context": "test_roundsn.TestRoundsnRtl.setUpClass",
+        "seconds": 0.1662015999900177,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_shift.TestShiftBlock.test_fast_and_counted_interfaces",
+        "seconds": 0.14604079199489206,
+        "scope": "repository",
+        "key": "9540a4ad77b67ba5049f2242599623dbf8e8f8c979c98f3e3b10d904a83a4b1a",
+        "existing_at_start": true,
+        "top": "t425_shift"
+      },
+      {
+        "context": "test_shift.TestShiftBlock.test_fast_and_counted_interfaces",
+        "seconds": 0.1412645400268957,
+        "scope": "repository",
+        "key": "8358d4ea01176c6c4504950f803d8502b2ef076774ef039ef2768b3d1117a5b1",
+        "existing_at_start": true,
+        "top": "t425_shift"
+      },
+      {
+        "context": "test_shift_core.TestShiftCore.setUpClass",
+        "seconds": 0.17990867397747934,
+        "scope": "repository",
+        "key": "87ad7acd3f8d5e4b16b4c1a2e1ca834c2711eede1e37545752844fbd96b1d1f4",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_shr_edges.TestRtl.setUpClass",
+        "seconds": 0.16739309905096889,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_soft_channel_alt.TestRtl.setUpClass",
+        "seconds": 0.17618190497159958,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_start_buffer.TestStartBufferedInput.setUpClass",
+        "seconds": 0.17924510594457388,
+        "scope": "repository",
+        "key": "9c5d466a94016a4a3ce9209be50ea95019deccfb0d9b8d73089c10d46abccd6f",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "seconds": 0.12934317893814296,
+        "scope": "explicit",
+        "key": "ef0c79e8a17b3d62a866b1da80929e8d7fc6803d10ebfc43524d81a14323adf6",
+        "existing_at_start": true,
+        "top": "tb_t425_config_scan"
+      },
+      {
+        "context": "test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "seconds": 0.135255723958835,
+        "scope": "explicit",
+        "key": "71ace5570817c06461d15746a3dfbde5c520947733a566e25d635f01a28a04b2",
+        "existing_at_start": true,
+        "top": "tb_t425_config_scan"
+      },
+      {
+        "context": "test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "seconds": 0.1246054699877277,
+        "scope": "explicit",
+        "key": "669e6da33e9b956089e2473ab8d7c030670ef24158302236b40673fc62b76e0a",
+        "existing_at_start": true,
+        "top": "tb_t425_config_scan"
+      },
+      {
+        "context": "test_t425_memory_boot.TestAttachedMemoryBoot.test_pad_rom_and_early_internal_link_load",
+        "seconds": 0.16437240305822343,
+        "scope": "explicit",
+        "key": "46395bbb68d646ec6a2054ca523e3b7450b00bedc12a6196ae0ce3a4a79edc7a",
+        "existing_at_start": true,
+        "top": "tb_memory_boot"
+      },
+      {
+        "context": "test_t425_memory_boot_boundary.BootBoundary.test_internal_to_pin_sram_bootstrap",
+        "seconds": 0.17221268906723708,
+        "scope": "explicit",
+        "key": "2e676e2d305f4cdb69d94778d54c50d6aecf7309b214c00d6c1e21e1ddec9d5e",
+        "existing_at_start": true,
+        "top": "tb_memory_boot_boundary"
+      },
+      {
+        "context": "test_t425_memory_dma.AttachedDma.test_boot_and_internal_execution",
+        "seconds": 0.17042087798472494,
+        "scope": "explicit",
+        "key": "70bf759271a5754ddf611ab91e7208efd7b65e2ccc1fc1198fbf023b5590a01c",
+        "existing_at_start": true,
+        "top": "tb_memory_dma_boot"
+      },
+      {
+        "context": "test_t425_memory_integration.ControllerIntegration.test_rom_public_top_to_pins",
+        "seconds": 0.1734826269093901,
+        "scope": "explicit",
+        "key": "9cda820b401a41528d2f7f1c2d235ad5cca88bcc2fadb263555db49d21cad9e2",
+        "existing_at_start": true,
+        "top": "tb_t425_memory_integration"
+      },
+      {
+        "context": "test_t805_fpu_rtl.TestT805FpuRtl.setUpClass",
+        "seconds": 0.16752638795878738,
+        "scope": "repository",
+        "key": "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_taltwt_ready.TestRtl.setUpClass",
+        "seconds": 0.1675945179304108,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_timer_delete_deadline.TestRtl.setUpClass",
+        "seconds": 0.16568451200146228,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_timer_rollover.TestRtl.setUpClass",
+        "seconds": 0.17023816099390388,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_tvs2_register_tails.TestTvs2RegisterTailsRtl.setUpClass",
+        "seconds": 0.16874338604975492,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_unpacksn.TestUnpacksnRtl.setUpClass",
+        "seconds": 0.17033997597172856,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      },
+      {
+        "context": "test_verilatorlink_read_timeout.TestRtlDemandReads.setUpClass",
+        "seconds": 0.17909841903019696,
+        "scope": "repository",
+        "key": "175f37fcfe94d03a0f75d39aa98192544d197f35ef67947f94c457cf7f165622",
+        "existing_at_start": true,
+        "top": "ispy_net"
+      },
+      {
+        "context": "test_xword.TestXwordRtl.setUpClass",
+        "seconds": 0.17024911404587328,
+        "scope": "repository",
+        "key": "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912",
+        "existing_at_start": true,
+        "top": "t425_top"
+      }
+    ],
+    "key_executable_records": {
+      "00a7556d267dc9f3e07df56e5f7f39ef0e5331b163e259e44dff1dfad97f1b47": {
+        "executable_sha256": "79b01db66dd2a2a791ad96faefea7b40248cebd791943c91b04dceb11aa22139",
+        "manifest_sha256": "6387bc14c4f4efe8db994bde9e6e531a485120f45610d2af44e20db881266083",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "0c2c6e915cee557500280d2db3b76a53415f6e83b3ae6e46c3716484a564314a": {
+        "executable_sha256": "3493cccad48e4ca79143af3cf58d683b3f5895912d3669b792d0e401255d76fe",
+        "manifest_sha256": "d4886b1f657371f66bf6cfccfbfd57358f1f74e5beee7a3c68449188b2c8012b",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 7
+      },
+      "0c8da713e38ea10d6393af9e3a93a014636c34e12edbc90bef06dc15c8a00c7c": {
+        "executable_sha256": "257a1ee20beb9f508b61ec61c73f7528857f6e2924740838bb15a80545060ff9",
+        "manifest_sha256": "01d6e10c4cb1e2673e0a70c23e13f146fabfd103bc90ae91023c4b1fa3069c96",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "0fe8cce461bf377c4470951326b7f83aa50e4dc08a4a04d2a3c60371ba91d998": {
+        "executable_sha256": "d95b88f689c8a71fcf1b93dbcbad017d0de85ccc9b9fe8996d60cad4f6a3c394",
+        "manifest_sha256": "6b4097911a81d9f65bcfa3d63377654ce12c124fa299fdce407cdad33a89473a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "12756a8f175a61e2bb40d88a9169eaa33ed4181f614e39224c7e54a12ff617f8": {
+        "executable_sha256": "69141a116974b95d551efb192ad9bd5cbd02685ea5efd16365188cb539952ada",
+        "manifest_sha256": "173de645558d6ade1f495e383474b5b3df6b4210619267abf638f11edc47d4ca",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "1304248e71cb75e9f5324b4fd27448d808ae9b0b6397a46c937b9a84c07c44f8": {
+        "executable_sha256": "eba6707f183cc7f0402c7a522d7e7b31cf9d8398cb9d96d4c127c130b4d8e8ce",
+        "manifest_sha256": "d16b8a380a529426f9a5b03081217d0568933e1372c0e7ef14f9989019081039",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "153e89d08c52baf4b6d8e1ecf728ac831d3ba8e268d6da3b7d91fb410a4a99a0": {
+        "executable_sha256": "c6dc585c7063d22194069cb163f076cfca545b20222b504654b84b5f2bfe3035",
+        "manifest_sha256": "59aa9d58dd610152295069059a97f7dfd009b6e28543644cc418ebc6245390b3",
+        "dependency_scope": "repository",
+        "validated_dependency_count": 40
+      },
+      "175f37fcfe94d03a0f75d39aa98192544d197f35ef67947f94c457cf7f165622": {
+        "executable_sha256": "087971a63411e0ee453e86dd21e58ea33d5a1be21e8e3078a5714276df123d0a",
+        "manifest_sha256": "991f987eecb6b9c2b4b76030fca9ef595e785d5816a8dfcbcc3cda6cb8eafe00",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "19f2e4d4507b0495c10f3442d8169e52400a62b09251a9b17270d82ca89d1846": {
+        "executable_sha256": "3a57ec5de4fba453604a170c078570092205e010ebc542637f86fff07e1e6a0b",
+        "manifest_sha256": "b18bdf09ef1232c7fca300eb56c4aa0da120256ab543ef312f452bac3f709c41",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 7
+      },
+      "1dd92ccef5091f118bbd0e297d5b4bb699eaa22b4d31a4b746a2ac299b130c05": {
+        "executable_sha256": "37695b30a59ef57235229f34f36395729e30e59cc6c488f15b6e4af5b256601d",
+        "manifest_sha256": "8973f16f3c8d9d3cb7c1c672138eaf7d2cc89a31f9b53dc49ad42c55c59dbf5a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "1ec7184f91d1d5563d673f34332a50397ecb845ceefcc68adabfaf5380b9e8a9": {
+        "executable_sha256": "dd74a540029278d674d031dd7c3ee775ffacb443ab2aca5de8d82a9099ce957e",
+        "manifest_sha256": "e8ff9b2e459c9f5daf9ad629fc30d8f453f5eaf614ad5f888310c3e8b51283ee",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "1f651ea6f3f1f583f591fb4ada72b5e33b608105dbfb5ff6135874312f574f9c": {
+        "executable_sha256": "0a55475852e49556e24e78033d5bbc126b788c2ff0321a2344d76b68e4fb2771",
+        "manifest_sha256": "32b1ab6e3884dd70bc00ef361da8f89aa75a92b495249c5c4f5a7dcb064c410d",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "26a421bcecb3c3f89bd0084dd8cfcf497774ac497e568417001f02ceed85801f": {
+        "executable_sha256": "b67cf1ecf89049f5c4da70b06e38acf75d329fe5d0ee4629ae5b116cae1dcf33",
+        "manifest_sha256": "f1e8e2e6a78884701fe8307dd0dc6b9c72a58256ed00967d44525bcdc2225977",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "29356bfbed475dba23d10aa92f88e9654862702306c75a1a330874420426742b": {
+        "executable_sha256": "94733432e05ea13aad0921d4e51fc0fdcc90a2c46482092aad455949649d234d",
+        "manifest_sha256": "ec4a14716cd45210353df9d66b01baaf6f776b658ec7f5138ec0fe097a886271",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "2b15e9393f3fe20135b980d3af5c270c2762f516c24f1484069465ba02f0330e": {
+        "executable_sha256": "ef2631a0e503618aa4aeffe91f424c23b7417ae78c02dce82eb8665c9b885947",
+        "manifest_sha256": "a530ff4160b47a040faac36a44db516b7e26851e102faba2b8bc5653413061f0",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "2bd7eddda67e8fff00d1d1768965413b292b80c13f8a9db9bb5f16e4ab4f6277": {
+        "executable_sha256": "aa158e2e1e81071e90294a92fe25237b4e5d0672c54a46459e8b3c4520fd16c9",
+        "manifest_sha256": "681b786999936c9ee8541a24daa4f48671abd6b2d5500bb883ac0e9ced6a8142",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "2c7547fd9dcb111eefd049186eb38f7fde01592eb92d2127e4315516e6dce0d2": {
+        "executable_sha256": "51610c3b794b1121c6c63b929cc440f925d4c04eab43fc385857486b22dcd593",
+        "manifest_sha256": "80f5b55bd2d45f605a504c39961a26afa08cea3007b98117a08d5ceca0e2bad8",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "2e676e2d305f4cdb69d94778d54c50d6aecf7309b214c00d6c1e21e1ddec9d5e": {
+        "executable_sha256": "4f3cb3f36fbde6a2ca9a388ed3baf86d2053263586bf2ee3705c04e569a47211",
+        "manifest_sha256": "ae2c37937fc0d3635d9790cbf5f83cfdbd329af51eea8827bd5d56279c1abd62",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 41
+      },
+      "2f4fc5918364a73b36d2a26b960c775b3f96a14ee22e7f01a7e7d4817b42ebfd": {
+        "executable_sha256": "92072bfd950e7931406b0d410b221e0bf6c10325c31431a4946bae41ea6441c1",
+        "manifest_sha256": "9445b7546e9e341f2d0a2d7bedc89d8d8036cca42abe4756084c583846af4884",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "31d8d2da140ebcd47e6c089546c7a0829cd44c5b26fc2e4febd1e14037141689": {
+        "executable_sha256": "34118feada91ec0933ef0f43ba7935b6eb2e5ebb9b2ee822b7e7f584634c0189",
+        "manifest_sha256": "186b01b5b8789a9888ac08b10f0f266a6df5e6450c48ead2d8be3e5cbdc97b35",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "3239aac35b503cec506f163925d3757baa40ba511a2e94e3d5120c8b89de06e0": {
+        "executable_sha256": "5e2d00570d905536d94510c31d345b29f54424fa554b2dc95bc8daed0206bda0",
+        "manifest_sha256": "fe485bb82c388aaf5584c79566c29e0f70cc56a33ea621779c8a027aa9164735",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "3372ce4198bdb251499e2b059014c000f9fde0b87d6b07b1c26dc95cb75a1bab": {
+        "executable_sha256": "dc588220da16a45a4d8a648b9cd9670335368331576b7ae27076481f8b7c0a41",
+        "manifest_sha256": "8feed999336e9fab814821b70a9b43d33a28b6739d8447149444bd3f6fdf514e",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "360bcf2a937f90dd8a80c4c559cd060ce878ba808cc7b6d7ad4378dbc3fd58df": {
+        "executable_sha256": "f3456ba56d3221b16592626bf1cd44af4e15473b265bd5820d2e3cdce709f581",
+        "manifest_sha256": "4c16d23a710928fd01fa99ede30b26e403ddd584c2895781bf99f91c9753c030",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "3da0fa604496a537ca66a8a7d7cfacefc83f90e2f613a73626b195130ac561f3": {
+        "executable_sha256": "be5efb94b3fb0805755c81a1a6f3373c2bff47449d4cfcea42af18f6cb1fa763",
+        "manifest_sha256": "0c00a35ea8518b045f6facea5a70065f22fb960a159791218c6aafe7d12ce158",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "3f6f1c0292385cfbabed6fa7b5444b3ae6cf5d1f3837bd940e7e307eea664e8b": {
+        "executable_sha256": "b8947bb78ae3212c3d74a83ab716c1db96cc05ab18038977eec20c43058fc121",
+        "manifest_sha256": "75db7504ffba341e8519a9bb42ba558cc1b2db208c37d5e6e695cf6e36d39e9c",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "3fa17d1f5cb960dc84bd5f9e1244ff30e2fe234e92591146c25aba79e7e7e295": {
+        "executable_sha256": "ed8aab48d7cc755465ec25251e232756defd16f9a03e7b264d58bd391855284f",
+        "manifest_sha256": "6b41be8bc0679bbd8ef10515dd8302d168b63a7469cc6cc1407057aaf45a4404",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "412a3792dd49990ba9bb5d7e64fdab618c41f9d945a101bbe8adef8529cb8790": {
+        "executable_sha256": "b0bd1bd6099102339411d8dbce850570ee25e1d33376ee88f3d8ad42816e7a1d",
+        "manifest_sha256": "55a3d89b8b0d375a454c40dde31a5a71f62c68330c7a7ea9080130a2e237e8dc",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "454639d4443cf41c1457abbb180ee6933dfe393b06df9859717c2cf3d1f61ac0": {
+        "executable_sha256": "52dbd5a791146149206eb5175ace7fd0d50b89c91d87e73f4b5f17bfd4ff6b0c",
+        "manifest_sha256": "6e12afba6e995ec6a5993ed5471f483d5e665c639618f0290ab4ddb54f8fc6da",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "4595df84a4f61a1ef95c2fe9501dc45a8253b2363c6c58190de389662385413c": {
+        "executable_sha256": "c0bbeb412512d7fc77b252fd53800e27729309c068b77499edb1e0e673b1fcd6",
+        "manifest_sha256": "1464a382fe773d4c746bdfd8439536dfa7c260b55ec32ce5907ba06fc08c8d37",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "46395bbb68d646ec6a2054ca523e3b7450b00bedc12a6196ae0ce3a4a79edc7a": {
+        "executable_sha256": "2e4e1d505bcbe2f8235c3958319cf5f88227ad0d0e3f5eef3b71e2e5d52008ad",
+        "manifest_sha256": "b3b29a22cc6f2049a11e1bb3d14e9e3b2044f75951bc8c80def6280663587fa0",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 33
+      },
+      "4897af6355fd5f39d13872179fcceb364b16ff90b503e9d952a9a82234ce2486": {
+        "executable_sha256": "f249a492874d36c559bfbe47bf9b3297a725f9dba0c8f257f0ca50e82d1a7ad2",
+        "manifest_sha256": "5331e60b509be5d27f101fd637b86cf7263992fce16b5f15ebcedfc55c4a635d",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "4a5e6816f1313b4ebfb2ed8704df22560bb824e630148ebec381f2efa82a0bc7": {
+        "executable_sha256": "b2857a160af86ef99ea92d7a3f1d70d53d38397934678e78fe34189b9a61363d",
+        "manifest_sha256": "7bb9f7f94f02d569b9abdb1c10433f59f11b39c05365c11e5b2b39a0cc573d08",
+        "dependency_scope": "repository",
+        "validated_dependency_count": 40
+      },
+      "4b62b747b97fa7e6740e7a311eaaf88fd5bf919f145a25ed376bdd88a86586f0": {
+        "executable_sha256": "5249177aaa7c2d3ff4f5cb17b682487aa2cd353f504bcda07cf978e1db881903",
+        "manifest_sha256": "08af1dd1db0d776e9b9daac77f9556fe285fc9f8535aba60d9437f760455fe29",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "52169330c7da9a6a178d12013de091a8ba4849bdabd4774c503fc4e09f49b3f1": {
+        "executable_sha256": "7e22040064c3ed0951334957af78756d9da98468ddd89f61e8ab91de6f49dd30",
+        "manifest_sha256": "5bc146494dec67f53ba83371892ea58c17acf24aa33943f7f43c1b7d3cac8fa0",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "55ef260cd40218921afe7eb61cbd90af683ee2d97442465ffef81bd0491b1797": {
+        "executable_sha256": "e22f939e0cc9a991bde6a3f86fbce4047321ecc672432e56f342206ff5d0bcbc",
+        "manifest_sha256": "28f0b4edff13307e6de5abad51a43ac15624ab05259a51a8f302689b3123cde0",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "562161154aee8e99d9dfbd91b3a1cb4072bda657d9f878688551b958c807f348": {
+        "executable_sha256": "8aa858387fa2aaf0b64f19c217926e6bfd5862affc45cad94531c5d283667be9",
+        "manifest_sha256": "e2ce02285a92e79ae71fb41ae3fe307c9b74a13a11a3f53cfbbd1a6a648e1d4a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "58babc918fa6b5e26b48ddf324b2897b61d0c716919b3db8f3e514ae4cf14c85": {
+        "executable_sha256": "34ae3c0253c57547d74568e6f223a7e1b7dc745c2d3cd4879b45932632e69fa8",
+        "manifest_sha256": "9245496dafe57926839ff338817eba635007ac06b0d274def89731fa8e0da27d",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "5cdb55d6f04def32779a618cc870a559ff8b25fe6774cd221e4741e95369b2ce": {
+        "executable_sha256": "0b60949a67cfccb413592596721ad75de3cb93c5119d5b7da6466f13be452e66",
+        "manifest_sha256": "f8d0ff1fe263c89180b032cdc6b05bd6a77cc9297fe8d50b9439738cf7f7d518",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "5d5ccc74b9fdaa0b800caf535c0b4004d9e7408ed847389ea9dae5d8be7fd598": {
+        "executable_sha256": "9e5b5b86f985e1852ad4aaf842c566785cdd3cf7298f1d9b72e32b181a4b867a",
+        "manifest_sha256": "7e4051c1e900957ab24b387f6bc6987faf10337d7060a0dafd7456e70d085644",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "5e340276e9a5a40aefd897efb2a3de0a0181f6e9edf77a6127731f418f578101": {
+        "executable_sha256": "ecf38cee3165bf9da7b1fbe74c62bf04c85a60c6b1139e69ce2ee41e528b0580",
+        "manifest_sha256": "21acf9b2a11b0e87df8ae835d89926893ef91aec6bc7175fc80792c1fc247de6",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "604e1993bcab090914424a5f80dfe8463c453478cd136344ef50217d8cbb6d50": {
+        "executable_sha256": "5df15ac57c3543377d25b9b6cffe01e6986d80c671b6594d56d792ee1a1e647e",
+        "manifest_sha256": "30088b320e30f066ccd0021d1d30789c41c7d2a2662f6fb5aaf9e10bd67cfa85",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "669e6da33e9b956089e2473ab8d7c030670ef24158302236b40673fc62b76e0a": {
+        "executable_sha256": "92c9d5c56b6f30a6313f6c00cf28b9ddf332ce4695f7d3ee37735804e24b5ecf",
+        "manifest_sha256": "d61971a3b1acc55ac5e3bdcaa9f96443d6aefb6b2a9546596239b04384994563",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 9
+      },
+      "6871aecb3bc0bded8108c57388665edd7dcf96dc1c2346d3a257d89e774a4912": {
+        "executable_sha256": "71bba2e0c7934d1b910e7b5761e25e0959cb6ab16361095c35b2f0aa59d0658f",
+        "manifest_sha256": "cc759c9e586ca3704c22598beab52520fb1a22bcee8a6f4d310a4ce7673d3930",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "6df66f07e7aee665f6e38d6ff0337119c205424f3a2ba8a4874afbb496ffc2c2": {
+        "executable_sha256": "dbc9870a8523d05dcd8168403a78acea40bd336b98b68818502a8e88719e2b04",
+        "manifest_sha256": "acf9ad751da499696adbb99c5c3fe63b2978f0ebd534834fad0c3b0133eb7607",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 41
+      },
+      "70bf759271a5754ddf611ab91e7208efd7b65e2ccc1fc1198fbf023b5590a01c": {
+        "executable_sha256": "2e0678ec45137ef69dfb6207ed98b6c70d7b06c958a4b1c99b4e3c0522d51e7d",
+        "manifest_sha256": "381cb2b205cd191b9e177704a58c4b1b8f44c190c27f80dcbaff593a7346be6b",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 41
+      },
+      "71ace5570817c06461d15746a3dfbde5c520947733a566e25d635f01a28a04b2": {
+        "executable_sha256": "181b4845d369b80f8373da23408955452e090a64b0a36b60d245629a844ac3fe",
+        "manifest_sha256": "b8e4dc11b891731028588645eed3eed35fa173aa3df710f6768ae0154eeae5f3",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 9
+      },
+      "76b5d662086fdfcf34b426d8653b24ccd2c6258ecc2916c372581dead077c9df": {
+        "executable_sha256": "c250da94eb0b7cfcfc251f84d7a37d8a6ac4f52d45c6c8e9d6bebca0646a48e4",
+        "manifest_sha256": "1f4a441abad3970350468111487c9fa2003e7ed4efe55dbe0f72c43e38436be7",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "7a879eb168103b5fc573b60ca8847e3980e28e1e15b25aee94a4fed4f1a99476": {
+        "executable_sha256": "b6ca1d5658a6195647ba9fcbb3b2f122d4b02791b7a4d04b33b218af4397d729",
+        "manifest_sha256": "ef350e003b5d9e70ded0c8da657bdff102af887c151b4ef747108ab5ee73a99b",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "7ac7e2d46c79291281755c6d1f5c1efea2147f5005a79c8f3d146d041fa8711d": {
+        "executable_sha256": "0a93907c47433effb0fc253c190a48eec67b70fe37e7f28fd73dc50fb809bc18",
+        "manifest_sha256": "763dd7c203ec0154f615a8eed6063bba97ba8afe0afaee9b2f41e20a91be3cdc",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 41
+      },
+      "7c1072827c895b84fb66356a02e828f58d86534a4b641483e25670019b3f1ad6": {
+        "executable_sha256": "51f34a3e657da8221d788d7b4c60f40cedbd08392f477669b2b0f99d7eaf6fce",
+        "manifest_sha256": "6d000f9d9b5732ce55a43cd9abb7529246c6967ed1a82f801fd39e96aad577be",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "7eb339918b9c7975e1dbb01676f5df53c30dc97e20b611d1d5185719d6a7b48e": {
+        "executable_sha256": "4dcf6225530be62e7ed22d45e12f5c6db81963b2acfa3f3802d651ca13b40fef",
+        "manifest_sha256": "07446affb247cc556f5348a87865045996fabcb48cb548599223003525359807",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "8200ce421de56db5102217e11fcc00f0b26deff8d23e9afcb4e330784b2cd562": {
+        "executable_sha256": "24d7b4c088c98340c8bedf72d6083763df64314b3381f27ce59b1cd4acabfc72",
+        "manifest_sha256": "f561ae9eafc518e12b4f96c44677a6ebcaa7e553e04f4ff14193da196b840385",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "8358d4ea01176c6c4504950f803d8502b2ef076774ef039ef2768b3d1117a5b1": {
+        "executable_sha256": "3e023281f15df830026e4d511fc00c1a10fb8542cd84224b2bcae034225f0cb6",
+        "manifest_sha256": "9450ee8dea85c32bc693ea04c5a36827252dc7b15245b2bcce8c8799526d3dd2",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "841dae47b1a1257ca74405499f3b988767eb65b514a77429d91ca8553e6764b8": {
+        "executable_sha256": "ed6151d0cbdac1ed8dd8c66afd6a15e4577a2ad92776b060613e9ebbcb047932",
+        "manifest_sha256": "4fca9f98b21ae5bb6a34e2bfbea10bbeda9d652e71de30da5f4129ad280390fb",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 7
+      },
+      "84d4573a9cdc12aa4f18c7fa4a25c161ba27186f13f018a61b9662f48694d2e4": {
+        "executable_sha256": "406d4a5976337c690cc7747873cc7f58306af785f85dd5d9784660b87eb63d8a",
+        "manifest_sha256": "c369d052bbf047759e9402bcd3d66b55425868c84aa94aa7730a860088398c8a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "85a0c4271a787671a072b0969f545d1a9f39cf96f36919fe1bbf7a6c8a7c1f48": {
+        "executable_sha256": "034d15f175a37b82bedd6952717765bd641e2343b795d97f21e3dab4238102bb",
+        "manifest_sha256": "688f33640c0a841950da6f3f1058b1d64f37ec1718cae4b102487e29cc43c18a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "87ad7acd3f8d5e4b16b4c1a2e1ca834c2711eede1e37545752844fbd96b1d1f4": {
+        "executable_sha256": "e34f63b062cbda6c7af614e72d34c89aec02fd6c8f320085549cf04923bd1702",
+        "manifest_sha256": "b56c0a44ae3a5e7b8e185c7b96b0d4f64bf29a56a770016fb7870ec22ee3bdf6",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "8c29c413e5b33fe07fb6bdb22f89ea28e24dd2ddb94289f08ffe4942b01d126e": {
+        "executable_sha256": "75cdad521bae3062b6d697c858c23a70596ca8c6e077c1cc0d5c5940826cd791",
+        "manifest_sha256": "aff8a2f6d4a99d15c9dedc6b150ba1478e3813516d6cf9742441df430a912c64",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 7
+      },
+      "8d7070aa99fd0f21f0836c836851b7378fff6e47ee01f6e4e787099e36923f02": {
+        "executable_sha256": "79d7803f63efaf12d2e99da8bdfa2f712620d5d2925eb8490b5d3b818eabb72f",
+        "manifest_sha256": "a8d7504680d90c29ae49c23557f7ae0ac0de06566213ce1c2662bd14ab6ae811",
+        "dependency_scope": "repository",
+        "validated_dependency_count": 41
+      },
+      "8f5174b2a41dbfbee3926f72f3cb9978fa93959a14566f7786797c07ae391719": {
+        "executable_sha256": "4acd030901404008d2d5772cbba56cce13aefb3a4e2b06c73523e88275a8e6fa",
+        "manifest_sha256": "d33433db771cc923589c7cce3c375d2432eb24360fd98a88e155540262153a30",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "90f09f6c2cb5b6e4ff1b30d90d24e43bb0280d0f8a827d7be974b50cce06bfeb": {
+        "executable_sha256": "2c3e478c10ed685192dd0d6151de0fd9496fa8f9c52b011e0c872d35aad0b6e4",
+        "manifest_sha256": "14968e9a14647674d4f0aeab55f26d62bbbfe91377f8c3c92a105ba36cbd80bf",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "9540a4ad77b67ba5049f2242599623dbf8e8f8c979c98f3e3b10d904a83a4b1a": {
+        "executable_sha256": "b13132cceb6c376aa28cc49e1d2d49de3f9f37b7e47f1549e3fe0bfbed0616c8",
+        "manifest_sha256": "ded59e2790c9e1b3295a6dcd0840cfd2ef6f693b66f094812047951de845e05d",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "95f08c8747d9a1dce17cb6c628c2f7d1ce094617fcbb86c15808c7d584f3575f": {
+        "executable_sha256": "978947dd87992da15cbb94d5123b73bcaee5edc18d48a0c011a4d1c738f05ee8",
+        "manifest_sha256": "d90ba68a6c666b19353dac7fbeaff56b2376289c1f8eda538bc68c3a0f2e6cc8",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 28
+      },
+      "970de0a51e50d74a6ecf4a848585449a2ab9a3aaf412116ccb10353f10539746": {
+        "executable_sha256": "851f5a43a6a779ae1ff377958e7355f0b5895f7b93b1b40837c6a95840c83a6a",
+        "manifest_sha256": "9634a629f7fa6485660dc97b96563acf4a7f3f613fd821a7391c6caa3294c084",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "98e5a3008609b71f6d0e2f39afbb4e41bfc3c901bf3afabaac8570c978864f3a": {
+        "executable_sha256": "fa12934ef74ebf2e892a879a3d732561d7b0ede2ef39296b4c6b5008ad23504f",
+        "manifest_sha256": "cc822473c28c0a984602c0b417945151d41b0df173d0ec812b8131c77d231bd4",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "996b94e2b4201782d7c2a7d553254fae078fdbb5f95a1ba065ffb7142cb344bf": {
+        "executable_sha256": "e1bb9240cc64acaaf6b2427657764abcef504fa426711a8ebe7cf50394abfb40",
+        "manifest_sha256": "91fe2b8af05d01b1358cba5dd4f3dc0694a22ab42453ed0149a4c9533f6ee2e6",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "9c5d466a94016a4a3ce9209be50ea95019deccfb0d9b8d73089c10d46abccd6f": {
+        "executable_sha256": "ca6578f8d0ddc1a4b931ce7ddaddf8b67cc9438bf16712e395dbb630cce9047e",
+        "manifest_sha256": "3981da0a971c377ac36381faece22b038535b9ef0eb6c94e4084bd425f82c74c",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "9cda820b401a41528d2f7f1c2d235ad5cca88bcc2fadb263555db49d21cad9e2": {
+        "executable_sha256": "0dc40db0af18b88d784270abd78ec15c19a3097fefcf43b26fd2e55315eb75ce",
+        "manifest_sha256": "1b633de114be0f3896eaafe90a9a2e4542efc4b4685e9da0e3f7df5dcc4113c7",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 41
+      },
+      "9e820fd0550cab45be21658aebc64b437cdec24886682d463125b8b648c24890": {
+        "executable_sha256": "277b3655833b758f306878aec559bbe534463972b7502d6412695175734fc753",
+        "manifest_sha256": "824fd3696dd6a0db37cbaffda5434cfcdfa00529e66333f2715bec10db7d4be3",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "a1ce4a50802c55686f73b7992a30c564d6d08c865fbcfc1d30c0cffe97ad3f31": {
+        "executable_sha256": "21bf5d1c1a963e636e2116be28eb4d0537019d03fa8f1f94d8b36dc96497474a",
+        "manifest_sha256": "8624bf5c3842eb91ce89fac3c76031af3d995582d0a1af1a7b2366853ef0c6c3",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "a5844855790df2dab01eabb6cc89e4924bb859ec40da1630e15868d9a6d48dfd": {
+        "executable_sha256": "9d44325ee96503a46419aa8679a1e8bd6e9ee5de02605a1ca552bbd8fcdabbca",
+        "manifest_sha256": "77f56a762562bad227fcccf3b5270366a6fb10c7716091cd432e672bf8eb30ca",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "aacc0e4145ac81509b946dc4bdeeb3662ec4a86e27fcfac22e751abc71c1badd": {
+        "executable_sha256": "b25d5d0106e1677bac5972543778a9bf09912537abb468f514240ef85f0dc76a",
+        "manifest_sha256": "8f853b11eed3a6406f89d667e1265c32b282bd31e896a3a911d7d2c75117e2f6",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "ab1134f877f93425a7e1d6a33658f9cad1dec012f6507e0800bd4ab86216bd1c": {
+        "executable_sha256": "be91a5b508b8d3dfc58cd6e528064fb1b1cf5a7516e9acf50eb447983e02c44d",
+        "manifest_sha256": "e243eafec186440aecf561281c860e2f07c8b6655be9af979544c0ee91d7ea0b",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "abebcaefad0dd90b8e07a0b0e1c34bc8169e1c31b0346c5ccc60c3d5ddcc16e4": {
+        "executable_sha256": "420f1008a198e4e79b3e000bc323e3c84f898b811b4b14df9fe751af8cfd0e49",
+        "manifest_sha256": "7eebbbdbb275d3a2c3eb7aea7ca2c2063cdd06112fd36d4f0d6a534e8f7709bd",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "b0c41144c4d03f50ddb83e2ff96d3aa9d44fb18f7ff7652fdf10d9bb9ab26f94": {
+        "executable_sha256": "8f951efd5e8725defe54ac23d76c4818df507dfc7cdc942a0f1e713d0d0da8b8",
+        "manifest_sha256": "396db620c76dd339a6bfde105db7870bcce9fbfe0ca3e4d4cec76f15183ccd9c",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "b12ac0fc10ae0d4fb643d2fd0664f0941763bcb8d07b4464faf501022f5d0397": {
+        "executable_sha256": "df8bae66faedf587c4da74e3ff413f336af92c756a6a43dd71425ee1f65c81e1",
+        "manifest_sha256": "07e995db88173ee808ea56daf2ab2f0e41acf94c1ec70a9ee729e0a43b215e78",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "b2e1d4280a0861a360afd0dd1745dd76535f5c90f68d955ebd14a880e7c4916d": {
+        "executable_sha256": "5c41edc7424a8c278ef0971a31a2c932de6ecee52d94e1ac0c439c18861717a5",
+        "manifest_sha256": "efa5596e5d14fdd0a832d89a7e9662b4edc84c7fbc4fb927b32da4be82c61a76",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "b3497c356be19bbe00a991f50883774eda73b90c9b4a8b98229cd342a0efa0bf": {
+        "executable_sha256": "8033ef44fa8ea38a53504935887b4c70a7ff939715acf07a41a29c653a131a99",
+        "manifest_sha256": "b98eaf39a8e289f53671b1ce32efb3f07d2551dd43a4fb99c26716dae4afe5e9",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "b45339d0f22530d57485191c31e8aa3a17ed0489b099447a57688c3156644442": {
+        "executable_sha256": "97aeab15263914e7c9d4e16e0eaa21f863450b2569230ef952035f26c75991f8",
+        "manifest_sha256": "666fd0685f2482876383a8d48f450d290dd9fb63c7e9ecc24cdd158ab9bf8319",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "b4f710967f6512ef08b61d486fa47394337d56195fbba3d431ff2565e3c10207": {
+        "executable_sha256": "e78ca8e67c65919b71b232d6f438c9aad90a64a9c9766a5e56445f86f9f02d93",
+        "manifest_sha256": "960b40263db5d68400a78d0e0ca2b315799d913460e07e696e2835437cf36b50",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "b9bc3b6d39b9f8b1f82459aa1337dbce6592c89848cd14ff50c76cf42631322e": {
+        "executable_sha256": "516fa16b19bd01022cdad2fc34e60b162bcd3d8cc43ff1a2c0cb66a961383865",
+        "manifest_sha256": "61a5506707d2f9e29ee7aaeb0f0a42a4d09dcd55c691af89bf32eb5de5f0d1c5",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "babeadd3c7b8884a60d18c78501a3903cb7ee5886994d47e94571495507b4f19": {
+        "executable_sha256": "802100271dbaff7ad3d365ef9e800f8bd00a68d2b96cec6b16b731276b6b14d4",
+        "manifest_sha256": "5bcc168381acecc4b5b49875432a75d9026fd57fddb0958d66358e85c5c98bc3",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "bc2e4c0ebbe157d3da25070695ee064c1e9b12ee4b6f711d9107be38042bc0c0": {
+        "executable_sha256": "2b95935c9d0a08df118a3a7fe9cd1e14b5950262f391c04ab3932ad150d1adaa",
+        "manifest_sha256": "d341d855e2c5dc9438a9d43adc0d2c99926c133bf7ea479697b749a5d503b2fd",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "bc489fc4990c2e63a3b0035cd9007dcfb6d6989a96e05beaba75c96bd225c071": {
+        "executable_sha256": "a7a54ef747ffb60d295fdac01d64dcd0fc291c9ebac6b86f21792364445ef8a0",
+        "manifest_sha256": "5bad9c15b0fbfa184757fdc4a8cd97f86b998215ee4931543d3112de4eec8575",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "bc54e82de9eb77ec77d201d31c80468792a76ed6da05bcb720380c907bc8e334": {
+        "executable_sha256": "ea0a0299aa09ea08677157ac009d3907d187693bc9b8106880fd983dbcfb53fb",
+        "manifest_sha256": "84fd2b4137e3202d868733fc3c243bf1cfdd77b1d006554d3478eb8ce8aa138e",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "bc9ded6e9a5ce16dd2d8bc98bb3f6508b24e6ba0c92999ac8d4b91e92d178160": {
+        "executable_sha256": "bd727123b43b835692a2f99f8af062fcd207362493e581adc7283a1b809d341d",
+        "manifest_sha256": "df3e01a3ac5caf11e2faf1ca31b6b8a7452e6cf529f3e291662dda2decf953dd",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "bf8ac23e40fe6b8d9cc93a7c00b24c0bef0535ba21d67a4251e6e312987d959a": {
+        "executable_sha256": "e6931e5940c94af6ddbfc7486ec46dc85fe99c5485e48eff07ed3726e2360c57",
+        "manifest_sha256": "fa7fe6779a635da3dc3485562a78d9a0d493c315f60ba158019b7254d915a1e6",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "bfe090fb48b9f14aada21bd4f0de05a2b078c526155f63578cf9aad7a8cbeba5": {
+        "executable_sha256": "5d28a68adc198d848e406d2c2de3d0583e371f105f390b8ee8d7eb1feb1900ac",
+        "manifest_sha256": "68b656743953bcc30b6915363f115036fc95ec3c437604e984e101651cbfe459",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "c3560655521604c6c95e71badbcc0dfe618648dcbd5068366e3f989448966b3c": {
+        "executable_sha256": "7919c507e7da5dcfb9769116cf0049de69ffaa971aa9dd2853b562b39bacf1d4",
+        "manifest_sha256": "bdf432b20a45f7736ed4e46d93d9e39a59e11e88088112def97b8e266b205675",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "c4a7be674aae53f6352c88dfb74ff6e4de786cf2e1811d0e8b06141f32b6348b": {
+        "executable_sha256": "2ea8f02eadfb5febc4d71a89974456e016991f6e152b70065d8fde2dc6ff2f3e",
+        "manifest_sha256": "331166b9932a6b1bae8283eee596160d435a006a62a768aae696c28a94de6c58",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "c4b3ea0b83c38b563fb46045422f2198b715bd9fb2c1b9c8b87a2fd30e93b61b": {
+        "executable_sha256": "0db0b5c6233795ff4ccbb75fde27198d4d0fbac3afdd0ce8c098471fce1176af",
+        "manifest_sha256": "c93800d29f6f012fb40c2b674d6bc97699e3bfaadaeb28e4650eabfa54254677",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "c584b2a4d8da9b239ceba37090b2cdc00cb8dc3ca8b96fe113ed559142d56e46": {
+        "executable_sha256": "91d4a63645ba19407cc1a3ea1f431090f2c9c43f946ef4e2454d1f107a1a1b35",
+        "manifest_sha256": "8b008259363a5adf401910f57acbdc14a14f1e89829f1674b6955cda590b014c",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "c8a978369754f44889b8e66d9696ac2fedc89167aa666c73a9211127cb2e2853": {
+        "executable_sha256": "581f36b01e37ac644e7ee7af06c5accd0eb49519d81d09ed5918bdfc9fa9ac9e",
+        "manifest_sha256": "4ce6512fe5b355d627e8f6cfded17cc6a013e38e0e2d6ee99a61ba7a34eb7cf6",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 6
+      },
+      "ca433d0118d0c56c228c6ff8b04b63e9fcb9dc850c85a11a92f7b1425c1b3289": {
+        "executable_sha256": "71b71eefd0bf65ad373e97e9cc58fa68620d1ad6dc74c769e1ed849051a70887",
+        "manifest_sha256": "2e3bc22de3cf5f337fbb9c68e9f55d19578c57bdbfd67ff9764ba8eebdcd68cc",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "cccb32413336d4f0e8727db778a60f65c5044cf52707d242b9a5cfb555ae14b7": {
+        "executable_sha256": "cf8c19d548ff33847dc6b70c24b6d35a29a495a56e1f10ed1dd90b943b0ee24f",
+        "manifest_sha256": "5e184dc1a7bff04ae2f42a3aa1d1ccb477d75cd603a643b4c220f3de15f017e2",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "cf03c730eee2c20ff186afd92a07b3961534d97a65d43240eb9d93fa6ace8127": {
+        "executable_sha256": "eb1850144407e421dbb0f36133709257c8879a7137cf36aa1abd12abce5f38ac",
+        "manifest_sha256": "2f0f3445cfc3b173cd0c3e01138efe0377c0ab14c42b4045a7b66461e8156695",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "dd50786b660426ca88221f45bbbe739443ab30cf14d37c3780134fdd11a9ea5c": {
+        "executable_sha256": "72f713837761dda2f096f95a3847fd7b9de86679b5fdbf462b13a4f07f36de1d",
+        "manifest_sha256": "dfdc6c8dc2045a2904aa51165b8fdbe880a41646bd14e8d79cf71271e93c4d4e",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "deea063eff165db13452bda76fdfb7ddc13bf045c49f2f18c3293b7646382b15": {
+        "executable_sha256": "0cce30ee0cfb3008bbfa375e1404b4a9af9a382406eabc8745d225f9f40c57fb",
+        "manifest_sha256": "9f2cbd9ed778b8761e55aba4469d83d768fe68ec87cbc797d8981212c3db66e5",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "e03b255b35077999cf69ff1f35a122a21bd6717bc8395ef3b7fd6a94ac470741": {
+        "executable_sha256": "b33b23c9ddeee2930df7901410bc41836320fd58bb9e6459d20df395ba2caf1e",
+        "manifest_sha256": "93369457d70d459dd1e1a46b4e7191670a8bc549a8f1c2bbc73ac357409177e1",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "e1413dee62ec6fd5e21021c2b8e31c165674295a2248c2f1519bfc9fb252e85a": {
+        "executable_sha256": "6fd47c4c34732202b2f3d6156dcfd571e7fce17051b3930832b781a62c2a3f76",
+        "manifest_sha256": "9266cea7a9f048aba828ade4b34d3d1dffd6c71648f8f1c116e9d8a356b9f953",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 7
+      },
+      "e212e370385f97bf663816524fe4a68e6702a2f45383c2479ed66061ae853627": {
+        "executable_sha256": "d62c8e2b534da4d5ac8447f822d7f11866d246398de81e6bb0b17c1de94b5372",
+        "manifest_sha256": "eec885b3f229768374032f6a5f3c6910c687d352ff2bf3f6c68d9c99a687cbc1",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "e35987522ac3bc5c2d2d6c9f4127b7cd7ff2424bd48df1cf63de975b5d1cf065": {
+        "executable_sha256": "918962eb6b8ad2d627ef8f32249ed63eb000d51885fc4083bde780c3f8f4f518",
+        "manifest_sha256": "66e17a7f26f3a91718410d11cd11bd543e3650ebb56afd595daedc56548427e7",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "e5287db10b478fc5737e3aae56d4fc1dca23414114367aea4516365b6a93f0c0": {
+        "executable_sha256": "c7e18257a292cfd8b12620b0985b5aca5534a9d8a7b6338a4e57d070cc46b2d4",
+        "manifest_sha256": "c4e4da38ae8747a1ce6bfeba924a82dffe9157059ad0c20b8333c9f323d01906",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "e937f5d3bd69d007e14580cfaf3db3b63b31f52aa315b3ab672967588759b3c0": {
+        "executable_sha256": "b902cd0e663164548d403b0f821b307cc0c1160993966f66da1ad40c4213e32b",
+        "manifest_sha256": "8f1ed867489309a118422eddd3dae3648fe0282a6c3b3ca8f506ec6b12ef692f",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 42
+      },
+      "ef0c79e8a17b3d62a866b1da80929e8d7fc6803d10ebfc43524d81a14323adf6": {
+        "executable_sha256": "df057fc09b83e972659a6e8fa5565f15db008a0d304ebe78f481b3ea50dc62fb",
+        "manifest_sha256": "9aac8deca5be3596f5bb9f6d2010315f3e182afe523a421a6a8753210799cefb",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 9
+      },
+      "f1274984379d29e27f1306fd6bb530eece645dbc078596936b0e4ce5ffba9be4": {
+        "executable_sha256": "8c2ac57592f93c0ba6daca329f2f5c1a304c5a7bb5bd7142d98321369efd84eb",
+        "manifest_sha256": "1bfbe99fd2b1f26732ac07b526f95333d89cb92ced3fd8b6f57452d3dc53f5f8",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "f25ac23750ed1517220db6165b75e5648832bf36336e1406dff50869077a0ce2": {
+        "executable_sha256": "93f5ca5084038b4cdcaad03c64d8b3f95d622a3b8cc8aa12be8de04ec87e77e2",
+        "manifest_sha256": "13d4d872f0194dce8db16f3e328a2942568620c444c8cd48b84dfb2ed9654486",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "f4f5ddc2f6daf8d09d6501164110951d3517c2c77820ae22c95b55eb058bfb44": {
+        "executable_sha256": "05c6fc1cca380203a43793e0b62590d75107d512e1c6f10db320e3238f639bac",
+        "manifest_sha256": "fe8d995037426eb4f0c55ed81a9d73876eadab15b5f862bf974dcd40936a62a5",
+        "dependency_scope": "repository",
+        "validated_dependency_count": 40
+      },
+      "f60d6ef3fa515475dbd406ddecb2aa6a9435f16f4b73164260120ec2da67b4dd": {
+        "executable_sha256": "a903f6ddbd5f72b77710263380b3e5de074a421df4b8fbbdc53ac2c1ec122d2f",
+        "manifest_sha256": "3c493277c8bf004555e00ba86e9111cfb59dc6253a9ee05fbabea21169231e30",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "f8c5f3a8e3397869dc57d17fe739e2f8620ceaa76e4d9c3e1192fb0283a067d9": {
+        "executable_sha256": "6f774ada580f839171598f7e00368ec5573efa71ac869c3b67d2df0b28bfbe95",
+        "manifest_sha256": "841537bcfe8764c77131cb2f8f2c9bea5ec48b1240ca71eade6656118c4e984a",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "f9fcc75741ee5af36dfed35e186a02d594d139b6b665de01af88456de0b3dcd8": {
+        "executable_sha256": "e20fad0e94fd0680d720b3d190316a8f40edd54c21a530235f5cecd84910f868",
+        "manifest_sha256": "30c14925dbc0eb89852c313d7b941ecad6350785a316550487bd66d2b86a4150",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 40
+      },
+      "f9fd84017c7fa9c88ddb7b960bf2ec7f8848e77ea964a8d81f76f6c5b56fcd42": {
+        "executable_sha256": "da58b667999c56a7df3ad1bc8fbf489430612bf62ef70dd6f5f79056c97f9c71",
+        "manifest_sha256": "3a88f855d0bae0452b13d1a3bcc3f5a9262f6b3aa085006d595c53925823e5ce",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "fa7e168a1d8045ce79ec956cde90018907e040decd92618a3ef2fcab6dbb78dc": {
+        "executable_sha256": "781cd637faa053cbcf2ef55b22f21880d0f56555ba74376062d82a694539615f",
+        "manifest_sha256": "beed5ca84c313e27a7467877ddfce854bd3d422214331c7003a7be361431f0d2",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "fb11c89530a567d3b843d2feb94a44a961a0dd7b809433f53b96f685173f3389": {
+        "executable_sha256": "636dab826fb4ce29e4cae0da3e2bb5ad210012ed08f35f6978d68fe4959b107d",
+        "manifest_sha256": "06c372e217a5bb47e4e706932fcf8b2bd22b7bc256d370c186080d0d7811f643",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "fe4ba9d5dd36a296c499f53cacb8f80b681b544fe8a626989cd3b9f47280371c": {
+        "executable_sha256": "4a871f83afa3fd739ca8cdc9482b69988f633fb35910176806d5ea1dfeb0927b",
+        "manifest_sha256": "0c05df84eb2ba48dc242811c5942ba6d954c571b941ca0ac1a26fa5e418c4cac",
+        "dependency_scope": "explicit",
+        "validated_dependency_count": 5
+      },
+      "ffb647d80991200f8a5fd9de745e1eeab4df2a3f6c67f225f16bc40d530e1ecc": {
+        "executable_sha256": "b9499529740eb4ea145fc588b7bfafeb0d881f24d0c51c04d8d806d54f7532f0",
+        "manifest_sha256": "43f9c6d989402810cd12e5c91d48c7f4b8339b1057783a3bdf4f1035db294300",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      },
+      "fff03eb80b651e208e738847699d55d9c310989bfb892acebcf0afc211a60b44": {
+        "executable_sha256": "a43df701c923d6a4bc360b50aecf06530d21f67b8775ba6bc301a28f63aa85ca",
+        "manifest_sha256": "f728f10bdc4c06ae060311ef2e2483d4bb1ba69cf21a25940195ef647e5280af",
+        "dependency_scope": "repository",
+        "validated_dependency_count": null
+      }
+    }
+  },
+  "interpretation": [
+    "This isolated warm unittest-discovery sample excludes preceding lint. It is not make test end-to-end wall time and establishes no hosted CI timing guarantee.",
+    "T425_CACHE_ONLY=1 forbids managed misses for the real repository. Direct legacy compiler calls remain permitted, as do fake-repository compiler witnesses. No claim is made that all global cache requests were hits or no compilation occurred.",
+    "Cache request, subprocess, fixture and test timings are inclusive and overlap; do not sum them as disjoint work. Direct Popen activity is visible only through enclosing test/fixture wall time.",
+    "The first ISPY public method waits for all five coordinator workers; its104.5628126s duration is shared work, not line-only cost.",
+    "All117 current default-cache entries were independently verified against manifests, executable hashes, frozen helper and the isolated sample toolchain. That post-run validation supplements existing_at_start observations; it does not retroactively add unobserved child cache requests."
+  ]
+}

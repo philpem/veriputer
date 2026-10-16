@@ -143,6 +143,26 @@ architectural stop in both RTL integration and the golden model.
   and run outputs outside the shared cache, and preserve per-key locking and
   atomic publication before introducing parallel test workers.
 
+### Generated HDL in regression fixtures
+
+Capture the complete fixture HDL tree before creating compiler outputs using
+`GeneratedSources.capture(directory)` from `scripts/verilator_cache.py`.
+Generate all variants before capture, then pass the snapshot to `build_model`
+with `generated_sources=`. Keep source order, relative layout and existing
+tracked include paths; do not add an override file's sibling directory to
+include lookup. Equal bytes at a different temporary location must reuse the
+executable, while changed source/header bytes must invalidate it. Runtime
+images and traces stay private and outside the captured tree.
+
+Use repository dependency scope for these mixed HDL/C++ builds. The generated
+interface deliberately accepts a narrow audited set of flags; extend its
+validation and tests before using additional options. Keep private inputs
+separate from compiler outputs so dependency checks cannot exempt them.
+Original or materialised snapshot mutation must prevent publication. Preserve
+caller timeout policy explicitly: the migrated engine-wake, current-word and
+FP-peer fixtures use `timeout=None`. Helper edits invalidate helper-hashed
+entries, so freeze the implementation before measuring cold and warm builds.
+
 ## Known limitations
 
 The scheduler, timers, soft channels, hard-link DMA and link boot are

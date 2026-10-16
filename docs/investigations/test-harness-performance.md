@@ -532,6 +532,88 @@ samples. The source record identifies the changed fixture separately from
 the unchanged simulator/cache sources. This single production sample does
 not establish hosted performance or a stable timing distribution.
 
+## Generated-HDL fixture reuse
+
+The engine-wake, current-word coherence and FP activation fixtures now reuse
+completed generated-source executables. `GeneratedSources.capture` freezes
+relative HDL paths and contents; the cache compiles a private copy with the
+same layout and validates consumed inputs before publication. Tracked include
+paths, source order, core overrides, fast/slow variants, FPU wrapper contents
+and runtime assertions are preserved. Compilation remains unbounded through
+explicit `timeout=None` calls.
+
+Isolated local samples use the same ten-CPU Docker limit and unchanged sources
+within each pass:
+
+| Sample | Seconds | Tests / simulator launches | Build outcome |
+|--------|--------:|----------------------------|---------------|
+| Unchanged fixtures | 44.777 | 7 / 64 source-audited launches | Four uncached builds; ordinary FPU model already cached |
+| Migrated, empty isolated cache | 60.152 | 7 / 64 observed launches | Five builds, including ordinary FPU model |
+| Migrated, warm | 2.079 | 7 / 64 observed launches | Five hits |
+| Same override bytes at another path | 2.070 | 7 / 64 observed launches | Same five keys and executable hashes |
+
+The warm sample is 42.698 seconds below the unchanged fixture sample, about
+21.5 times faster for this group. The cold conditions differ: the migrated
+empty cache also compiles the ordinary FPU model that the unchanged sample
+already reused. These figures do not establish a cold-time improvement or
+hosted performance. Setup and cache lookup timings are nested in suite time.
+
+Changing core bytes at the same override path creates three new keys/builds;
+all five affected tests and sixty-two simulator launches pass. Both override
+checks place an invalid header beside the selected core; that sibling directory
+never enters include lookup. The changed-byte check ran alongside full gates,
+so its runtime is validation only.
+
+Twelve pure-Python cases cover snapshot identity, mutation, unsafe paths,
+include shadows, missing/undeclared compiler dependencies and failure cleanup.
+A separate tiny mixed-source compiler witness checks relocation reuse without
+compilation and changed observable output after edits to generated HDL,
+generated/tracked includes and a native header. Quick selection for helper
+changes includes this witness and the three migrated fixtures.
+
+The [generated-source profile](test-harness-generated-cache-profile.json)
+retains source/toolchain identities, model keys and executable hashes,
+validated dependencies, per-fixture timings and native launch outcomes.
+The initial observer missed a preserved FPU executable alias; its attempt is
+excluded and the corrected cold/warm samples are used above. No shared runtime
+directories or general parallel test workers were introduced.
+
+## Full warm checkpoint after generated-source migration
+
+An isolated normal discovery run passes all 835 tests in 279.918 seconds
+(4 minutes 40 seconds), excluding the preceding lint step in `make test`.
+All 152 observed production cache requests reuse 117 existing executables.
+`T425_CACHE_ONLY=1` forbids managed misses; subprocess child cache requests
+are outside this observer, and legacy direct compiler calls remain possible.
+Source hashes are unchanged throughout the run. No other validation container
+runs alongside this sample.
+
+The first ISPY topology method takes 104.563 seconds because its cleanup barrier
+waits for all five overlapping process pairs. The corpus test takes 16.157
+seconds. The new small compiler witness takes 14.330 seconds, including five
+intentional fresh compiler requests totalling 13.113 seconds; those builds
+validate provenance and are separate from production-cache reuse.
+
+Remaining compiler-request wall time identifies concrete follow-ups:
+
+| Context | Requests | Seconds |
+|---------|---------:|--------:|
+| Shared control-record, branch and debug setup/linking | 35 | 23.353 |
+| ISPY routing stub and native harness | 3 | 7.833 |
+| MOVE-word model generation and native linking | 4 | 3.774 |
+| Link-throughput model | 1 | 3.460 |
+| Generated FP-conversion harness | 1 | 2.673 |
+| ISPY pacing harness | 1 | 2.589 |
+
+A request can reuse incremental objects; these are elapsed command timings,
+not counts of fresh translations. Fixture, cache and subprocess scopes overlap
+and must not be added to suite time. The
+[full warm record](test-harness-warm-generated-profile.json) retains source
+identities, cache requests and compiler groups for review. The full code gate
+also passes 835 tests after fresh managed-cache builds in 1,765.592 seconds,
+partly alongside synthesis; that validation run is not an isolated performance
+comparison. Smoke passes 298 tests and all eighteen synthesis profiles pass.
+
 ## Next steps and concurrency
 
 Preserve the distinction between isolated performance samples and gates run
@@ -539,11 +621,22 @@ alongside synthesis. The first public method now waits for all workers before
 cleanup, so its reported duration includes the other topology runs; individual
 method durations do not describe per-topology costs.
 
-Generated-source reuse remains a separate implementation target for
-`tests/test_engine_wake_pc.py`, `tests/test_current_word_coherence.py` and
-`tests/test_fp_activation_rtl.py`. Preserve logical source contents, include
-resolution and override variants before reusing their executables. Native
-relinking remains another measured residual cost.
+A [wider build-site audit](test-harness-remaining-build-audit.json) identifies
+nineteen remaining direct Verilator sites across eighteen test files, plus
+two TVS runner builders and separate native links. Fifteen test build sites
+use tracked inputs; four generate native C++ or mixed HDL/C++ and need a
+broader interface than the present HDL-only snapshot. Several paths already
+reuse incremental objects, mtimes or manifests. These static site/configuration
+counts do not establish compiler work or runtime savings. `T425_CACHE_ONLY`
+controls managed calls; direct compiler subprocesses can still run.
+
+Generated-source reuse is implemented for the three named fixtures above.
+The warm profile prioritises shared control-record/branch/debug builds and
+native links, then the routing harness. Design reuse around their executable
+and archive dependencies; the current helper publishes only executables and
+discards generated makefiles. Smaller standalone candidates include
+link-throughput and FP-conversion fixtures. Any native cache needs explicit
+source/header/toolchain provenance and cold/warm evidence.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
 mode also changes surrounding core paths. Introduce general parallel test
