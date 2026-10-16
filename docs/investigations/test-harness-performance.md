@@ -920,7 +920,7 @@ archive bytes; indexes still fetch 12.4 MB. This sample establishes normal
 package and executable reuse, not a timing distribution or a speedup against
 older phases with different workloads. Phase 9 is complete.
 
-## MOVE-word executable bundle (in progress)
+## MOVE-word executable bundle
 
 `scripts/move_build_cache.py` now builds the real- and virtual-timer MOVE
 models privately, then links the real-model wake and reset probes before
@@ -963,8 +963,25 @@ That profiler verification runs alongside synthesis and is excluded from the
 isolated performance samples. Local gates pass 335 smoke tests, all 884 full
 tests without skips (344.584 seconds), eighteen synthesis profiles (895.288
 seconds), workflow lint and strict documentation checks. Source/hardware hashes
-remain unchanged during their respective gates. Hosted cold/warm qualification
-is pending, so phase 10 remains in progress.
+remain unchanged during their respective gates.
+
+The hosted [initial quick run](https://github.com/philpem/veriputer/actions/runs/38940446652)
+at `239397d` defers the new MOVE key after 7.101 seconds, then its cold job
+passes 77 tests across six suites and three trace programs in 59.879 seconds.
+The [warm follow-up](https://github.com/philpem/veriputer/actions/runs/38940838132)
+at the same head and phase base `0608c26` completes the identical saved
+selection in 7.738 seconds. Required `quick` passes and the cold tier is
+skipped; the warm job takes 56 seconds overall. The typed miss, cold build and
+warm hit identify the same MOVE key. Normal artifacts retain results,
+selection and package setup reports; remote executable hashes are checked by
+the helper but are not independently rehashed from those artifacts.
+
+All three uploaded setup reports confirm the same weekly archive key, tools,
+installed packages and 32 unchanged package archives, with zero archive bytes
+downloaded. Final provisioning takes 20.752 seconds; indexes still fetch
+12.4 MB. This one phase-specific pair uses a smaller selection than phase 9's
+338 tests and 53 programs, so it does not establish a whole-branch speedup or
+a runtime distribution. Phase 10 is complete.
 
 ## Next steps and concurrency
 
@@ -974,9 +991,8 @@ The earlier 18-to-388-second installation samples do not establish a setup-time
 distribution. A smaller closure remains a separate investigation, beginning
 with simulated package plans before changing recommendations.
 
-Complete normal hosted cold/warm qualification before closing phase 10. The
-[MOVE evidence](test-harness-move-cache-profile.json) also refreshes the earlier
-remaining-build inventory against current source hashes: twelve unchanged
+The [MOVE evidence](test-harness-move-cache-profile.json) also refreshes
+the earlier remaining-build inventory against current source hashes: twelve unchanged
 direct Verilator sites remain across eleven test files, plus the separate
 TVS1/TVS2 builders. It lists every callable and source fingerprint. These are
 static sites, not measured fresh compilations or demonstrated savings.
@@ -1016,9 +1032,8 @@ controls managed calls; direct compiler subprocesses can still run.
 Generated-source reuse is implemented for the three named fixtures above.
 The shared control-record/branch/debug migration above addresses the first
 ranked group. The routing witness now reuses generated-HDL snapshots and tracked native
-drivers. The three smaller fixtures above now reuse completed executables. MOVE-word
-model/archive/native-link bundles remain the next build-reuse candidate; they
-need explicit source/header/toolchain provenance and cold/warm evidence.
+drivers. The three smaller fixtures above now reuse completed executables. The MOVE-word bundle is complete. The native protocol-test fingerprint
+benchmark above is the next candidate investigation.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
 mode also changes surrounding core paths. Introduce general parallel test

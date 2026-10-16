@@ -3897,7 +3897,7 @@ package-plan evidence. All mandatory code gates passed before `a4bb7cf`;
 this final closure changes documentation/evidence only.
 
 
-## Test harness improvement phase 10: MOVE-word bundle (in progress)
+## Test harness improvement phase 10: MOVE-word bundle (done)
 
 Continue from `0608c26` on `work/test-harness-improvements`. Implement the
 phase-9 MOVE handoff with `scripts/move_build_cache.py`, focused pure-Python
@@ -3963,3 +3963,25 @@ quick at phase base `0608c265ae2701ec5181653c37368dba5b7c9137`. Preview selectio
 is six suites and three smoke trace programs. Verify the typed MOVE miss routes
 to completed cold coverage, then a follow-up reuses the same key with cold
 skipped. Record uploaded setup reports separately from model-reuse evidence.
+
+
+Phase 10 complete (2026-10-16): implementation `239397d` is pushed. Normal
+quick `38940446652` defers the typed MOVE key after 7.101 s, then completes
+77 tests / six suites / three programs cold in 59.879 s. Follow-up
+`38940838132`, same head and phase base `0608c26`, completes the identical saved
+selection warm in 7.738 s, without skips/misses/deferral; required quick passes
+and cold is skipped. Warm job totals 56 s. Full typed key and logged cold-build/
+warm-hit prefix agree. Normal artifacts do not upload MOVE manifests/binaries;
+the helper validates executable hashes internally, while local samples provide
+independently checked four-executable hashes. All three uploaded package reports
+match tools/packages and 32 archive hashes; archives download 0 B, final setup
+20.752 s, indexes still fetch 12.4 MB. This phase-specific pair is not a speedup
+comparison against phase 9's broader selection. Evidence is in
+`docs/investigations/test-harness-move-cache-profile.json`.
+
+Next step is the native protocol-test fingerprint/dependency benchmark detailed
+above, before choosing whether its roughly half-second build merits a separate
+cache. No native cache or further direct-Verilator migration is implemented.
+Keep shared helpers, testbench/RTL inputs, package closure, eight-minute quick
+limit, TVS provenance and serial runtime paths unchanged. The closure updates
+only documentation/evidence; all code gates passed before `239397d`.
