@@ -3834,3 +3834,43 @@ synthesis profiles pass in 901.086 s with unchanged RTL/Makefile hashes. Smoke
 passes all 323 tests in 1.709 s. Full regression passes all 868 tests without skips in 270.021 s, after
 synthesis and with all implementation source hashes unchanged. Keep phase 9 in progress until local gates and
 hosted package cold/restored plus normal quick validation are recorded.
+
+
+Phase-9 hosted checkpoint: setup-only run `38932437847` at `6f1ebdb` passes
+cold and restored on fresh Ubuntu 24.04 runners. All 32 archive hashes,
+installed package/tool identities and the exact cache key match; no archives
+are evicted. Cold/restored provisioning takes 16.508/14.456 s. The restored
+install downloads 0 B of 29.9 MB of archives; both jobs still fetch 12.4 MB
+of indexes. This single pair establishes reuse, not a timing distribution.
+Normal quick run `38932438882` passes 338 tests across 74 suites and 53 trace
+programs: warm defers on the new FP-conversion executable, then cold completes
+the identical selection in 153.991 s. Its explicit artifact lists omitted the
+new setup report. Add `hdl-tools.json` to both quick artifact uploads, rerun
+all mandatory code gates, then dispatch a normal warm follow-up at the fixed
+head. Require complete coverage, skipped cold tier and an uploaded setup
+report proving the ordinary weekly package cache hit before closing phase 9.
+
+MOVE-word handoff refinement: `tests/test_move_words.py::setUpClass` currently
+performs three unchecked literal substitutions in `tb/tb_t425.cpp`. A bundle
+migration should require exactly one occurrence of each anchor and fingerprint
+both the production source and evaluated instrumented bytes. The native driver
+includes `Vt425_top_t425_top.h`; preserve `--public-flat-rw` and the matching
+model-header/archive ABI for wake/reset links. Retain both original `-j 1`
+model recipes, sorted `all_sources` inventory and default parameters rather
+than copying the control bundle's `-j 2` recipe. Runtime workload totals 67
+launches (56 trace/timing, seven wake, four reset), across four test methods.
+
+A dedicated `scripts/move_build_cache.py` can publish four final executables
+and a manifest under `obj/test-cache/move-bundles/`, building both models
+privately and linking wake/reset against the real archive before publication.
+Reuse existing provenance, compiler identity, locking and cache-only conventions
+without changing shared helpers or production `tb/` bytes. Preserve each
+driver's tick policy (probe/wake drive ticks; reset leaves them low), original
+absence of Python subprocess timeouts, all 67 runtime argv sequences and
+assertion bodies. Keep the shared runtime BUILD serial.
+
+Artifact-upload correction gates pass: 323 smoke tests (1.698 s), 868 full
+regression tests without skips (261.404 s), all eighteen synthesis profiles
+(918.026 s), actionlint and strict MkDocs. Source/hardware hashes remain
+unchanged during their gates. Commit the two explicit upload additions and
+hosted evidence, then verify a normal warm run before phase-9 closure.

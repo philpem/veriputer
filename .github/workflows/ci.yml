@@ -106,6 +106,7 @@ jobs:
           path: |
             sim/build/quick-check/results.*
             sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
           if-no-files-found: warn
 
   quick-cold:
@@ -176,6 +177,7 @@ jobs:
           path: |
             sim/build/quick-check/results.*
             sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
           if-no-files-found: warn
 
   # Keep the required check name stable. Deferral alone never passes coverage.
