@@ -279,7 +279,17 @@ class QuickSelection(unittest.TestCase):
                                  'tests.test_norm_core', 'tests.test_fp_overlap',
                                  'tests.test_mem_t425_refresh', 'tests.test_generated_source_cache',
                                  'tests.test_engine_wake_pc', 'tests.test_current_word_coherence',
-                                 'tests.test_fp_activation_rtl'}.issubset(selected))
+                                 'tests.test_fp_activation_rtl', 'tests.test_control_build_cache',
+                                 'tests.test_control_bundle_integration', 'tests.test_control_records',
+                                 'tests.test_branch_timing', 'tests.test_debug_break_rtl'}.issubset(selected))
+
+    def test_control_bundle_changes_select_unit_and_real_family_coverage(self):
+        for path in ('scripts/control_build_cache.py', 'tests/test_control_build_cache.py'):
+            with self.subTest(path=path):
+                selected = quick.plan_changes([path])['tests']
+                self.assertTrue({'tests.test_control_build_cache', 'tests.test_control_bundle_integration',
+                                 'tests.test_control_records', 'tests.test_branch_timing',
+                                 'tests.test_debug_break_rtl'}.issubset(selected))
 
     def test_documentation_change_keeps_real_chip_smoke(self):
         plan = quick.plan_changes(['docs/architecture.md'])

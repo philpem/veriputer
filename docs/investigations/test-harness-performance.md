@@ -614,6 +614,69 @@ also passes 835 tests after fresh managed-cache builds in 1,765.592 seconds,
 partly alongside synthesis; that validation run is not an isolated performance
 comparison. Smoke passes 298 tests and all eighteen synthesis profiles pass.
 
+## Shared control, branch and debugger executable bundles
+
+At baseline `e68d61e`, the three fixture classes retain fifteen tests and
+1,186 simulator launches. Their migrated setups reuse sixteen final
+executables in three mode bundles, plus a separate native debugger model.
+The public test bodies and runtime helpers have identical ASTs before and
+after migration. Model flags, source ordering, native driver inputs, archive
+and runtime-object link ordering are preserved.
+
+Isolated ten-CPU Docker measurements used the same source bytes within each
+pass, with two compiler jobs and serial simulator execution:
+
+| Sample | Seconds | Tests / simulator launches | Compiler requests |
+|--------|--------:|----------------------------|------------------:|
+| Original fixtures, existing objects | 27.471 | 15 / 1,186 | 35 |
+| Migrated, empty isolated cache | 73.589 | 15 / 1,186 | 17 |
+| Migrated, warm with builds disabled | 7.467 | 15 / 1,186 | 0 |
+
+Warm execution is 20.004 seconds below this baseline, about 3.7 times faster
+for the measured group. The baseline reused existing objects; the migrated
+cold sample builds everything in a separate empty cache. This comparison
+does not establish a cold-time improvement or equivalent whole-suite savings.
+Cold compiler requests comprise three bundle-model builds, thirteen native
+links and the separate native debugger build. Warm requests reuse the same
+three bundle keys, sixteen executable hashes and native-model key/hash.
+
+Every class still requests the shared family. Selecting one class or method
+on a cold cache therefore builds executable roles used by the other classes.
+Compared with the original direct class setup, this adds seven native links
+for control records, four for branch timing and three for debugger exchange.
+Selected runtime coverage remains unchanged. Separate warm selections verify
+control (5 tests / 197 launches), branch (7 / 467), debug (3 / 522) and one
+control method (1 / 96), with compilation forbidden. These validation checks
+use private runtime artifact paths while gates run; their timings are not
+performance samples. Normal fixture images and traces still share a directory
+and require serial execution.
+
+Twelve pure unit tests cover provenance, complete-family validation, cache-only
+misses, locking and failure cleanup. A separate tiny real model witness passes
+in 13.670 seconds, including two intentional fresh builds, and checks all six
+mode-1 driver outputs, warm reuse, corruption rejection and native-header
+invalidation. That additional correctness workload is separate from the
+production-cache timing above.
+
+The [control bundle evidence](test-harness-control-cache-profile.json) retains
+source/toolchain identities, recipes, keys, executable hashes and process
+counts. The baseline observer initially counted five Verilator environment
+queries as compiler requests; the recipe audit identifies thirty-five actual
+build/link requests. The cold observer initially counted one `uname` toolchain
+query as a simulator launch; it is reclassified as identity work. These
+bookkeeping corrections do not change test results or elapsed times.
+
+Required gates pass: smoke runs 310 tests, the full regression runs 849 tests
+in 357.279 seconds, and all eighteen synthesis profiles pass. The full run
+includes fresh default-cache bundle/native-debug builds, lint beforehand and
+concurrent synthesis; its unittest timing excludes lint and is validation only.
+Strict documentation and diff checks pass.
+
+Bundles live under `obj/test-cache/control-bundles/`, within the existing CI
+archive. Ordinary single-executable inventory globs and cache-request
+observers do not enumerate these nested families; the measurements here
+observe them explicitly. No hosted cold/restored result is claimed.
+
 ## Next steps and concurrency
 
 Preserve the distinction between isolated performance samples and gates run
@@ -621,7 +684,7 @@ alongside synthesis. The first public method now waits for all workers before
 cleanup, so its reported duration includes the other topology runs; individual
 method durations do not describe per-topology costs.
 
-A [wider build-site audit](test-harness-remaining-build-audit.json) identifies
+The pre-bundle [build-site audit](test-harness-remaining-build-audit.json) identifies
 nineteen remaining direct Verilator sites across eighteen test files, plus
 two TVS runner builders and separate native links. Fifteen test build sites
 use tracked inputs; four generate native C++ or mixed HDL/C++ and need a
@@ -631,10 +694,9 @@ counts do not establish compiler work or runtime savings. `T425_CACHE_ONLY`
 controls managed calls; direct compiler subprocesses can still run.
 
 Generated-source reuse is implemented for the three named fixtures above.
-The warm profile prioritises shared control-record/branch/debug builds and
-native links, then the routing harness. Design reuse around their executable
-and archive dependencies; the current helper publishes only executables and
-discards generated makefiles. Smaller standalone candidates include
+The shared control-record/branch/debug migration above addresses the first
+ranked group. The next measured target is the routing harness, whose generated
+HDL and native C++ need compatible source provenance. Smaller standalone candidates include
 link-throughput and FP-conversion fixtures. Any native cache needs explicit
 source/header/toolchain provenance and cold/warm evidence.
 

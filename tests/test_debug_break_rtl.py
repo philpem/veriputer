@@ -8,6 +8,7 @@ import subprocess
 import unittest
 
 from scripts.rtl_sources import sources_for
+from scripts.verilator_cache import build_model
 from tests import test_control_records as harness
 from tpasm import assemble
 
@@ -17,47 +18,25 @@ class DebugBreakRTL(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         harness.ControlRecordsTest.setUpClass.__func__(cls)
-        vr = Path(subprocess.check_output(
-            ["verilator", "--getenv", "VERILATOR_ROOT"], text=True
-        ).strip())
-        for mode in range(3):
-            obj = harness.BUILD / f"obj{mode}"
-            exe = harness.BUILD / f"debug_break{mode}"
-            subprocess.run([
-                "g++", "-O2", "-std=c++17", "-I" + str(obj),
-                "-I" + str(vr / "include"), "-I" + str(vr / "include/vltstd"),
-                str(harness.ROOT / "tb/tb_debug_break.cpp"),
-                str(obj / "Vt425_top__ALL.a"),
-                *[str(obj / n) for n in (
-                    "verilated.o", "verilated_dpi.o", "verilated_threads.o"
-                )], "-pthread", "-o", str(exe),
-            ], check=True)
-            cls.exe[mode]["debug_break"] = exe
-
-        obj = harness.BUILD / "obj1"
-        cls.controls_exe = harness.BUILD / "debug_controls"
-        subprocess.run([
-            "g++", "-O2", "-std=c++17", "-I" + str(obj),
-            "-I" + str(vr / "include"), "-I" + str(vr / "include/vltstd"),
-            str(harness.ROOT / "tb/tb_debug_controls.cpp"),
-            str(obj / "Vt425_top__ALL.a"),
-            *[str(obj / n) for n in (
-                "verilated.o", "verilated_dpi.o", "verilated_threads.o"
-            )], "-pthread", "-o", str(cls.controls_exe),
-        ], check=True)
+        cls.controls_exe = cls.exe[1]["debug_controls"]
         obj = harness.BUILD / "obj_native_debug"
         sources = sources_for("t425_top", harness.ROOT)
+        command = [
+            "verilator", "--cc", "--exe", "--build", "--public-flat-rw",
+            "-j", "2", "-Wno-fatal", "-I" + str(harness.ROOT / "rtl/t425"),
+            "--top-module", "t425_top", "-GINT_RAM_WORDS=0",
+            "-GMEMORY_BACKEND=1", "--Mdir", str(obj), "-o", "native_debug",
+            *[str(p) for p in sources],
+            str(harness.ROOT / "tb/tb_debug_break.cpp"),
+            "-CFLAGS", "-O2 -std=c++17",
+        ]
         with (harness.BUILD / "build_native_debug.log").open("w") as log:
-            subprocess.run([
-                "verilator", "--cc", "--exe", "--build", "--public-flat-rw",
-                "-j", "2", "-Wno-fatal", "-I" + str(harness.ROOT / "rtl/t425"),
-                "--top-module", "t425_top", "-GINT_RAM_WORDS=0",
-                "-GMEMORY_BACKEND=1", "--Mdir", str(obj), "-o", "native_debug",
-                *[str(p) for p in sources],
-                str(harness.ROOT / "tb/tb_debug_break.cpp"),
-                "-CFLAGS", "-O2 -std=c++17",
-            ], check=True, stdout=log, stderr=subprocess.STDOUT)
-        cls.native_exe = obj / "native_debug"
+            try:
+                cls.native_exe = build_model(command, timeout=None)
+            except RuntimeError as error:
+                log.write(str(error))
+                raise
+            log.write(f"Managed executable: {cls.native_exe}\n")
 
     def test_banks_offsets_disabled_j0_and_response_delays(self):
         for pri in range(2):

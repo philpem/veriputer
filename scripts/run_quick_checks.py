@@ -196,8 +196,15 @@ def plan_changes(paths):
                           'tests.test_norm_core', 'tests.test_fp_overlap',
                           'tests.test_mem_t425_refresh', 'tests.test_generated_source_cache',
                           'tests.test_engine_wake_pc', 'tests.test_current_word_coherence',
-                          'tests.test_fp_activation_rtl'))
+                          'tests.test_fp_activation_rtl', 'tests.test_control_build_cache',
+                          'tests.test_control_bundle_integration', 'tests.test_control_records',
+                          'tests.test_branch_timing', 'tests.test_debug_break_rtl'))
             reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
+        elif path in ('scripts/control_build_cache.py', 'tests/test_control_build_cache.py'):
+            tests.update(('tests.test_control_build_cache', 'tests.test_control_bundle_integration',
+                          'tests.test_control_records', 'tests.test_branch_timing',
+                          'tests.test_debug_break_rtl'))
+            reasons.append(f'{path}: complete control bundles and native driver execution')
         elif path in ('scripts/run_quick_checks.py', 'scripts/quick_profile.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
         elif path in ('scripts/quick_ci.py', 'tests/test_quick_ci.py'):

@@ -163,6 +163,34 @@ caller timeout policy explicitly: the migrated engine-wake, current-word and
 FP-peer fixtures use `timeout=None`. Helper edits invalidate helper-hashed
 entries, so freeze the implementation before measuring cold and warm builds.
 
+### Shared control, branch and debugger builds
+
+`scripts/control_build_cache.py` owns the fixed bundles used by
+`tests/test_control_records.py`, `tests/test_branch_timing.py` and
+`tests/test_debug_break_rtl.py`. `build_all()` requests modes 0, 1 and 2
+(native timing, accurate instruction timing and virtual ticks). The bundles
+contain five executables per mode and the additional mode-1 debug-control
+executable, for 16 in total. The native external-memory debugger executable
+continues to use the ordinary `build_model` interface separately.
+
+Publish only completed executables and their manifest under
+`obj/test-cache/control-bundles/`. Keep generated model headers, archives and
+Verilator runtime objects in private staging. Preserve complete-family hash
+validation, per-key locking and atomic publication. The bundle fingerprint
+includes repository source/header inputs, the model and native link recipes,
+toolchain identity and helper implementation. The debug-control driver includes
+`tb/tb_control_records.cpp`; changes to that input must invalidate its bundle.
+
+Keep all three fixture setups on the same complete bundle recipes. A direct
+class or method selection eagerly requests all three modes, adding seven,
+four or three native links on a cold cache for control, branch or debugger
+selection respectively. Preserve the runtime tests and their command lines
+when changing build ownership. Runtime images and traces still share
+`sim/build/test_control_records/`, so these fixtures must remain serialised.
+The nested bundle directory is covered by the existing CI cache archive and
+by `make clean`; cache-only requests must raise `CacheMiss` before compiling
+or deleting an invalid entry.
+
 ## Known limitations
 
 The scheduler, timers, soft channels, hard-link DMA and link boot are

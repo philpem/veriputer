@@ -24,37 +24,6 @@ class BranchTimingTest(unittest.TestCase):
     def setUpClass(cls):
         # Reuse the control-record harness configuration and its cached builds.
         control_records.ControlRecordsTest.setUpClass.__func__(cls)
-        verilator_root = Path(
-            subprocess.check_output(
-                ["verilator", "--getenv", "VERILATOR_ROOT"], text=True
-            ).strip()
-        )
-        for mode in range(3):
-            obj = BUILD / f"obj{mode}"
-            exe = BUILD / f"branch_probe{mode}"
-            command = [
-                "g++",
-                "-O2",
-                "-std=c++17",
-                "-I" + str(obj),
-                "-I" + str(verilator_root / "include"),
-                "-I" + str(verilator_root / "include/vltstd"),
-                str(ROOT / "tb/tb_branch_timing.cpp"),
-                str(obj / "Vt425_top__ALL.a"),
-                *[
-                    str(obj / name)
-                    for name in (
-                        "verilated.o",
-                        "verilated_dpi.o",
-                        "verilated_threads.o",
-                    )
-                ],
-                "-pthread",
-                "-o",
-                str(exe),
-            ]
-            subprocess.run(command, check=True)
-            cls.exe[mode]["branch_probe"] = exe
 
     def run_case(self, name, blob, mode):
         control_records.ControlRecordsTest.run_case(
