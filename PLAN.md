@@ -3747,7 +3747,7 @@ This verifies routine reuse of the normal cold archive. A corrected diagnostic
 pair and diagnostic-to-production archive transfer remain unmeasured; do not
 claim them from the earlier MAKEFLAGS-contaminated pair.
 
-## Test harness improvement phase 9: remaining fixtures and hosted setup (in progress)
+## Test harness improvement phase 9: remaining fixtures and hosted setup (done)
 
 Hosted setup is now the largest observed restored-job cost: tool installation
 varied from 18 s to 388 s on otherwise matching runner images. The restored
@@ -3874,3 +3874,23 @@ regression tests without skips (261.404 s), all eighteen synthesis profiles
 (918.026 s), actionlint and strict MkDocs. Source/hardware hashes remain
 unchanged during their gates. Commit the two explicit upload additions and
 hosted evidence, then verify a normal warm run before phase-9 closure.
+
+
+Phase 9 complete (2026-10-16): upload fix `a4bb7cf` is pushed. Final normal
+quick run `38935837255` passes required quick with cold skipped: the identical
+338 tests / 74 suites / 53 trace programs complete warm in 131.447 s, with no
+skips, misses or deferral; warm job totals 173 s. The uploaded setup report
+proves ordinary weekly exact-key reuse, 32 unchanged archive hashes and tools/
+packages matching the setup diagnostic. Provisioning takes 14.107 s and needs
+0 B/29.9 MB of archive downloads; index traffic remains 12.4 MB. This is one
+sample, not a timing distribution or a cross-phase speedup. Evidence is in
+`docs/investigations/test-harness-package-cache-profile.json` and prose in
+`docs/investigations/test-harness-performance.md`.
+
+The three small fixture migrations listed at phase-9 entry are done. Next
+implementation work is the dedicated MOVE-word final-executable bundle detailed
+above; no MOVE migration is implemented yet. Preserve the eight-minute quick
+limit, package recommendations, shared-helper fingerprints and serial MOVE
+runtime. The smaller APT dependency closure is deferred pending simulated
+package-plan evidence. All mandatory code gates passed before `a4bb7cf`;
+this final closure changes documentation/evidence only.

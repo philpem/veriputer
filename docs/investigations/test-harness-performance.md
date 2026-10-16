@@ -898,8 +898,8 @@ defers a typed miss for the newly cached FP-conversion executable after
 53 trace programs in 153.991 seconds, without skips, and passes required
 `quick`. Its artifacts omit `hdl-tools.json`: the upload lists include only
 `results.*` and `selection.json`. A two-line workflow correction adds the
-setup report to both normal artifacts. The correction passes all local gates; a final normal warm run remains
-pending, so phase 9 is still in progress.
+setup report to both normal artifacts. The correction passes all local gates
+and the final normal warm run below.
 
 The implementation commit passes 323 smoke tests, all 868 full tests without
 skips (270.021 seconds), eighteen synthesis profiles, actionlint and strict
@@ -909,11 +909,21 @@ full tests without skips (261.404 seconds), eighteen synthesis profiles
 (918.026 seconds), actionlint and strict documentation checks. Routine quick checks retain the
 eight-minute ceiling.
 
+The [final normal warm run](https://github.com/philpem/veriputer/actions/runs/38935837255)
+at `a4bb7cf` completes the identical 338-test, seventy-four-suite and 53-program
+selection in 131.447 seconds, without skips, misses or deferral. Required
+`quick` passes and the cold tier is skipped. The warm job takes 173 seconds
+overall. Its uploaded `hdl-tools.json` confirms the normal weekly exact archive
+hit, all 32 hashes unchanged, and matching tool/package identities against the
+setup diagnostic. Provisioning takes 14.107 seconds and downloads zero package
+archive bytes; indexes still fetch 12.4 MB. This sample establishes normal
+package and executable reuse, not a timing distribution or a speedup against
+older phases with different workloads. Phase 9 is complete.
+
 ## Next steps and concurrency
 
-Finish the setup-report artifact correction and validate a normal warm quick
-run before closing phase 9. Package-archive reuse has passed its hosted setup
-pair; retain the existing package closure and eight-minute routine limit.
+Package-archive reuse has passed its hosted setup pair and normal warm quick
+validation. Retain the existing package closure and eight-minute routine limit.
 The earlier 18-to-388-second installation samples do not establish a setup-time
 distribution. A smaller closure remains a separate investigation, beginning
 with simulated package plans before changing recommendations.
