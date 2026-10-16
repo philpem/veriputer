@@ -1141,6 +1141,48 @@ keys. Removing repeated identity queries or memoising toolchain state would
 need an explicit immutable boundary and mutation coverage; the measured
 remaining cost alone does not justify weakening input validation.
 
+## Final hosted validation and matched timing closure
+
+The [final validation record](test-harness-final-validation.json) closes the
+phase-13 hosted check and reconciles the historical test inventory. Normal
+quick [38963848719](https://github.com/philpem/veriputer/actions/runs/38963848719)
+passes at `ed76cc1`, with immutable phase base `7269518`: 17 selected tests,
+two modules and 53 explicit trace programs in 35.177 seconds, with an 82-second
+job. Required quick passes; no misses, skips or deferral occur, and cold is
+skipped. All 32 package archives restore and verify; archive downloads are zero
+bytes, setup takes 14.093 seconds and indexes still fetch 12.4 MB.
+
+The complete historical 852-test inventory remains in order. Current code
+passes that matched scope in 273.584 seconds and all 887 tests in 250.986
+seconds, sequentially with the same observer, ten-CPU Docker limit and
+cache-only policy. The original suite objects and five-worker ISPY coordinator
+are retained. All production managed requests use entries present at run start;
+intentional cache-invalidation/compiler witnesses remain in the test workload.
+Source hashes match before and after each run.
+
+The 35 added test intervals total 1.054 seconds. The first topology method's
+shared-worker wait varies from 125.054 to 102.247 seconds before any added test
+runs. Historical matched timing was 269.519 seconds; its topology wait was
+105.472 seconds. Current reductions in MOVE/throughput/FP-conversion setup,
+pacing and corpus work offset much of the longer matched topology wait.
+Detailed per-test and separate fixture deltas are retained in the record and
+summarised in the [progression report](test-harness-progression.md#final-hosted-validation-and-timing-reconciliation).
+
+The unprofiled 325.960-second gate cannot be retrospectively decomposed because
+it retained no per-test timings. These profiles do not reproduce that duration;
+they do not establish a distribution or the historical run's exact cause.
+Direct Popen work remains represented in fixture/test wall time, and nested
+subprocess/cache intervals are not independent wall-time components.
+
+Review finds no blocking issue. Explicit relative cache-directory values in
+`verilator_cache.build_model` and `control_build_cache.build_mode` remain a
+non-blocking API follow-up: warm paths can fail when launched from another
+working directory. A pure hash-validating reproducer confirms the edge and
+passing absolute defaults. The follow-up must resolve or reject relative
+paths, add cold/warm tests across distinct working directories and run all
+code gates. Current production callers use absolute defaults. Finalization
+changes documentation/evidence only; no runtime or cache-helper changes occur.
+
 ## Next steps and concurrency
 
 Package-archive reuse has passed its hosted setup pair and normal warm quick

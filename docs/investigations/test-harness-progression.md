@@ -46,9 +46,9 @@ checkpoints above:
 |------------------------|------:|-------------------:|------------|----------|
 | Package/fixture phase 9 | 868 | 261.404 | Complete gate; see phase-specific conditions | [Phase 9](test-harness-performance.md#reusing-hosted-package-downloads) |
 | MOVE phase 10 | 884 | 344.584 | Complete gate; includes newer cache-validation tests | [MOVE record](test-harness-move-cache-profile.json) |
-| Corpus assembly phase 13, current | 887 | 325.960 | Normal discovery after synthesis completed; ordinary model cache warm, no concurrent validation workload | [Assembler record](test-harness-assembler-profile.json) |
+| Corpus assembly phase 13 | 887 | 325.960 | Normal discovery after synthesis completed; ordinary model cache warm, no concurrent validation workload | [Assembler record](test-harness-assembler-profile.json) |
 
-The current gate also passes 338 smoke tests and all eighteen synthesis
+The phase-13 gate also passes 338 smoke tests and all eighteen synthesis
 profiles. Its full regression time is higher than the earlier 852-test warm
 checkpoint. Expanded coverage and different validation workloads prevent
 assigning that difference to one change; the matched assembler comparison
@@ -166,3 +166,59 @@ further and retains both identity checks around the cache lock; cross-call
 memoisation and shared-helper changes remain deferred. The smaller assembler
 change above removes interpreter launches without rotating model keys or
 changing golden/RTL execution. [Attribution and compiler evidence](test-harness-runtime-attribution.json).
+
+
+## Final hosted validation and timing reconciliation
+
+Normal hosted quick at `ed76cc1` passes
+[run 38963848719](https://github.com/philpem/veriputer/actions/runs/38963848719):
+17 selected tests across the two changed modules and all 53 explicit trace
+programs, in 35.177 seconds. The job takes 82 seconds, the required quick gate
+passes and cold continuation is skipped. There are no test skips, misses or
+deferral. The selection preserves both the corpus module and the explicit
+program group. This narrower selection does not establish a speedup against
+earlier broader hosted runs.
+
+Package setup restores and verifies all 32 archives, downloads zero archive
+bytes and takes 14.093 seconds. Authenticated indexes still fetch 12.4 MB.
+The [final validation evidence](test-harness-final-validation.json) retains
+selection identity, job status, setup metadata and artifact hashes.
+
+All historical 852 test IDs remain in the same relative discovery order.
+The added 35 are twelve MOVE-cache, seven quick-selection, thirteen setup and
+three assembler tests. Sequential profiles at the same current revision use
+the historical observer boundary, identical Docker limits and existing
+managed executables. Filtering the first scope preserves the original cases,
+suite wrappers and shared five-worker ISPY coordinator.
+
+| Sample | Test scope | Seconds |
+|--------|------------|--------:|
+| Historical warm profile, `37c492f` | Original 852 | 269.519 |
+| Current code, matched scope, `ed76cc1` | Same 852 IDs/order | 273.584 |
+| Current code, complete scope, `ed76cc1` | All 887 | 250.986 |
+
+The 35 added tests' serial intervals total 1.054 seconds in the complete run.
+The first topology method, which includes shared-worker completion, takes
+125.054 seconds in the matched run and 102.247 seconds in the complete run.
+Both execute that method before any added case. This variation is in existing
+work, and the method duration is not an isolated line-topology measurement.
+
+Against the historical matched scope, the topology wait rises by 19.582
+seconds. MOVE, throughput and FP-conversion setup fall by 3.519, 3.463 and
+2.576 seconds; pacing and corpus test intervals fall by 2.549 and 1.287 seconds.
+These named observations explain why the net matched wall difference is much
+smaller, but nested fixture, cache and subprocess timings must remain separate.
+
+The earlier unprofiled 887-test gate remains recorded at 325.960 seconds. It has
+no per-test timestamps, so its 56.441-second difference from the historical
+profile cannot be assigned retrospectively to a subsystem. The new profiles
+do not reproduce that duration, and the measured added cohort does not support
+attributing it to test growth. One sequential pair is not a timing distribution;
+current implementations are used in both scopes, rather than replaying old
+source. No production optimisation was added during this finalization.
+
+Independent review found no blocking issue. A retained pure reproducer confirms
+that explicit relative cache directories in the general/control APIs can return
+paths that fail from a private runtime directory. Production default paths are
+absolute and pass the same probe. This API edge remains a separate gated
+follow-up, avoiding unrelated cache-key rotation during review preparation.
