@@ -213,6 +213,9 @@ def plan_changes(paths):
             tests.update(RUNNER_TESTS)
         elif path in ('tb/verilatorlink.c', 'tb/ispy_read_protocol.h'):
             tests.update(TRANSPORT_TESTS)
+        elif path.startswith('tests/fixtures/ispy-routing/'):
+            tests.add('tests.test_ispy_topologies.TestIspyLinkRouting')
+            reasons.append(f'{path}: routing fixture coverage without network discovery')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':

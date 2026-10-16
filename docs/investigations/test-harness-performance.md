@@ -673,11 +673,164 @@ concurrent synthesis; its unittest timing excludes lint and is validation only.
 Strict documentation and diff checks pass.
 
 Bundles live under `obj/test-cache/control-bundles/`, within the existing CI
-archive. Ordinary single-executable inventory globs and cache-request
-observers do not enumerate these nested families; the measurements here
-observe them explicitly. No hosted cold/restored result is claimed.
+archive. The original ordinary single-executable inventory globs and cache-request
+observer omitted these nested families. The diagnostic refresh below adds
+explicit bundle events, inventory and manifest upload. No hosted cold/restored
+result is claimed for this phase-7 measurement.
+
+## Routing reuse and hosted diagnostic refresh
+
+The boundary routing witness retains its generated HDL and moves the original
+2,358-byte native checker unchanged into a tracked header with three topology
+drivers. The existing generated-HDL snapshot interface now caches its three
+completed executables. Production interface extraction, the loader-width
+assertion and the full network-discovery class remain unchanged.
+
+| Sample | Seconds | Tests / simulator launches | Compiler requests |
+|--------|--------:|----------------------------|------------------:|
+| Original routing witness | 8.317 | 1 / 3 | 3 |
+| Migrated, empty isolated cache | 8.969 | 1 / 3 | 3 |
+| Migrated, warm with builds forbidden | 0.509 | 1 / 3 | 0 |
+
+Every pass checks ring, ring3 and all, both directions, four data patterns and
+four acknowledgement phases: 256 data/valid/ACK checks. Cold and warm reuse
+the same keys and executable hashes. Warm execution saves 7.808 seconds in
+this isolated ten-CPU Docker sample; the two fresh-build timings do not show a
+cold improvement. The [routing evidence](test-harness-routing-cache-profile.json)
+retains source, checker/stub preservation, recipe, toolchain and executable
+identities. Both shared cache helpers remain unchanged.
+
+Hosted diagnostics now emit separate control-bundle request events with keys,
+roles, validated hashes and outcomes, inventory nested bundle manifests and
+upload them alongside ordinary manifests. Unit checks preserve ordinary event
+schemas and verify failure propagation and hook restoration. The diagnostic
+ceiling increases to 45 minutes for the expanded cold workload; routine fast
+CI stays at eight minutes. Local gates pass 310 smoke tests, all 852 regression tests (314.919 seconds
+alongside synthesis), all eighteen synthesis profiles, actionlint and strict
+documentation checks. The full time excludes preceding lint and is validation
+only. The refreshed same-head diagnostic comparison below passes both jobs,
+with a cache-namespace limitation that still requires routine CI validation.
+The earlier [hosted comparison](#identical-hosted-cold-and-restored-checks)
+measured a narrower workload; it cannot establish a before/after ratio for
+these additional improvements.
+
+## Full warm checkpoint after routing reuse
+
+Isolated normal discovery at `37c492f` passes all 852 tests without skips in
+269.519 seconds (4 minutes 29.5 seconds), excluding preceding lint. All 156
+observed ordinary-cache requests reuse 121 existing model executables; nine
+bundle requests reuse three families containing sixteen executables. Together
+these account for 137 completed executable entries. `T425_CACHE_ONLY=1`
+forbids production managed misses. Source hashes stay unchanged; no other
+local validation container runs alongside this sample.
+
+The [warm routing checkpoint](test-harness-warm-routing-profile.json) records
+source/toolchain identities, keys, executable hashes, scopes and timings.
+Child Python cache calls and direct `Popen` work remain outside the managed
+request observer. Direct legacy compilers can still run. Two small provenance
+witnesses intentionally make seventeen fresh compiler/link requests totalling
+26.667 seconds; they validate correctness and are separate from production
+cache reuse.
+
+The first ISPY topology method takes 105.472 seconds, including the barrier for
+all five overlapping pairs. Corpus execution takes 16.588 seconds. Remaining
+production compiler-request timings, which can include incremental checks,
+identify the following next candidates:
+
+| Context | Requests | Seconds |
+|---------|---------:|--------:|
+| MOVE-word generated model and native links | 4 | 3.843 |
+| Link-throughput model | 1 | 3.620 |
+| FP-conversion generated native harness | 1 | 2.722 |
+| ISPY pacing generated native harness | 1 | 2.698 |
+
+The earlier 835-test warm checkpoint took 279.918 seconds. This run adds
+seventeen tests, including the real bundle witness, and retains the existing
+matrices. These are different workload checkpoints and single samples;
+the 10.399-second observed difference is not a precise causal speedup.
+
+## Refreshed hosted comparison and cache namespace
+
+[GitHub run 38911464815](https://github.com/philpem/veriputer/actions/runs/38911464815)
+passes both diagnostic jobs at head `37c492f`, using comparison base
+`757f81e68275fac168293d785682fb5a17008cc8`. Both select the same seventy suites,
+305 tests and 53 trace programs. The
+[interim hosted evidence](test-harness-hosted-interim-profile.json) retains the
+selection digest, job and step timings, requested manifests and profiler
+observations.
+
+| Diagnostic sample | Job seconds | Tool-install seconds | Smoke/lint/check step seconds | Selected-test seconds |
+|-------------------|------------:|---------------------:|------------------------------:|----------------------:|
+| Cold | 1,665 | 18 | 1,634 | 1,625.256 |
+| Restored | 511 | 388 | 110 | 100.967 |
+
+The restored job exceeds eight minutes overall because tool installation takes
+388 seconds; its smoke/lint/check step takes 110 seconds. The install log
+attributes 372 seconds to downloading 29.9 MB of package archives at 80.5 kB/s.
+The index download reports about one second and installation finishes about
+6.5 seconds after the package-download summary. The underlying cause of the
+slow transfer is unverified.
+
+These diagnostic jobs use the separate 45-minute ceiling. Their completion
+does not establish an eight-minute routine-job guarantee, and this expanded
+workload does not support a speedup ratio against the older hosted samples.
+
+All 103 observed production ordinary-cache requests and nine control-bundle
+requests hit in the restored sample, with zero managed build requests. They
+cover 99 ordinary keys and three bundles. All 105 uploaded manifests match as
+dictionaries and raw bytes: 102 ordinary
+entries and three bundles, covering 118 executable SHA values. This includes
+three child-driver entries outside the parent observer. Requested
+input/toolchain identities also match the recorded cache events. Executable
+binaries were not uploaded for independent rehashing.
+Seventeen intentional provenance-witness compiler/link requests still run;
+child-driver cache calls and direct `Popen` work remain outside the request
+observer.
+
+A subsequent normal quick run,
+[38916353820](https://github.com/philpem/veriputer/actions/runs/38916353820),
+exposes a cache-namespace difference. At the same head, base and selection, its
+fast attempt defers a typed cache miss after 0.341 seconds. The diagnostic
+workflow had passed `QUICK_ARGS` as a Make command-line assignment. GNU Make
+propagates that assignment through `MAKEFLAGS`, which is part of the executable
+fingerprint. Routine quick checks run with blank `MAKEFLAGS`, so the successful
+diagnostic restoration does not demonstrate that its archive seeds routine
+production checks.
+
+The workflow correction supplies `QUICK_ARGS` in the environment before
+`make quick-check`, preserving the selected arguments without adding a Make
+command-line override to `MAKEFLAGS`. At this interim checkpoint the correction
+passes its new regression test and all local gates: 310 smoke tests, 853 full
+tests without skips (303.420 seconds), eighteen synthesis profiles, actionlint
+and strict documentation checks. An initial concurrent run hit the existing
+180-second ISPY watchdog; the complete sequential retry passes without
+changing that limit. An interrupted synthesis attempt is superseded by the
+successful detached full run. The normal
+run's cold job passes in 36 minutes 24 seconds, completing the same 305 tests
+and 53 programs; the required `quick` gate passes and a 27,174,254-byte archive
+is saved under the normal namespace.
+
+The [normal warm follow-up](https://github.com/philpem/veriputer/actions/runs/38923511180)
+at corrected head `b1669e6` restores that normal archive and passes the required
+`quick` gate. Its warm job takes 134 seconds (2 minutes 14 seconds), including
+22 seconds installing tools, two seconds restoring the archive, ten seconds
+for smoke/lint and 89.793 seconds of selected checks. All 306 tests and 53
+trace programs pass without skips, deferral or cache misses; the cold tier is
+skipped. The same seventy suites now include the new GNU Make regression.
+Phase 8 is complete. Diagnostic-to-production archive transfer remains
+unverified until a corrected paired comparison is run; the successful normal
+follow-up proves routine reuse of the normal cold archive.
 
 ## Next steps and concurrency
+
+The refreshed hosted pair identifies tool setup as a separate priority:
+installation varies from 18 to 388 seconds while the restored check step takes
+110 seconds. First compare simulated package plans with and without
+`--no-install-recommends`; the log alone does not identify recommendation
+edges. Compare package-archive caching or a pinned toolchain environment after
+checking installed tools, dependency closure and executable fingerprints.
+Preserve the routine eight-minute limit. This single pair does not establish
+a setup-time distribution.
 
 Preserve the distinction between isolated performance samples and gates run
 alongside synthesis. The first public method now waits for all workers before
@@ -695,8 +848,8 @@ controls managed calls; direct compiler subprocesses can still run.
 
 Generated-source reuse is implemented for the three named fixtures above.
 The shared control-record/branch/debug migration above addresses the first
-ranked group. The next measured target is the routing harness, whose generated
-HDL and native C++ need compatible source provenance. Smaller standalone candidates include
+ranked group. The routing witness now reuses generated-HDL snapshots and tracked native
+drivers. Smaller standalone candidates include
 link-throughput and FP-conversion fixtures. Any native cache needs explicit
 source/header/toolchain provenance and cold/warm evidence.
 

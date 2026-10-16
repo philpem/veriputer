@@ -181,7 +181,11 @@ policy `T425_CACHE_ONLY=1` applies that restriction to real repository builds,
 including child `run_sim.py` processes. Temporary roots used by cache unit
 tests retain their intentional fake builds. This policy does not change the
 fingerprint. Generated-source fixtures that still call Verilator directly
-remain outside this restriction.
+remain outside this restriction. The boundary routing witness in
+`TestIspyLinkRouting` uses generated-HDL snapshots and tracked native drivers
+under `tests/fixtures/ispy-routing/`; edits there select the routing class.
+Its ring, ring3 and all configurations retain all 256 data/valid/ACK checks.
+Full network discovery remains a separate release gate.
 
 Multiply, divide, long-shift, NORM and BITCNT core tests submit independent cases
 in batches. Each case
@@ -199,7 +203,7 @@ The key uses the regular cache prefix so compatible entries can also seed
 quick checks; the comparison's restored job requests its exact key.
 The second job requires that exact archive and repeats the same smoke, lint
 and selected checks. Both jobs use Ubuntu 24.04 and Python 3.11. Their
-35-minute diagnostic ceiling allows cold measurements to finish. Routine CI
+45-minute diagnostic ceiling accommodates the larger cold workload. Routine CI
 uses an eight-minute fast tier and a separate cold tier as described under
 [Routine PR checks](#routine-pr-checks).
 
@@ -216,8 +220,13 @@ gh workflow run ci.yml --ref work/test-harness-improvements \
 The comparison rejects missing or invalid bases. `selection.json` is written
 before test loading and records head, base, suites, trace programs and a
 workload digest. Compare those identities before comparing timings.
-Artifacts also retain runner/tool versions, archive identity, cache manifests,
-results and streaming `profile.jsonl` diagnostics. The regular quick job
+Artifacts also retain runner/tool versions, archive identity, ordinary and
+nested control-bundle manifests, results and streaming `profile.jsonl`
+diagnostics. `archive.json` lists ordinary `executable_keys` and separate
+`control_bundle_keys`. Profile `control_bundle_request` events record the
+mode, key, roles, validated executable hashes and hit/build/miss/failure
+outcome; ordinary `cache_request` events keep their existing schema. Bundle
+fingerprint and build requests are observed without extra compiler calls. The regular quick job
 uploads the early selection too, including when no final results are available.
 Rerun the complete comparison pair: a new attempt gets a new archive key.
 
