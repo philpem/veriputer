@@ -9,7 +9,7 @@ on:
       validation:
         description: Select checks to run
         type: choice
-        options: [quick, regression, synthesis, packaging, full, performance]
+        options: [quick, regression, synthesis, packaging, full, performance, toolchain]
         default: quick
       comparison_base:
         description: Immutable base commit for manual change selection
@@ -24,6 +24,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  toolchain-cache:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validation == 'toolchain' }}
+    uses: ./.github/workflows/toolchain-cache.yml
+
   performance-cold:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.validation == 'performance' }}
     uses: ./.github/workflows/harness-performance.yml
@@ -53,7 +57,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - name: Restore regression executables
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -101,6 +106,7 @@ jobs:
           path: |
             sim/build/quick-check/results.*
             sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
           if-no-files-found: warn
 
   quick-cold:
@@ -118,7 +124,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - name: Require the warm job's selection artifact
         env:
           SELECTION_ARTIFACT_NAME: ${{ needs.quick-warm.outputs.selection_artifact_name }}
@@ -170,6 +177,7 @@ jobs:
           path: |
             sim/build/quick-check/results.*
             sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
           if-no-files-found: warn
 
   # Keep the required check name stable. Deferral alone never passes coverage.
@@ -199,7 +207,8 @@ jobs:
         with:
           submodules: true
           fetch-depth: 0
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - run: verilator --version
       - name: Restore regression executables
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -280,7 +289,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - run: python3 -m pip install 'fusesoc==2.4.7' 'edalize==0.6.8'
       - run: verilator --version && yosys -V && fusesoc --version
       - run: make hdl-check

@@ -415,6 +415,27 @@ class QuickSelection(unittest.TestCase):
                 self.assertEqual(plan['tests'], ['tests.test_ispy_topologies.TestIspyLinkRouting'])
                 self.assertFalse(plan['broad_trace'])
 
+    def test_extracted_native_fixtures_select_their_runtime_checks(self):
+        for path, selected in (
+                ('tests/fixtures/fp-convert/convert.cpp', 'tests.test_fp_convert'),
+                ('tests/fixtures/ispy-pacing/check.cpp',
+                 'tests.test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay')):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertEqual(plan['tests'], [selected])
+                self.assertFalse(plan['broad_trace'])
+
+    def test_tool_provisioning_changes_select_setup_and_real_chip_checks(self):
+        for path in ('.github/actions/setup-hdl-tools/action.yml',
+                     'scripts/setup_hdl_tools.py', 'tests/test_setup_hdl_tools.py',
+                     '.github/workflows/toolchain-cache.yml'):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertEqual(set(plan['tests']), {
+                    'tests.test_quick_checks', 'tests.test_quick_ci',
+                    'tests.test_memory_geometry', 'tests.test_setup_hdl_tools'})
+                self.assertFalse(plan['broad_trace'])
+
     def test_shared_build_helper_selects_provenance_and_real_reuse_witnesses(self):
         for path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             with self.subTest(path=path):

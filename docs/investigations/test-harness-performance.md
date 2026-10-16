@@ -821,16 +821,122 @@ Phase 8 is complete. Diagnostic-to-production archive transfer remains
 unverified until a corrected paired comparison is run; the successful normal
 follow-up proves routine reuse of the normal cold archive.
 
+## Remaining standalone fixture reuse
+
+The throughput, FP-conversion and pacing fixtures now reuse final executables
+through the unchanged cache helper. FP conversion and pacing extract their
+exact evaluated native drivers into tracked fixtures outside `tb/`; throughput
+keeps its existing native driver and a private executable alias.
+
+| Fixture | Original seconds | Empty-cache seconds | Warm seconds | Tests / simulator runs |
+|---------|-----------------:|--------------------:|-------------:|------------------------|
+| Throughput | 3.869 | 3.858 | 0.197 | 8 / 8 |
+| FP conversion | 3.019 | 3.072 | 0.352 | 8 / 8 |
+| Pacing adapter | 2.707 | 3.013 | 0.258 | 1 / 1 |
+
+The separately timed fixture samples sum to 9.595, 9.943 and 0.807 seconds;
+each condition retains seventeen tests and simulator runs. Warm samples
+forbid managed builds and make zero compiler requests. All three keys and
+executable hashes match between cold and warm. These isolated Docker samples
+do not establish whole-suite or hosted gains.
+
+The [fixture evidence](test-harness-phase9-fixtures-profile.json) retains
+source, recipe, toolchain, manifests and runtime comparisons. The eight
+throughput modes and their byte/clock checks remain unchanged. FP conversion
+retains all 39,842 vector rows and identical per-test input/output hashes.
+Pacing retains delays 0/14/28/56, reset and backpressure checks; its separate
+host-transport method remains byte- and AST-identical. The pacing observer
+adds a fingerprint lookup and records assertion/status checks without native
+output hashes. These limits are retained in the evidence.
+
+## Reusing hosted package downloads
+
+The shared setup action caches completed APT archives independently of
+executable models. It preserves the existing Verilator/Yosys package closure
+and recommendations, refreshes authenticated indexes and checks each restored
+archive against its indexed package/version/architecture and SHA256. Invalid
+archives are removed before normal installation. The cache key records runner
+image, architecture, implementation and a weekly refresh generation. A cache
+miss or a changed candidate version can still require package downloads.
+
+The [package-cache evidence](test-harness-package-cache-profile.json) retains
+the local probes and implementation hashes. A real Ubuntu 24.04 download-only
+probe accepts a same-size corrupted archive;
+the added metadata verifier rejects it, retains valid bytes and rejects a
+misleading version filename. The full warm rehearsal on a fresh local Ubuntu
+container retains all 173 archive hashes and installed package/tool identities
+and reports `Need to get 0 B/68.5 MB of archives`. This minimal local image has
+a larger package closure than the hosted runner; its timings do not establish
+hosted performance. Batched metadata lookup takes 0.758 seconds for those 173
+archives, replacing a preliminary per-package lookup that took 119.748 seconds.
+
+The setup-only diagnostic,
+[GitHub run 38932437847](https://github.com/philpem/veriputer/actions/runs/38932437847),
+passes both fresh hosted jobs at `6f1ebdb`. Its separate run/attempt namespace
+requires the cold job's exact archive key. Source and runner image metadata,
+installed package versions, actual tool identities and all 32 archive hashes
+match. The restored job removes no archives and reports
+`Need to get 0 B/29.9 MB of archives`.
+
+| Hosted setup sample | Index refresh seconds | Archive verification seconds | Installation seconds | Setup total seconds |
+|---------------------|----------------------:|-----------------------------:|---------------------:|--------------------:|
+| Cold | 5.195 | 0.000 | 10.858 | 16.508 |
+| Restored | 6.562 | 0.055 | 7.654 | 14.456 |
+
+Both jobs still fetch 12.4 MB of authenticated index data. These setup timings
+exclude whole-suite execution and do not establish a stable saving or a
+comparison against the earlier 388-second installation. The
+[package-cache evidence](test-harness-package-cache-profile.json) embeds the
+raw setup reports, jobs, relevant log lines and identity assertions. The
+[verification guide](../verification.md#reusing-hosted-hdl-packages) describes
+the dispatch and cache limitations.
+
+The initial normal quick run,
+[38932438882](https://github.com/philpem/veriputer/actions/runs/38932438882),
+defers a typed miss for the newly cached FP-conversion executable after
+40.844 seconds. Its cold tier passes all 338 tests in seventy-four suites and
+53 trace programs in 153.991 seconds, without skips, and passes required
+`quick`. Its artifacts omit `hdl-tools.json`: the upload lists include only
+`results.*` and `selection.json`. A two-line workflow correction adds the
+setup report to both normal artifacts. The correction passes all local gates
+and the final normal warm run below.
+
+The implementation commit passes 323 smoke tests, all 868 full tests without
+skips (270.021 seconds), eighteen synthesis profiles, actionlint and strict
+documentation checks. Implementation/hardware hashes stay unchanged during
+their respective gates. The artifact-upload correction separately passes 323 smoke tests, all 868
+full tests without skips (261.404 seconds), eighteen synthesis profiles
+(918.026 seconds), actionlint and strict documentation checks. Routine quick checks retain the
+eight-minute ceiling.
+
+The [final normal warm run](https://github.com/philpem/veriputer/actions/runs/38935837255)
+at `a4bb7cf` completes the identical 338-test, seventy-four-suite and 53-program
+selection in 131.447 seconds, without skips, misses or deferral. Required
+`quick` passes and the cold tier is skipped. The warm job takes 173 seconds
+overall. Its uploaded `hdl-tools.json` confirms the normal weekly exact archive
+hit, all 32 hashes unchanged, and matching tool/package identities against the
+setup diagnostic. Provisioning takes 14.107 seconds and downloads zero package
+archive bytes; indexes still fetch 12.4 MB. This sample establishes normal
+package and executable reuse, not a timing distribution or a speedup against
+older phases with different workloads. Phase 9 is complete.
+
 ## Next steps and concurrency
 
-The refreshed hosted pair identifies tool setup as a separate priority:
-installation varies from 18 to 388 seconds while the restored check step takes
-110 seconds. First compare simulated package plans with and without
-`--no-install-recommends`; the log alone does not identify recommendation
-edges. Compare package-archive caching or a pinned toolchain environment after
-checking installed tools, dependency closure and executable fingerprints.
-Preserve the routine eight-minute limit. This single pair does not establish
-a setup-time distribution.
+Package-archive reuse has passed its hosted setup pair and normal warm quick
+validation. Retain the existing package closure and eight-minute routine limit.
+The earlier 18-to-388-second installation samples do not establish a setup-time
+distribution. A smaller closure remains a separate investigation, beginning
+with simulated package plans before changing recommendations.
+
+The next implementation candidate is the MOVE-word fixture, whose last warm
+sample records four compiler/link requests taking 3.843 seconds. Design a
+completed-executable bundle containing three real-mode drivers and one virtual
+probe. Preserve the generated instrumentation's dependency on production
+`tb/tb_t425.cpp`; ordinary executable caching discards the model archive needed
+by the wake/reset links. Retain all 56 trace/timing launches, seven wake
+launches, four reset phases, physical word strobes and resumable copy journal.
+The shared runtime directory still requires serial execution. Measure the
+unchanged, empty-cache and warm workloads before claiming a gain.
 
 Preserve the distinction between isolated performance samples and gates run
 alongside synthesis. The first public method now waits for all workers before
@@ -849,9 +955,9 @@ controls managed calls; direct compiler subprocesses can still run.
 Generated-source reuse is implemented for the three named fixtures above.
 The shared control-record/branch/debug migration above addresses the first
 ranked group. The routing witness now reuses generated-HDL snapshots and tracked native
-drivers. Smaller standalone candidates include
-link-throughput and FP-conversion fixtures. Any native cache needs explicit
-source/header/toolchain provenance and cold/warm evidence.
+drivers. The three smaller fixtures above now reuse completed executables. MOVE-word
+model/archive/native-link bundles remain the next build-reuse candidate; they
+need explicit source/header/toolchain provenance and cold/warm evidence.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
 mode also changes surrounding core paths. Introduce general parallel test

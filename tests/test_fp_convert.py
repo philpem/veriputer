@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.verilator_cache import build_model
+
 from fp_ieee import round_ratio
 from fp_ops import unary
 from fpu import FpValue
@@ -82,34 +84,13 @@ class TestFpConvert(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory(prefix='t805-fp-convert-')
         cls.addClassCleanup(cls.directory.cleanup)
         directory = Path(cls.directory.name)
-        harness = directory / 'convert.cpp'
-        harness.write_text('''#include "Vt805_fp_convert.h"
-#include <cstdio>
-int main() {
-    Vt805_fp_convert dut;
-    unsigned op, source, target, unsign, mode, extended;
-    unsigned long long bits, shadow;
-    while (std::scanf("%u %llx %u %u %u %u %u %llx", &op, &bits, &source,
-                     &target, &unsign, &mode, &extended, &shadow) == 8) {
-        dut.op_i = op; dut.a_i = bits;
-        dut.source_double_i = source; dut.target_double_i = target;
-        dut.unsigned_i = unsign; dut.round_i = mode;
-        dut.extended_i = extended; dut.extended_data_i = shadow; dut.eval();
-        std::printf("%016llx %u\\n", (unsigned long long)dut.result_o,
-                    (unsigned)dut.error_o);
-    }
-    return 0;
-}
-''')
+        harness = ROOT / 'tests/fixtures/fp-convert/convert.cpp'
         build = directory / 'obj'
-        result = subprocess.run([
+        cls.exe = str(build_model([
             'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
             '--top-module', 't805_fp_convert', '--Mdir', str(build),
             str(ROOT/'rtl/t805/fpu/t805_fp_convert.v'), str(harness),
-            '-o', 'convert'], capture_output=True, text=True, timeout=120)
-        if result.returncode:
-            raise AssertionError(result.stdout + result.stderr)
-        cls.exe = str(build/'convert')
+            '-o', 'convert'], timeout=120))
 
     def check_vectors(self, vectors):
         """Each row is (op,bits,source64,target64,unsigned,mode,result,error)."""
