@@ -49,6 +49,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | MOVE-word build reuse | Publish one four-executable bundle under `obj/test-cache/move-bundles`, preserving two original model recipes and real-model wake/reset links. Fingerprint original and generated instrumentation, require exact substitution anchors, retain private matching archive/header ABI, and publish only final binaries plus hashes. Keep all 67 runtime launches and serial fixture outputs. |
 | Standalone native cache adoption | Defer the protocol-checker cache until complete bounded compiler/linker/dependency identity and measured whole-method benefit justify it. Fresh dependency resolution must detect new header shadows and errors; two source hashes plus driver version or previously consumed dependencies are insufficient. Existing Verilator/model bundles retain their current contracts. |
 | Simulator compiler optimisation | Retain current compiler flags after the phase-12 combined `-O3` probe failed to establish a repeatable benefit. Future adoption needs actual effective compile-command evidence, immutable baseline/candidate binaries, matched runtime scope and unchanged validation gates. Equal network maps do not establish cross-run trace equality. |
+| Corpus assembler reuse | The CLI and corpus share `tpasm.assemble_file`; keep per-program assembly and every golden/RTL run. Preserve file bytes, listing order, messages and failures. Cache identity queries still run before and after locking; no cross-call identity memoisation. |
+| Performance comparison | Preserve matched test IDs/order and scheduler ownership, report observation boundaries and retain slower samples. Added-case intervals and nested fixture/cache/subprocess timings do not justify causal whole-suite speedup or regression claims. An unprofiled gate cannot be decomposed retrospectively. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -4105,3 +4107,111 @@ clock/trace changes are part of this phase.
 
 Validation: strict MkDocs build and `git diff --check` pass. Embedded observer
 source parses and all published test, sample and effective-flag assertions pass.
+
+## Test harness improvement phase 13: progression and corpus assembly (done)
+
+Requested progression is published in `docs/investigations/test-harness-progression.md`
+with separate complete warm checkpoints, matched focused results, hosted
+selected-runner/job scopes and package setup. It links saved tracked evidence;
+counts, concurrency, cache conditions and cross-head phase-9 qualification
+remain explicit. MkDocs navigation and performance-report links expose it.
+
+Continued lookup attribution at `7269518`: original 53-case corpus passes in
+16.574 s with timing observers; lookup 10.060 s, toolchain 7.142 s including
+106 Verilator version queries at 4.732 s, digest calls 1.937 s. Nested intervals
+overlap. Do not memoise identities across calls or remove either description
+around the cache lock. Tiny helper optimisations would also rotate model keys.
+The shared helper files remain byte-identical; query optimisation is deferred.
+
+Implemented the smaller alternative in `tools/tpasm.py::assemble_file` and
+`tests/test_sim_t425.py`: CLI and corpus share the original file/listing
+operation, eliminating 53 assembler interpreter launches. All other corpus
+options, order, golden/native runs and assertions stay unchanged. Three tests
+in `tests/test_tpasm_golden.py` cover CLI/API bytes/messages, optional listing,
+address ordering including tied labels, and malformed/missing-input failures.
+All fifteen assembler/golden unit methods pass locally. Original assembler
+algorithms/file operations and remaining corpus methods have matching ASTs.
+
+Root matched full corpus runs in original/API/API/original order pass all
+53 cases each, with identical runtime argv, assembly messages and 265 captured
+binary/listing/trace/memory hashes per pass. Median assembly 1.161638 to
+0.020394 s; corpus 16.285750 to 15.324183 s. Both run alongside synthesis, so
+these are focused samples, not isolated full-suite or hosted speedups.
+Evidence: `docs/investigations/test-harness-assembler-profile.json`; observer
+and original comparison source is embedded, independent of ignored logs.
+
+Required gates pass: 338 smoke tests (2.184 s unittest), all 887 regression
+tests without skips (325.960 s unittest; 333.787 s including lint), and all
+eighteen synthesis profiles (850.278 s). Synthesis completes before normal
+smoke/regression. Input/source hashes stay unchanged, shared helper hashes
+still match phase12, and strict MkDocs/diff checks pass. Current 887-test gate
+is shown separately from historical warm profiles; do not hide its longer time
+or attribute it to one change without matched evidence. Preserve user664 PLAN
+lines and `.opencode/`; stage only the phase changes before commit.
+
+Next validation after the reviewed implementation is pushed: dispatch normal
+`ci.yml` quick on this branch with `comparison_base` fixed to phase base
+`7269518` (resolve its full SHA). Preview selects `tests.test_sim_t425` and
+`tests.test_tpasm_golden` plus all 53 trace programs. Existing selection includes
+both the corpus module and explicit trace programs; preserve that saved scope.
+This is hosted correctness/reuse validation, not a matched performance claim
+against earlier different selections. Verify required quick completion and any
+cold deferral before publishing a hosted result. No shared-helper key rotation
+is expected. Keep the eight-minute fast tier and existing package closure.
+
+Further optimisation needs an explicit measured adoption case. Within a fresh
+`describe`, duplicate directory enumeration or byte reads could be reduced
+without cross-call memoisation, but the measured path costs are small and a
+helper edit invalidates repository-scope keys. A future proposal must balance
+that cold cost, keep pre/post-lock and post-build mutation checks, and test
+PATH/environment/runtime/header changes. ISPY remains the larger runtime
+cost; preserve timers, all maps, boot, trace and deadline assertions. Native
+cache, combined-O3 and general parallel test workers remain deferred.
+
+
+## Test harness improvement phase 14: hosted closure and review preparation (done)
+
+Normal quick `38963848719` at implementation `ed76cc1`, phase base full SHA
+`72695189070d355f9c3e7f1002cad5b320370796`, passes 17 selected tests across two
+modules plus 53 explicit trace programs in 35.177 s; warm job 82 s, required
+quick PASS, cold skipped, no misses/skips/deferral. Saved selection and result
+head/base/workload digest match. Package cache hits the exact key, verifies
+32 matching archive hashes, downloads 0 B, setup 14.093 s; indexes fetch12.4 MB.
+Evidence: `docs/investigations/test-harness-final-validation.json`.
+
+Historical raw data matches published 852-test 269.518875 s and retains all
+method IDs/timings. Current887 retains all852 in identical relative order;
+35 additions are MOVE cache12, quickselection7, setup13, assembler3. Matched
+current852 passes273.584105 s, then current887 passes250.985775 s, both no
+skips, same source/observer/Docker/cache-only policy and no concurrent validation.
+Filtering preserves TestCase objects, suite wrappers and the shared ISPY
+coordinator for all three methods/five workers. All production managed cache
+requests use entries present at start; intentional compiler witnesses remain.
+
+Added35 serial test intervals total1.054175 s. Shared-worker test_line wait is
+125.053727 s in the matched run vs102.247176 s in full; all35 added methods
+occur after ISPY. Historical wait105.472082 s; its +19.581645 s matched change
+is offset by MOVE/throughput/FPconvert setup reductions3.519/3.463/2.576 s,
+pacing−2.549 s and corpus−1.287 s. Keep test, fixture and nested timings separate.
+Earlier325.960 s unprofiled gate remains recorded; no per-test data exists to
+assign its56.441 s difference retrospectively. The matched profiles do not
+reproduce it or establish a timing distribution. No production change was made.
+
+Independent branch review finds no blocking issue. P3 follow-up, reproduced
+with real warm hash/manifest validation and mocked identity only: explicit
+relative cache_dir in `scripts/verilator_cache.py::build_model` and
+`scripts/control_build_cache.py::build_mode` returns paths that fail from private
+runtime CWD. Absolute production defaults pass. Resolve or reject relative paths
+in a separate change; test cold/warm use with root/caller/runtime CWD distinct.
+Do not silently weaken cache identity. Helper changes rotate fingerprints;
+account for cold rebuilds and run smoke/full/synthesis gates for that future fix.
+The current finalization is documentation/evidence only and uses strict MkDocs,
+whitespace and focused factual probes. User664 PLAN lines/.opencode stay intact.
+
+Review handoff: [draft PR #1](https://github.com/philpem/veriputer/pull/1) is
+open from `work/test-harness-improvements` to `main`. It links closure commit
+`9d19e20`, progression/evidence and the passing phase-specific hosted run.
+Automatic PR CI is running; inspect the required quick check on the current
+PR head before review/merge. No merge is performed by this phase. No further
+micro-optimisation is required to review this branch. Native caching, combined O3 and general parallel workers remain
+deferred; P3 custom-relative-path handling is the concrete follow-up above.

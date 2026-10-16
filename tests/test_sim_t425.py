@@ -11,6 +11,8 @@ import subprocess
 import sys
 import unittest
 
+from tpasm import assemble_file
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 STEPS_RE = re.compile(r';\s*steps=(\d+)')
@@ -57,10 +59,7 @@ class TestT425Golden(unittest.TestCase):
         os.makedirs(bindir, exist_ok=True)
         asm_out = os.path.join(bindir, stem + '.lst')
         bin_path = os.path.join(bindir, stem + '.bin')
-        subprocess.run(
-            [sys.executable, os.path.join(ROOT, 'tools', 'tpasm.py'),
-             asm_path, '-o', bin_path, '-l', asm_out],
-            check=True, cwd=ROOT, env={**os.environ, 'PYTHONPATH': os.path.join(ROOT, 'tools')})
+        assemble_file(asm_path, bin_path, asm_out)
 
         cmd = [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
                '--top', 't425_top', '--prog', bin_path,

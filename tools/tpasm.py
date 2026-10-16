@@ -166,23 +166,27 @@ def assemble(text, org=0):
     raise AsmError(0, "did not converge (check for duplicate/undefined labels)")
 
 
+def assemble_file(input, output, listing=None):
+    """Write an assembled binary and optional label listing; propagate errors."""
+    with open(input) as f:
+        text = f.read()
+    blob, labels = assemble(text)
+    with open(output, 'wb') as f:
+        f.write(blob)
+    if listing:
+        with open(listing, 'w') as f:
+            for name, addr in sorted(labels.items(), key=lambda kv: kv[1]):
+                f.write(f"{addr:08x}  {name}\n")
+    print(f"{output}: {len(blob)} bytes, {len(labels)} labels")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Transputer test assembler")
     ap.add_argument('input')
     ap.add_argument('-o', '--output', required=True)
     ap.add_argument('-l', '--listing')
     args = ap.parse_args()
-
-    with open(args.input) as f:
-        text = f.read()
-    blob, labels = assemble(text)
-    with open(args.output, 'wb') as f:
-        f.write(blob)
-    if args.listing:
-        with open(args.listing, 'w') as f:
-            for name, addr in sorted(labels.items(), key=lambda kv: kv[1]):
-                f.write(f"{addr:08x}  {name}\n")
-    print(f"{args.output}: {len(blob)} bytes, {len(labels)} labels")
+    assemble_file(args.input, args.output, args.listing)
 
 
 if __name__ == '__main__':
