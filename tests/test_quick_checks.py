@@ -1,5 +1,7 @@
 """PR selection must preserve execution coverage and expose uncertain scope."""
 import importlib.util
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -16,6 +18,138 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_child_cache_bridge_preserves_typed_misses_and_check_true(self):
+        from scripts.run_sim import CACHE_MISS_PREFIX
+        command = [quick.sys.executable, str(ROOT / 'scripts/run_sim.py'), '--top', 'soc2']
+        marker = CACHE_MISS_PREFIX + json.dumps({'key': 'a' * 64, 'root': str(ROOT)}) + '\n'
+        cases = ((subprocess.CompletedProcess(command, 75, '', marker), {'capture_output': True, 'text': True}),
+                 (subprocess.CompletedProcess(command, 75, b'', marker.encode()), {'capture_output': True}),
+                 (subprocess.CompletedProcess(command, 75, marker, None),
+                  {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT, 'text': True}),
+                 (subprocess.CalledProcessError(75, command, output='', stderr=marker),
+                  {'capture_output': True, 'text': True, 'check': True}))
+        for outcome, options in cases:
+            with self.subTest(options=options):
+                behavior = {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}
+                with mock.patch.object(subprocess, 'run', **behavior) as original:
+                    with quick.child_cache_misses(True):
+                        with self.assertRaises(quick.verilator_cache.CacheMiss) as missing:
+                            subprocess.run(command, cwd=ROOT, **options)
+                    original.assert_called_once_with(command, cwd=ROOT, **options)
+                self.assertEqual(missing.exception.key, 'a' * 64)
+
+    def test_child_cache_bridge_does_not_defer_semantic_or_unrecognised_results(self):
+        from scripts.run_sim import CACHE_MISS_PREFIX
+        command = [quick.sys.executable, str(ROOT / 'scripts/run_sim.py')]
+        marker = CACHE_MISS_PREFIX + json.dumps({'key': 'a' * 64, 'root': str(ROOT)})
+        invalid = (('stderr', marker, 1), ('stdout', marker, 75),
+                   ('stderr', CACHE_MISS_PREFIX + '{}', 75),
+                   ('stderr', marker + '\n' + marker, 75),
+                   ('stderr', marker.replace('a' * 64, 'not-a-hash'), 75),
+                   ('stderr', marker.replace(str(ROOT), '/tmp/different-root'), 75),
+                   ('stderr', '', 75))
+        for channel, message, status in invalid:
+            with self.subTest(channel=channel, message=message, status=status):
+                outcome = subprocess.CompletedProcess(command, status, '', '')
+                setattr(outcome, channel, message)
+                with mock.patch.object(subprocess, 'run', return_value=outcome):
+                    with quick.child_cache_misses(True):
+                        self.assertIs(subprocess.run(command, capture_output=True, text=True), outcome)
+        outcome = subprocess.CompletedProcess(command, 75, '', marker)
+        for other in ([quick.sys.executable, '/tmp/run_sim.py'], ['sh', str(ROOT / 'scripts/run_sim.py')]):
+            with mock.patch.object(subprocess, 'run', return_value=outcome):
+                with quick.child_cache_misses(True):
+                    self.assertIs(subprocess.run(other, capture_output=True, text=True), outcome)
+        error = subprocess.CalledProcessError(1, command, stderr=marker)
+        with mock.patch.object(subprocess, 'run', side_effect=error):
+            with quick.child_cache_misses(True):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    subprocess.run(command, check=True, capture_output=True, text=True)
+        self.assertIs(raised.exception, error)
+
+    def test_runner_deferral_records_are_distinct_from_failure_or_skip(self):
+        def missing(test):
+            raise quick.verilator_cache.CacheMiss('key', ROOT)
+        def failed(test):
+            test.fail('semantic mismatch')
+        def skipped(test):
+            test.skipTest('tool missing')
+        for method, status, deferred in ((missing, 75, True), (failed, 1, False), (skipped, 1, False)):
+            with self.subTest(method=method), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                suite = unittest.TestSuite([type('Witness', (unittest.TestCase,), {'runTest': method})()])
+                plan = dict(tests=['fixture'], programs=[], broad_trace=False, reasons=[])
+                with mock.patch.object(quick.sys, 'argv', ['quick', '--defer-cold', '--output-dir', temporary]), \
+                     mock.patch.object(quick.shutil, 'which', return_value='/tool'), \
+                     mock.patch.object(quick, 'changed_paths', return_value=[]), \
+                     mock.patch.object(quick, 'plan_changes', return_value=plan), \
+                     mock.patch.object(quick, 'CASES', []), \
+                     mock.patch.object(quick.subprocess, 'check_output', return_value='head\n'), \
+                     mock.patch.object(quick.unittest.defaultTestLoader, 'loadTestsFromNames', return_value=suite), \
+                     mock.patch('builtins.print'), redirect_stderr(io.StringIO()):
+                    self.assertEqual(quick.main(), status)
+                result = json.loads((directory / 'results.json').read_text())
+                self.assertFalse(result['passed'])
+                self.assertEqual(result['deferred'], deferred)
+                self.assertEqual(bool(result['cache_misses']), deferred)
+                self.assertTrue((directory / 'selection.json').exists())
+
+    def test_saved_selection_cannot_overwrite_its_own_mismatch_before_checking(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            saved = directory / 'selection.json'
+            saved.write_text(json.dumps(dict(head='different')))
+            with mock.patch.object(quick.sys, 'argv', ['quick', '--selection', str(saved), '--output-dir', temporary]), \
+                 mock.patch.object(quick.shutil, 'which', return_value='/tool'), \
+                 mock.patch.object(quick, 'changed_paths', return_value=[]), \
+                 mock.patch.object(quick.subprocess, 'check_output', return_value='head\n'), \
+                 mock.patch.object(quick.unittest.defaultTestLoader, 'loadTestsFromNames') as loader, \
+                 mock.patch('builtins.print'), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    quick.main()
+                self.assertEqual(error.exception.code, 2)
+                loader.assert_not_called()
+
+    def test_deferred_result_distinguishes_cache_miss_failures_errors_and_skips(self):
+        def missing(test):
+            raise quick.verilator_cache.CacheMiss('key', ROOT)
+        def subtest_missing(test):
+            with test.subTest(value=1):
+                missing(test)
+        def failure(test):
+            test.fail('semantic mismatch')
+        def error(test):
+            raise RuntimeError('simulation failed')
+        def skipped(test):
+            test.skipTest('missing tool')
+        for methods, expected in (([missing], True), ([subtest_missing], True),
+                                  ([failure, missing], False), ([error, missing], False),
+                                  ([skipped, missing], False)):
+            with self.subTest(methods=methods):
+                suite = unittest.TestSuite(type('Witness', (unittest.TestCase,), {'runTest': method})()
+                                           for method in methods)
+                result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=quick.DeferredResult,
+                                                 failfast=True).run(suite)
+                self.assertEqual(result.deferred(), expected)
+                self.assertFalse(result.wasSuccessful())
+        result.unexpectedSuccesses.append(mock.Mock())
+        self.assertFalse(result.deferred())
+
+    def test_corpus_preflight_checks_both_variants_before_any_child_execution(self):
+        from scripts import run_sim
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'tests').mkdir()
+            (root / 'tests/plain.asm').write_text('; steps=1\n')
+            (root / 'tests/t800.asm').write_text('; t800=1\n')
+            with mock.patch.object(quick, 'ROOT', root), \
+                 mock.patch.object(quick, 'CASES', ['plain.asm', 't800.asm']), \
+                 mock.patch.object(quick.verilator_cache, 'is_cache_only', return_value=True), \
+                 mock.patch.object(run_sim, 'build') as build:
+                quick.QuickCorpus.setUpClass()
+            self.assertEqual(build.call_args_list, [mock.call('t425_top', genvars=[]),
+                                                   mock.call('t425_top', genvars=['-GINCLUDE_T800_OPS=1'])])
+
     def test_real_git_comparison_and_strict_runner_keep_selected_workload(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -41,7 +175,7 @@ class QuickSelection(unittest.TestCase):
                 # Use a fixture-only plan so no real assembler or HDL runs.
                 plan = {'tests': ['tests.test_fixture'], 'programs': [],
                         'broad_trace': False, 'reasons': []}
-                outcome = mock.Mock(testsRun=1, skipped=[])
+                outcome = mock.Mock(testsRun=1, skipped=[], errors=[], failures=[], unexpectedSuccesses=[])
                 outcome.wasSuccessful.return_value = True
                 output = root / 'output'
                 with mock.patch.object(quick.sys, 'argv', ['quick', '--require-base', '--base', base,

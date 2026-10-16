@@ -19,12 +19,28 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+# Routing policy is deliberately absent from ENVIRONMENT: it changes whether a
+# miss may compile, never the executable's inputs. Children inherit the policy.
+CACHE_ONLY_ENV = 'T425_CACHE_ONLY'
 ENVIRONMENT = ('CXX', 'CC', 'AR', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS',
                'LDLIBS', 'CPATH', 'CPLUS_INCLUDE_PATH', 'C_INCLUDE_PATH',
                'LIBRARY_PATH', 'LD_LIBRARY_PATH', 'VERILATOR_ROOT',
                'MAKEFLAGS', 'MAKE', 'PERL', 'PYTHON3', 'VERILATOR_BIN',
                'OPT_FAST', 'OPT_SLOW', 'SYSTEMC', 'SYSTEMC_ARCH',
                'SYSTEMC_INCLUDE', 'SYSTEMC_LIBDIR')
+
+
+class CacheMiss(RuntimeError):
+    """A validated executable is unavailable and compilation is forbidden."""
+    def __init__(self, key, root):
+        self.key = key
+        self.root = str(root)
+        super().__init__('Validated Verilator executable unavailable: ' + key)
+
+
+def is_cache_only(root=ROOT):
+    """Apply inherited CI policy only to real repository builds, not test roots."""
+    return os.environ.get(CACHE_ONLY_ENV) == '1' and Path(root).resolve() == ROOT.resolve()
 
 
 def digest(path):
@@ -256,7 +272,7 @@ def describe(command, root=ROOT, *, dependency_scope='repository'):
 
 
 def build_model(command, *, root=ROOT, cache_dir=None, timeout=300,
-                dependency_scope='repository'):
+                dependency_scope='repository', allow_build=True):
     """Build or reuse an immutable executable; raise on failed/stale builds."""
     root = Path(root).resolve()
     command = list(map(str, command))
@@ -284,6 +300,8 @@ def build_model(command, *, root=ROOT, cache_dir=None, timeout=300,
                     saved.get('executable_sha256') == digest(executable)):
                 print(f'Verilator cache hit {key[:12]} ({time.monotonic()-started:.3f}s)', flush=True)
                 return executable
+        if not allow_build or is_cache_only(root):
+            raise CacheMiss(key, root)
         # An interrupted/invalid publication is disposable under the lock.
         if target.exists():
             shutil.rmtree(target)

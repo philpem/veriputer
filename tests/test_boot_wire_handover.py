@@ -6,6 +6,7 @@ reset. Per-port ownership must survive that boundary, independently of boot
 input and other ports, including when the offer has not yet been captured.
 """
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 import pathlib
 import shutil
@@ -22,19 +23,16 @@ class TestBootWireHandover(unittest.TestCase):
     def setUpClass(cls):
         cls.build_dir = tempfile.TemporaryDirectory(prefix="boot-wire-handover-")
         cls.addClassCleanup(cls.build_dir.cleanup)
-        result = subprocess.run(
+        cls.exe = build_model(
             ["verilator", "--cc", "--exe", "--build", "-j", "1", "-Wno-fatal",
              "--top-module", "boot_wire_handover_dut", "--Mdir", cls.build_dir.name,
              str(ROOT / "tb/boot_wire_handover_dut.v"),
              *[str(source_path(name + ".v", ROOT))
                for name in ("link_engine", "link_port", "link_boot", "link_serial")],
-             str(ROOT / "tb/tb_boot_wire_handover.cpp")],
-            capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+             str(ROOT / "tb/tb_boot_wire_handover.cpp")])
 
     def run_case(self, case):
-        subprocess.run([self.build_dir.name + "/Vboot_wire_handover_dut", case],
+        subprocess.run([str(self.exe), case], cwd=self.build_dir.name,
                        check=True)
 
     def test_late_ack_does_not_skip_peek_byte_zero(self):

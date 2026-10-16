@@ -1,5 +1,6 @@
 """Retained bytes ACK once via normal input or a later START boot control."""
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 import pathlib
 import shutil
@@ -21,6 +22,5 @@ class TestRetainedInputAck(unittest.TestCase):
                        *[str(source_path(name + ".v", ROOT))
                          for name in ("link_engine", "link_port", "link_boot")],
                        str(ROOT / "tb/tb_retained_input_ack.cpp")]
-            result = subprocess.run(command, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([build + "/Vboot_handover_dut"], check=True)
+            executable = build_model(command)
+            subprocess.run([str(executable)], cwd=build, check=True)

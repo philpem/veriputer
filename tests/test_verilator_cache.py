@@ -67,6 +67,42 @@ class TestVerilatorCache(unittest.TestCase):
                 path.write_bytes(original)
                 self.assertEqual(baseline, self.describe()[0])
 
+    def test_cache_only_miss_cannot_compile_or_remove_invalid_entry(self):
+        key, _ = self.describe()
+        target = self.directory / key
+        target.mkdir(parents=True)
+        (target / 'manifest.json').write_text('incomplete')
+        with mock.patch.object(cache.subprocess, 'run') as compiler:
+            with self.assertRaises(cache.CacheMiss) as missing:
+                cache.build_model(self.command, root=self.root, cache_dir=self.directory, allow_build=False)
+        compiler.assert_not_called()
+        self.assertEqual(missing.exception.key, key)
+        self.assertTrue((target / 'manifest.json').exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_cache_only_validates_hits_and_refuses_corrupt_executable(self):
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler) as compiler:
+            executable = self.build()
+            self.assertEqual(cache.build_model(self.command, root=self.root,
+                                              cache_dir=self.directory, allow_build=False), executable)
+            executable.write_text('corrupt')
+            with self.assertRaises(cache.CacheMiss):
+                cache.build_model(self.command, root=self.root, cache_dir=self.directory, allow_build=False)
+            self.assertEqual(compiler.call_count, 1)
+
+    def test_inherited_cache_policy_scopes_real_root_and_preserves_fingerprint(self):
+        baseline = self.describe()
+        with mock.patch.dict(cache.os.environ, {cache.CACHE_ONLY_ENV: '1'}):
+            self.assertEqual(self.describe(), baseline)
+            # Intentional fake-cache builds remain exercised by CI unit tests.
+            with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler):
+                self.build()
+            self.source.write_text(self.source.read_text() + '// changed\n')
+            with mock.patch.object(cache, 'ROOT', self.root), mock.patch.object(cache.subprocess, 'run') as compiler:
+                with self.assertRaises(cache.CacheMiss):
+                    self.build()
+                compiler.assert_not_called()
+
     def test_flags_parameters_environment_and_toolchain_invalidate(self):
         baseline, _ = self.describe()
         for flag in ('-CFLAGS', '-LDFLAGS', '-Wno-fatal', '-GNORM_ALGORITHM=1'):

@@ -92,8 +92,8 @@ directories.
 
 ### Reusing regression executables
 
-The arithmetic core fixtures, selected FP fixtures, static SystemVerilog
-fixtures and selected C++ control fixtures use
+The built-in `run_sim.py` models, arithmetic core and unit fixtures, selected
+FP fixtures, static SystemVerilog fixtures and static C++ control fixtures use
 `scripts/verilator_cache.py` to share completed executables under
 `obj/test-cache/`. Test images and outputs remain private to each fixture.
 The key includes effective parameter overrides, compiler flags, source
@@ -116,8 +116,12 @@ A per-key lock serialises builders. A successful build publishes its executable
 and provenance manifest together; failed builds and inputs changed during
 compilation cannot populate the cache. Hits verify the manifest and executable
 hash. Generated makefiles are discarded because they contain temporary paths.
-`make clean` removes the cache. The regular `run_sim.py` model directories
-continue to use their existing incremental build process.
+`make clean` removes the cache. `run_sim.py` preserves its named executable
+paths, such as `obj/t425_top/t425_top_sim`, with atomic symlinks to validated
+cache executables. Relative targets remain valid when Docker and host tools
+mount the workspace at different paths. Existing generated makefiles are not
+reused. Builds that select the same legacy named path must remain serialised; these aliases do
+not make the remaining build/run paths safe for parallel test workers.
 
 Quick and manual regression CI restore this executable cache. Every selected
 test still executes after a cache hit. The helper checks compatibility after
@@ -125,6 +129,14 @@ restore; the Actions archive key alone does not establish compatibility.
 The workflow uses the cache action's
 [restore-prefix support](https://github.com/actions/cache/blob/main/README.md#inputs)
 to carry compatible executables between revisions.
+
+`build_model(..., allow_build=False)` accepts only a validated hit and raises
+`CacheMiss` otherwise, without compiling or deleting an invalid entry. The CI
+policy `T425_CACHE_ONLY=1` applies that restriction to real repository builds,
+including child `run_sim.py` processes. Temporary roots used by cache unit
+tests retain their intentional fake builds. This policy does not change the
+fingerprint. Generated-source fixtures that still call Verilator directly
+remain outside this restriction.
 
 Multiply, divide, long-shift, NORM and BITCNT core tests submit independent cases
 in batches. Each case
@@ -142,8 +154,9 @@ The key uses the regular cache prefix so compatible entries can also seed
 quick checks; the comparison's restored job requests its exact key.
 The second job requires that exact archive and repeats the same smoke, lint
 and selected checks. Both jobs use Ubuntu 24.04 and Python 3.11. Their
-35-minute diagnostic ceiling allows cold measurements to finish; the regular
-quick job retains its eight-minute limit.
+35-minute diagnostic ceiling allows cold measurements to finish. Routine CI
+uses an eight-minute fast tier and a separate cold tier as described under
+[Routine PR checks](#routine-pr-checks).
 
 Push the tested branch before dispatching the comparison. Supply a full base
 commit SHA matching the intended change selection. For example, this compares
@@ -175,7 +188,7 @@ retain that unclassified time as execution and harness overhead.
 it excludes preceding smoke/lint and archive transfer. Use
 `scripts/report_actions_runtime.py` for end-to-end job and individual step
 durations. A successful diagnostic with a larger ceiling does not establish
-that the production quick job completes within eight minutes.
+that every routine selection completes within the fast tier's eight minutes.
 
 ## Test programs
 
@@ -1525,9 +1538,51 @@ trace corpus, without launching the complete regression. A missing or
 unusable base revision uses the same visible fallback. Use `--smoke-only` for an
 explicit minimal local execution probe.
 
-Routine PR CI targets approximately five minutes. Superseded PR runs are
-cancelled. The `ci` workflow's manual **validation** input selects `quick`,
-`regression`, `synthesis`, `packaging` or `full`. The full choice runs regression,
+Routine PR CI first runs `quick-warm`, limited to eight minutes. A missing or
+invalid managed executable produces an explicit deferral, with `passed: false`
+and runner exit status 75. It stops the fast attempt and starts `quick-cold`,
+limited to 45 minutes. The cold tier verifies the saved head, base, suite list,
+trace-program list and workload digest before running the complete selection.
+It repeats the selected tests from the beginning; it does not treat a partial
+fast run as completed coverage. Only successful validation saves a cache.
+
+For tests that invoke `run_sim.py` as a child, the CLI reports a typed miss as
+exit 75 and a reserved JSON record on stderr. During a cache-only attempt, the
+runner recognises only this repository's script under the current Python
+interpreter, with one valid record containing a cache key and repository root.
+Captured stderr, including stderr merged into captured stdout, preserves this
+record; uncaptured or malformed reports cannot request deferral. Ordinary
+child failures retain their existing failure handling.
+
+Assertion failures, ordinary errors, skips and unexpected successes fail
+validation; they do not request a cold retry. Timeouts, cancellation, missing
+artifacts and inconsistent selection evidence also cannot produce a passing
+required check. The final `quick` job keeps the required check name and accepts
+only completed warm coverage or explicitly deferred coverage followed by a
+successful cold tier. Superseded PR runs are cancelled.
+Cold-job retries use the selection artifact named by their warm parent, so
+rerunning only a failed cold job retains the original workload. A missing
+artifact name fails explicitly.
+
+For a local cache-only probe, call the runner directly:
+
+```sh
+MAKEFLAGS='' PYTHONPATH=tools python3 scripts/run_quick_checks.py --base BASE_SHA --defer-cold
+```
+
+Exit status 75 means that cold execution is required. A surrounding `make`
+command converts a failing recipe's status to its own status, so CI invokes
+the runner directly after smoke and lint. Blank `MAKEFLAGS` matches the build
+identity used by Make and CI. `scripts/quick_ci.py` validates the
+exit status against the saved evidence before choosing a route. Generated
+builders outside the shared helper can still compile in the fast tier; this
+routing is not a global prohibition on compiler execution.
+
+The `ci` workflow's manual **validation** input selects `quick`, `performance`,
+`regression`, `synthesis`, `packaging` or `full`. Supply **comparison_base** to
+`quick` when reproducing a particular change selection; an explicit manual
+base must resolve to a commit. Without it, manual quick retains the visible
+missing-base fallback. The full choice runs regression,
 generic synthesis, FPGA mapping and HDL packaging jobs in parallel. These
 heavyweight checks are not automatic PR jobs.
 

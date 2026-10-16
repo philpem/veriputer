@@ -23,14 +23,39 @@ sim = load('arithmetic_sim', 'scripts/run_sim.py')
 tvs = load('arithmetic_tvs', 'scripts/run_tvs1.py')
 
 
+@contextlib.contextmanager
+def capture_sim_build():
+    """Capture the cache request without publishing fake named executables."""
+    with mock.patch.object(sim.verilator_cache, 'build_model',
+                           return_value=Path('/fixture/cached/sim')) as request, \
+         mock.patch.object(sim, 'publish_executable'):
+        yield request
+
+
 class ArithmeticCli(unittest.TestCase):
+    def test_cli_reports_only_typed_cache_misses_with_reserved_status(self):
+        missing = sim.verilator_cache.CacheMiss('a' * 64, ROOT)
+        output = io.StringIO()
+        with mock.patch.object(sim, 'main', side_effect=missing), contextlib.redirect_stderr(output):
+            self.assertEqual(sim.cli(), 75)
+        line = output.getvalue().strip()
+        self.assertTrue(line.startswith(sim.CACHE_MISS_PREFIX))
+        self.assertEqual(json.loads(line[len(sim.CACHE_MISS_PREFIX):]),
+                         {'key': 'a' * 64, 'root': str(ROOT)})
+        for error in (RuntimeError('semantic failure'), SystemExit(2)):
+            output = io.StringIO()
+            with mock.patch.object(sim, 'main', side_effect=error), contextlib.redirect_stderr(output):
+                with self.assertRaises(type(error)):
+                    sim.cli()
+            self.assertEqual(output.getvalue(), '')
+
     def test_sim_propagates_selector_for_each_processor_harness(self):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             paths = []
             for algorithm, value in (('serial', 0), ('booth', 1), ('dsp', 2)):
                 with self.subTest(top=top, algorithm=algorithm), \
-                     mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                     capture_sim_build() as compile_call, \
                      contextlib.redirect_stdout(io.StringIO()):
                     paths.append(sim.build(top, mul_algorithm=algorithm))
                     self.assertEqual(Path(paths[-1]).parent.parent, ROOT / 'obj')
@@ -48,11 +73,52 @@ class ArithmeticCli(unittest.TestCase):
                 directory = Path(command[command.index('--Mdir') + 1])
                 self.assertEqual(directory.parent, root / 'obj')
                 self.assertTrue(directory.parent.is_dir())
+                cached = root / 'cached'
+                cached.write_text('cached executable')
+                return cached
             with mock.patch.object(sim, 'ROOT', str(root)), \
-                 mock.patch.object(sim.subprocess, 'run', side_effect=compile_fixture), \
+                 mock.patch.object(sim.verilator_cache, 'build_model', side_effect=compile_fixture), \
                  contextlib.redirect_stdout(io.StringIO()):
                 executable = Path(sim.build('tb_stub'))
             self.assertEqual(executable, root / 'obj' / 'tb_stub' / 'tb_stub_sim')
+            self.assertTrue(executable.is_symlink())
+            self.assertFalse(Path(sim.os.readlink(executable)).is_absolute())
+            self.assertEqual(executable.read_text(), 'cached executable')
+            relocated = root / 'relocated'
+            relocated.mkdir()
+            for name in ('cached', 'obj'):
+                (root / name).rename(relocated / name)
+            self.assertEqual((relocated / 'obj/tb_stub/tb_stub_sim').read_text(),
+                             'cached executable')
+
+    def test_cached_replacement_preserves_named_path_and_running_image(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ordinary, traced = root / 'ordinary', root / 'traced'
+            ordinary.write_bytes(b'ordinary model')
+            traced.write_bytes(b'traced model')
+            with mock.patch.object(sim, 'ROOT', str(root)), \
+                 mock.patch.object(sim.verilator_cache, 'build_model',
+                                   side_effect=[ordinary, traced, RuntimeError('compile failed')]) as request, \
+                 mock.patch.dict(sim.os.environ, {}, clear=True), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                named = Path(sim.build('t425_top'))
+                self.assertEqual(named, root / 'obj/t425_top/t425_top_sim')
+                self.assertIsNone(request.call_args.kwargs['timeout'])
+                self.assertEqual(request.call_args.kwargs['root'], root)
+                with named.open('rb') as running:
+                    with mock.patch.dict(sim.os.environ, {'SIM_WAVES': '1'}):
+                        self.assertEqual(Path(sim.build('t425_top')), named)
+                    traced_command = request.call_args.args[0]
+                    self.assertIn('--trace-fst', traced_command)
+                    self.assertIn('-DTRACE_FST', traced_command)
+                    self.assertEqual(named.read_bytes(), b'traced model')
+                    self.assertEqual(running.read(), b'ordinary model')
+                with self.assertRaisesRegex(RuntimeError, 'compile failed'):
+                    sim.build('t425_top')
+                self.assertEqual(named.read_bytes(), b'traced model')
+            self.assertEqual(ordinary.read_bytes(), b'ordinary model')
+            self.assertFalse(list(named.parent.glob('.executable-*')))
 
     def test_sim_cli_selects_booth(self):
         argv = ['run_sim.py', '--top', 'ispy_net', '--build-only',
@@ -73,7 +139,7 @@ class ArithmeticCli(unittest.TestCase):
         self.assertEqual(build.call_args.kwargs['mul_algorithm'], 'dsp')
 
     def test_invalid_selectors_fail_before_compilation(self):
-        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+        with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', mul_algorithm='unknown')
             with self.assertRaises(SystemExit):
@@ -186,7 +252,7 @@ class ArithmeticCli(unittest.TestCase):
             paths = []
             for algorithm, value in (('serial', 0), ('two-bit', 1), ('four-bit', 2)):
                 with self.subTest(top=top, algorithm=algorithm), \
-                     mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                     capture_sim_build() as compile_call, \
                      contextlib.redirect_stdout(io.StringIO()):
                     paths.append(sim.build(top, div_algorithm=algorithm))
                     self.assertIn(f'-GDIV_ALGORITHM={value}', compile_call.call_args.args[0])
@@ -212,7 +278,7 @@ class ArithmeticCli(unittest.TestCase):
             self.assertEqual(caught.exception.code, 2)
         with self.assertRaises(ValueError):
             tvs.model_parameters(div_algorithm='unknown')
-        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+        with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', div_algorithm='unknown')
             with self.assertRaises(SystemExit):
@@ -305,7 +371,7 @@ class NormCli(unittest.TestCase):
             caches = set()
             for mode in (0, 1):
                 for algorithm in ('serial', 'parallel'):
-                    with mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                    with capture_sim_build() as compile_call, \
                          contextlib.redirect_stdout(io.StringIO()):
                         exe = sim.build(top, accurate_instruction_timing=mode, norm_algorithm=algorithm)
                     self.assertNotIn(exe, caches)
@@ -321,7 +387,7 @@ class NormCli(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             sim.main()
         self.assertEqual(build.call_args.kwargs['norm_algorithm'], 'parallel')
-        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+        with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', norm_algorithm='unknown')
             with self.assertRaises(SystemExit):
@@ -342,7 +408,7 @@ class BitcntCli(unittest.TestCase):
             caches = set()
             for mode in (0, 1):
                 for algorithm in ('serial', 'parallel'):
-                    with mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                    with capture_sim_build() as compile_call, \
                          contextlib.redirect_stdout(io.StringIO()):
                         exe = sim.build(top, accurate_instruction_timing=mode, bitcnt_algorithm=algorithm)
                     self.assertNotIn(exe, caches)
@@ -358,7 +424,7 @@ class BitcntCli(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             sim.main()
         self.assertEqual(build.call_args.kwargs['bitcnt_algorithm'], 'parallel')
-        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+        with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', bitcnt_algorithm='unknown')
             with self.assertRaises(SystemExit):
@@ -379,7 +445,7 @@ class Move2dCli(unittest.TestCase):
             caches = set()
             for mode in (0, 1):
                 for algorithm in ('t425', 'fast'):
-                    with mock.patch.object(sim.subprocess, 'run') as compile_call, \
+                    with capture_sim_build() as compile_call, \
                          contextlib.redirect_stdout(io.StringIO()):
                         exe = sim.build(top, accurate_instruction_timing=mode, move2d_algorithm=algorithm)
                     self.assertNotIn(exe, caches)
@@ -395,7 +461,7 @@ class Move2dCli(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             sim.main()
         self.assertEqual(build.call_args.kwargs['move2d_algorithm'], 'fast')
-        with mock.patch.object(sim.subprocess, 'run') as compile_call:
+        with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', move2d_algorithm='unknown')
             with self.assertRaises(SystemExit):
@@ -415,7 +481,7 @@ class CombinedNormalizerBitcounterCache(unittest.TestCase):
         for mode in (0, 1):
             for norm in ('serial', 'parallel'):
                 for bitcnt in ('serial', 'parallel'):
-                    with mock.patch.object(sim.subprocess, 'run') as compile_call, contextlib.redirect_stdout(io.StringIO()):
+                    with capture_sim_build() as compile_call, contextlib.redirect_stdout(io.StringIO()):
                         exe = sim.build('t425_top', accurate_instruction_timing=mode,
                                         norm_algorithm=norm, bitcnt_algorithm=bitcnt)
                     self.assertNotIn(exe, sim_caches)

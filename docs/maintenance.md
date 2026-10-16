@@ -131,9 +131,10 @@ architectural stop in both RTL integration and the golden model.
   standard library alone. Tests run with `PYTHONPATH=tools`.
 - Harness C++ lives in `tb/`, one `main` per DUT (`tb_t425.cpp` for the
   core, `tb_main.cpp` for the Phase 1 stub). Verilator object directories
-  live under the ignored top-level `obj/` directory, with separate builds
-  per top and parameter profile (for example, `obj/t425_top` and
-  `obj/tb_stub`). Traces, reports and temporary fixtures remain in
+  live under the ignored top-level `obj/` directory. Built-in `run_sim.py`
+  models keep named executable aliases per top and parameter profile (for
+  example, `obj/t425_top` and `obj/tb_stub`), pointing to immutable shared
+  executables in `obj/test-cache/`. Traces, reports and temporary fixtures remain in
   `sim/build/`. `make clean` removes both output trees and any legacy
   root-level `obj_dir*` directories.
 - Shared regression builds use `scripts/verilator_cache.py`; see

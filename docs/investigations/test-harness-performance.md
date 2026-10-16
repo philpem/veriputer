@@ -262,8 +262,9 @@ compiler requests total 28.654 seconds. Current-word, FP-activation and
 engine-wake class setup takes 19.525, 13.517 and 10.617 seconds respectively;
 these totals include work beyond compilation.
 
-The residual audit identifies another 20 static C++ configurations that can use
-the existing conservative scope. Their files are unchanged by this phase.
+At that revision, the residual audit identified another 20 static C++
+configurations for the existing conservative scope. Their files were unchanged
+by that phase; the subsequent migration below covers them.
 The following are fresh build-call times from the earlier 457.964-second local
 warm profile, not measured savings from an implemented migration:
 
@@ -273,8 +274,8 @@ warm profile, not measured savings from an implemented migration:
 | Retained-input ACK, boot handover, boot-wire handover and memory reset | 4 | 23.633 s |
 | Link engine and link port | 2 | 10.127 s |
 
-Prioritise these straightforward migrations before extending generated-source
-identity handling. Preserve each RTL parameter/C++ macro pair, DIV build/run
+The audit prioritised these migrations before generated-source identity
+handling. They require preserving each RTL parameter/C++ macro pair, DIV build/run
 timeouts and memory-reset `--x-initial unique`. Retained-input ACK and boot
 handover use different C++ drivers despite sharing HDL; their executable
 identities must remain distinct. The C++ measurement record retains the
@@ -342,30 +343,145 @@ internals are outside the profiler's interception.
 
 The restored diagnostic fits eight minutes for this workload. The cold
 diagnostic exceeds that budget; neither result is a production quick-job pass
-or a guarantee for other selections. Production quick remains limited to eight
+or a guarantee for other selections. At that revision, production quick remained limited to eight
 minutes. A cache hit still executes the selected tests.
+
+## Cold CI continuation and broader executable reuse
+
+Routine CI now handles a managed cache miss through an explicit cold
+continuation. The eight-minute fast tier records deferred coverage; a separate
+45-minute tier verifies and reruns the same saved selection. The final required
+`quick` check accepts only completed coverage. Semantic failures and incomplete
+runs cannot select a passing retry. See [Routine PR checks](../verification.md#routine-pr-checks)
+for routing, failure handling and manual reproduction.
+
+All built-in `scripts/run_sim.py` models now use the executable cache, retaining
+their named paths through atomic relative symlinks. The 27.565-second legacy
+trace-model builder identified above is included. Build-command and named-path
+capture matches the prior implementation across 410 profiles; filesystem tests
+check replacement, an already-open old image, relocation and failure retention.
+
+The remaining 20 static C++ configurations in 12 files also use conservative
+reuse. Old/new command capture retains all 34 simulator launches across 26 test
+methods, ordered flags and source lists, parameter/macro pairs and explicit
+timeouts. Runtime assertions remain, with private run directories.
+
+An isolated two-pass measurement of these 26 tests passes cold and warm:
+76.407 seconds with 20 builds, then 4.783 seconds with 20 hits and no builds.
+No other local validation containers ran. The instrumentation performs an extra
+fingerprint before each timed helper request, so whole-pass times include that
+observational overhead. Timed helper requests total 74.541 seconds cold and
+2.908 seconds warm. These are focused fixture results, not whole-suite or
+hosted speedup ratios. The [phase record](test-harness-cold-routing-profile.json)
+retains exact source hashes, normalised build arguments, case-preservation
+evidence and measurement limitations.
+
+The real three-trace routing witness records an empty-cache deferral, successful
+cold execution and successful warm execution. The final local regression passes
+all 802 tests in 370.545 seconds (6m11s), excluding preceding lint, with
+`T425_CACHE_ONLY=1` and no concurrent local validation. This policy forbids
+repository-scoped managed compilation; temporary fake-root unit builds and
+direct generated/native builders remain allowed. The preceding 441.340-second
+warm sample had 11 fewer harness tests, so this is not an isolated causal
+speedup comparison. The log records 148 real hits across 113 keys and zero managed builds;
+fake-root unit events are excluded by matching complete repository cache
+manifests. All 269 smoke tests and 18 synthesis profiles pass. The routine hosted checks below validate the new workflow; the earlier
+identical hosted measurements describe the preceding implementation.
+
+A subsequent review found that tests invoking `run_sim.py` as a child lost the
+typed cache miss before the runner could defer. The CLI now carries only a
+validated cache miss through reserved stderr JSON and exit 75; the cache-only
+runner restores that type for the exact script and interpreter. Ordinary
+errors remain failures. A real child stub witness retains trace and memory
+assertions: 0.369s deferral, 18.383s cold, 1.367s warm. The correction passes
+88 focused tests, 269 smoke tests, all 805 full tests and 18 synthesis profiles.
+The full regression takes 388.400s with concurrent synthesis; this is a
+correctness gate rather than an isolated timing comparison. The phase record
+separates its source hashes and witness from the preceding measurements.
+
+## Routine hosted quick routing
+
+The new routine workflow passes at `631ad5b`, using explicit base `757f81e`.
+[Cold run 38874049423](https://github.com/philpem/veriputer/actions/runs/38874049423)
+defers its empty-cache fast attempt with `passed: false`, completes the saved
+selection in the cold tier, and passes the final required `quick` check.
+[Restored run 38877428824](https://github.com/philpem/veriputer/actions/runs/38877428824)
+uses the identical revision, base, 58 suites, 53 trace programs and workload
+digest. Both completed selections pass 237 tests without skips.
+
+| Measured scope | Cold continuation | Restored fast tier |
+|---|---:|---:|
+| Completed selected runner | 1,501.238 s | 80.176 s |
+| Job completing coverage | 1,557 s (25m57s) | 118 s (1m58s) |
+| First fast-job start through final required-check completion | 1,609 s | 129 s |
+| Visible non-unit cache build / hit markers | 90 / 4 | 0 / 96 |
+
+The fast deferral takes 0.306 seconds in the runner; its job takes 41 seconds
+including setup. The restored run skips `quick-cold` and restores the exact
+11,350,873-byte archive saved by the cold run. Cache counts exclude
+source-attested fake unit keys. They are visible log markers, not a complete
+executable inventory: parent tests capture child diagnostics, and the warm
+corpus preflight adds parent-side requests. No full-manifest equivalence is
+claimed. Completed cache-only coverage verifies managed hits under the current
+helper policy; direct generated/native builders remain outside that policy.
+
+The subsequent child-routing correction passes separately at `720fde0` in
+[run 38877551692](https://github.com/philpem/veriputer/actions/runs/38877551692).
+It retains the selection digest and adds three harness tests: all 240 tests
+pass in 70.810 seconds, with a 120-second fast job, skipped cold tier and
+successful required check. This is a separate revision, not a same-revision
+cold measurement. The [routine CI record](test-harness-cold-ci-profile.json)
+retains exact selections, results, official job/step timestamps, archive key
+and visible cache evidence. These are manual dispatches at an explicit base;
+they do not establish an eight-minute guarantee for every PR workload.
+
+## ISPY runtime and scheduling probe
+
+The unchanged three methods in
+`tests/test_ispy_topologies.py::TestIspyTopologies` pass all five topology cases
+in 161.396 seconds. Setup takes 1.712 seconds, including five cached models
+and the native client build. Test bodies take 46.958 seconds for line,
+97.254 seconds for the already-concurrent cyclic group, and 15.468 seconds for
+single. Simulator waits after client completion total about four milliseconds;
+setup and teardown do not explain the remaining runtime.
+
+A separate local probe runs those same three test instances concurrently,
+with one class setup and teardown and private sockets/results/cleanup. All
+original assertions and topology maps pass in 109.297 seconds, an observed
+52.100-second reduction in this pair. Peak simulator/client pairs rise from
+three to five. Contention extends the ring3 simulator lifetime from 97.246 to
+107.452 seconds, while overlapping the formerly serial line and single cases.
+Production scheduling is unchanged.
+
+The probe has three fewer records in `all/rtl0.jsonl` (5,554 to 5,551); other
+fourteen trace files have matching counts and bytes. Raw traces were not
+retained or compared, so content equivalence and the cause of that difference
+remain unresolved. Host command arrival can change processing/termination
+cycles in `tb/tb_ispy_net.cpp`; that observation does not explain the exact
+three records. The [ISPY runtime record](test-harness-ispy-runtime-profile.json)
+retains source hashes, process timelines, maps, trace volumes, methodology and
+limits. The normal sample briefly overlapped a strict documentation build;
+neither sample had concurrent hardware validation. No trace-I/O bottleneck or
+hosted scheduling gain is established.
 
 ## Next steps and concurrency
 
-Decide how broad cold selections reach required coverage within CI: a separate
-cold build path or jobs with isolated workspaces need evaluation. Restored
-performance alone cannot make an empty-cache eight-minute gate viable. The
-diagnostic archive uses the same helper-hash prefix as compatible quick checks.
-Verify actual archive restoration and executable hits for the target CI event.
+Before changing ISPY scheduling, repeat normal and concurrent runs while
+retaining raw traces. Localise the `all` node-zero difference against host
+command receipt, simulated deadlines and disconnect/termination cycles;
+characterise ordinary run-to-run variation and define acceptable invariants.
+Preserve all three methods, five topology cases, node-boot assertions and
+clock/read-timeout policies. Adopt overlap only after explaining the trace
+variation and confirming the benefit under intended CPU limits.
 
-The next measured hosted reuse target is the 27.565-second legacy trace-model
-build in `scripts/run_sim.py`. Preserve wrapper/parameter identity, private
-runtime images and trace outputs when extending reuse. For local whole-suite
-cost, migrate the remaining 20 static C++ configurations before introducing
-generated-source identities. Preserve ISPY integration checks and profile their
-transport/execution separately.
-
-Preserve the same base revision or saved selection for both hosted runs.
-`workflow_dispatch` supplies no PR base: its default quick run broadens the
-trace corpus but does not reproduce the PR's selected test modules. A successful
-dispatch with that different selection cannot validate the PR workload.
+Generated-source reuse remains a separate implementation target for
+`tests/test_engine_wake_pc.py`, `tests/test_current_word_coherence.py` and
+`tests/test_fp_activation_rtl.py`. Preserve logical source contents, include
+resolution and override variants before reusing their executables. Native
+relinking remains another measured residual cost.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
-mode also changes surrounding core paths. Introduce parallel test workers
-only after isolating all remaining build directories and run outputs; the
-shared helper's locks do not make unrelated legacy fixtures concurrency-safe.
+mode also changes surrounding core paths. Introduce general parallel test
+workers only after isolating all remaining build directories and run outputs;
+the shared helper's locks do not make unrelated legacy fixtures safe to run
+concurrently.

@@ -40,7 +40,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
-| Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs; keep production quick timeout at eight minutes. |
+| Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
+| ISPY scheduling | Preserve the production schedule until repeated retained-trace comparisons explain the observed three-record difference in the five-case overlap probe. Keep all topology maps, node-boot assertions and simulated read-deadline policies; the local timing gain alone does not establish trace equivalence. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -3211,3 +3212,156 @@ compiler requests total 28.654 seconds. Do not treat these overlapping request,
 fixture and test timings as additive wall-time accounting. Preserve the static
 configuration priorities above and defer general test workers until legacy
 build/run paths are isolated.
+
+
+### Cold CI routing and remaining static reuse — implementation done (2026-10-16)
+
+Continue from `118add2` on `work/test-harness-improvements`:
+
+- `scripts/verilator_cache.py` adds validated cache-only lookup and typed
+  `CacheMiss`, without compiling or deleting invalid entries on a miss. The
+  inherited `T425_CACHE_ONLY=1` policy applies only to real repository roots;
+  deliberate fake cache builds in temporary unit-test roots still execute.
+  Policy does not change build identity.
+- `scripts/run_quick_checks.py --defer-cold` stops on a cache miss and records
+  `passed: false`, `deferred: true`, exit 75. Failures, other errors, skips and
+  unexpected successes fail instead. Corpus preflight validates both selected
+  T425/T800 executable variants before child execution. `--selection` rejects
+  saved head/base/workload drift, including when input/output paths coincide.
+- `.github/workflows/ci.yml` uses `quick-warm` (eight minutes), conditional
+  `quick-cold` (45 minutes) and required `quick` aggregation. Only validated
+  route evidence in `scripts/quick_ci.py` can choose cold execution or pass.
+  The cold tier reruns the full saved selection; cancellation and incomplete
+  coverage cannot pass. Manual quick accepts a strict `comparison_base` for
+  reproducible hosted validation. Both tiers retain identical MAKEFLAGS/tool
+  identity, and only completed coverage saves cache entries.
+- All built-in `scripts/run_sim.py` models now use conservative cache reuse.
+  Atomic relative executable symlinks preserve named legacy paths and CLI return
+  values across host/container mount paths.
+  Builds selecting the same named alias still require serialisation; this does
+  not enable general parallel test workers. Source/flag/path capture matches
+  HEAD across 410 profiles, including waves, device identity and FPU selectors.
+- Twelve remaining static C++ fixture files use conservative reuse for all 20
+  configurations. The independent old/new capture preserves 34 simulator
+  launches across 26 tests, ordered flags/source lists, parameter/macro pairs,
+  DIV build/run timeouts and memory-reset x-initial. Runtime assertions remain;
+  simulators use private temporary cwd. Compile status checks are delegated to
+  the shared helper's failure handling.
+- Existing CLI/source/plumbing/release tests now inspect the cache request
+  boundary rather than intercepting toolchain fingerprint subprocesses. Named
+  executable replacement tests preserve an already-open old image and retain
+  the previous alias on build failure.
+
+Validation: 103 focused cache/runner/router/CLI/source/plumbing/release tests
+pass. All 269 smoke tests and 18 synthesis profiles pass. The first full
+regression passes 802 tests in 1682.909s with mixed cache state and concurrent
+synthesis. A final frozen-source warm `T425_CACHE_ONLY=1 make test` passes all
+802 tests in 370.545s (6m11s), with no concurrent local validation. Managed
+repository builds are forbidden in this final run; fake-root unit builds and
+direct generated/native builders remain allowed. This is not a controlled
+cold/warm whole-suite pair. The preceding warm sample had 11 fewer harness
+tests; do not infer an isolated causal speedup ratio.
+
+The isolated 20-configuration static fixture measurement passes all 26 methods
+and retains 34 launches: 76.407s cold (20 builds), 4.783s warm (20 hits, no
+builds). Timed helper requests total 74.541s / 2.908s; whole-pass measurements
+include an extra fingerprint per request. Tracked evidence and source hashes:
+`docs/investigations/test-harness-cold-routing-profile.json`. Real three-trace
+routing witness: empty cache defers in 0.342s, cold execution passes in 13.559s,
+warm execution passes in 1.128s. This witness preceded the relative-alias fix;
+the final full regression covers the corrected alias implementation.
+Actionlint 1.7.7, strict MkDocs and diff checks pass before commit.
+
+### Hosted cold routing validation — done (2026-10-16)
+
+At `631ad5b`, run `38874049423` defers its fast attempt in 0.306s,
+completes all 237 selected tests in 1501.238s (cold job 1557s), and passes
+required `quick`. Run `38877428824` restores its exact 11,350,873-byte archive
+and passes the identical 58-suite/53-program selection in 80.176s (fast job
+118s, cold skipped, required quick passes). Base remains
+`757f81e68275fac168293d785682fb5a17008cc8`; digest
+`bcae29f2772ef5948f6ae72f1532d6e206ead077047e00375382eea49e79795c`.
+Tracked evidence: `docs/investigations/test-harness-cold-ci-profile.json`.
+Visible non-unit markers are 90 builds/four hits cold, zero builds/96 hits
+restored. Child diagnostics are captured and warm corpus preflight adds
+parent-side requests: these are not complete inventory counts. No full
+manifest equivalence or eight-minute guarantee for all PR workloads is
+claimed; this validates manual quick dispatch at an explicit base.
+The cold job downloads the original warm job's immutable selection artifact
+name, including its run attempt; retrying only cold must retain that name.
+Keep generated-source support deferred; uncached direct builders can still
+compile in the fast tier. Preserve ISPY coverage and the remaining
+generated-source identity precautions above.
+
+### Child-process cold routing correction — implementation done (2026-10-16)
+
+Review during hosted run `38874049423` found that selected fixtures such as
+`tests/test_boot.py`, `tests/test_soc2.py` and `tests/test_sim_stub.py` convert
+a child `run_sim.py` cache miss into an ordinary failure. The trace preflight
+did not cover these callers. `scripts/run_sim.py::cli` now carries only typed
+misses through reserved stderr JSON and exit 75. During `--defer-cold`,
+`scripts/run_quick_checks.py::child_cache_misses` restores a typed miss only
+for the exact repository script/current interpreter, reserved status and one
+valid key/root record. Malformed reports and semantic failures stay failures;
+commands and capture settings remain unchanged. No helper or build identity
+changes.
+
+Independent 88-test focused gate passes. Real child witness preserves the
+stub trace/memory assertions plus three trace programs: miss defers in 0.369s,
+cold passes in 18.383s, warm passes in 1.367s. The full regression passes 805
+tests in 388.400s with managed compilation
+forbidden and concurrent synthesis; treat this as a correctness gate rather
+than an isolated warm timing. All 269 smoke tests and 18 synthesis profiles
+pass. Strict MkDocs and diff
+checks pass before commit. The four executable/test files stayed frozen
+through these final gates.
+Corrected revision `720fde0` passes hosted run `38877551692` at the same
+base and selection digest: 240 tests in 70.810s, fast job 120s, cold skipped,
+required quick passes. Three extra harness tests distinguish this from the
+237-test cold/restored pair at `631ad5b`; do not compare them as one revision.
+
+Next reuse phase: start generated-source support with
+`tests/test_engine_wake_pc.py`, then `tests/test_current_word_coherence.py`,
+then `tests/test_fp_activation_rtl.py`. Freeze a logical POSIX path-to-bytes
+mapping before fingerprinting; keep staged inputs outside the compiler-output
+subtree exempted by dependency validation. Preserve include ordering and
+current-word fast/slow wrappers outside their flattened `rtl/` clone; FP peer
+requires `--prefix Vt425_top`. Reject invalid paths and undeclared
+dependencies; invalidate on
+include-shadow changes; test changed override contents at the same path,
+relocation, mutation during builds and typed cache-only misses. Qualify or
+reject path-sensitive `__FILE__`. Generated C++ support remains separate.
+For ISPY profiling, measure build/setup, spawn-to-LISTEN, actual client lifetime,
+post-client shutdown, read-deadline simulation cycles and trace volume. Three
+cyclic topologies already overlap: collection wait durations are not individual
+lifetimes. Measure per-record trace flushing before proposing changes; preserve
+all traces, discovery maps, node-boot assertions and timing policies.
+
+### ISPY runtime profile and overlap probe — done; adoption deferred (2026-10-16)
+
+Tracked evidence: `docs/investigations/test-harness-ispy-runtime-profile.json`.
+Unchanged three methods/five topology cases pass in 161.396s: setup 1.712s,
+line 46.958s, concurrent cyclic group 97.254s, single 15.468s. Five model hits;
+post-client simulator waits total 0.004s. One local probe overlaps those same
+three TestCase instances after one class setup and before one teardown, with
+private sockets/results/cleanup. All original assertions/maps pass in
+109.297s (52.100s less), with peak five simulator/client pairs. Ring3 lifetime
+rises from 97.246s to 107.452s under contention. No production schedule change
+or general parallel-worker support was implemented.
+
+The all topology's node-zero trace has three fewer records (5554 -> 5551,
+310 fewer bytes); other fourteen files have matching counts/bytes but no
+content-equivalence proof. Raw traces were not retained. Next priority before
+adoption: repeat serial/concurrent runs with raw traces retained, localise
+this delta against host-command arrival, read deadlines and Q/disconnect
+termination in `tb/tb_ispy_net.cpp`, and characterise baseline variation.
+Preserve all maps, active-node trace assertions, clock/timeouts and coverage.
+Only adopt overlap after explaining the trace difference and measuring under
+intended CPU limits. Generated-source reuse and native relinking remain
+separate follow-ups with the implementation constraints above. The normal
+profile briefly overlapped strict documentation validation; neither sample
+had concurrent local hardware validation. No causal trace-I/O claim is made.
+
+All implementation commits are pushed on `work/test-harness-improvements`.
+This publication is documentation-only: strict MkDocs and diff/link/JSON
+checks apply; do not replay hardware gates solely for these results.
