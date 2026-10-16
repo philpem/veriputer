@@ -3133,7 +3133,7 @@ Validation: `make smoke` passes 260 tests; `make test` passes syntax/lint and
 `make synth-check` profiles pass. Focused cache/selection tests (49), command/
 image equivalence, actionlint 1.7.7, strict MkDocs and diff checks pass.
 
-### Hosted cold/restored measurement — in progress (2026-10-16)
+### Hosted cold/restored measurement — done (2026-10-16)
 
 Implementation commit `0786aa31eac41f01421b541514473bc215e05b66` is pushed.
 Hosted comparison run: https://github.com/philpem/veriputer/actions/runs/38826676621
@@ -3157,10 +3157,31 @@ successful performance comparison. Correction gates pass: 263 smoke tests,
 791 regression tests without skips in 1548.937 seconds (cold new-helper entries
 with concurrent synthesis), all 18 synthesis profiles and strict MkDocs.
 Final Ubuntu checks pass 31 cache tests and two real refresh-cache hits without
-altering the process platform identity. Commit/push this correction, then
-dispatch a fresh paired run at the same base. Keep failed artifacts
-separate from rerun evidence. Publish successful hosted results in the
-performance investigation and update this phase's status.
+altering the process platform identity. Correction `8c4056c` is pushed; rerun
+https://github.com/philpem/veriputer/actions/runs/38838874946 uses the same base
+and verified selection digest. Both jobs pass with the same 121 tests and 53
+trace programs: cold job 1776 seconds, restored 149 seconds; smoke/lint/check
+steps 1748/123 seconds; selected runners 1737.807/113.566 seconds. Cold makes
+69 builds and four within-job hits; restored makes 73 hits and zero cache
+builds. All 69 complete executable manifests match, including source inputs,
+build environment/toolchain and executable hashes. Exact archive: 9956390
+bytes; save two seconds, restore subsecond (API timestamps report zero seconds
+at one-second resolution). Twenty-one fake cache-test events are excluded.
+Tracked evidence: `docs/investigations/test-harness-hosted-profile.json` and
+`docs/investigations/test-harness-performance.md`. First failure remains a
+separate tracked diagnostic record. The restored diagnostic fits eight minutes
+for this workload; cold does not. Production quick remains eight minutes and
+was not run by this diagnostic dispatch.
+
+Next hosted work: decide how broad cold selections reach required coverage
+(separate cold path or jobs with isolated workspaces); caching alone cannot
+make this cold workload fit eight minutes. Then evaluate the one remaining
+legacy `QuickCorpus` trace-model build in `scripts/run_sim.py`: restored still
+spends 27.565 seconds compiling `obj/t425_top` with `tb/tb_t425.cpp`. Preserve
+wrapper/parameter identity and private runtime images/traces; do not equate
+an archive restore with an executable hit. The existing diagnostic archive
+shares the production helper-hash prefix; verify the target event's actual
+restore and hit counts rather than assuming cache availability.
 
 The remaining static audit in
 `docs/investigations/test-harness-cpp-cache-profile.json` identifies 20
@@ -3171,3 +3192,22 @@ retained ACK/boot handover/boot-wire/memory reset (four), link engine/port
 (two). Preserve parameter/macro pairs, DIV timeouts, memory-reset x-initial
 and distinct C++ drivers. These are potential costs to remove, not measured
 savings. Preserve generated-source identity and ISPY follow-up above.
+
+### Current complete warm profile — done (2026-10-16)
+
+At `8c4056c`, unchanged unittest discovery passes all 791 tests without skips
+in 441.340 seconds (7m21s), excluding preceding lint, with no concurrent local
+validation. All 73 real requests hit 69 existing executables (39 requests/35
+repository entries, 34 requests/34 explicit entries); helper stdout and profile
+agree, with fake cache-test builds excluded. Three migrated fixture setups
+total 0.729 seconds versus historical 42.899 seconds. The 457.964-second
+previous whole-suite sample had nine fewer harness unit tests; the observed
+16.624-second difference is not an isolated causal speedup ratio.
+
+Tracked evidence: `docs/investigations/test-harness-current-warm-profile.json`.
+ISPY's three topology bodies total 167.722 seconds. Remaining Verilator build
+requests total 144.182 seconds including incremental no-ops; direct native
+compiler requests total 28.654 seconds. Do not treat these overlapping request,
+fixture and test timings as additive wall-time accounting. Preserve the static
+configuration priorities above and defer general test workers until legacy
+build/run paths are isolated.

@@ -236,7 +236,31 @@ regression tests without skips, all 18 synthesis profiles, strict MkDocs and
 actionlint. The full regression took 503.180 seconds with concurrent synthesis;
 this is a gate timing, not a controlled comparison with the earlier warm profile.
 The first hosted dispatch exposed the runtime-path parsing defect described
-below; the production eight-minute bound remains unverified.
+below. The corrected paired measurement establishes restored performance for
+this selection; broad cold checks exceed the production eight-minute budget.
+
+## Current whole-suite warm profile
+
+At `8c4056c`, unchanged unittest discovery passes all 791 tests without skips in
+441.340 seconds (7 minutes 21 seconds), excluding preceding lint. No other
+local validation containers ran during the measurement. The
+[current warm record](test-harness-current-warm-profile.json) preserves source
+hashes, tool identity, cache inventory and ranked fixture/execution costs.
+
+All 73 real cache requests hit 69 existing executables: 39 repository-scope
+requests across 35 entries, and 34 explicit requests across 34 entries. Helper
+diagnostics agree with the profile; temporary cache-unit-test builds are
+excluded. The three migrated C++ fixture setups total 0.729 seconds, compared
+with 42.899 seconds in the earlier warm profile. The whole suite is 16.624
+seconds below the previous 457.964-second sample, with nine additional harness
+unit tests. These observed samples do not isolate a causal speedup ratio.
+
+ISPY's three topology bodies total 167.722 seconds and remain required
+integration coverage. Other Verilator build requests total 144.182 seconds;
+that includes incremental checks and is not compiler-only time. Direct native
+compiler requests total 28.654 seconds. Current-word, FP-activation and
+engine-wake class setup takes 19.525, 13.517 and 10.617 seconds respectively;
+these totals include work beyond compilation.
 
 The residual audit identifies another 20 static C++ configurations that can use
 the existing conservative scope. Their files are unchanged by this phase.
@@ -287,14 +311,54 @@ counts exclude 21 events from temporary cache unit-test roots. The
 [failed-run record](test-harness-hosted-failure.json) preserves the selection,
 timings, cache counts and API/artifact identifiers.
 
-## Next measurements and concurrency
+## Identical hosted cold and restored checks
 
-After correcting the hosted runtime fingerprint, compare the same selected workload
-with an empty cache and a restored cache. Record the revision, runner image,
-toolchain, selected suites, setup/build/execution split, cache restore/save
-time and job conclusion. Retain the eight-minute limit as an unverified bound
-for broad cold workloads until that comparison passes. A cache hit never skips
-selected test execution.
+[Run 38838874946](https://github.com/philpem/veriputer/actions/runs/38838874946)
+passes both diagnostics at `8c4056c`, against base `757f81e`. Both select the
+same 38 suites and 53 trace programs and pass 121 unittest tests. Selection
+digest, all 69 executable manifests, build environments and toolchains match.
+The [hosted record](test-harness-hosted-profile.json) retains identities, cache
+inventory, archive evidence and official job/step timestamps.
+
+| Measured scope | Cold | Restored |
+|---|---:|---:|
+| Job wall time | 1,776 s (29m36s) | 149 s (2m29s) |
+| Smoke, lint and selected-check step | 1,748 s | 123 s |
+| Selected runner | 1,737.807 s | 113.566 s |
+| Real cache builds / hits | 69 / 4 | 0 / 73 |
+| Full cache-request time | 1,641.612 s | 12.780 s |
+
+Both jobs use Ubuntu image `20261012.334.1`, Python 3.11.17 and Verilator 5.020.
+The exact 9,956,390-byte archive contains the 69 requested executables. Saving
+took two seconds at API timestamp resolution; restoration completed within
+one second. The API reports a zero-second restore step because its timestamps
+have one-second resolution. Temporary cache unit-test roots are excluded from
+reuse counts; helper stdout agrees with the request profile.
+
+The restored run still makes one legacy trace-model build outside this cache,
+taking 27.565 seconds. Its log identifies `obj/t425_top` and `tb/tb_t425.cpp`;
+it is not a cache miss. Subprocess/request durations overlap, and child-driver
+internals are outside the profiler's interception.
+
+The restored diagnostic fits eight minutes for this workload. The cold
+diagnostic exceeds that budget; neither result is a production quick-job pass
+or a guarantee for other selections. Production quick remains limited to eight
+minutes. A cache hit still executes the selected tests.
+
+## Next steps and concurrency
+
+Decide how broad cold selections reach required coverage within CI: a separate
+cold build path or jobs with isolated workspaces need evaluation. Restored
+performance alone cannot make an empty-cache eight-minute gate viable. The
+diagnostic archive uses the same helper-hash prefix as compatible quick checks.
+Verify actual archive restoration and executable hits for the target CI event.
+
+The next measured hosted reuse target is the 27.565-second legacy trace-model
+build in `scripts/run_sim.py`. Preserve wrapper/parameter identity, private
+runtime images and trace outputs when extending reuse. For local whole-suite
+cost, migrate the remaining 20 static C++ configurations before introducing
+generated-source identities. Preserve ISPY integration checks and profile their
+transport/execution separately.
 
 Preserve the same base revision or saved selection for both hosted runs.
 `workflow_dispatch` supplies no PR base: its default quick run broadens the

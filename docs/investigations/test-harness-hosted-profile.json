@@ -1,0 +1,626 @@
+{
+  "schema": 1,
+  "run_id": 38838874946,
+  "head": "8c4056c44344e2c35329cdedfdcc9440c87b2217",
+  "base": "757f81e68275fac168293d785682fb5a17008cc8",
+  "selection_sha256": "13cba787d6b42353fa3bd522f488ddbeecc761c3eb055ff7c5b67c2a6300f398",
+  "suite_count": 38,
+  "program_count": 53,
+  "comparison": {
+    "requested_keys_shared": 69,
+    "requested_keys_only_cold": [],
+    "requested_keys_only_restored": [],
+    "recorded_environment_equal": false,
+    "build_environment_fingerprint_sets_equal": true,
+    "toolchain_fingerprint_sets_equal": true,
+    "platform_equal": true,
+    "tools_equal": true,
+    "all_executable_manifests_equal": true
+  },
+  "limitations": [
+    "Diagnostic jobs have a 35-minute ceiling; this is not a production quick-job pass.",
+    "Reported 480-second comparisons describe observed job and check-step durations only.",
+    "Cache full-request time includes fingerprinting, validation, waiting and any build.",
+    "Cache and subprocess durations overlap and must not be summed together.",
+    "Build-request durations include incremental checks and are not compiler-only time.",
+    "Direct Popen calls and work inside Python child drivers are not intercepted.",
+    "Subprocess categories include unit-test processes; fake cache events are excluded by real repository root.",
+    "Archive restoration does not imply executable reuse; requested keys/outcomes are measured separately.",
+    "Recorded runner environment includes intentional CACHE_MODE metadata differences; build compatibility uses requested manifest environment/toolchain fingerprints."
+  ],
+  "url": "https://github.com/philpem/veriputer/actions/runs/38838874946",
+  "workload": {
+    "tests": [
+      "tests.test_analyse_startup_slice",
+      "tests.test_bitcnt_core",
+      "tests.test_core_link_commands",
+      "tests.test_crc_core",
+      "tests.test_div_core_algorithms",
+      "tests.test_fp_arith",
+      "tests.test_fp_interrupt",
+      "tests.test_fp_lifecycle",
+      "tests.test_fp_overlap",
+      "tests.test_fp_special",
+      "tests.test_fpu_memory",
+      "tests.test_instruction_timing",
+      "tests.test_longshift_algorithms",
+      "tests.test_mem_t425_bridge",
+      "tests.test_mem_t425_dma",
+      "tests.test_mem_t425_presets",
+      "tests.test_mem_t425_programmable",
+      "tests.test_mem_t425_refresh",
+      "tests.test_mem_t425_wait",
+      "tests.test_mem_t425_zero",
+      "tests.test_mem_t425bus",
+      "tests.test_memory_geometry",
+      "tests.test_memory_startup_hold",
+      "tests.test_mul_core",
+      "tests.test_native_memory",
+      "tests.test_native_store_order",
+      "tests.test_norm_core",
+      "tests.test_postnormsn_edges",
+      "tests.test_quick_checks",
+      "tests.test_rom_entry_bytes",
+      "tests.test_shift_core",
+      "tests.test_start_buffer",
+      "tests.test_t425_config_scan",
+      "tests.test_t425_memory_boot",
+      "tests.test_t425_memory_boot_boundary",
+      "tests.test_t425_memory_dma",
+      "tests.test_t425_memory_integration",
+      "tests.test_verilator_cache"
+    ],
+    "programs": [
+      "asm/calls.asm",
+      "asm/four_link_concurrent.asm",
+      "asm/prefixes.asm",
+      "asm/read_after_write.asm",
+      "asm/sec_alu.asm",
+      "asm/sec_analyse.asm",
+      "asm/sec_checks.asm",
+      "asm/sec_debug.asm",
+      "asm/sec_div.asm",
+      "asm/sec_errorin.asm",
+      "asm/sec_event.asm",
+      "asm/sec_haltonerror.asm",
+      "asm/sec_lddevid.asm",
+      "asm/sec_ldmemstartval.asm",
+      "asm/sec_long.asm",
+      "asm/sec_misc.asm",
+      "asm/sec_misc2.asm",
+      "asm/sec_move.asm",
+      "asm/sec_ptrstore.asm",
+      "asm/sec_start.asm",
+      "asm/sec_t425_extra.asm",
+      "asm/sec_testreg.asm",
+      "asm/smoke_direct.asm",
+      "asm/timeslice_j.asm",
+      "asm/timeslice_lend.asm",
+      "asm/timeslice_link.asm",
+      "channels/chan_alt.asm",
+      "channels/chan_in_mainfirst.asm",
+      "channels/chan_in_peerfirst.asm",
+      "channels/chan_out_mainfirst.asm",
+      "channels/chan_out_peerfirst.asm",
+      "channels/chan_outbyte.asm",
+      "channels/chan_outword.asm",
+      "channels/chan_resetch.asm",
+      "channels/hard_enbc_disc.asm",
+      "channels/hard_loopback.asm",
+      "channels/hard_resetch.asm",
+      "sched/sched_endp.asm",
+      "sched/sched_ldpri.asm",
+      "sched/sched_runp.asm",
+      "sched/sched_startp.asm",
+      "sched/sched_stopp.asm",
+      "timer/timer_alt_skip.asm",
+      "timer/timer_alt_timer.asm",
+      "timer/timer_dist_queued.asm",
+      "timer/timer_ldtimer.asm",
+      "timer/timer_move_preempt.asm",
+      "timer/timer_softcopy_preempt.asm",
+      "timer/timer_tin_late.asm",
+      "timer/timer_tin_preempt.asm",
+      "timer/timer_tin_wait.asm",
+      "asm/sec_t800_alu.asm",
+      "asm/sec_t800_move2d.asm"
+    ],
+    "broad_trace": true
+  },
+  "source_sha256": {
+    "scripts/quick_profile.py": "c6628c8f50ac7587539f997fb28e994237085cab42384657bc6f8c58cb6d5ecc",
+    "scripts/run_quick_checks.py": "759067b291e1ec87fcb015685eb23f7e87c450b40f2390c1580d5b4fef560392",
+    "scripts/verilator_cache.py": "e0fad31b285ab38763d56f0df239fa1fe6dc82aa08f3a449ac2ecd1a8323ee65",
+    "tests/test_analyse_startup_slice.py": "96fbea757339ca6796da03b92be13489c50f61e7d6bf24fd6b6c88331c1d2010",
+    "tests/test_bitcnt_core.py": "33770242026a3445185d4d27f275b28ddafda5388c1f82ef6da428b912fbe6c2",
+    "tests/test_core_link_commands.py": "d109519ea508375841be35e66792655011fef4d307dc539106c7b734fa32b3dd",
+    "tests/test_crc_core.py": "97772165967e013e9d5ff619e4ca8ba298da93cd2bedafbe06cc5de52aa637e4",
+    "tests/test_current_word_coherence.py": "d2217621abd45ba252a3324837c62dc339647f03f5dfdc54f0b59e1cad1ff0f1",
+    "tests/test_div_core_algorithms.py": "39ef4107fb57219e639cb6ded80cb451567111510fd5258fed38bf494a2b6e73",
+    "tests/test_engine_wake_pc.py": "b66dfb5c405d5e3d00126ac2b681905eabf33baeee9d3a056eb1672d6e661c02",
+    "tests/test_fp_activation_rtl.py": "48bd3a26754cd4326079c751c220ddb022ad7b189dfe73cf0f5b6e194be49c82",
+    "tests/test_fp_arith.py": "3d85e8436896d43e5fbfca5be8246caf17f914eb1fb3ffdc07fbe264c157e934",
+    "tests/test_fp_interrupt.py": "1f0fa88b0d489f4471f9ec8603a0c1aa6ad58f563a74c01432641171e5773c92",
+    "tests/test_fp_lifecycle.py": "eb262f7a9e6c1aedbc24e3bad8b83cfe107f7726d5b0ecb36b88d9135de49cee",
+    "tests/test_fp_overlap.py": "c5f8fbd39e2688d5493b5faf5b311164b5861cc5a7c88aebbbea740d6f2b1524",
+    "tests/test_fp_special.py": "2a890e1e93ba2a43355a6dba73719255d8084a2e608e1901ae95240db588ffbb",
+    "tests/test_fpu_memory.py": "8652ac9b7cb7eca3c80459e231a55c24f5c62becf3d864383d9ed2e4ef69cbf6",
+    "tests/test_instruction_timing.py": "7c8973f8a47290eac4da679d6dabb63e457ad86da338126f219d22a28de46d79",
+    "tests/test_longshift_algorithms.py": "5d4b2d7fdb8b874d89996efcc04ff30d1dd8aebf710b276e05252ff3b0337fdf",
+    "tests/test_mem_t425_bridge.py": "2b377a8ae48245ef1ab20f78bab6d1ef336ce182b6060090160986a95f5aa06a",
+    "tests/test_mem_t425_dma.py": "1c37ace8fd38e24aa1e04624a3209fbf40f6954ceece57a0b81caadfceb01b97",
+    "tests/test_mem_t425_presets.py": "eebfdc55a369b3679f632be3b02875b3f988a6980245184a0906fccac3911bba",
+    "tests/test_mem_t425_programmable.py": "c3e3b0c9e8d67219929d528ed1c392776f5eaa3d5f99c929951f0e0e1610e129",
+    "tests/test_mem_t425_refresh.py": "44703ebf2878a3eb66b7222223adb5cef06748f65d26c3d709ad6826cf34fd4a",
+    "tests/test_mem_t425_wait.py": "63c698ffd647509d09fdedcd296c85a85d120b622c256d077eba832107bd76c6",
+    "tests/test_mem_t425_zero.py": "ca41cc18bcb89f169bae8f10911ea7b6936bfa9f36ecd292c95524ddc5988e24",
+    "tests/test_mem_t425bus.py": "95c8d221d94841eee827f311408eb7f165a7496b6b04ee3085a009e1f4091222",
+    "tests/test_memory_geometry.py": "16db85b1ed51a5587d3ffd7ac8213338b05fca5ce802b86355fd7ff89629ea22",
+    "tests/test_memory_startup_hold.py": "b4975bb59997ff9ca54ca1f42968e45cc7fe288b410dacd773b5509836293bd5",
+    "tests/test_mul_core.py": "87b8f8fbc110474f489b0007e54993a7575cc3ba6a1b41a87d91e51356202a54",
+    "tests/test_native_memory.py": "ff3b6730fad5973362855a01ae7999b44114aaabcf00155da53ad6051febb049",
+    "tests/test_native_store_order.py": "bbf048c671fe31fbe4b51ffa22cb82236906d1e4612a2341e0cb964038f9f0bf",
+    "tests/test_norm_core.py": "f10ebe80cbb703d3d3a15c3b4dccfcde76e8f271eb0c7edee53486bcea29a088",
+    "tests/test_postnormsn_edges.py": "f76dd99914ebd9f2cc8d4618bfd53cfd021399de3daeae6492e0ce6d6ef5c8b8",
+    "tests/test_rom_entry_bytes.py": "4460cf764bc00ff9e6267a1cc8b62ee2c307c9ceef2c3547f35fcf21024eb25d",
+    "tests/test_shift_core.py": "2339b43fc64bb3b4ab85b56cfa2be7bc296501858926f86eaf4a3575b0f620aa",
+    "tests/test_start_buffer.py": "632b6ffef5acdd188a32ad722b3cee08551f5e38d89b924cf620a133456f899e",
+    "tests/test_t425_config_scan.py": "282d53e0aec9329d03a06f1e69076e6c90dd59b6ccc54b26d1aeb00950e6daa0",
+    "tests/test_t425_memory_boot.py": "60f387f771b5cb1d6a56affdb029edf01bf1ddff3492a9a8573a173250616fd1",
+    "tests/test_t425_memory_boot_boundary.py": "e77c5359e4895aa1cb1525ca0c113254f04c26d6a5fde7cf62d99a0feaeff774",
+    "tests/test_t425_memory_dma.py": "21a05de3d801a43ee05e66030c5873e1741d7bfcb3a17cd9bfe4e411d2cff184",
+    "tests/test_t425_memory_integration.py": "323a6f873f106f2c50fd8dd3ff76b9ea5e45b195b5787cc8cc85441cda65a53c",
+    "tests/test_verilator_cache.py": "4603870dbe01287784e662b3db80087102d974827dbd4907cd0f00b6d091ee8e"
+  },
+  "requested_executable_keys": [
+    "00192a6fc7c411e35b8a779ba80d26ce77c061c47461b42e3bde2dec82d32d3c",
+    "04d79ff4091d81201429c3ccc017804eff9d3980ac43691326c22b103f235e1d",
+    "065c6ec1705ff6486afd00ea42c06b64aca3584a75b15f71ac05860ffd186bb5",
+    "077565f8f31774f177afe9f5fd1509c6b31da051654685209afc562b57ed785b",
+    "0d609864b363e35b3593be5c3147e31eda3f6b7986ce18786c200b928829b089",
+    "111af1433df28e6c3f1f62949e72fafe175792381f5260defd45022451386f91",
+    "1880cc22e237d5a335df909e0edd78c480c42eb2f145dd2330036bbdf8d4f119",
+    "1a7a0a61be836bd85fff1247c043d2eb64e5b8962ea908cd245f95c4b89c50f8",
+    "2383d1c9c8ca194a71a89be207b687e0a7c687df19e5ae81e7a09e3c45d44e5d",
+    "2d0a07f1c0abdb5bd80be99c750bca1812a626f220b2c69edb7072821ad6ac4d",
+    "342b91bd3f35c7bef04c9b49a7162458f7586dd80d5077a07ac9fdcd6bb95707",
+    "36df776afd45715164defea9a4d3884c415ff6853bb331efbb812b7e36034b33",
+    "3921e3053b97b6fed3361a9f7ca2adcc13a6aea468213bd1b9b3af08e41f4798",
+    "3c9b0f5738c2ae67470e65fc28410a92fd4680f6599d90685693f00ced1425dc",
+    "3de3f7981ebd946467caa00157ebf59bb8e980bceb235ef0da646552d3263b59",
+    "40027d414b574e1c0c45d77d7d8f2718c76015d4d44c5970066769db3175cbcc",
+    "423629fd0546cf8c6a3a8702d036459ccf550e07f904bc3a6b19da722760cf7e",
+    "43fb1f93c78e97ba6ee0fb7c2bf37c4104ece2b14acabbe430e7935f48a2bc55",
+    "5111593c48554c7390cfa9551c0a0943710a2693d64d152a48dd390488ca2fa8",
+    "5c80f3f403160a9c32b8bc777213e5ee832cf2784db6706f1f4ead8cad0c8cac",
+    "5ef4aa7ac1a742800f843e6c5191b064bb51a7b5988ff65c86d2d5184f779062",
+    "7255e8427532a00eadff13423e7555ca50313ef4683c6114a3f73629399b8369",
+    "785877f1d947c8f32b524156f58d4a9f63ee833a6c6a734775d1e96582e5150c",
+    "7aedc92f39c40673d933f5758284cf837d09009f3f10bd95a0e5115aa34f433b",
+    "7c3afb77fda812ab8c8a7b8c7ecc45581cd541e74ebf33a9e10269d81d87d185",
+    "839ae55923acad184e6c8cc7798f64c57abf62316f0840ab3aa07ac9fa002644",
+    "846b30a3f0a59c01ef3c8620a97dab4d7c5f19de4ce243cd7f80256471502a69",
+    "8498fa8dd07cb7af3f9c16413d7ca938fc0609f9701eefde7ba7b3cb5a6ca7a6",
+    "84aa059af3beefc36495c1f94cd8a4eaf7a0495bc851232b73a92e627173bafc",
+    "88d2e6c5b1bb2fd5cdf52c431a13ff1a890b320216ef62e26ecc3dfed2077d3c",
+    "92313827c826603e930f12e5dd3d3571f8e670915b535a7743d834b72026b85f",
+    "941da18336bbd05aea367713a5bf036383c1dd189a218041b4136c35fa588291",
+    "945ed6cff4835dc84105c5aec981b549113c86bc414c253f5bcee2bd5dbfd74b",
+    "9a36cc2b9b3bc4b25d8d3688a44c456e9e843c30569fb7ea9ec757493554ab5a",
+    "9b6ef5a6d63daad529f601b92c641d7f33c5f17b1bb3dc5eef8a71bcb2c02b7e",
+    "a0caa6ec03f97cef725862bbab8fb690ae976c0dcfd6fd55c9015b536d4a5556",
+    "a2f24901dbad868963066060bd1de4dd2617ffe997d606d04b328fe2cc1a43bd",
+    "a3c146b38124e3863640486db85dd9c34d747a0ae5b676537aeaabf4bb021130",
+    "a5c0f42d82b793b76b3c49ae12fdc0fdae900654fa1bf0c6d581804381646f2f",
+    "aa2b7e039ce13e9bd0906d9710bfcd95a3bf68255400b2c24c57d3c6a04464bb",
+    "aaa1e4dcc5c49adfedc0cd86a0e95e28547906da52994c5e7ef0efca636be9d8",
+    "ad236bbf106c41a8b9254dbea0f1367ccc9d77f69dbf7faff3dd60b960d94d62",
+    "ae818e0a0429253500336fc5c917c27be5124adbc88ce93443ae780ac1514020",
+    "b0f44deca334cc04b110a057b9e523730924c33535f7b54bcb20d886e71ae217",
+    "b193b773579c57baf8b4402328de51bebf5b397148f4e9d8daddc20170d9bed5",
+    "baa5d1f59810609ea2e5b14985d1cbd28200a7a1cfe8087457aad14decf6ad47",
+    "bb7e7a15cc55bca9c37e2acce0fa33b828158cadb76a82fcc94a1bdd3f9c0dfb",
+    "bcbb60bcb644c10683f2792b110c3090fbd0f0e08c4cb7cc0830fc69eb5c2828",
+    "be52a0ec2da6e86a4eef72dc33b4b704c3a168df22ed54249d4c60e1ea8227c7",
+    "c5cf942370fe8d6fd990a499bebc104fc290246ea1205a7637eb2462aec0b230",
+    "ce198b295c2663023deac7864fde628a517e347c696be3efea99aa42ad053890",
+    "ce3fbbd9e646c4516d1b4e41737479691822c4998fabf7394fde99e07379a095",
+    "d2e60b39db08077ca68dc3dcd600073a26ee55f63bfd9370f060246370af31a9",
+    "d481dc570bc4aba25c6154cd6c049af3e082e15f3794864b85cf04139ea9d897",
+    "d8a7e5119543a04664486c753a9b547044b3c5f1161bd1335c4a03ac4af1dacb",
+    "d9c7275068a85ba573c3cf4e6551fa076b8240651e94a1e6d055c50a8c5c5f70",
+    "de8927167b61dc29122c02842747cd6f7bd324c5d26a4815ab1ed89b033715e4",
+    "df22a0ebbf17df346853d632c422da13d56d7e94de4a20af05bc442998f2ce45",
+    "e1d4bc8057d31794625d5372088c5ed0234f7501f4837b48c3dddbc565aac69d",
+    "e303b0e407b97c9403a8646619b917381eb5a27411bc27ec689a2d073cf89630",
+    "e645f503ce87d6923996b1010d84a48401e1951811bcedb025b11cffd04d3bfe",
+    "e88dfc214800e533eaead424894c7f4848aba8edf8c5358ab184827fa6b28912",
+    "ed35fe3d4bb60be21fdc0c2efa952cb1b93260cdf85c951494d214ff440d354a",
+    "ed7806a7f654f156198e937ec057ee038cef29ae1094d917c85fb4adefb7f15f",
+    "f1e972b4561b0ae30943f599ac2986b08b22259e9404bc7f36f65cf205207afd",
+    "f24afc886c4805e9d17c96aba50e49bb5f36c0aed25ab500b312bfb7884433fe",
+    "f4346701883308e3e6a57579c22442ea7899862c587c3919a1fc83587cd433f0",
+    "fb7186e494881fa2c58ee329421a292808be6ffd53543522f34dce32aa45e41e",
+    "fc1b4c70b7a1dcf535a3c0cda22c49cbc0e16a10fcd20eab890c60da220f97b2"
+  ],
+  "runner": {
+    "platform": "Linux-6.17.0-1022-azure-x86_64-with-glibc2.39",
+    "python": "3.11.17 (main, Oct  1 2026, 14:32:31) [GCC 13.3.0]",
+    "image": {
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261012.334.1",
+      "RUNNER_OS": "Linux",
+      "RUNNER_ARCH": "X64"
+    },
+    "tool_versions": {
+      "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+      "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+      "make": "GNU Make 4.3",
+      "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+      "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39"
+    }
+  },
+  "archive_bytes": 9956390,
+  "archive_timing_note": "API step timestamps have one-second resolution: cold save is 2 seconds and restored restore is 0 seconds at that resolution; log timestamps show restore activity within 02:38:27 UTC, not zero overhead.",
+  "cold": {
+    "result": {
+      "seconds": 1737.807,
+      "tests_run": 121,
+      "passed": true
+    },
+    "job": {
+      "id": 116774095639,
+      "name": "performance-cold / measure",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 1000010916",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "started_at": "2026-10-16T02:08:27Z",
+      "completed_at": "2026-10-16T02:38:03Z",
+      "seconds": 1776.0,
+      "observed_job_within_480_seconds": false,
+      "observed_check_step_within_480_seconds": false,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success",
+          "seconds": 2.0
+        },
+        {
+          "name": "Set comparison archive key",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Run actions/setup-python@v5",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Validate comparison inputs and cold checkout",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Install HDL tools",
+          "conclusion": "success",
+          "seconds": 16.0
+        },
+        {
+          "name": "Record runner and toolchain",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Restore exact comparison archive",
+          "conclusion": "skipped",
+          "seconds": 0.0
+        },
+        {
+          "name": "Smoke, lint and identical selected checks",
+          "conclusion": "success",
+          "seconds": 1748.0
+        },
+        {
+          "name": "Save cold comparison archive",
+          "conclusion": "success",
+          "seconds": 2.0
+        },
+        {
+          "name": "Record archive and executable inventory",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Publish selected coverage",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Upload performance evidence",
+          "conclusion": "success",
+          "seconds": 2.0
+        },
+        {
+          "name": "Post Run actions/setup-python@v5",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "seconds": 0.0
+        }
+      ]
+    },
+    "cache": {
+      "requests": 73,
+      "unique_keys": 69,
+      "outcomes": {
+        "build": 69,
+        "hit": 4
+      },
+      "executable_present_requests": 4,
+      "full_request_seconds": 1641.611948,
+      "scopes": {
+        "explicit": {
+          "requests": 34,
+          "unique_keys": 34,
+          "outcomes": {
+            "build": 34
+          },
+          "full_request_seconds": 965.078872
+        },
+        "repository": {
+          "requests": 39,
+          "unique_keys": 35,
+          "outcomes": {
+            "build": 35,
+            "hit": 4
+          },
+          "full_request_seconds": 676.533076
+        }
+      },
+      "excluded_test_cache_events": 21,
+      "uploaded_manifest_count": 69,
+      "requested_input_fingerprints": {
+        "environment": [
+          "56e43b955de90da406d5cd614a6ac503b507c54b5b7dafe005df82cd70c41f4c"
+        ],
+        "toolchain": [
+          "45aaabe0baf6107e9a41b5c835e2c4cb4d5978b3e9e5ab687b11dfcbe9fdc6ac"
+        ]
+      }
+    },
+    "archive": {
+      "mode": "cold",
+      "key": "Linux-X64-verilator-tests-b88e0f8ff474536282036e3f89f476cda5ca4391efbb6f513cb9cc0a9c6ab42f-38838874946-1-measurement",
+      "archive_hit": "",
+      "matched_key": ""
+    },
+    "inventory_matches_requested_keys": true,
+    "helper_stdout_matches_profile": true,
+    "subprocess_run": {
+      "build_request": {
+        "count": 70,
+        "seconds": 1641.435473
+      },
+      "lint": {
+        "count": 28,
+        "seconds": 1.614746
+      },
+      "other": {
+        "count": 53,
+        "seconds": 22.342946
+      },
+      "python_driver": {
+        "count": 106,
+        "seconds": 31.366387
+      },
+      "simulator": {
+        "count": 1237,
+        "seconds": 15.260094
+      },
+      "tool_identity": {
+        "count": 645,
+        "seconds": 11.654688
+      }
+    },
+    "artifact": {
+      "id": 12020738369,
+      "name": "harness-performance-cold-38838874946-1"
+    },
+    "job_api": "https://api.github.com/repos/philpem/veriputer/actions/jobs/116774095639"
+  },
+  "restored": {
+    "result": {
+      "seconds": 113.566,
+      "tests_run": 121,
+      "passed": true
+    },
+    "job": {
+      "id": 116782163755,
+      "name": "performance-restored / measure",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 1000010917",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "started_at": "2026-10-16T02:38:05Z",
+      "completed_at": "2026-10-16T02:40:34Z",
+      "seconds": 149.0,
+      "observed_job_within_480_seconds": true,
+      "observed_check_step_within_480_seconds": true,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success",
+          "seconds": 2.0
+        },
+        {
+          "name": "Set comparison archive key",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Run actions/setup-python@v5",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Validate comparison inputs and cold checkout",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Install HDL tools",
+          "conclusion": "success",
+          "seconds": 16.0
+        },
+        {
+          "name": "Record runner and toolchain",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Restore exact comparison archive",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Smoke, lint and identical selected checks",
+          "conclusion": "success",
+          "seconds": 123.0
+        },
+        {
+          "name": "Save cold comparison archive",
+          "conclusion": "skipped",
+          "seconds": 0.0
+        },
+        {
+          "name": "Record archive and executable inventory",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Publish selected coverage",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Upload performance evidence",
+          "conclusion": "success",
+          "seconds": 1.0
+        },
+        {
+          "name": "Post Run actions/setup-python@v5",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success",
+          "seconds": 0.0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "seconds": 0.0
+        }
+      ]
+    },
+    "cache": {
+      "requests": 73,
+      "unique_keys": 69,
+      "outcomes": {
+        "hit": 73
+      },
+      "executable_present_requests": 73,
+      "full_request_seconds": 12.78027,
+      "scopes": {
+        "explicit": {
+          "requests": 34,
+          "unique_keys": 34,
+          "outcomes": {
+            "hit": 34
+          },
+          "full_request_seconds": 5.424557
+        },
+        "repository": {
+          "requests": 39,
+          "unique_keys": 35,
+          "outcomes": {
+            "hit": 39
+          },
+          "full_request_seconds": 7.355713
+        }
+      },
+      "excluded_test_cache_events": 21,
+      "uploaded_manifest_count": 69,
+      "requested_input_fingerprints": {
+        "environment": [
+          "56e43b955de90da406d5cd614a6ac503b507c54b5b7dafe005df82cd70c41f4c"
+        ],
+        "toolchain": [
+          "45aaabe0baf6107e9a41b5c835e2c4cb4d5978b3e9e5ab687b11dfcbe9fdc6ac"
+        ]
+      }
+    },
+    "archive": {
+      "mode": "restored",
+      "key": "Linux-X64-verilator-tests-b88e0f8ff474536282036e3f89f476cda5ca4391efbb6f513cb9cc0a9c6ab42f-38838874946-1-measurement",
+      "archive_hit": "true",
+      "matched_key": "Linux-X64-verilator-tests-b88e0f8ff474536282036e3f89f476cda5ca4391efbb6f513cb9cc0a9c6ab42f-38838874946-1-measurement"
+    },
+    "inventory_matches_requested_keys": true,
+    "helper_stdout_matches_profile": true,
+    "subprocess_run": {
+      "build_request": {
+        "count": 1,
+        "seconds": 27.565261
+      },
+      "lint": {
+        "count": 28,
+        "seconds": 1.55023
+      },
+      "other": {
+        "count": 53,
+        "seconds": 21.621778
+      },
+      "python_driver": {
+        "count": 106,
+        "seconds": 30.621731
+      },
+      "simulator": {
+        "count": 1237,
+        "seconds": 15.334859
+      },
+      "tool_identity": {
+        "count": 438,
+        "seconds": 7.600755
+      }
+    },
+    "artifact": {
+      "id": 12021696846,
+      "name": "harness-performance-restored-38838874946-1"
+    },
+    "job_api": "https://api.github.com/repos/philpem/veriputer/actions/jobs/116782163755",
+    "remaining_build": "One legacy QuickCorpus t425_top build outside the executable cache: 27.565261 seconds. Log shows obj/t425_top and tb/tb_t425.cpp; zero real cache builds."
+  }
+}
