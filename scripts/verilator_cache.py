@@ -43,8 +43,18 @@ def toolchain():
         result[name] = [process.stdout, digest(executable)]
     binary = os.environ.get('VERILATOR_BIN') or shutil.which('verilator_bin')
     result['verilator_binary'] = digest(binary)
-    configured = re.findall(r'^\s*VERILATOR_ROOT\s*=\s*(\S+)', result['verilator'][0], re.M)
-    runtime = Path(os.environ.get('VERILATOR_ROOT') or configured[-1]) / 'include'
+    # Older -V output repeats this setting in an Environment section even
+    # when it is unset. Horizontal whitespace must not consume the following
+    # section heading as the value of that empty assignment.
+    configured = [value.strip() for value in re.findall(
+        r'^[ \t]*VERILATOR_ROOT[ \t]*=[ \t]*([^\r\n]*)',
+        result['verilator'][0], re.M) if value.strip()]
+    runtime_root = os.environ.get('VERILATOR_ROOT') or (configured[-1] if configured else None)
+    if not runtime_root:
+        raise RuntimeError('Cannot determine Verilator runtime root from VERILATOR_ROOT or verilator -V')
+    runtime = Path(runtime_root) / 'include'
+    if not runtime.is_dir() or not (runtime / 'verilated.h').is_file():
+        raise RuntimeError('Invalid Verilator runtime include directory (verilated.h required): ' + str(runtime))
     result['verilator_binary_path'] = str(Path(binary).resolve())
     result['verilator_runtime_root'] = str(runtime.resolve())
     result['verilator_runtime'] = {str(p.relative_to(runtime)): digest(p)

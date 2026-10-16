@@ -3135,9 +3135,39 @@ image equivalence, actionlint 1.7.7, strict MkDocs and diff checks pass.
 
 ### Hosted cold/restored measurement — in progress (2026-10-16)
 
-Next: push the tested implementation and dispatch performance against full base SHA
-`757f81e68275fac168293d785682fb5a17008cc8`. Retain identical selection/head/base,
+Implementation commit `0786aa31eac41f01421b541514473bc215e05b66` is pushed.
+Hosted comparison run: https://github.com/philpem/veriputer/actions/runs/38826676621
+against base `757f81e68275fac168293d785682fb5a17008cc8`. Expected selection:
+38 suites, 53 trace programs, digest
+`13cba787d6b42353fa3bd522f488ddbeecc761c3eb055ff7c5b67c2a6300f398`. Retain identical selection/head/base,
 runner toolchains, archive restore/save overhead, real cache hit/build counts,
-selected check time and API job/step times. Publish hosted results in the
-performance investigation and update this phase's status. Preserve generated
-source identities/ISPY follow-up from the preceding handoff.
+selected check time and API job/step times.
+
+The first cold job failed after 1848 seconds: all 34 explicit HDL builds
+compiled but rejected Verilator's own `verilated_std.sv` dependency. Ubuntu
+Verilator 5.020 prints an empty environment `VERILATOR_ROOT` before a
+`Supported features` heading; the old newline-permitting regex captured
+`Supported`, overriding the valid compiled-in root. The fix in
+`scripts/verilator_cache.py` parses within lines and validates `verilated.h`;
+strict runtime hashing and changed-dependency rejection remain. Regression
+tests cover the observed layout, overrides, invalid roots and mutation.
+Actual Ubuntu 24.04/Verilator 5.020 refresh fixture cold and warm checks pass.
+The failed run saved no archive and skipped restored validation; it is not a
+successful performance comparison. Correction gates pass: 263 smoke tests,
+791 regression tests without skips in 1548.937 seconds (cold new-helper entries
+with concurrent synthesis), all 18 synthesis profiles and strict MkDocs.
+Final Ubuntu checks pass 31 cache tests and two real refresh-cache hits without
+altering the process platform identity. Commit/push this correction, then
+dispatch a fresh paired run at the same base. Keep failed artifacts
+separate from rerun evidence. Publish successful hosted results in the
+performance investigation and update this phase's status.
+
+The remaining static audit in
+`docs/investigations/test-harness-cpp-cache-profile.json` identifies 20
+configurations in 12 files consuming 72.281 seconds of fresh build calls in
+the earlier warm profile. Prioritise existing conservative-scope migrations
+before generated-source extensions: arithmetic unit fixtures (14 configs),
+retained ACK/boot handover/boot-wire/memory reset (four), link engine/port
+(two). Preserve parameter/macro pairs, DIV timeouts, memory-reset x-initial
+and distinct C++ drivers. These are potential costs to remove, not measured
+savings. Preserve generated-source identity and ISPY follow-up above.

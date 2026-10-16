@@ -99,5 +99,256 @@
     "focused_cache_selection_tests": 49,
     "actionlint": "1.7.7",
     "mkdocs_strict": true
+  },
+  "remaining_static_build_audit": {
+    "measurement": "Phase-two local warm profile; run/source identity in test-harness-static-cache-profile.json. These files are unchanged by phase three. Values are observed fresh build-request time, not measured migration savings.",
+    "configurations": 20,
+    "build_request_seconds": 72.28148879273795,
+    "candidates": [
+      {
+        "file": "tests/test_bitcnt.py",
+        "configurations": 2,
+        "build_request_seconds": 5.639857511967421,
+        "requests": [
+          {
+            "context": "test_bitcnt.TestBitcntBlock.test_algorithms",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.964406742947176,
+            "returncode": 0,
+            "top": "t425_bitcnt"
+          },
+          {
+            "context": "test_bitcnt.TestBitcntBlock.test_algorithms",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.6754507690202445,
+            "returncode": 0,
+            "top": "t425_bitcnt"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_boot_handover.py",
+        "configurations": 1,
+        "build_request_seconds": 5.960121891926974,
+        "requests": [
+          {
+            "context": "test_boot_handover.TestBootHandover.setUpClass",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 5.960121891926974,
+            "returncode": 0,
+            "top": "boot_handover_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_boot_wire_handover.py",
+        "configurations": 1,
+        "build_request_seconds": 5.9346297410083935,
+        "requests": [
+          {
+            "context": "test_boot_wire_handover.TestBootWireHandover.setUpClass",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 5.9346297410083935,
+            "returncode": 0,
+            "top": "boot_wire_handover_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_crc_block.py",
+        "configurations": 2,
+        "build_request_seconds": 5.233935007010587,
+        "requests": [
+          {
+            "context": "test_crc_block.TestCrcBlock.test_serial_and_parallel_interfaces",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.6557101380312815,
+            "returncode": 0,
+            "top": "t425_crc"
+          },
+          {
+            "context": "test_crc_block.TestCrcBlock.test_serial_and_parallel_interfaces",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.578224868979305,
+            "returncode": 0,
+            "top": "t425_crc"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_div_block.py",
+        "configurations": 3,
+        "build_request_seconds": 7.994265955989249,
+        "requests": [
+          {
+            "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.633766970015131,
+            "returncode": 0,
+            "top": "t425_div"
+          },
+          {
+            "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.665263680042699,
+            "returncode": 0,
+            "top": "t425_div"
+          },
+          {
+            "context": "test_div_block.TestDivBlock.test_values_native_edges_restart_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.695235305931419,
+            "returncode": 0,
+            "top": "t425_div"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_link_engine.py",
+        "configurations": 1,
+        "build_request_seconds": 5.661177886999212,
+        "requests": [
+          {
+            "context": "test_link_engine.TestLink.setUpClass",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 5.661177886999212,
+            "returncode": 0,
+            "top": "link_engine_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_link_port.py",
+        "configurations": 1,
+        "build_request_seconds": 4.466103216982447,
+        "requests": [
+          {
+            "context": "test_link_port.TestLink.setUpClass",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 4.466103216982447,
+            "returncode": 0,
+            "top": "link_port_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_memory_reset.py",
+        "configurations": 1,
+        "build_request_seconds": 5.708235877100378,
+        "requests": [
+          {
+            "context": "test_memory_reset.TestMemoryReset.setUpClass",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 5.708235877100378,
+            "returncode": 0,
+            "top": "memory_reset_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_mul_block.py",
+        "configurations": 3,
+        "build_request_seconds": 8.780209881835617,
+        "requests": [
+          {
+            "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.9565135199809447,
+            "returncode": 0,
+            "top": "t425_mul"
+          },
+          {
+            "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 3.0797055879374966,
+            "returncode": 0,
+            "top": "t425_mul"
+          },
+          {
+            "context": "test_mul_block.TestMulBlock.test_values_native_edges_busy_and_reset",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.743990773917176,
+            "returncode": 0,
+            "top": "t425_mul"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_norm.py",
+        "configurations": 2,
+        "build_request_seconds": 5.4757719619665295,
+        "requests": [
+          {
+            "context": "test_norm.TestNormBlock.test_algorithms",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.7260400369996205,
+            "returncode": 0,
+            "top": "t425_norm"
+          },
+          {
+            "context": "test_norm.TestNormBlock.test_algorithms",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.749731924966909,
+            "returncode": 0,
+            "top": "t425_norm"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_retained_input_ack.py",
+        "configurations": 1,
+        "build_request_seconds": 6.030374249909073,
+        "requests": [
+          {
+            "context": "test_retained_input_ack.TestRetainedInputAck.test_ack_owner_all_ports_and_rearm",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 6.030374249909073,
+            "returncode": 0,
+            "top": "boot_handover_dut"
+          }
+        ]
+      },
+      {
+        "file": "tests/test_shift.py",
+        "configurations": 2,
+        "build_request_seconds": 5.396805610042065,
+        "requests": [
+          {
+            "context": "test_shift.TestShiftBlock.test_fast_and_counted_interfaces",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.701892666053027,
+            "returncode": 0,
+            "top": "t425_shift"
+          },
+          {
+            "context": "test_shift.TestShiftBlock.test_fast_and_counted_interfaces",
+            "verb": "verilator",
+            "category": "compile",
+            "seconds": 2.6949129439890385,
+            "returncode": 0,
+            "top": "t425_shift"
+          }
+        ]
+      }
+    ]
   }
 }

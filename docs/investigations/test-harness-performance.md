@@ -235,11 +235,61 @@ describes dispatch and evidence. Local gates passed 260 smoke tests, 788
 regression tests without skips, all 18 synthesis profiles, strict MkDocs and
 actionlint. The full regression took 503.180 seconds with concurrent synthesis;
 this is a gate timing, not a controlled comparison with the earlier warm profile.
-Hosted results are pending the first dispatch; the production eight-minute bound remains unverified.
+The first hosted dispatch exposed the runtime-path parsing defect described
+below; the production eight-minute bound remains unverified.
+
+The residual audit identifies another 20 static C++ configurations that can use
+the existing conservative scope. Their files are unchanged by this phase.
+The following are fresh build-call times from the earlier 457.964-second local
+warm profile, not measured savings from an implemented migration:
+
+| Remaining group | Configurations | Observed build time |
+|---|---:|---:|
+| MUL, DIV, BITCNT, NORM, SHL/SHR and CRC unit fixtures | 14 | 38.521 s |
+| Retained-input ACK, boot handover, boot-wire handover and memory reset | 4 | 23.633 s |
+| Link engine and link port | 2 | 10.127 s |
+
+Prioritise these straightforward migrations before extending generated-source
+identity handling. Preserve each RTL parameter/C++ macro pair, DIV build/run
+timeouts and memory-reset `--x-initial unique`. Retained-input ACK and boot
+handover use different C++ drivers despite sharing HDL; their executable
+identities must remain distinct. The C++ measurement record retains the
+per-file/request evidence.
+
+The standalone FP conversion test also generates its C++ driver, so it needs
+separate source handling. Debug-break, control-record and branch-timing class
+setup includes native relinking against shared generated archives; its total
+setup time should not be counted as fresh RTL compilation.
+
+## Hosted runtime fingerprint correction
+
+The first paired diagnostic attempt,
+[run 38826676621](https://github.com/philpem/veriputer/actions/runs/38826676621)
+at `0786aa3`, failed its cold job after 1,848 seconds. Its selected-check step
+took 1,821 seconds for 38 suites and 53 trace programs against base `757f81e`.
+All 34 explicit HDL builds compiled but failed dependency validation for
+`/usr/share/verilator/include/verilated_std.sv`. The archive save and restored
+job were skipped, so this attempt supplies no successful cold/restored ratio.
+
+Ubuntu's Verilator 5.020 prints a compiled-in `VERILATOR_ROOT` followed by an
+empty environment assignment. The helper's whitespace expression crossed
+that empty line and captured `Supported` from the following heading, producing
+`Supported/include` and an empty runtime fingerprint. The corrected parser
+keeps assignments within individual lines, ignores empty values and validates
+that the runtime directory contains `verilated.h`. It continues hashing runtime
+files and rejecting dependencies whose contents changed during compilation.
+Regression tests cover the observed output, explicit environment overrides,
+missing runtime directories and runtime-file mutation.
+
+The failed attempt published 35 repository-scope executables, with four further
+within-job hits. All 34 rejected explicit builds remained unpublished. These
+counts exclude 21 events from temporary cache unit-test roots. The
+[failed-run record](test-harness-hosted-failure.json) preserves the selection,
+timings, cache counts and API/artifact identifiers.
 
 ## Next measurements and concurrency
 
-After the branch first runs in Actions, compare the same selected workload
+After correcting the hosted runtime fingerprint, compare the same selected workload
 with an empty cache and a restored cache. Record the revision, runner image,
 toolchain, selected suites, setup/build/execution split, cache restore/save
 time and job conclusion. Retain the eight-minute limit as an unverified bound
