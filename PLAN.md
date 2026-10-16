@@ -47,6 +47,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Hosted cache environment | Retain MAKEFLAGS in conservative cache fingerprints. Pass diagnostic QUICK_ARGS through the environment, preserving the empty MAKEFLAGS used by routine quick checks; a command-line Make override creates incompatible keys. Keep within-pair diagnostic reuse separate from verified routine routing. |
 | Hosted HDL package reuse | Cache only completed APT archives under exact image/architecture/implementation keys with weekly refresh. Refresh authenticated indexes, verify package/version/architecture/SHA256 before normal full-recommendation installation, and propagate failures. Setup diagnostics use isolated run/attempt keys and exact cold-key binding; package restoration and executable reuse remain separate measurements. |
 | MOVE-word build reuse | Publish one four-executable bundle under `obj/test-cache/move-bundles`, preserving two original model recipes and real-model wake/reset links. Fingerprint original and generated instrumentation, require exact substitution anchors, retain private matching archive/header ABI, and publish only final binaries plus hashes. Keep all 67 runtime launches and serial fixture outputs. |
+| Standalone native cache adoption | Defer the protocol-checker cache until complete bounded compiler/linker/dependency identity and measured whole-method benefit justify it. Fresh dependency resolution must detect new header shadows and errors; two source hashes plus driver version or previously consumed dependencies are insufficient. Existing Verilator/model bundles retain their current contracts. |
+| Simulator compiler optimisation | Retain current compiler flags after the phase-12 combined `-O3` probe failed to establish a repeatable benefit. Future adoption needs actual effective compile-command evidence, immutable baseline/candidate binaries, matched runtime scope and unchanged validation gates. Equal network maps do not establish cross-run trace equality. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -3985,3 +3987,121 @@ cache. No native cache or further direct-Verilator migration is implemented.
 Keep shared helpers, testbench/RTL inputs, package closure, eight-minute quick
 limit, TVS provenance and serial runtime paths unchanged. The closure updates
 only documentation/evidence; all code gates passed before `239397d`.
+
+
+## Test harness improvement phase 11: native-cache assessment (done)
+
+From `ddd5263`, benchmarked the unchanged native protocol test before adopting
+a cache. Seven sequential isolated Docker samples: complete-method median
+0.513137 s (range 0.493994–0.560119), compiler 0.479716 s, runtime 0.033033 s,
+retaining every assertion and three 10 ms sleeps. Fresh `g++ -M` discovery finds
+185 files / 2,421,008 bytes in 0.037413 s median; hashing them 0.005944 s. Selected
+47,419,795 bytes of compiler/link inputs hash in 0.041736 s; seventeen direct
+queries take 0.017615 s. These are incomplete probe costs, not safe-cache hit
+latency or a demonstrated end-to-end saving.
+
+Temporary-copy discriminators preserve both repository inputs and previous
+dependency hashes while a new `thread` search shadow changes dependency
+resolution and binary identity, with all runtime assertions passing. An error
+shadow fails fresh discovery. Actual linker traces and canonical-path rehashes
+show inputs such as libc.so.6/libgcc_s.so.1 absent from the candidate queries.
+Raw lexical aliases are qualified separately; they are not all missing files.
+Compiler subprogram/loader/specs/search configuration remains unbounded.
+
+Decision: standalone native-cache implementation is deferred. A roughly
+half-second compile does not currently justify a new complete native ownership
+framework; reconsider with an immutable toolchain boundary or a larger measured
+native workload and a complete-method benefit. No production/test/build/CI/RTL
+code changes in this phase; focused native probes resolve adoption uncertainty.
+Evidence: `docs/investigations/test-harness-native-cache-assessment.json`;
+prose: `docs/investigations/test-harness-performance.md`. Preserve the 664 user-added
+uncommitted PLAN lines and `.opencode/`; stage only this phase's own changes.
+
+Next: refresh runtime attribution at `ddd5263` or the documentation closure
+head before another optimisation. Historical checkpoints put ISPY topology
+shared work (~105.472 s), corpus (~16.588 s), ISPY2 (~11.139 s), and four backend
+elaborations (~8.997 s) above these small compiler calls; those are old profile
+samples, not current isolated timings. Inspect `scripts/quick_profile.py`,
+`tests/test_ispy_topologies.py`, `tests/test_ispy2_network.py`,
+`tests/test_sim_t425.py` and `tests/test_native_memory.py`. Separate native/setup,
+simulator/client lifetime, shared-worker wait and Python/comparison overhead;
+preserve topology maps/boot/deadlines, full corpus and two successful plus two
+rejected backend outcomes. Do not cache test outcomes. Retain shared helper
+fingerprints, package closure, eight-minute quick limit, serial runtime paths
+and TVS provenance. Native-cache and further direct-Verilator migrations are
+not implemented. This documentation/evidence phase uses strict MkDocs/diff
+checks and the focused native probes; no full hardware suite is needed.
+
+Attribution gotcha: `scripts/quick_profile.py` observes subprocess.run, not
+Popen lifetimes. Topology methods can include shared-worker completion; do not
+sum their intervals as independent topology cost. Observe process lifetimes
+and shared waits explicitly, preserving current scheduling and all three public
+test methods. Keep analysis instrumentation outside production code until a
+specific improvement is justified.
+
+## Test harness improvement phase 12: refreshed runtime attribution (done)
+
+At `e549ad2`, the original topology module, ISPY2 discovery, all 53 corpus cases
+and four backend elaborations pass: seven tests, no skips, 142.792 s focused
+observer wall time. Suite times are 107.242 / 10.797 / 15.473 / 9.257 s respectively.
+The topology module retains its five original workers and three public methods;
+ring3 is the critical worker (104.261 s), with sampled simulator CPU lower
+bounds of 97.11 s user / 6.88 s system. The first public method includes shared
+worker draining. These are overlapping local observer intervals, not a hosted
+benchmark or independent per-method costs.
+
+Across 53 corpus cases, inclusive model lookup takes 9.611 s, including 106
+`verilator -V` calls totalling 4.560 s. Assembler subprocesses take 1.108 s,
+golden subprocesses 1.994 s, native simulator subprocesses 0.286 s, and trace
+comparison 0.008 s. No compiler invocation occurs in those corpus child reports.
+Do not sum nested intervals or treat the remaining lookup time as measured
+hashing alone. Process sampling is every 250 ms; final CPU intervals can be
+missing. Bootstrap and observer overhead qualify comparisons with older runs.
+
+Self-contained evidence: `docs/investigations/test-harness-runtime-attribution.json`;
+prose: `docs/investigations/test-harness-performance.md`. Evidence retains suite,
+method, process, corpus and trace identities, observer source and tracked input
+hashes; raw ignored outputs are not publication dependencies. No production
+code or shared helper changes have been made. The matched isolated ring3
+compiler-flag experiment and its adoption decision are recorded below.
+
+
+Compiler probe complete: original isolated ring3 assertions pass in both run
+orders. Existing/O3 times: 98.638/105.138 s, then 96.067/95.778 s; two-sample
+medians 97.353/100.458 s. Combined `-CFLAGS '-O3 -std=c++17'` plus
+`-MAKEFLAGS OPT_FAST=-O3` provides no repeatable benefit and is not adopted.
+Actual 32 compile commands end with effective `-O3`; manifests differ only in
+arguments, and binaries have distinct validated hashes. Cold candidate build
+22.328 s is separate from corrected warm lookups. Initial runtime comparison
+is excluded because inherited class setup selected baseline; corrected probes
+override setup/teardown and run immutable paths directly. All four valid runs
+retain full map, boot/trace-presence and client/server status checks. Matching
+maps do not establish cross-run instruction-trace identity. No hosted result or
+full-suite speedup is claimed. This phase changes documentation/evidence only;
+strict MkDocs and diff checks apply, alongside the focused factual probes.
+
+
+Next: investigate corpus lookup cost in `scripts/verilator_cache.py::toolchain`,
+`describe` and `build_model`, with callers in `scripts/run_sim.py::build` and
+`tests/test_sim_t425.py::TestT425Golden`. The two identity queries per hit are
+before and after the per-key lock; do not remove the input-change check or
+memoise by pathname/version/previous dependencies alone. Attribute the remaining
+4.796 s of lookup work before designing an immutable toolchain boundary. Any
+proposal must preserve PATH/environment changes, tool replacement, runtime-file
+changes, lock-wait mutation, typed cache-only misses and executable hashes.
+Changing the shared helper changes repository-scope keys; account for cold
+rebuild/hosted closure cost before adopting it. No query cache is implemented.
+
+An alternative smaller change is extracting the existing assembler file/listing
+operation in `tools/tpasm.py` into an importable API, keeping the CLI as a caller
+and using it from the corpus. Its measured ceiling is only 1.108 s across 53
+cases; preserve `.bin`/`.lst` bytes, ordering, diagnostics, failures and every
+corpus option. Do not claim that this removes the 9.611 s lookup cost. Preserve
+all five topology maps/boot/deadlines, original serial direct selections, all
+53 corpus cases, both backend successes/rejections, package closure, TVS
+provenance and the eight-minute quick limit. No outcome caching or simulator
+clock/trace changes are part of this phase.
+
+
+Validation: strict MkDocs build and `git diff --check` pass. Embedded observer
+source parses and all published test, sample and effective-flag assertions pass.

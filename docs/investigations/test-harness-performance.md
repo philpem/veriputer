@@ -983,6 +983,117 @@ downloaded. Final provisioning takes 20.752 seconds; indexes still fetch
 338 tests and 53 programs, so it does not establish a whole-branch speedup or
 a runtime distribution. Phase 10 is complete.
 
+## Standalone native cache assessment (deferred)
+
+Seven sequential runs of
+`TestSimulatorReadProtocol.test_cycle_deadlines_and_buffer_ownership` retain
+the unchanged compiler recipe and every native deadline/buffer assertion,
+including three 10 ms sleeps. Whole-method times range from 0.494 to 0.560
+seconds, with a 0.513-second median. These are isolated local Docker samples.
+
+| Operation | Median seconds | Samples |
+|-----------|---------------:|--------:|
+| Complete unchanged method | 0.513 | 7 |
+| Compilation | 0.480 | 7 |
+| Executable run | 0.033 | 7 |
+| Fresh compiler dependency discovery | 0.037 | 7 |
+| Hashing the 185 discovered files | 0.006 | 7 |
+| Hashing selected compiler/link inputs | 0.042 | 7 |
+
+The dependency list contains 2,421,008 bytes across the source, own header and
+system headers. Selected tool hashing covers 47,419,795 bytes. A separate
+seventeen-query sweep takes 0.018 seconds. These component measurements leave
+potential headroom, but do not measure a complete cache lookup. Compiler
+subprogram dependencies, specs, search configuration and linker-script inputs
+remain outside that candidate fingerprint.
+
+The [assessment evidence](test-harness-native-cache-assessment.json) retains
+all samples, identities, commands and discriminators. Adding a `thread` header
+to an isolated copy's search directory leaves both repository input hashes,
+compiler bytes and every previous dependency hash unchanged. Fresh discovery
+selects the new header, and compilation produces a different binary while all
+original assertions still pass. Replacing that header with an error makes the
+fresh dependency probe fail. A cache that rehashes only its previous list could
+hide that changed resolution or failure.
+
+An actual linker trace identifies further inputs, including `libc.so.6` and
+`libgcc_s.so.1`, absent from the direct-query set. The evidence compares
+canonical paths so aliases of already-hashed files are not counted as new
+omissions. Its dependency parser is specific to the observed path corpus; it
+does not establish a general native-cache interface.
+
+Phase 11 defers a standalone native cache. The complete safe-cache cost remains
+unmeasured, and a new framework for one roughly half-second compile has lower
+priority than refreshing larger runtime hotspots. Reconsider it when a bounded
+immutable toolchain identity is available, or a larger native workload
+justifies the ownership and validation work. No tracked test, build or runtime
+behaviour changes in this phase. These samples establish neither hosted gains
+nor a long-run timing distribution.
+
+## Refreshed runtime attribution
+
+A focused run at `e549ad2` passes seven tests without skips across the topology,
+ISPY2, corpus and backend-selection fixtures. The
+[runtime attribution evidence](test-harness-runtime-attribution.json) separates
+process observations and nested child phases while retaining the original
+runtime arguments and assertions.
+
+| Focused fixture | Tests | Seconds |
+|-----------------|------:|--------:|
+| ISPY topologies, including boundary routing | 4 | 107.242 |
+| ISPY2 discovery | 1 | 10.797 |
+| Golden trace corpus | 1 | 15.473 |
+| Yosys backend-selection elaboration | 1 | 9.257 |
+
+The longest topology worker is ring3 at 104.261 seconds. Its simulator's last
+sample records 97.11 user CPU seconds and 6.88 system CPU seconds. These are
+lower bounds from sampled process accounting, consistent with substantial
+simulator execution rather than attributing the full interval to host waiting.
+The first public topology method still includes shared-worker completion;
+method, worker, client and simulator intervals overlap and must not be added.
+
+The 53 corpus children record 9.611 seconds inside model build/lookup, including
+106 `verilator -V` calls taking 4.560 seconds. They record no compilation
+requests. Other observed intervals include 1.108 seconds in assembly,
+1.994 seconds in golden-model execution, 0.286 seconds in native simulators,
+0.031 seconds in trace projection and 0.008 seconds in trace comparison.
+These nested timings do not form an independent partition of corpus wall time.
+The backend-selection test retains two successful elaborations and two expected
+rejections; its measured cost is Yosys work, not repeated Verilator builds.
+
+This is one local focused run, rather than a complete regression or hosted
+performance sample. Process CPU is sampled every 250 ms and can miss final
+intervals. Corpus children use an observation bootstrap, adding overhead;
+post-exit artifact hashing is also separate from the original method intervals.
+Preserve that distinction when comparing earlier uninstrumented samples.
+
+A matched isolated ring3 experiment compares the existing recipe with
+`-CFLAGS '-O3 -std=c++17'` and `-MAKEFLAGS OPT_FAST=-O3`. Actual compilation
+commands confirm effective `-O3` for generated model code, runtime, harness
+and precompiled headers. Source, parameters, environment and toolchain match;
+only compiler arguments differ. The candidate's cold build takes 22.328 seconds.
+
+| Run order | Existing flags (s) | Combined `-O3` (s) |
+|-----------|-------------------:|------------------:|
+| Existing, then candidate | 98.638 | 105.138 |
+| Candidate, then existing | 96.067 | 95.778 |
+| Two-sample median | 97.353 | 100.458 |
+
+All four valid runs pass the original three-node map, boot/trace-presence and
+server/client status assertions. They use distinct immutable executables and
+the existing runtime arguments, clock, deadlines and trace policy. The original
+five-worker topology module is measured separately above; these isolated cases
+do not establish whole-suite performance. Host-event timing changes cycle and
+trace identities, so matching maps do not establish instruction-trace equality.
+
+The candidate provides no repeatable saving, so production flags remain
+unchanged. Two samples per executable are not a timing distribution. An initial
+runtime attempt is excluded because inherited class setup replaced candidate
+selection; its compiled artifact and compilation log remain valid build-cost
+and flag evidence. The corrected probes disable that setup and use immutable
+paths directly. Their recorded build intervals are warm lookups, separately
+qualified from the earlier cold compilation.
+
 ## Next steps and concurrency
 
 Package-archive reuse has passed its hosted setup pair and normal warm quick
@@ -997,16 +1108,16 @@ direct Verilator sites remain across eleven test files, plus the separate
 TVS1/TVS2 builders. It lists every callable and source fingerprint. These are
 static sites, not measured fresh compilations or demonstrated savings.
 
-The smallest remaining measured native candidate is
-`tests/test_verilatorlink_read_timeout.py::TestSimulatorReadProtocol.test_cycle_deadlines_and_buffer_ownership`.
-Its tracked C++ driver and header cost 0.494 seconds to compile in the earlier
-[warm checkpoint](test-harness-warm-routing-profile.json). Benchmark a narrow
-native-cache fingerprint before adopting it, preserving source/header/compiler
-and environment provenance and all independent deadline/buffer assertions.
-The ordinary helper supports Verilator builds, so this requires separate
-native-build ownership. The remaining warm Verilator requests mostly take
-0.05–0.06 seconds each; adding cache fingerprinting could cost more. No further
-performance benefit is established by the static inventory.
+The native protocol cache remains deferred. Refreshed attribution identifies
+simulator execution and repeated corpus identity queries as larger measured
+costs. The combined compiler-flag probe provides no repeatable saving. Next
+investigate repeated corpus tool-identity queries while preserving complete
+cache validity and invalidation checks. The two queries per hit guard inputs
+before and after locking; retain that mutation check. Attribute the remaining
+lookup work before designing an immutable toolchain boundary. Keep the full
+corpus and both successful and rejected backend outcomes. The remaining warm Verilator requests mostly take
+0.05–0.06 seconds; additional hashing could cost more. Static site counts
+establish no benefit.
 
 ISPY native clients additionally need third-party header provenance and an
 explicit policy for the temporary socket embedded in ISPY2's `DEFAULTLINK`.
@@ -1031,9 +1142,11 @@ controls managed calls; direct compiler subprocesses can still run.
 
 Generated-source reuse is implemented for the three named fixtures above.
 The shared control-record/branch/debug migration above addresses the first
-ranked group. The routing witness now reuses generated-HDL snapshots and tracked native
-drivers. The three smaller fixtures above now reuse completed executables. The MOVE-word bundle is complete. The native protocol-test fingerprint
-benchmark above is the next candidate investigation.
+ranked group. The routing witness now reuses generated-HDL snapshots and
+tracked native drivers. The three smaller fixtures now reuse completed
+executables, and the MOVE-word bundle is complete. The native protocol cache
+is deferred after the assessment above; investigate the measured runtime and
+identity-query costs next.
 
 Do not trim numerical matrices from equal arithmetic latency alone: timing
 mode also changes surrounding core paths. Introduce general parallel test
