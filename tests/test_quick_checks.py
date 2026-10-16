@@ -3,8 +3,12 @@ import importlib.util
 from contextlib import redirect_stderr
 import io
 import json
+import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -18,6 +22,46 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
+        workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
+        step = re.search(
+            r'(?m)^      - name: Smoke, lint and identical selected checks\n'
+            r'        run: (.+)$', workflow)
+        self.assertIsNotNone(step, 'Expected the named measurement step and its actual command')
+        command = step[1]
+        base = '757f81e68275fac168293d785682fb5a17008cc8'
+        # Match a top-level Actions step even when this unit test runs beneath
+        # make smoke/test and inherits their recursive-make bookkeeping.
+        environment = {key: value for key, value in os.environ.items()
+                       if key not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'MAKEOVERRIDES')}
+        environment['COMPARISON_BASE'] = base
+        with tempfile.TemporaryDirectory(prefix='quick-make-environment-') as temporary:
+            directory = Path(temporary)
+            (directory / 'observer.py').write_text(
+                'import json, os, sys\n'
+                'from pathlib import Path\n'
+                'Path("observed.json").write_text(json.dumps({\n'
+                '    "arguments": sys.argv[1:], "MAKEFLAGS": os.environ.get("MAKEFLAGS")}))\n')
+            (directory / 'Makefile').write_text(
+                '.PHONY: quick-check\nquick-check:\n\t@' + shlex.quote(sys.executable) +
+                ' observer.py $(QUICK_ARGS)\n')
+            subprocess.run(['/bin/bash', '-c', command], cwd=directory,
+                           env=environment, check=True, capture_output=True, text=True)
+            observed = json.loads((directory / 'observed.json').read_text())
+            expected = ['--base', base, '--require-base', '--profile']
+            self.assertEqual(observed['arguments'], expected)
+            self.assertEqual(observed['MAKEFLAGS'], '')
+
+            # Prove the old invocation has the same argv but contaminates the
+            # fingerprint through GNU make's command-line override export.
+            legacy = 'make quick-check QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile"'
+            subprocess.run(['/bin/bash', '-c', legacy], cwd=directory,
+                           env=environment, check=True, capture_output=True, text=True)
+            previous = json.loads((directory / 'observed.json').read_text())
+            self.assertEqual(previous['arguments'], expected)
+            self.assertIn('QUICK_ARGS=', previous['MAKEFLAGS'])
+            self.assertNotEqual(previous['MAKEFLAGS'], observed['MAKEFLAGS'])
+
     def test_child_cache_bridge_preserves_typed_misses_and_check_true(self):
         from scripts.run_sim import CACHE_MISS_PREFIX
         command = [quick.sys.executable, str(ROOT / 'scripts/run_sim.py'), '--top', 'soc2']

@@ -72,7 +72,7 @@ jobs:
           key: ${{ env.COMPARISON_CACHE_KEY }}
           fail-on-cache-miss: true
       - name: Smoke, lint and identical selected checks
-        run: make quick-check QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile"
+        run: QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile" make quick-check
       - name: Save cold comparison archive
         if: ${{ inputs.cache_mode == 'cold' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

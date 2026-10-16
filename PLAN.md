@@ -44,6 +44,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Control fixture build reuse | Publish fixed per-mode control/branch/debug executable families under `obj/test-cache/control-bundles`; fingerprint tracked HDL/native/header inputs, recipes and both model/native toolchains. Keep generated archives private, retain all runtime checks and accept eager full-family cold setup for direct class selections. Runtime image/trace paths remain serialised. |
 | Routing probe build reuse | Keep stable routing C++ in tracked fixture headers/topology wrappers outside `tb/`; capture only generated boundary HDL and publish final executables through the existing cache. Preserve all routing checks and full-network release policy; hosted inventories distinguish ordinary models from complete control bundles. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
+| Hosted cache environment | Retain MAKEFLAGS in conservative cache fingerprints. Pass diagnostic QUICK_ARGS through the environment, preserving the empty MAKEFLAGS used by routine quick checks; a command-line Make override creates incompatible keys. Keep within-pair diagnostic reuse separate from verified routine routing. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -3671,3 +3672,104 @@ remains eight minutes. Compare exact head/base/selection identities, genuine
 production cache requests, model/bundle manifest hashes and archive transfer
 costs after completion. Keep failed or partial runs distinct; do not compare
 the old 38-suite timings as an equal-workload before/after speedup.
+
+
+### Phase 8 interim results and diagnostic correction (in progress)
+
+Implementation `37c492f9fd2d98e3863f82cef6920f823bb0aabc` is pushed.
+Paired GitHub run https://github.com/philpem/veriputer/actions/runs/38911464815
+passed at original base `757f81e68275fac168293d785682fb5a17008cc8`:
+70 suites / 305 tests / 53 trace programs, selection digest
+`0c919ee90f5fe988f3fa20972492131fd0373df8202ce3e9c319a995012b7505`.
+Cold job: 1,665 s (27m45s), selected runner 1,625.256 s. Restored job:
+511 s (8m31s), including 388 s tool installation and 110 s smoke/lint/checks.
+All 103 observed ordinary requests and nine bundle requests hit on restore,
+with zero build requests. The archive contains 102 ordinary models and three
+bundles / sixteen roles, 14,202,890 bytes; three ordinary entries belong to
+child drivers outside the parent observer. Compare exact manifests and hashes
+before publishing. The earlier 38-suite benchmark has different coverage.
+
+A separate normal quick run, https://github.com/philpem/veriputer/actions/runs/38916353820,
+deferred in 0.341 s on its first cache miss and entered the cold tier. The
+paired diagnostic used `make quick-check QUICK_ARGS="..."`, which exports
+that command-line override through MAKEFLAGS. Normal quick forces MAKEFLAGS
+empty. Changing only this manifest field reconstructs the exact missing key
+`802b227b7d8e80accadfeb246b4e25e4c1e182a3c3946db0d9dc140ab5e774ef`.
+The pair is valid within its recorded environment; its archive cannot seed
+normal quick. Preserve conservative fingerprints and existing manifests.
+The normal cold tier subsequently passed in 36m24s, selected runner
+2,135.445 s: the same 305 tests and 53 programs, no skips. The required quick
+gate passed and the normal archive was saved (27,174,254 bytes, cache ID
+9055201315). A warm repeat at the corrected head remains required.
+
+The diagnostic now uses the environment assignment
+`QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile" make quick-check`.
+A regression executes the actual workflow command through GNU make, checks all
+runner arguments and empty MAKEFLAGS, and demonstrates the old contamination.
+The first full gate attempted all 853 tests in 478.605 s but hit the existing
+180 s multi-link ISPY watchdog while synthesis and unrelated host builds ran.
+The other 852 tests completed without errors. Preserve that failed log; rerun
+the complete regression after synthesis, without changing the watchdog.
+The initial synthesis process exited 143 before completing the alternate
+profiles; twelve profiles had passed. A detached Docker container now runs the
+full regression and then the entire synthesis gate sequentially, preserving
+both initial logs and all existing watchdogs.
+Sequential retry passes all 853 tests without skips in 303.420 s (314.186 s
+including preceding lint). All eighteen synthesis profiles pass in 1,011.494 s.
+Smoke 310, actionlint 1.7.7 and strict documentation checks pass.
+Commit and push the correction, then repeat normal quick at the fixed head and
+original base to verify restored completion within the eight-minute tier. Keep phase 8
+in progress until that production-route result is recorded.
+
+The isolated whole-suite warm checkpoint at `37c492f` passed all 852 tests in
+269.519 s (4m29.5s), with no skips and unchanged source hashes. All 156 observed
+ordinary requests reused 121 pre-existing models; nine bundle requests reused
+three families / sixteen executables, for 137 completed entries. Production
+managed misses were forbidden; child Python cache calls and direct Popen work
+remain outside this observer. Two tiny correctness witnesses intentionally
+made seventeen compiler/link requests (26.667 s combined), separate from
+production reuse. Evidence:
+`docs/investigations/test-harness-warm-routing-profile.json`. The older
+835-test checkpoint took 279.918 s; seventeen additional tests, new compiler
+witnesses and single-run conditions prevent a causal whole-suite speedup claim.
+
+Hosted setup is now the largest observed restored-job cost: tool installation
+varied from 18 s to 388 s on otherwise matching runner images. The restored
+log pins 372 s to downloading 29.9 MB of package archives at 80.5 kB/s; it
+does not prove the cause of that transfer rate. Investigate a smaller package
+closure (`apt-get -s` with/without `--no-install-recommends` first), archive
+caching or a pinned toolchain environment separately
+before widening the routine eight-minute limit. Keep tool identity and cache
+compatibility checks intact; one slow setup sample does not establish a trend.
+
+Fresh remaining compiler-request ranking (incremental requests included):
+MOVE words: four / 3.843s; link throughput: one / 3.620s; FP conversion: one /
+2.722s; pacing: one / 2.698s.
+Prefer the small independent throughput/FP-convert/pacing migrations next,
+without shared-helper or `tb/` fingerprint churn:
+
+- `tests/test_link_throughput.py::TestLinkThroughput.setUpClass`: ordinary
+  `build_model(..., timeout=None)`, retain private `Vlink_engine_dut` alias,
+  sorted link HDL operands, LINK_DMA_CAPTURE/LINK_BYTE_ENABLE and all eight
+  transfer modes, 256-byte transfers, receive gaps, backpressure and reset.
+- `tests/test_fp_convert.py::TestFpConvert.setUpClass`: extract the exact
+  evaluated native C++ to tracked `tests/fixtures/fp-convert/convert.cpp`,
+  ordinary build with existing timeout=120, keep cls.exe as str. Preserve all
+  eight tests/check_vectors, runtime timeout=30, Fraction/rounding/nonfinite/
+  extended/NOROUND policies.
+- `tests/test_ispy_pacing.py::TestIspyPacing.test_age_reset_backpressure_and_zero_delay`:
+  extract native bytes AFTER its initializer_list replacement to tracked
+  `tests/fixtures/ispy-pacing/check.cpp`, ordinary build timeout=None; keep
+  real ispy_net.v and delays 0/14/28/56 and reset/age/backpressure checks. Leave
+  the separate host-transport test byte/AST-identical, including both timer
+  policies and all socket/process timeouts. Add focused quick rules for both
+  new fixture directories. Measure original/cold/warm per candidate.
+
+MOVE words needs a dedicated final-executable bundle: generated instrumented
+tb_t425 native source, real/virtual models and real archive-linked wake/reset
+drivers. Ordinary build_model discards that archive. Prefer three real-mode
+executables plus one virtual, retaining the generation dependency on production
+tb_t425.cpp. Four independent model builds add cold work and require an
+explicit tradeoff. Preserve four tests, 56 trace/timing launches, seven wake and four reset
+launches, physical word strobes, resumable journal, complete golden records
+and reset phases 113–116. Its shared runtime BUILD still requires serial work.
