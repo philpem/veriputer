@@ -4208,9 +4208,10 @@ account for cold rebuilds and run smoke/full/synthesis gates for that future fix
 The current finalization is documentation/evidence only and uses strict MkDocs,
 whitespace and focused factual probes. User664 PLAN lines/.opencode stay intact.
 
-Review handoff: publish the validated closure and open a draft PR from
-`work/test-harness-improvements` to `main`, linking the progression/evidence and
-latest hosted run. Review the PR and its required CI before merging; no merge
-is performed by this phase. No further micro-optimisation is required to review
-this branch. Native caching, combined O3 and general parallel workers remain
+Review handoff: [draft PR #1](https://github.com/philpem/veriputer/pull/1) is
+open from `work/test-harness-improvements` to `main`. It links closure commit
+`9d19e20`, progression/evidence and the passing phase-specific hosted run.
+Automatic PR CI is running; inspect the required quick check on the current
+PR head before review/merge. No merge is performed by this phase. No further
+micro-optimisation is required to review this branch. Native caching, combined O3 and general parallel workers remain
 deferred; P3 custom-relative-path handling is the concrete follow-up above.
