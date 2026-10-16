@@ -2002,7 +2002,257 @@
     "final_warm_tests": 802,
     "final_warm_seconds": 370.545,
     "final_warm_command": "T425_CACHE_ONLY=1 make test",
-    "final_warm_note": "Final frozen executable sources; no concurrent local validation containers. Repository-scoped managed builds are forbidden, including child run_sim calls. Temporary fake-root cache unit tests and direct generated/native builders remain allowed. Includes 11 more harness tests than the preceding 791-test 441.340-second warm sample; this is not an isolated causal speedup ratio."
+    "final_warm_note": "Final frozen executable sources; no concurrent local validation containers. Repository-scoped managed builds are forbidden, including child run_sim calls. Temporary fake-root cache unit tests and direct generated/native builders remain allowed. Includes 11 more harness tests than the preceding 791-test 441.340-second warm sample; this is not an isolated causal speedup ratio.",
+    "final_warm_cache_events": {
+      "real_cache_events": {
+        "hit": 148
+      },
+      "real_cache_keys": [
+        "01b4f82557c3c8e3c174f978ed2bd5af768450133e9123ed322fc45f3a39e9b2",
+        "04f8212c62325c740ac38e33374b2b61b7f5633a90b4e299e28fe73e56dbb580",
+        "05ccf17e2840a03a54bf1dd87543ff35e5cef34e6de9ad7c59433b72c69a8c3f",
+        "0674540d49b3cffeeaec39a1169496573cc6e8d673086f3e283e1297bd865979",
+        "08a1a884c2d3e34de7814911475fcf638933bf17b7c4733447d6d305c46000f2",
+        "0f4ceb623ff0a784562396ccf361d26413a4f60a16378e035b8594e36f93cc1b",
+        "0f6ab292d2b4c1114e3a9720770725ef642cdb000dc3e6b765e329f0f2f43d99",
+        "0fa815033b32911c9fc91cd656fb7c33fa9bdaf73fc500daf86964e932698830",
+        "10f64944877762d9895cdd7ac70859bbf9bfb92e776d74b5c447bbb764067712",
+        "117d503bcec1efa475369d9c70a55b29cc3e5cf4dde6ac65a4048490e4c85f86",
+        "123068555dd6c884d4ad442caa8b6ad82ad415a87190cac1f8eabd9b1d30726d",
+        "12b3204fe12faf9da2fbb20dec79af5385e9e498f44d6ea0a82e2ffe7b63dd84",
+        "1732a2ce98bbc1ddc6d25b30f241ee9fd1b2a1080487c30ccbc8732bdda47587",
+        "18aa5feb8a89b363016a3dc00ad0af32484c95bd981c1c9307392c57cb128442",
+        "1fbd19038ebd0c2673987ef8f4e758352a232ebbd61fcf1ac07ac0127683fe6e",
+        "1ff1e7582ccb9bc0e21c73a9dbc2ecbb7d9ece513f4bd958c383dfc48c8b144a",
+        "210071ae1d4e8106840b56adaa56650911649969a3f7a547eb182e8fdf4e24ef",
+        "21e2f61aedd9f9ae2cc9dbae2412241110a58423caf1bc26bd103bbe2772d891",
+        "23701a9a1aa039e564926dd10b77edf5257ec464fc94189cb469cb8c207991ae",
+        "24c917a47b9cc40b4eea9b56da002eb1ba04eb69d98045f859931c865f98726c",
+        "2a3b2f087659f4159052880c714eb862ac80086a83c108672e2f33cb2f2e06bf",
+        "2aa1d1b5941091cb25f95ba792d8e8f599cd84cb1a89953c685916e954eb2f2e",
+        "2ef1a0b34af6b10823974bc25df51bb2b608354a2f11e37f0d498581cb4a0014",
+        "2fbca3badd450ec4335136019e2e526c2c66571dfcf7a9568ffdf964f61d0ae5",
+        "3417d3b2fd81f1d1574e481bc6caebb5a6e399ab4660f233f9d1f409bd9ea0e4",
+        "3610fbade83f6104a92ba9990749f174adbbf37153a76ae976797c9140825a92",
+        "374ab94898ee8ca9e001fde192f71f4f19cf127aef72ead0c7a6aeb0b597d535",
+        "38b529e6cbf74b525710528a6413f77da02b6681d91ea4032c916fd8ffd44556",
+        "393586078bfea8d6e689f627d254746580b020a928ca84b288526ddf0f1868bc",
+        "39dfb4fe900cc91d3a66994bdcf194f0c12196382aae1f868419d6ee6a6252be",
+        "3c959705d6daa77f46ff74b87908284be70547e5f6e2bb71859e5de4d1229a9c",
+        "3e0c98af890782a6409adb0643f80fe47636e0979f55df174611750efd6eac1b",
+        "3e87a8678890e5682eb5bbb464a4ee87c08a5b2aa717aad2f1553dc27092ce28",
+        "3fd2385a7353c138f56e749846a0e9173a1dd1891ec3979132dc8e953df429ac",
+        "43e04d54d8f48900270a583a04db2e3bd7ce51287a211b9846b348e74c578abf",
+        "44d510bb8a7bed4fd3fc13ed49dedcc5b1ddf3a28fa760b2f708570464118e8e",
+        "450de96d7ccaea0107c21ab1ca8e5ba37091118dc0a6b3e9672308ce4c751d3c",
+        "4823fddc66ecbfc5c41d8ba086b5a6e9a730afe63be9372cc8cf23a24c002d55",
+        "4841c329c44176795c546da4b64a44389972cc9051870d6b9bfaf5adc1d10874",
+        "4a7f29eb85aee6a044108ade7fafba9e1334dbc60c5e6e91e7d7090feb559456",
+        "4ade042513c72e1914674818831900f6251f99b4ac2c54fabffe24e68105f217",
+        "4fded19d557b265c6252d659f96dbb9c056832e89b0db256ceca2dbc012e92a5",
+        "51868acc36134cd7e39a556988c837c9c3b8c7afdfd41758dfb3a82e45a6ac11",
+        "52458ff21e1e55c2685f7f373f5a6a4b88fe89e223f699f1f9ddbeaa247a8328",
+        "5897ce47075ad569e90d4952c1ea09d3812475770235bdd837228b1099c8ed37",
+        "5a060ebace907aa61808e5f3228a8f1946fda237ab7d34bb48cc0cb6f13fd629",
+        "5cbcdce1714a448ca78f6ea3b8d7696bf0223cb7c6d9f8f81c22ec6b2c5e6fa9",
+        "5ce3d4860555c4eaef3f7aa71932645bfd63d2c72182affdd3b774f48b9a4d40",
+        "5d5e12ced7d6f07d7743b7df4b65c9a05c8dbdb574d6965fcc95d64d44f36f9c",
+        "61f907400c104ba4cdabae953eb31ed5a7ef86c4fab7b858720e0ae455109305",
+        "6226f8353f2c4ed919ba39c8535b0a9f1e984d96fb4675f527edbd87245b7899",
+        "64b66d51f9fcb16a8fb1e9ac0fa4a95ab39e0fa4a874624c244be7ddf284676f",
+        "660563bc64a584ca58821195598c571d92e3e12228df2b4c780fb8ca8d1757d7",
+        "69c13bdc816da4caf2947c535c12a8e89a80eae101cef9978946b80f92a11663",
+        "6a8340c427ffcc574886a74aed0e82f59bb7356d33f53da3282a39f9209b6c1d",
+        "6b1011d518b2b7387e0a83c0f5d91c154bbd0dee2f9b2b16c5ec5d88a2113de7",
+        "6eeea71eeecbeb29438283b019d2ef3e8218c75d05863435c43ba204e6854dcf",
+        "718f3ef25eafe97037e7c9a4494369c938cdfac2d387655d372ba35fcf682304",
+        "7451726961ebcc73fc22ff61b909634fa694eae1be9ad715787230e971248bf3",
+        "75450d29d38486041f716801b3f6f3e8db573817aa672264af370d3d2b52e8ff",
+        "758338991e63ca5bbc4d1b636b3139c399c8812e4b91ab7301d4cd796b859395",
+        "763cf13fe27fdfd8cfb7427cc2dccf35b58efa5cb453ac8ec49579556e27d12d",
+        "79c4fd554c26332dd25055864bc85baf37da0f15242e8b62f18f4d8357104889",
+        "7ac07fbd0e311403061f050897b16d9709810ce5336fc41d3ecf0f92313aee24",
+        "7b20cf6b0d083db4ab19ff8436eb8f2ac95844924a364c20b00994253b6c5a20",
+        "7e90c01ca6f9601ed8d130d532f99053cc65bbdba3541ca9b9fb4b27b26a9b33",
+        "7f0d8af2e09ab0a8abf4d16fbbe46449385d9ed8de53f83456d2dea1329e9af4",
+        "7f1f216375fe9d8482c3cf849d215a876f3bede53a1dab6eb4aa195ec4a20595",
+        "7f2440de450231b832e2679baa348b951caec89df38845b8f8b01e3e45f79d88",
+        "7f5083a8e4de717b3ce27b4ecd0eb1416b14a7802ea49eba42bf0e6cad75f43d",
+        "8390b644e6a707628c2d2607413a0746ef3718d5682395c48908c866d7247687",
+        "8499142991684dfc0fa9fb9339b183398e4dcae721dfd518333e3558eb7feff6",
+        "86a42fa6c6bdfdb5e27153909da02985dea1b11d77282cc83917488fb6fb9c4e",
+        "887abbdd211341a8519ff333280cebe0239d3558aeb5b641f179f7574b8da907",
+        "8d7e26c12d6449a6a07cf6fb68a32cf3d5a7761a570d536ec2aab2f9cd277821",
+        "9245a94dc27bb544117deec8d2c36e28492a2e1d4b913438817cb87feb10ba6d",
+        "925a192afeeb983403213d9dcd684ef23b77243c97547b1e2e0c744737003b43",
+        "92c902253122fe7aab12e3c2ca061d7412cc5cedc3ae328f68a68b70148263c2",
+        "9d418c42dc1c7b5e8d37842280a5b75c68cb931f127d759ac8506c216ca73e59",
+        "9dc61cea2599fd2932a9055f3bc075be24589bef040a79d8698e40021d474366",
+        "a0aa8c8019c3402714d3ef87b900dd78edd25b20a03400fdb4083eb861d27ffc",
+        "a1fd6298ed6ba830fdca82147f8e6ca7f43ed80dccfb8854ef7d2e19a52636f8",
+        "a29c0d5a77f80c21cdd14f08fc54ffa691a3d631ec4e2457a17b6ac389484e4f",
+        "a2ffa9dd20836fe58d174e241bfc956d83bb37d8f4a82b42edac08765df24e61",
+        "a4f95714cc167074291c1f10178542628945952377e0d2025c04767b17b2c9e2",
+        "a5fb719c4389040d4c74509eb25bcffa666facc3cf7dd1bc3989f046d1b3c7a5",
+        "a96698aa4ecdf3c76c83ed1ec00834aee20d8216830c679f88044feb1f79d97b",
+        "a97bb1df8233b98ab29ba007d5c1f28db2d9dee44023e73c9d1e1cf8e4a23a1f",
+        "ac365d3485bef6b584966ecc70044964462e1b2628c3a0a36ee1646b7066b23c",
+        "ac9f7aa180d03c1b0aca0c1975d31875c9b10d8cc5f764a9ae01cb761ab9f346",
+        "ae540b30386a153e7cc4810eb5d5a8406a81125a037fd1321bf8df3e2b58781f",
+        "af2550ed202796dc40fef6617414a2e2323e0023c5d6d1c42765b032a7ab9324",
+        "b31324a93817635a69cab772621d9b109ec4177bff196fa5dc0d5bd115b171ca",
+        "b587206fc6d79e50b76d15ee4f54e144401be5114c3ab3bbcbb3c852028b05f5",
+        "bb74ed14b0bbc804209ca511c1bfa8fc0eff50ea54dbf7a198bad6e825f36f92",
+        "bc531a603f782fdbccd9c270c2637629cffaeca6d2188319b25ffb7365ed83b8",
+        "c447bade95127f4edff77b4da68686e32e50cce44c1cec0f20b23cfde78f1b6d",
+        "c7658cc64c62a4fe2eeca1e7a833191f35fd4999703764f7bdf4bd618d7e6a2c",
+        "c77170f5e94aabd2fdd8d7bb1ce8ed95c07f9108c5a921777dbff869c8efbaf7",
+        "c9cb2aae435c7d54d79f066e9ad523260e8c5f6a952cbd4b5db0fa5e0ee9b7f2",
+        "caf9b809f0ecb6cc714c2cca9e198df086a37871970cb5dddc868f1776f3d08f",
+        "cc1df8bce89aa9b84b8556d682e9ee03d542647fd3aca8587844dbaca6919d75",
+        "d01415c1f3b4e9b6abfbff86afd1a33e4e2e46fb60fab57055a455e1dbd76cd8",
+        "d578ea20080ab0111d99c5bc0f484f1f8b76cc82dc7cffd331240552974c0bec",
+        "d89cd4cc287223120ffaf4f94f8e212fc3fefbdfb7d4e405034d784502600f71",
+        "df42030dd16f5ccbf50f27887a90b8a850a4018928a62bf5bfce8ff1a1d6cbf4",
+        "e19b276a95a8e57299fbdf6f10154db68e50ff9a29bf3aa3d85309e129922f47",
+        "e2e434d5bdaf09e6e65c97135ac64c2e1e5861c0ba92ee24d952dd961429f217",
+        "e55672ce21fcaf9e3a2ca73184b58073818d6e2f342382e84fd8bd71f097d6ec",
+        "ed0e54cc72be1e645cb823cb78950790e5703609187f2b3b3adf7a31cd6c49c1",
+        "ed34f167b562b97fbe216f3eec8a7e333ca3f05f91ec9916c7cb1c569f8cfc0f",
+        "f392c6308bdac45a35767a7527617d08057a9e8910d269c95a617333674cf216",
+        "f65c6ce1945d826164b7c3e756b1437446980a35deea3677a5a66a1c4ae6d5ad"
+      ],
+      "other_root_events": {
+        "build": 13,
+        "hit": 5
+      },
+      "method": "Match stdout event key prefixes against existing complete repository obj/test-cache manifests; fake unit-root entries excluded. T425_CACHE_ONLY=1 forbids real-root builds in this run."
+    }
   },
-  "routing_witness_note": "The three-trace routing witness preceded the relative-alias portability correction. Helper and runner policy are unchanged; the final warm full gate validates the corrected alias implementation, and hosted routing will be tested after the phase commit."
+  "routing_witness_note": "The three-trace routing witness preceded the relative-alias portability correction. Helper and runner policy are unchanged; the final warm full gate validates the corrected alias implementation, and hosted routing will be tested after the phase commit.",
+  "implementation_revision": "631ad5b9929be9bc2a321ecfbdfffca5d9e0bbad",
+  "child_routing_correction": {
+    "source_sha256": {
+      "scripts/run_sim.py": "4b93ab8d5df1ecd17e00633dca4e427550b9349dff483ef6036d5532ca92f5f5",
+      "scripts/run_quick_checks.py": "e84272460431d7500993a8450b2512fb1daf281770b5f01c08077e6bd210bb4a",
+      "tests/test_arithmetic_cli.py": "4de6b188e10c485aa2ffeabd3a7d048015b402f5c475ef3efe59e0458db961ed",
+      "tests/test_quick_checks.py": "19961b4888e27726612931c2cabe27594fceab61bb4cf51122ff6b61021ea3b9"
+    },
+    "witness": {
+      "environment": {
+        "CXXFLAGS": "-DT425_CHILD_ROUTING_WITNESS=7a2f7b6ba1bc4848adca781c7a280256"
+      },
+      "rows": [
+        {
+          "mode": "miss",
+          "status": 75,
+          "route": "deferred",
+          "seconds": 0.36883895692881197,
+          "result": {
+            "tests": [
+              "tests.test_sim_stub"
+            ],
+            "programs": [
+              "asm/smoke_direct.asm",
+              "asm/sec_alu.asm",
+              "asm/read_after_write.asm"
+            ],
+            "broad_trace": false,
+            "reasons": [
+              "Real child cache-miss witness; preserve stub trace and memory assertions"
+            ],
+            "seconds": 0.31,
+            "tests_run": 1,
+            "passed": false,
+            "base": null,
+            "head": "631ad5b9929be9bc2a321ecfbdfffca5d9e0bbad",
+            "selection_sha256": "a8f3e8e9afeb07182db1a460f02bc85c46ba785dd5fb3910aaa3af2a073a1d26",
+            "deferred": true,
+            "cache_misses": [
+              {
+                "key": "95d1853e0933b17b5ee811730240b80b4c07f4f0f89c9cc8eb8f2852cb4b7158",
+                "root": "/workspace/transputer",
+                "test": "test_stub_trace_and_memory (tests.test_sim_stub.TestSimStub.test_stub_trace_and_memory)"
+              }
+            ],
+            "failures": 0,
+            "errors": 1,
+            "skipped": 0,
+            "unexpected_successes": 0
+          }
+        },
+        {
+          "mode": "cold",
+          "status": 0,
+          "route": "complete",
+          "seconds": 18.383097841986455,
+          "result": {
+            "tests": [
+              "tests.test_sim_stub"
+            ],
+            "programs": [
+              "asm/smoke_direct.asm",
+              "asm/sec_alu.asm",
+              "asm/read_after_write.asm"
+            ],
+            "broad_trace": false,
+            "reasons": [
+              "Real child cache-miss witness; preserve stub trace and memory assertions"
+            ],
+            "seconds": 18.33,
+            "tests_run": 2,
+            "passed": true,
+            "base": null,
+            "head": "631ad5b9929be9bc2a321ecfbdfffca5d9e0bbad",
+            "selection_sha256": "a8f3e8e9afeb07182db1a460f02bc85c46ba785dd5fb3910aaa3af2a073a1d26",
+            "deferred": false,
+            "cache_misses": [],
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "unexpected_successes": 0
+          }
+        },
+        {
+          "mode": "warm",
+          "status": 0,
+          "route": "complete",
+          "seconds": 1.3666559970006347,
+          "result": {
+            "tests": [
+              "tests.test_sim_stub"
+            ],
+            "programs": [
+              "asm/smoke_direct.asm",
+              "asm/sec_alu.asm",
+              "asm/read_after_write.asm"
+            ],
+            "broad_trace": false,
+            "reasons": [
+              "Real child cache-miss witness; preserve stub trace and memory assertions"
+            ],
+            "seconds": 1.308,
+            "tests_run": 2,
+            "passed": true,
+            "base": null,
+            "head": "631ad5b9929be9bc2a321ecfbdfffca5d9e0bbad",
+            "selection_sha256": "a8f3e8e9afeb07182db1a460f02bc85c46ba785dd5fb3910aaa3af2a073a1d26",
+            "deferred": false,
+            "cache_misses": [],
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "unexpected_successes": 0
+          }
+        }
+      ]
+    },
+    "focused_tests": 88,
+    "note": "Separate follow-up correction after the static and final warm measurements above. Real child stub trace and memory assertions remain; helper/cache identity unchanged. All required local gates pass.",
+    "full_tests": 805,
+    "full_seconds": 388.4,
+    "smoke_tests": 269,
+    "full_note": "Managed repository compilation forbidden, concurrent synthesis. Correctness gate, not an isolated timing comparison.",
+    "synthesis_profiles": 18
+  }
 }

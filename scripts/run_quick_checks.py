@@ -5,6 +5,7 @@ from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -269,6 +270,85 @@ def cache_only(enabled):
             os.environ[verilator_cache.CACHE_ONLY_ENV] = previous
 
 
+def is_run_sim_command(command, cwd=None):
+    """Recognise only this interpreter invoking this repository's CLI script."""
+    if not isinstance(command, (list, tuple)) or len(command) < 2:
+        return False
+    try:
+        interpreter, script = map(os.fsdecode, command[:2])
+        interpreter = shutil.which(interpreter) or interpreter
+        directory = Path(cwd) if cwd is not None else Path.cwd()
+        script = Path(script)
+        return (Path(interpreter).resolve() == Path(sys.executable).resolve() and
+                (script if script.is_absolute() else directory / script).resolve() ==
+                verilator_cache.ROOT / 'scripts/run_sim.py')
+    except (TypeError, ValueError, OSError):
+        return False
+
+
+def reported_cache_miss(result, merged_stderr=False):
+    """Require the reserved exit status and one complete, valid stderr record."""
+    if result.returncode != 75:
+        return None
+    from scripts.run_sim import CACHE_MISS_PREFIX
+    output = result.stdout if merged_stderr else result.stderr
+    if isinstance(output, bytes):
+        output = output.decode('utf-8', errors='replace')
+    if not isinstance(output, str):
+        return None
+    records = [line[len(CACHE_MISS_PREFIX):] for line in output.splitlines()
+               if line.startswith(CACHE_MISS_PREFIX)]
+    if len(records) != 1:
+        return None
+    try:
+        record = json.loads(records[0])
+        if not isinstance(record, dict) or set(record) != {'key', 'root'}:
+            return None
+        if not isinstance(record['key'], str) or not re.fullmatch('[0-9a-f]{64}', record['key']):
+            return None
+        root = Path(record['root'])
+        if not root.is_absolute() or root.resolve() != verilator_cache.ROOT.resolve():
+            return None
+    except (ValueError, TypeError, OSError):
+        return None
+    return verilator_cache.CacheMiss(record['key'], root)
+
+
+@contextmanager
+def child_cache_misses(enabled):
+    """Restore typed misses before subprocess callers convert them to failures.
+
+    Stream configuration and child commands are unchanged. Calls that do not
+    capture stderr (or merge it into captured stdout) cannot request deferral.
+    """
+    if not enabled:
+        yield
+        return
+    original = subprocess.run
+
+    def run(*args, **kwargs):
+        command = args[0] if args else kwargs.get('args', [])
+        if not is_run_sim_command(command, kwargs.get('cwd')):
+            return original(*args, **kwargs)
+        try:
+            result = original(*args, **kwargs)
+        except subprocess.CalledProcessError as error:
+            missing = reported_cache_miss(error, kwargs.get('stderr') == subprocess.STDOUT)
+            if missing is not None:
+                raise missing from None
+            raise
+        missing = reported_cache_miss(result, kwargs.get('stderr') == subprocess.STDOUT)
+        if missing is not None:
+            raise missing
+        return result
+
+    subprocess.run = run
+    try:
+        yield
+    finally:
+        subprocess.run = original
+
+
 class DeferredResult(unittest.TextTestResult):
     """Keep cache deferral distinct from a semantic failure, including subtests."""
     def __init__(self, *args, **kwargs):
@@ -336,7 +416,7 @@ def main():
         profiling = record(args.output_dir / 'profile.jsonl')
     else:
         profiling = nullcontext()
-    with profiling, cache_only(args.defer_cold):
+    with profiling, cache_only(args.defer_cold), child_cache_misses(args.defer_cold):
         loader = unittest.defaultTestLoader
         suite = loader.loadTestsFromNames(plan['tests'])
         suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))

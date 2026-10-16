@@ -383,9 +383,22 @@ all 802 tests in 370.545 seconds (6m11s), excluding preceding lint, with
 repository-scoped managed compilation; temporary fake-root unit builds and
 direct generated/native builders remain allowed. The preceding 441.340-second
 warm sample had 11 fewer harness tests, so this is not an isolated causal
-speedup comparison. All 269 smoke tests and 18 synthesis profiles pass. Hosted
+speedup comparison. The log records 148 real hits across 113 keys and zero managed builds;
+fake-root unit events are excluded by matching complete repository cache
+manifests. All 269 smoke tests and 18 synthesis profiles pass. Hosted
 validation of the new workflow remains pending; the identical hosted
 measurements above describe the preceding implementation.
+
+A subsequent review found that tests invoking `run_sim.py` as a child lost the
+typed cache miss before the runner could defer. The CLI now carries only a
+validated cache miss through reserved stderr JSON and exit 75; the cache-only
+runner restores that type for the exact script and interpreter. Ordinary
+errors remain failures. A real child stub witness retains trace and memory
+assertions: 0.369s deferral, 18.383s cold, 1.367s warm. The correction passes
+88 focused tests, 269 smoke tests, all 805 full tests and 18 synthesis profiles.
+The full regression takes 388.400s with concurrent synthesis; this is a
+correctness gate rather than an isolated timing comparison. The phase record
+separates its source hashes and witness from the preceding measurements.
 
 ## Next steps and concurrency
 

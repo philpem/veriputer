@@ -33,6 +33,22 @@ def capture_sim_build():
 
 
 class ArithmeticCli(unittest.TestCase):
+    def test_cli_reports_only_typed_cache_misses_with_reserved_status(self):
+        missing = sim.verilator_cache.CacheMiss('a' * 64, ROOT)
+        output = io.StringIO()
+        with mock.patch.object(sim, 'main', side_effect=missing), contextlib.redirect_stderr(output):
+            self.assertEqual(sim.cli(), 75)
+        line = output.getvalue().strip()
+        self.assertTrue(line.startswith(sim.CACHE_MISS_PREFIX))
+        self.assertEqual(json.loads(line[len(sim.CACHE_MISS_PREFIX):]),
+                         {'key': 'a' * 64, 'root': str(ROOT)})
+        for error in (RuntimeError('semantic failure'), SystemExit(2)):
+            output = io.StringIO()
+            with mock.patch.object(sim, 'main', side_effect=error), contextlib.redirect_stderr(output):
+                with self.assertRaises(type(error)):
+                    sim.cli()
+            self.assertEqual(output.getvalue(), '')
+
     def test_sim_propagates_selector_for_each_processor_harness(self):
         for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):

@@ -25,6 +25,7 @@ from tools.device_ids import parse_device_id, DEVICE_ID_T425_A
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
+CACHE_MISS_PREFIX = 'T425_CACHE_MISS_V1 '
 
 # ispy_net topology name -> (TOPOLOGY code, NODES), matching rtl/simulation/ispy_net.v.
 TOPO_NET = {
@@ -751,5 +752,15 @@ def main():
           + (f' + mem image ({len(mem)} words)' if args.mem_expect else ''))
 
 
+def cli():
+    """Carry a typed cache miss across the CLI boundary without masking errors."""
+    try:
+        return main()
+    except verilator_cache.CacheMiss as missing:
+        print(CACHE_MISS_PREFIX + json.dumps({'key': missing.key, 'root': missing.root}),
+              file=sys.stderr, flush=True)
+        return 75
+
+
 if __name__ == '__main__':
-    main()
+    sys.exit(cli())

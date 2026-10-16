@@ -3283,3 +3283,43 @@ name, including its run attempt; retrying only cold must retain that name.
 Keep generated-source support deferred; uncached direct builders can still
 compile in the fast tier. Preserve ISPY coverage and the remaining
 generated-source identity precautions above.
+
+### Child-process cold routing correction — implementation done (2026-10-16)
+
+Review during hosted run `38874049423` found that selected fixtures such as
+`tests/test_boot.py`, `tests/test_soc2.py` and `tests/test_sim_stub.py` convert
+a child `run_sim.py` cache miss into an ordinary failure. The trace preflight
+did not cover these callers. `scripts/run_sim.py::cli` now carries only typed
+misses through reserved stderr JSON and exit 75. During `--defer-cold`,
+`scripts/run_quick_checks.py::child_cache_misses` restores a typed miss only
+for the exact repository script/current interpreter, reserved status and one
+valid key/root record. Malformed reports and semantic failures stay failures;
+commands and capture settings remain unchanged. No helper or build identity
+changes.
+
+Independent 88-test focused gate passes. Real child witness preserves the
+stub trace/memory assertions plus three trace programs: miss defers in 0.369s,
+cold passes in 18.383s, warm passes in 1.367s. The full regression passes 805 tests in 388.400s with managed compilation
+forbidden and concurrent synthesis; treat this as a correctness gate rather
+than an isolated warm timing. All 269 smoke tests and 18 synthesis profiles pass. Strict MkDocs and diff
+checks pass before commit. The four executable/test files stayed frozen
+through these final gates.
+The ongoing hosted run validates `631ad5b`; it cannot validate this correction.
+After pushing the correction, verify the final revision separately and report
+revision differences explicitly.
+
+Next reuse phase: start generated-source support with
+`tests/test_engine_wake_pc.py`, then `tests/test_current_word_coherence.py`,
+then `tests/test_fp_activation_rtl.py`. Freeze a logical POSIX path-to-bytes
+mapping before fingerprinting; keep staged inputs outside the compiler-output
+subtree exempted by dependency validation. Preserve include ordering and
+current-word fast/slow wrappers outside their flattened `rtl/` clone; FP peer
+requires `--prefix Vt425_top`. Reject invalid paths and undeclared dependencies; invalidate on
+include-shadow changes; test changed override contents at the same path,
+relocation, mutation during builds and typed cache-only misses. Qualify or
+reject path-sensitive `__FILE__`. Generated C++ support remains separate.
+For ISPY profiling, measure build/setup, spawn-to-LISTEN, actual client lifetime,
+post-client shutdown, read-deadline simulation cycles and trace volume. Three
+cyclic topologies already overlap: collection wait durations are not individual
+lifetimes. Measure per-record trace flushing before proposing changes; preserve
+all traces, discovery maps, node-boot assertions and timing policies.

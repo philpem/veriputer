@@ -18,6 +18,55 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_child_cache_bridge_preserves_typed_misses_and_check_true(self):
+        from scripts.run_sim import CACHE_MISS_PREFIX
+        command = [quick.sys.executable, str(ROOT / 'scripts/run_sim.py'), '--top', 'soc2']
+        marker = CACHE_MISS_PREFIX + json.dumps({'key': 'a' * 64, 'root': str(ROOT)}) + '\n'
+        cases = ((subprocess.CompletedProcess(command, 75, '', marker), {'capture_output': True, 'text': True}),
+                 (subprocess.CompletedProcess(command, 75, b'', marker.encode()), {'capture_output': True}),
+                 (subprocess.CompletedProcess(command, 75, marker, None),
+                  {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT, 'text': True}),
+                 (subprocess.CalledProcessError(75, command, output='', stderr=marker),
+                  {'capture_output': True, 'text': True, 'check': True}))
+        for outcome, options in cases:
+            with self.subTest(options=options):
+                behavior = {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}
+                with mock.patch.object(subprocess, 'run', **behavior) as original:
+                    with quick.child_cache_misses(True):
+                        with self.assertRaises(quick.verilator_cache.CacheMiss) as missing:
+                            subprocess.run(command, cwd=ROOT, **options)
+                    original.assert_called_once_with(command, cwd=ROOT, **options)
+                self.assertEqual(missing.exception.key, 'a' * 64)
+
+    def test_child_cache_bridge_does_not_defer_semantic_or_unrecognised_results(self):
+        from scripts.run_sim import CACHE_MISS_PREFIX
+        command = [quick.sys.executable, str(ROOT / 'scripts/run_sim.py')]
+        marker = CACHE_MISS_PREFIX + json.dumps({'key': 'a' * 64, 'root': str(ROOT)})
+        invalid = (('stderr', marker, 1), ('stdout', marker, 75),
+                   ('stderr', CACHE_MISS_PREFIX + '{}', 75),
+                   ('stderr', marker + '\n' + marker, 75),
+                   ('stderr', marker.replace('a' * 64, 'not-a-hash'), 75),
+                   ('stderr', marker.replace(str(ROOT), '/tmp/different-root'), 75),
+                   ('stderr', '', 75))
+        for channel, message, status in invalid:
+            with self.subTest(channel=channel, message=message, status=status):
+                outcome = subprocess.CompletedProcess(command, status, '', '')
+                setattr(outcome, channel, message)
+                with mock.patch.object(subprocess, 'run', return_value=outcome):
+                    with quick.child_cache_misses(True):
+                        self.assertIs(subprocess.run(command, capture_output=True, text=True), outcome)
+        outcome = subprocess.CompletedProcess(command, 75, '', marker)
+        for other in ([quick.sys.executable, '/tmp/run_sim.py'], ['sh', str(ROOT / 'scripts/run_sim.py')]):
+            with mock.patch.object(subprocess, 'run', return_value=outcome):
+                with quick.child_cache_misses(True):
+                    self.assertIs(subprocess.run(other, capture_output=True, text=True), outcome)
+        error = subprocess.CalledProcessError(1, command, stderr=marker)
+        with mock.patch.object(subprocess, 'run', side_effect=error):
+            with quick.child_cache_misses(True):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    subprocess.run(command, check=True, capture_output=True, text=True)
+        self.assertIs(raised.exception, error)
+
     def test_runner_deferral_records_are_distinct_from_failure_or_skip(self):
         def missing(test):
             raise quick.verilator_cache.CacheMiss('key', ROOT)

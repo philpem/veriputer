@@ -1546,6 +1546,14 @@ trace-program list and workload digest before running the complete selection.
 It repeats the selected tests from the beginning; it does not treat a partial
 fast run as completed coverage. Only successful validation saves a cache.
 
+For tests that invoke `run_sim.py` as a child, the CLI reports a typed miss as
+exit 75 and a reserved JSON record on stderr. During a cache-only attempt, the
+runner recognises only this repository's script under the current Python
+interpreter, with one valid record containing a cache key and repository root.
+Captured stderr, including stderr merged into captured stdout, preserves this
+record; uncaptured or malformed reports cannot request deferral. Ordinary
+child failures retain their existing failure handling.
+
 Assertion failures, ordinary errors, skips and unexpected successes fail
 validation; they do not request a cold retry. Timeouts, cancellation, missing
 artifacts and inconsistent selection evidence also cannot produce a passing
