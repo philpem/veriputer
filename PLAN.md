@@ -47,6 +47,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Hosted cache environment | Retain MAKEFLAGS in conservative cache fingerprints. Pass diagnostic QUICK_ARGS through the environment, preserving the empty MAKEFLAGS used by routine quick checks; a command-line Make override creates incompatible keys. Keep within-pair diagnostic reuse separate from verified routine routing. |
 | Hosted HDL package reuse | Cache only completed APT archives under exact image/architecture/implementation keys with weekly refresh. Refresh authenticated indexes, verify package/version/architecture/SHA256 before normal full-recommendation installation, and propagate failures. Setup diagnostics use isolated run/attempt keys and exact cold-key binding; package restoration and executable reuse remain separate measurements. |
 | MOVE-word build reuse | Publish one four-executable bundle under `obj/test-cache/move-bundles`, preserving two original model recipes and real-model wake/reset links. Fingerprint original and generated instrumentation, require exact substitution anchors, retain private matching archive/header ABI, and publish only final binaries plus hashes. Keep all 67 runtime launches and serial fixture outputs. |
+| Standalone native cache adoption | Defer the protocol-checker cache until complete bounded compiler/linker/dependency identity and measured whole-method benefit justify it. Fresh dependency resolution must detect new header shadows and errors; two source hashes plus driver version or previously consumed dependencies are insufficient. Existing Verilator/model bundles retain their current contracts. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
@@ -3985,3 +3986,54 @@ cache. No native cache or further direct-Verilator migration is implemented.
 Keep shared helpers, testbench/RTL inputs, package closure, eight-minute quick
 limit, TVS provenance and serial runtime paths unchanged. The closure updates
 only documentation/evidence; all code gates passed before `239397d`.
+
+
+## Test harness improvement phase 11: native-cache assessment (done)
+
+From `ddd5263`, benchmarked the unchanged native protocol test before adopting
+a cache. Seven sequential isolated Docker samples: complete-method median
+0.513137 s (range 0.493994–0.560119), compiler 0.479716 s, runtime 0.033033 s,
+retaining every assertion and three 10 ms sleeps. Fresh `g++ -M` discovery finds
+185 files / 2,421,008 bytes in 0.037413 s median; hashing them 0.005944 s. Selected
+47,419,795 bytes of compiler/link inputs hash in 0.041736 s; seventeen direct
+queries take 0.017615 s. These are incomplete probe costs, not safe-cache hit
+latency or a demonstrated end-to-end saving.
+
+Temporary-copy discriminators preserve both repository inputs and previous
+dependency hashes while a new `thread` search shadow changes dependency
+resolution and binary identity, with all runtime assertions passing. An error
+shadow fails fresh discovery. Actual linker traces and canonical-path rehashes
+show inputs such as libc.so.6/libgcc_s.so.1 absent from the candidate queries.
+Raw lexical aliases are qualified separately; they are not all missing files.
+Compiler subprogram/loader/specs/search configuration remains unbounded.
+
+Decision: standalone native-cache implementation is deferred. A roughly
+half-second compile does not currently justify a new complete native ownership
+framework; reconsider with an immutable toolchain boundary or a larger measured
+native workload and a complete-method benefit. No production/test/build/CI/RTL
+code changes in this phase; focused native probes resolve adoption uncertainty.
+Evidence: `docs/investigations/test-harness-native-cache-assessment.json`;
+prose: `docs/investigations/test-harness-performance.md`. Preserve the 664 user-added
+uncommitted PLAN lines and `.opencode/`; stage only this phase's own changes.
+
+Next: refresh runtime attribution at `ddd5263` or the documentation closure
+head before another optimisation. Historical checkpoints put ISPY topology
+shared work (~105.472 s), corpus (~16.588 s), ISPY2 (~11.139 s), and four backend
+elaborations (~8.997 s) above these small compiler calls; those are old profile
+samples, not current isolated timings. Inspect `scripts/quick_profile.py`,
+`tests/test_ispy_topologies.py`, `tests/test_ispy2_network.py`,
+`tests/test_sim_t425.py` and `tests/test_native_memory.py`. Separate native/setup,
+simulator/client lifetime, shared-worker wait and Python/comparison overhead;
+preserve topology maps/boot/deadlines, full corpus and two successful plus two
+rejected backend outcomes. Do not cache test outcomes. Retain shared helper
+fingerprints, package closure, eight-minute quick limit, serial runtime paths
+and TVS provenance. Native-cache and further direct-Verilator migrations are
+not implemented. This documentation/evidence phase uses strict MkDocs/diff
+checks and the focused native probes; no full hardware suite is needed.
+
+Attribution gotcha: `scripts/quick_profile.py` observes subprocess.run, not
+Popen lifetimes. Topology methods can include shared-worker completion; do not
+sum their intervals as independent topology cost. Observe process lifetimes
+and shared waits explicitly, preserving current scheduling and all three public
+test methods. Keep analysis instrumentation outside production code until a
+specific improvement is justified.

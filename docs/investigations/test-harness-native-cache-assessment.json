@@ -1,0 +1,1016 @@
+{
+  "schema": 1,
+  "phase": 11,
+  "status": "complete; standalone native cache deferred",
+  "decision": {
+    "adopted": false,
+    "reason": "The unchanged method compiles for about 0.480 s. Candidate identity probes leave potential headroom but do not establish complete compiler/linker/dependency identity or measured safe-cache latency. A new standalone native-cache framework is not justified for this single small build while larger runtime attribution remains open.",
+    "reconsider_when": [
+      "A complete bounded immutable native-toolchain identity is available across supported execution environments, or a larger measured native workload justifies that machinery.",
+      "A complete-method benchmark demonstrates benefit after dependency discovery, toolchain identity, manifest validation, locking and execution."
+    ],
+    "preserved": [
+      "All tracked executable code, production checker/header, original build arguments, runtime assertions and three 10 ms sleeps.",
+      "Existing general/control/MOVE cache helper fingerprints, package closure, eight-minute quick limit and TVS provenance."
+    ]
+  },
+  "environment": {
+    "image": "t425-codex",
+    "image_id": "sha256:e1a1325ec45d7aa71653384a6dfc806ab8a67e68cd0216b69c603405a02eeaa6",
+    "cpus": 2,
+    "memory": "4g",
+    "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "os_release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nDEBIAN_VERSION_FULL=13.7\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"\n",
+    "qualification": "Seven sequential isolated local baseline/probe samples; canonical path metadata recheck uses1CPU/1GB and is not a timing sample. No hosted measurements or production cache were added."
+  },
+  "measurements": {
+    "schema": 1,
+    "revision": "ddd52633e1c55b2311db6ced64886563a1e7c77f",
+    "source_sha256": {
+      "tests/test_verilatorlink_read_timeout.py": "3d9d98a2b25e62d8e455fa7d5d384ac679cf8a222a86291c7bfcf7799736e21c",
+      "tb/tb_ispy_read_protocol.cpp": "a4eb6672e69de371f9d182ce6a868df98b552157273be815187d269781a62422",
+      "tb/ispy_read_protocol.h": "8363185d3a72f5fd75ad60f5254fd014eb9aa6b891e5ce9cad887dc3bf5b0565"
+    },
+    "observer_sha256": "bf830c69649dbfd73e4365447842543341fd56d7bb07b66b8014e1eae9bedde0",
+    "environment": {
+      "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "CPATH": null,
+      "CPLUS_INCLUDE_PATH": null,
+      "C_INCLUDE_PATH": null,
+      "LIBRARY_PATH": null,
+      "GCC_EXEC_PREFIX": null,
+      "COMPILER_PATH": null,
+      "LD_LIBRARY_PATH": null,
+      "CXXFLAGS": null,
+      "MAKEFLAGS": null
+    },
+    "baseline_samples": [
+      {
+        "index": 0,
+        "seconds": 0.5601189860608429,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-ucoowumb/check"
+            ],
+            "seconds": 0.5253573370864615,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-ucoowumb/check"
+            ],
+            "seconds": 0.03376304591074586,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "seconds": 0.5300735300406814,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-zvaocmk0/check"
+            ],
+            "seconds": 0.4963007150217891,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-zvaocmk0/check"
+            ],
+            "seconds": 0.03307076799683273,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 2,
+        "seconds": 0.5131374329794198,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-vf5oswog/check"
+            ],
+            "seconds": 0.47971601702738553,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-vf5oswog/check"
+            ],
+            "seconds": 0.03282252501230687,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 3,
+        "seconds": 0.543642845004797,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-ato9l4bc/check"
+            ],
+            "seconds": 0.5094179889420047,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-ato9l4bc/check"
+            ],
+            "seconds": 0.03347049898002297,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 4,
+        "seconds": 0.4939944319194183,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-o52r0bh8/check"
+            ],
+            "seconds": 0.4603122699772939,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-o52r0bh8/check"
+            ],
+            "seconds": 0.03297498496249318,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 5,
+        "seconds": 0.5102664550067857,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-1mr14sqs/check"
+            ],
+            "seconds": 0.47660592303145677,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-1mr14sqs/check"
+            ],
+            "seconds": 0.033005642937496305,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      {
+        "index": 6,
+        "seconds": 0.5049710889579728,
+        "tests": 1,
+        "calls": [
+          {
+            "argv": [
+              "g++",
+              "-std=c++17",
+              "-O2",
+              "-pthread",
+              "-I/workspace/transputer/tb",
+              "/workspace/transputer/tb/tb_ispy_read_protocol.cpp",
+              "-o",
+              "/tmp/read-protocol-cycles-sx2pz4ga/check"
+            ],
+            "seconds": 0.4713074710452929,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "argv": [
+              "/tmp/read-protocol-cycles-sx2pz4ga/check"
+            ],
+            "seconds": 0.033033367013558745,
+            "returncode": 0,
+            "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      }
+    ],
+    "dependency_probes": [
+      {
+        "index": 0,
+        "dependency_seconds": 0.03861344500910491,
+        "hash_seconds": 0.006169239059090614,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 1,
+        "dependency_seconds": 0.03961518302094191,
+        "hash_seconds": 0.005523890955373645,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 2,
+        "dependency_seconds": 0.04457368701696396,
+        "hash_seconds": 0.006996716023422778,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 3,
+        "dependency_seconds": 0.037413278012536466,
+        "hash_seconds": 0.005944181000813842,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 4,
+        "dependency_seconds": 0.03678169602062553,
+        "hash_seconds": 0.006303936941549182,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 5,
+        "dependency_seconds": 0.03642049804329872,
+        "hash_seconds": 0.005524873035028577,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      },
+      {
+        "index": 6,
+        "dependency_seconds": 0.03695440397132188,
+        "hash_seconds": 0.005376268993131816,
+        "dependency_count": 185,
+        "dependency_bytes": 2421008,
+        "dependency_output": "protocol: /workspace/transputer/tb/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h /workspace/transputer/tb/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "dependency_sha256_reference": "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93"
+      }
+    ],
+    "toolchain_probe": {
+      "driver_trace": "Using built-in specs.\nCOLLECT_GCC=g++\nCOLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper\nOFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa\nOFFLOAD_TARGET_DEFAULT=1\nTarget: x86_64-linux-gnu\nConfigured with: ../src/configure -v --with-pkgversion='Debian 14.2.0-19' --with-bugurl=file:///usr/share/doc/gcc-14/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2,rust --prefix=/usr --with-gcc-major-version-only --program-suffix=-14 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/reproducible-path/gcc-14-14.2.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/reproducible-path/gcc-14-14.2.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=3\nThread model: posix\nSupported LTO compression algorithms: zlib zstd\ngcc version 14.2.0 (Debian 14.2.0-19) \nCOLLECT_GCC_OPTIONS='-std=c++17' '-O2' '-pthread' '-I' '/workspace/transputer/tb' '-o' '/tmp/protocol-tools-b85osduo/check' '-foffload-options=-l_GCC_m' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' '/tmp/protocol-tools-b85osduo/check-'\n /usr/libexec/gcc/x86_64-linux-gnu/14/cc1plus -quiet -I /workspace/transputer/tb -imultiarch x86_64-linux-gnu -D_GNU_SOURCE -D_REENTRANT /workspace/transputer/tb/tb_ispy_read_protocol.cpp -quiet -dumpdir /tmp/protocol-tools-b85osduo/check- -dumpbase tb_ispy_read_protocol.cpp -dumpbase-ext .cpp \"-mtune=generic\" \"-march=x86-64\" -O2 \"-std=c++17\" \"-foffload-options=-l_GCC_m\" -fasynchronous-unwind-tables -o /tmp/ccJu01Y8.s\nCOLLECT_GCC_OPTIONS='-std=c++17' '-O2' '-pthread' '-I' '/workspace/transputer/tb' '-o' '/tmp/protocol-tools-b85osduo/check' '-foffload-options=-l_GCC_m' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' '/tmp/protocol-tools-b85osduo/check-'\n as -I /workspace/transputer/tb --64 -o /tmp/cc5BRbXW.o /tmp/ccJu01Y8.s\nCOMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/14/:/usr/libexec/gcc/x86_64-linux-gnu/14/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/14/:/usr/lib/gcc/x86_64-linux-gnu/\nLIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/14/:/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/14/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/14/../../../:/lib/:/usr/lib/\nCOLLECT_GCC_OPTIONS='-std=c++17' '-O2' '-pthread' '-I' '/workspace/transputer/tb' '-o' '/tmp/protocol-tools-b85osduo/check' '-foffload-options=-l_GCC_m' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' '/tmp/protocol-tools-b85osduo/check.'\n /usr/libexec/gcc/x86_64-linux-gnu/14/collect2 -plugin /usr/libexec/gcc/x86_64-linux-gnu/14/liblto_plugin.so \"-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper\" \"-plugin-opt=-fresolution=/tmp/ccMXs2Cg.res\" \"-plugin-opt=-pass-through=-lgcc_s\" \"-plugin-opt=-pass-through=-lgcc\" \"-plugin-opt=-pass-through=-lpthread\" \"-plugin-opt=-pass-through=-lc\" \"-plugin-opt=-pass-through=-lgcc_s\" \"-plugin-opt=-pass-through=-lgcc\" --build-id --eh-frame-hdr -m elf_x86_64 \"--hash-style=gnu\" --as-needed -dynamic-linker /lib64/ld-linux-x86-64.so.2 -pie -o /tmp/protocol-tools-b85osduo/check /usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/Scrt1.o /usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/14 -L/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/14/../../../../lib -L/lib/x86_64-linux-gnu -L/lib/../lib -L/usr/lib/x86_64-linux-gnu -L/usr/lib/../lib -L/usr/lib/gcc/x86_64-linux-gnu/14/../../.. /tmp/cc5BRbXW.o \"-lstdc++\" -lm -lgcc_s -lgcc -lpthread -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o /usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crtn.o\nCOLLECT_GCC_OPTIONS='-std=c++17' '-O2' '-pthread' '-I' '/workspace/transputer/tb' '-o' '/tmp/protocol-tools-b85osduo/check' '-foffload-options=-l_GCC_m' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' '/tmp/protocol-tools-b85osduo/check.'\n",
+      "trace_seconds": 0.0022323420271277428,
+      "queries": {
+        "cc1plus": {
+          "reported": "/usr/libexec/gcc/x86_64-linux-gnu/14/cc1plus",
+          "resolved": "/usr/libexec/gcc/x86_64-linux-gnu/14/cc1plus",
+          "seconds": 0.0009774720529094338,
+          "bytes": 36389344,
+          "sha256": "3064a74d411cc6a72fa3d8d2ce47d72925a42807d89d60618d8467b0eb10c948"
+        },
+        "as": {
+          "reported": "as",
+          "resolved": "/usr/bin/x86_64-linux-gnu-as",
+          "seconds": 0.0012446210021153092,
+          "bytes": 795184,
+          "sha256": "07dd8551ea0aa065975e4dddb8e1bb7dc308d12d54eca22c3858db79467c7cb9"
+        },
+        "collect2": {
+          "reported": "/usr/libexec/gcc/x86_64-linux-gnu/14/collect2",
+          "resolved": "/usr/libexec/gcc/x86_64-linux-gnu/14/collect2",
+          "seconds": 0.0009658000199124217,
+          "bytes": 422136,
+          "sha256": "ea31a4cebd9df1b6428c463428d461ccecfe66c897936409d5b2cde0b3af9e27"
+        },
+        "ld": {
+          "reported": "ld",
+          "resolved": "/usr/bin/x86_64-linux-gnu-ld.bfd",
+          "seconds": 0.0013986839912831783,
+          "bytes": 1861256,
+          "sha256": "d2766988b6a1b1d1518cdc09242e726d1f24e151e16410ada3092b11ffd9081b"
+        },
+        "lto-wrapper": {
+          "reported": "/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper",
+          "resolved": "/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper",
+          "seconds": 0.0010030809789896011,
+          "bytes": 966936,
+          "sha256": "290775a27c6dac1f5cc9bb9e7f0265fd955e0c4f7b29aaa04811393144b6f528"
+        },
+        "liblto_plugin.so": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/liblto_plugin.so",
+          "resolved": "/usr/libexec/gcc/x86_64-linux-gnu/14/liblto_plugin.so",
+          "seconds": 0.0010801269672811031,
+          "bytes": 68144,
+          "sha256": "1160335db754d964f3560d403aa58e21380b2284439fe75317ffe5652e8bd839"
+        },
+        "crt1.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crt1.o",
+          "resolved": "/usr/lib/x86_64-linux-gnu/crt1.o",
+          "seconds": 0.001446354086510837,
+          "bytes": 1776,
+          "sha256": "8cd1a50edd44a4ded5856bf2254dc106401b37c285dcc55a594475438cd6ec1a"
+        },
+        "Scrt1.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/Scrt1.o",
+          "resolved": "/usr/lib/x86_64-linux-gnu/Scrt1.o",
+          "seconds": 0.0009593269787728786,
+          "bytes": 1640,
+          "sha256": "4ca31259aee8415b60fe566c00cecfa5858f1103296b8043f175ccf2489f00ec"
+        },
+        "crti.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crti.o",
+          "resolved": "/usr/lib/x86_64-linux-gnu/crti.o",
+          "seconds": 0.0009369649924337864,
+          "bytes": 1072,
+          "sha256": "78acef26a7007f5320c98633376f2903e33895e694fbc2b91d189b38addbca8a"
+        },
+        "crtbeginS.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o",
+          "resolved": "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o",
+          "seconds": 0.0009168359683826566,
+          "bytes": 2736,
+          "sha256": "37af2040527c75078f900a29ea4a71b22576aa5c26f1f29af7b5935cebbe571e"
+        },
+        "crtendS.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o",
+          "resolved": "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o",
+          "seconds": 0.0009010659996420145,
+          "bytes": 1152,
+          "sha256": "8981687575c10a2e2146947bce387769cbd118f5b8c5dda489f514dc7d2ed4c7"
+        },
+        "crtn.o": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crtn.o",
+          "resolved": "/usr/lib/x86_64-linux-gnu/crtn.o",
+          "seconds": 0.0008957459358498454,
+          "bytes": 648,
+          "sha256": "121f2a5f12b13471dd8c7dabe3ff334df08540c270564d1a2b3c47ecbd8d3101"
+        },
+        "libstdc++.so": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so",
+          "resolved": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "seconds": 0.0008674219716340303,
+          "bytes": 2497768,
+          "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+        },
+        "libgcc_s.so": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so",
+          "resolved": "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so",
+          "seconds": 0.0009855770040303469,
+          "bytes": 132,
+          "sha256": "69a56a9993b7729b29b274e65016031c81f2397f176ed5ad44d59bd50425e0bd"
+        },
+        "libgcc.a": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a",
+          "resolved": "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a",
+          "seconds": 0.0009185500675812364,
+          "bytes": 3243220,
+          "sha256": "c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d"
+        },
+        "libc.so": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libc.so",
+          "resolved": "/usr/lib/x86_64-linux-gnu/libc.so",
+          "seconds": 0.0011241809697821736,
+          "bytes": 283,
+          "sha256": "fe2a4ce2930fc6b3966aa987fae808375446c8d3823b8c21792e991aad9c75df"
+        },
+        "libpthread.a": {
+          "reported": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libpthread.a",
+          "resolved": "/usr/lib/x86_64-linux-gnu/libpthread.a",
+          "seconds": 0.000993472058326006,
+          "bytes": 8,
+          "sha256": "f0a17a43c74d2fe5474fa2fd29c8f14799e777d7d75a2cc4d11c20a6e7b161c5"
+        }
+      },
+      "query_seconds_sum": 0.01761528104543686,
+      "hash_seconds_samples": [
+        0.043929469073191285,
+        0.04173625202383846,
+        0.04108001198619604,
+        0.04159930197056383,
+        0.041843486949801445,
+        0.04284630704205483,
+        0.04133613093290478
+      ],
+      "tool_bytes": 47419795,
+      "version_stdout": "",
+      "version_stderr": "Using built-in specs.\nCOLLECT_GCC=g++\nCOLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper\nOFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa\nOFFLOAD_TARGET_DEFAULT=1\nTarget: x86_64-linux-gnu\nConfigured with: ../src/configure -v --with-pkgversion='Debian 14.2.0-19' --with-bugurl=file:///usr/share/doc/gcc-14/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2,rust --prefix=/usr --with-gcc-major-version-only --program-suffix=-14 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/reproducible-path/gcc-14-14.2.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/reproducible-path/gcc-14-14.2.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=3\nThread model: posix\nSupported LTO compression algorithms: zlib zstd\ngcc version 14.2.0 (Debian 14.2.0-19) \n",
+      "version_seconds": 0.0011739260517060757
+    },
+    "summary": {
+      "baseline_median_seconds": 0.5131374329794198,
+      "compile_median_seconds": 0.47971601702738553,
+      "runtime_median_seconds": 0.033033367013558745,
+      "dependency_median_seconds": 0.037413278012536466,
+      "header_hash_median_seconds": 0.005944181000813842,
+      "tool_hash_median_seconds": 0.04173625202383846
+    },
+    "limits": [
+      "Candidate probe timings are lower bounds, not a complete native-cache implementation or demonstrated safe cache hit.",
+      "Compiler output trace and direct queries do not recursively resolve linker scripts, dynamic compiler/linker dependencies, include configuration, specs or all link inputs.",
+      "Each accepted baseline executes the unchanged one-method native fixture, including its three 10ms sleeps.",
+      "Seven sequential local samples do not establish hosted performance or a long-run timing distribution."
+    ]
+  },
+  "dependency_identity_pools": {
+    "93ac03cdb7ad4cd95c958e20635d2e8c1884fd0fc9b7920385ec7a10aa47ac93": {
+      "/usr/include/alloca.h": "8655ed58a5aedda99207d636aba00cbbf9842cfed6722593876a083700b4d138",
+      "/usr/include/asm-generic/bitsperlong.h": "3a8e58cc67210c5a2b3bf24c84a96328e974dfe94206c74e5478d3142c991cf7",
+      "/usr/include/asm-generic/errno-base.h": "2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c",
+      "/usr/include/asm-generic/errno.h": "fb7b5a504015f3a9074c641e7371b250d867d751d90e4a22a8ac17fced3d50af",
+      "/usr/include/asm-generic/int-ll64.h": "eb8b891e775ebb50af0353fdcbc625854fd98780399b3a57a404d36af6c29749",
+      "/usr/include/asm-generic/posix_types.h": "8d273280f282bf9e810f00ad9905977161dec3f103ef789892ceec8c453e1398",
+      "/usr/include/asm-generic/types.h": "09b4477d655ddd2c5657e83a0761700d6706f012c7365f310a6b0a6696936a10",
+      "/usr/include/c++/14/algorithm": "1a09bb56534284cb95b64f6acb2784d060b7e61bc18cbbee1caaf50ecd4fcade",
+      "/usr/include/c++/14/backward/binders.h": "a5577c02530f5881e1331ef1bd73d69c957e2fbb5d72437530eed4ab2f81a2da",
+      "/usr/include/c++/14/bit": "6cc90e4f1095d4ef8f682c1bf81f55a967373b56c5304db3de10052fe8d080de",
+      "/usr/include/c++/14/bits/algorithmfwd.h": "d38df45eb9bb18272b636b9e0cdaa405fadb7a40bd214c5d8b5dca96b15f4de9",
+      "/usr/include/c++/14/bits/alloc_traits.h": "313d72a5ec0402527b4402ad3b4a8f6c3933319146a80c3e8fe0815a4a55082d",
+      "/usr/include/c++/14/bits/allocator.h": "a7c201885fc96082e7291394ec41a6e838b9b8219dfd034651b1c1459e5d5a97",
+      "/usr/include/c++/14/bits/chrono.h": "d1b8eac94ce3138aeab4f2e4cfe7e38f18d3b04cb045ab7f0bdfd3ff67cd7090",
+      "/usr/include/c++/14/bits/concept_check.h": "1521f15b06dfe8f9644d809e9ae4ac5287bfde853cdb452958d64d97320f746f",
+      "/usr/include/c++/14/bits/cpp_type_traits.h": "3affd0d64f9a3a50565f05fc743c8e075e4ea59462c3b3db1c089323452cad06",
+      "/usr/include/c++/14/bits/deque.tcc": "8d081a4e3f378b657110f72917b05dc1cd51692b71bd3c0c7ec31bc06024a315",
+      "/usr/include/c++/14/bits/exception.h": "58815b0f379a37954ea1cb7831c719d25eeb28c3c443746a6d9020c461871728",
+      "/usr/include/c++/14/bits/exception_defines.h": "7b63d08bfbb52ba3bc83d85a5df40f2e4af917e7cf35c8f5fc05865fd310a1f2",
+      "/usr/include/c++/14/bits/functexcept.h": "67b574b32ae99b7e4736d976e45fcdc16d7cd1a078afa999a724395dd258f6c5",
+      "/usr/include/c++/14/bits/functional_hash.h": "b11e54c10a345f85c7b2b8c3b9c7e45b9e1321cb91c4dae238b327fc70c6a708",
+      "/usr/include/c++/14/bits/hash_bytes.h": "6a7fde7d1de6b516248501b82bb0187919ec2d52e9c4997e958198ad914ffd3b",
+      "/usr/include/c++/14/bits/invoke.h": "e3f32bb2dbad76ff71d8f4d3405264e287484b362dc84782154174530f54ce97",
+      "/usr/include/c++/14/bits/memory_resource.h": "47c01bb1d4f151aa832507a76604f8ca9bd25d1d60ce3a35f24235b76521d6fc",
+      "/usr/include/c++/14/bits/memoryfwd.h": "e9d0651caa4149f1300905d1fd0ca3d9ebc5bbdc8b754780a8ee37ecd38e3c6f",
+      "/usr/include/c++/14/bits/move.h": "c4da61c8ee45d76b73cc7d778c758086d68d170097d47ea13f468cf8003b2071",
+      "/usr/include/c++/14/bits/new_allocator.h": "5b56b898afc31c9722c77752994576533f1b7149abb689544ab413be2c2f6b94",
+      "/usr/include/c++/14/bits/parse_numbers.h": "eadb6d8d46fc8be3df3985a6d8444926a64e66e16e898f590d5012e91af663e4",
+      "/usr/include/c++/14/bits/postypes.h": "f03a7fd6159d99170168e3d046e384c89dbc2b0f90636a0e6d4c5f99447d0027",
+      "/usr/include/c++/14/bits/predefined_ops.h": "25478342b5d993b09ebfcc1ee1e372e7391ea160e9222e704cd0b1835558d404",
+      "/usr/include/c++/14/bits/ptr_traits.h": "dee11a657a744b120c7ccbe0889e5caec6d6c1c87f8c419b30d87e371d9ee090",
+      "/usr/include/c++/14/bits/range_access.h": "fd927e4d7751761d34461b311aa022716a340514d26632f41082620e8f5e3419",
+      "/usr/include/c++/14/bits/refwrap.h": "9d141384351b85744fe4a02e8d758a80303d75e1f4c8074827e0233d127690c6",
+      "/usr/include/c++/14/bits/requires_hosted.h": "e3a41079a079eb22fe7e9b45271ab5e8e2a051b3fff4cd4e971ecdc2ab874fe2",
+      "/usr/include/c++/14/bits/std_abs.h": "cb17b8a5c00364934dde697b2d21bee5bc5e9747f202f96b1bad4b425bee8161",
+      "/usr/include/c++/14/bits/std_thread.h": "ceaba91ce0518447e0864a9d4263b09f8793911746f42a7862accf1e5be3000e",
+      "/usr/include/c++/14/bits/stl_algo.h": "0598c5b12d038b2e5b1c7d5e7b4982f8e8689a42d01af75cd919a76557a2dfcf",
+      "/usr/include/c++/14/bits/stl_algobase.h": "7402c40849f5942d07ef33bab26187bc2c2144fd33b528b54e0cfa9131734e43",
+      "/usr/include/c++/14/bits/stl_bvector.h": "d17336c83d5b5f17fcfab5712e091446995ccfb65351bd0798baccdd41e00b8d",
+      "/usr/include/c++/14/bits/stl_construct.h": "3ac6458415b6e1e6621eddc0f117e5556ec8205e8683b279a23187ba7e736e49",
+      "/usr/include/c++/14/bits/stl_deque.h": "6925dfe143e32059e2491dbb0d5112dfb0ca8e618993c7ddc0a2ff6f419b2efa",
+      "/usr/include/c++/14/bits/stl_function.h": "2c4a38263d14bc937969003835beeafcf72c26b11d5e8233658bd425c4e3cae6",
+      "/usr/include/c++/14/bits/stl_heap.h": "f18f83b2feddf54c7ea289625628b34a2f6d758b697240b3b5d9abaeee6700ce",
+      "/usr/include/c++/14/bits/stl_iterator.h": "3b1dac75dd54c065b88e38db444c6d729ff21d2dc17a43a2f5b1f35c5e96ecb7",
+      "/usr/include/c++/14/bits/stl_iterator_base_funcs.h": "60157d6c530f0021175adeaa0c199716eb3c547f3b5480c325cfb1e5fc727cce",
+      "/usr/include/c++/14/bits/stl_iterator_base_types.h": "54297bb3d97c8220ba59c52a7d9355b357cbafb32432bd813c342bcb08f1e0e3",
+      "/usr/include/c++/14/bits/stl_pair.h": "ff3dea0c8721408bd1330028bd0017417557b13ed92db670318c3a5b3354d6d3",
+      "/usr/include/c++/14/bits/stl_tempbuf.h": "f92e0ecf86e4cae8a707e483f4fc8bf5ddf5ea9fbc52bf407080392ca79edc7c",
+      "/usr/include/c++/14/bits/stl_uninitialized.h": "2c9d0b5774b047d852631a9941e005f9b62054f7da4e85d1da2081ee41998486",
+      "/usr/include/c++/14/bits/stl_vector.h": "466fdab9756343b1fca4c36cb5105db50654fbf9f32166ce0cde5e369901fe26",
+      "/usr/include/c++/14/bits/stringfwd.h": "2924df219693e1a8dd1848e10080c68ec8161136ce09516d5f3db665f3b594d4",
+      "/usr/include/c++/14/bits/this_thread_sleep.h": "0594ecbc38b47f52f5e8ccbbcd6097c8d02cded60c41e8c3108e88ff90de3fea",
+      "/usr/include/c++/14/bits/uniform_int_dist.h": "6b691ad8aca851dbe9fc5c722d3601a624ca916e4d8132afece20fb90b0553bd",
+      "/usr/include/c++/14/bits/unique_ptr.h": "a2751cd61c82f18388b274d47d93d20e98e792a83491f083c597db0d3d9e13f1",
+      "/usr/include/c++/14/bits/uses_allocator.h": "5a12d04cf62dd45d311c9703ca3875b24bf139dff1f1b808f31580d6f0d5aba2",
+      "/usr/include/c++/14/bits/uses_allocator_args.h": "4c6525b6f7ae452d7e8abc50736242fb2219e8d5ecb9e926b385a59de0bf4505",
+      "/usr/include/c++/14/bits/utility.h": "bd9cf887825f7f0d157c2379665e81eaa0c4720c5ac542e89966a70663ddcf23",
+      "/usr/include/c++/14/bits/vector.tcc": "472c4e351929f9593d7489a23fcabbacfd14933bceefc228527bfc39cdfa3dc8",
+      "/usr/include/c++/14/bits/version.h": "0866776b207300941ff360263c1647000890df91f3a8da3fa80cba1397f82a28",
+      "/usr/include/c++/14/cerrno": "7c96e3714e756b5c0403ca8a352e5a0df39ab6f5017cae0f00db8976d87f2abb",
+      "/usr/include/c++/14/chrono": "a70b71869157fe17ee90b18ce6d18fb221c593bee722558633090731d06b7533",
+      "/usr/include/c++/14/concepts": "fc331a5f13ca301f71202be80e3b6a36db3ead7a420e1214c42f8ca14d82347f",
+      "/usr/include/c++/14/cstddef": "5bab063802439c257d607c2e427b3740f6cf212c07ca2c257182535d138f01f9",
+      "/usr/include/c++/14/cstdint": "132a07733242bd2a89079029fc16c786a64da490cee70c73febfa2d00b831186",
+      "/usr/include/c++/14/cstdio": "112c306d227dd47e4c5a1397c91290e5c7dc8c659d68da210941dc009db12d14",
+      "/usr/include/c++/14/cstdlib": "b35f145f8ab87ae44987d7f26bb755f0f79c859452e8c8753d321cf3e2bf20b7",
+      "/usr/include/c++/14/ctime": "c6485fa4e47d44cf1f5ceb64156cb1ec370190a70e0f22c70961977bb603a925",
+      "/usr/include/c++/14/cwchar": "18fa385e496c969c8d46ccacedf0ee7ba92c15a067a73190ebf12a0ba930f11c",
+      "/usr/include/c++/14/debug/assertions.h": "97e5c8a9401b6736efe231bd8044fa3e28ecf3f1f735f80728f8dd4ad0ebe22f",
+      "/usr/include/c++/14/debug/debug.h": "254137a19dd5794b36fa5f4c28c5f26ed72c455b596c91ef2ebc864f7949e0c1",
+      "/usr/include/c++/14/deque": "30880770c90a14bd80892594bd75b50b9036d3d0a33db1194886e6c54fe73ed5",
+      "/usr/include/c++/14/ext/alloc_traits.h": "5ddb91c43a84c9daf24c9dcacaa9067e316f01ec2cb0dac626bd032cbcc05ba1",
+      "/usr/include/c++/14/ext/numeric_traits.h": "c7f980283e4faca756afa6bfaa9f696b4279e730f49cde0b1880a39ee0d0444a",
+      "/usr/include/c++/14/ext/type_traits.h": "99ad765980f1d7165b0b49ce8f30e52e4defeb83eb0e9be4601a2e7672bd524c",
+      "/usr/include/c++/14/initializer_list": "e99e57ada509647a0dad224d1406c45c3b1e3335d5fecdc501c356e5cb74b400",
+      "/usr/include/c++/14/iosfwd": "ceb4ccee611847dae4248142fa296a78ecdac8071331fb120ab92d1920f0f5d0",
+      "/usr/include/c++/14/limits": "2c17570a59dd8ef0de3aec9a8f7e8c4fbdf369546a45a7382b73a4d3ebc12ef6",
+      "/usr/include/c++/14/new": "322cbd903ef1ebe6521d318f450d9e2f302add0f28d4a8484aed616b2f58f985",
+      "/usr/include/c++/14/pstl/execution_defs.h": "b8d0da1e1738e8a8e2f77993e031529e973536b54875d03ed1dd6f1186bd1bc9",
+      "/usr/include/c++/14/pstl/glue_algorithm_defs.h": "05c261ea18b13fce6614145253c45b289c9060945e562ab12c6f22bd08b50d31",
+      "/usr/include/c++/14/pstl/pstl_config.h": "bb345f04a06da82729897739105e8b69a01fcfaf58c608db36f2fd310a36ccd5",
+      "/usr/include/c++/14/ratio": "d106771d987bdc38b526662fe809a73885e171092af00a63d004b71025bdbaad",
+      "/usr/include/c++/14/thread": "c8ef0c791cbb9fae6f96d33ee5a820efec96022d8e35a3c61fd6a1e715794400",
+      "/usr/include/c++/14/tuple": "17de4c399f9971f190a4ffd3994bb474d7b88e8560444ef9109f1c6a9f6c9241",
+      "/usr/include/c++/14/type_traits": "311bc9e855d08be04a8bf339c9b1c5fad78139fb9c3ec1c123e4a077bfa7ca91",
+      "/usr/include/c++/14/vector": "03cf064a98aa54b3da572fbaae2df6c974d0d0eec3aecff08f1c650b3b4d362f",
+      "/usr/include/endian.h": "537adf5fc94e17547d825a375723b666e89ff1f0a3c29fb7a78e223d22e0e210",
+      "/usr/include/errno.h": "2b170be13aeb5a0ec9443803cea7fc4ce31ceae6708e0405b1afdae9300ac278",
+      "/usr/include/features-time64.h": "89036fa88ac19881ddfb07d4e65beb620a083d770cbf1c925f148c9ea1ce5a63",
+      "/usr/include/features.h": "20c5358da5ab2353b26bda1b36e66400290fbd2b16d30a6a21dc16f4f22ab280",
+      "/usr/include/linux/errno.h": "a47fb2f49bce0546a1e88805cec954338abb1b2ac87de042166e8e3a74b23261",
+      "/usr/include/linux/posix_types.h": "bc68636a383418f235d3457e4b21cf27cefc7c7f3edea4c1f6706f1018db196f",
+      "/usr/include/linux/sched/types.h": "560858184f6052b4b8b6cb4c079e66e06f55049b23e6f08a36d977eef880d851",
+      "/usr/include/linux/stddef.h": "d9d06920429953d634a7a1870c26c08fba34cc526403c9e63dee1e37091c646c",
+      "/usr/include/linux/types.h": "4152b3c5d095f5cf0adf5cc13ee0670e737eb7c4efef5fa08e9d1eb87e68ed78",
+      "/usr/include/pthread.h": "512a6c8b07a201b4e8b5b8644744c3f4c1a9e3c76c58708cf9a958f29d124d52",
+      "/usr/include/sched.h": "e7f62b1566aa210bf65da19d44c1b0a516fdb1089d0d79995f7ce26898560209",
+      "/usr/include/stdc-predef.h": "82975831ea2d1f95b60225f37ddd6130225f0c3de2318674cb178fea661ad87b",
+      "/usr/include/stdint.h": "38751c3803361248b73bba3d8b48aa7015ccb94c2c31f247f587b157c4ee344a",
+      "/usr/include/stdio.h": "e5094b40bd7ab3bea3a4e80a4071069882c2e9a4488ff2b1b03174352a0db0b1",
+      "/usr/include/stdlib.h": "999cb2acafbb64984f99ee410a42dfd79815de184a0312d7c136e31795a952d2",
+      "/usr/include/time.h": "502077dfa1b92bb9d166d69ab07ba536afbc5188ff0ed4e55308845e7ef9752a",
+      "/usr/include/wchar.h": "3416c50573ce0f8180fbb605294edbef0fa948138b6c488ad46e0c7e0be6aa84",
+      "/usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h": "05531d0ae2a64ce741fe96a6c992190ef77eff1dc72e9e8f9bd0ff3b6bd7ff57",
+      "/usr/include/x86_64-linux-gnu/bits/byteswap.h": "07044d37a88f3a088ecf65df86a5d4a2c03e2966747b680ae8e0a01753cf97a1",
+      "/usr/include/x86_64-linux-gnu/bits/cpu-set.h": "df8b69ed158512eec73529d91f4e3e5b9d2633a7606a38b521993b87064e54b0",
+      "/usr/include/x86_64-linux-gnu/bits/endian.h": "f559fd70d8a24202805d1d8a3546e28c427f6ce7808296002687cb6c636fd21f",
+      "/usr/include/x86_64-linux-gnu/bits/endianness.h": "659a7060004eda113671a38852c4d1e9cb97a35932bcd1d8540f98c09c180747",
+      "/usr/include/x86_64-linux-gnu/bits/errno.h": "d6875c7a15ed169ab16e706bf2af52bd8d48ea067f02adbdb34e8bb9198fb014",
+      "/usr/include/x86_64-linux-gnu/bits/floatn-common.h": "a8a1a20b3e3c9811b348f9f7c4a3825d0eae6b27615991d1ca50dd1338e32a00",
+      "/usr/include/x86_64-linux-gnu/bits/floatn.h": "959a6fafb663ca665daa89066124c126291603e14d727d8a1d59823e9fd92451",
+      "/usr/include/x86_64-linux-gnu/bits/libc-header-start.h": "06256b79e2535489e5dce8c21854d3b0bd72d5479a3d013170f09261defc0a4f",
+      "/usr/include/x86_64-linux-gnu/bits/long-double.h": "30f74e9207fbbbe7fafb7b5e3e54124997abc44549506c514f2adae054ee3d56",
+      "/usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h": "aa07727cdcd5a7d9e2159e03b2db63f0e9ab75efd5332b565b5c8623ab9b714f",
+      "/usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h": "c838de98779156e73b927940c1db8d3e385624980d2c4ca37c352ad69955074b",
+      "/usr/include/x86_64-linux-gnu/bits/pthreadtypes.h": "acad99a6a3ef489327e806c8d29b25797ca2126cd5489233837e5c9c01516cd1",
+      "/usr/include/x86_64-linux-gnu/bits/sched.h": "2fb6537fb0cbaf6712115cb6241c043e2ccdaf80dddacdbeced8ade2d90a2dea",
+      "/usr/include/x86_64-linux-gnu/bits/select.h": "576acd13d6fba6206bdf24b1f9b6567e46da81bcf20fb2f5529434c59cfb9c3e",
+      "/usr/include/x86_64-linux-gnu/bits/setjmp.h": "2c953ac477ba1060a84f7fbad27dffd2f4fe5e8b5847b382ec19bff1270ef5ef",
+      "/usr/include/x86_64-linux-gnu/bits/stdint-intn.h": "88f639a4e588077b6edfad36b3bb045f0cc052b5f9d194f8e706ee27cd846f67",
+      "/usr/include/x86_64-linux-gnu/bits/stdint-least.h": "f2f6cc431ef00e9182f7367cd06fb1130740c41a1f4dd1c61f146a1e761a4474",
+      "/usr/include/x86_64-linux-gnu/bits/stdint-uintn.h": "8ce3858074e8073db1eed4d25d69b3c14d41e826fa2351c5fc5246bb546161f8",
+      "/usr/include/x86_64-linux-gnu/bits/stdio.h": "182891bcd563185c52e7c01f4fdbd885f943f70682dd758ceab319eeaf917c08",
+      "/usr/include/x86_64-linux-gnu/bits/stdio_lim.h": "436ad57abe906d460631967c822c0622dc100da1e1bd3e0fa8879b6f7f2c6654",
+      "/usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h": "231afa57a5d88ab4ede48d5d0808f7343986405ee89f85505dd06e1d31971a88",
+      "/usr/include/x86_64-linux-gnu/bits/stdlib-float.h": "fdd6c94e471e2aa2e03bae449f993392a6593044490fc82601b77d7116381201",
+      "/usr/include/x86_64-linux-gnu/bits/struct_mutex.h": "700e77ca8b5d27b19649358abe229e64b238cb4ce79474fc1194d7831dc3a34f",
+      "/usr/include/x86_64-linux-gnu/bits/struct_rwlock.h": "7d1b998c8def8d264af5114e869bcb37c484daa23ec8ac54a2110dbdd9c05a95",
+      "/usr/include/x86_64-linux-gnu/bits/thread-shared-types.h": "f16fd912b0b1e8a222af4acb11dbbc9c68ba485c381a0dcf49be60b38e581c37",
+      "/usr/include/x86_64-linux-gnu/bits/time.h": "9b34f004f183bea846379580cb3d2f19588d96b4c7faafb3ebb7c9ffd9bafd59",
+      "/usr/include/x86_64-linux-gnu/bits/time64.h": "b0c5f25ce84037dda2c42408543a4616e129d70d6ebf10bd3ecc8b756466582a",
+      "/usr/include/x86_64-linux-gnu/bits/timesize.h": "d949eed9646ca5916b338e1f02ffaf31a4c62907738805aba4ffa329a365f8f2",
+      "/usr/include/x86_64-linux-gnu/bits/timex.h": "feb7e3f78aadcf5aa89233175df74e74366b0a7e79bf70f29edd24b45e817a4b",
+      "/usr/include/x86_64-linux-gnu/bits/types.h": "74d92766725404961cc2908de587aeaf24a5a8ef49a0103c5d3fb9f9fe9dead0",
+      "/usr/include/x86_64-linux-gnu/bits/types/FILE.h": "37515f78be386f2edad4746f2947c928f480728c56d9a94e25302ebbdaef3c96",
+      "/usr/include/x86_64-linux-gnu/bits/types/__FILE.h": "26c909942e8a6bc82725e9c402f393aed9e32d94190257ddf71e1b5f819b4e5e",
+      "/usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h": "8afae3abf006beb39fd9d4d4bae38745cdf08a91e6217ddf25833c8d4b04751b",
+      "/usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h": "603e58ab31ed75b7e0ab09a2ca94e99955f7fbc63310466321ce27c906227eb4",
+      "/usr/include/x86_64-linux-gnu/bits/types/__locale_t.h": "d2513e510029ea0f2fc3868e9f1c990173b2df593d40bb8957b63c8035a1eb35",
+      "/usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h": "c561df72d5b987ccbd022059fdb1bcb6899c3e94b403997a0576ef3e1afb0f94",
+      "/usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h": "05291a7d38bb1d0da1ed01c09fe85fa2b1f4d5bc708e06bb930efec672db08d5",
+      "/usr/include/x86_64-linux-gnu/bits/types/clock_t.h": "81e60e8a8d99b28bc723c14b156d7f7fc8ff663d98a857a3f5aea90431f577e3",
+      "/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h": "dcd64d184855b245e5c7acf21910a0aaca590f1faf094e400da5d30551d11eb0",
+      "/usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h": "f3a731752c167e53c1786b20e5460ec3696e1a35521f883d5ca84da85d983d9f",
+      "/usr/include/x86_64-linux-gnu/bits/types/error_t.h": "221c2f8eea5726f2ce51c8f7207c417584b2f49601793a13ca5d1f2200ab60b9",
+      "/usr/include/x86_64-linux-gnu/bits/types/locale_t.h": "aee0f473e9900ae9c3f9845cfabce44fb4d60ddf2706a30f802ea89bc6411d4c",
+      "/usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h": "c0608830973c4e1a71219e477b470b7ed77b211dc870410776ec13a1b7bb759a",
+      "/usr/include/x86_64-linux-gnu/bits/types/sigset_t.h": "3db5ded9d98a694e8c7196a06690b2e816ec6bb82689940d281f6504533f37e1",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h": "5b1e0312496e150398e71409ffd203e00cdff92365772ffa6aa4a198c3b8ea53",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h": "05e69f8d10ee12c3ad50204ff9e55926d9b57d3a24634c04b2c718547573f735",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h": "d6299fbc46fc57e7d14635cd5cf69125710ed021ab7305586c84644a03a39f8e",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h": "f302ecf26419064eacddd110ed6fd8758c2e390d7958af69ceae3177f616e1b4",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h": "798e773d0c7f3796033c043910db2b093d1e43116c4b3d2cf3be85f8c4304cf1",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h": "6585bf0dcd3d5a780d6246da841031f9b314ceb7400a3210f34815f5da93b1fa",
+      "/usr/include/x86_64-linux-gnu/bits/types/struct_tm.h": "e7bdda3f42eb0633850ed150fef0a0cf6193cbba8fa740e7505925424a595566",
+      "/usr/include/x86_64-linux-gnu/bits/types/time_t.h": "d1cc45e24a80009117f61ee4ae9cae5d12f69f38d691e0a933f989f7a1d27bb0",
+      "/usr/include/x86_64-linux-gnu/bits/types/timer_t.h": "d96a2452da0d933941273d11d1048ea525f033306892835b0a7a0999b13853aa",
+      "/usr/include/x86_64-linux-gnu/bits/types/wint_t.h": "7321a39e4baa04e5d730bfe4e52d00ce82f2ae62dbd8292a4a6a3073b6ae3593",
+      "/usr/include/x86_64-linux-gnu/bits/typesizes.h": "49656ffcee2a7091ae16f8ad737c63c1d3e06ecdb84c3fa1c6f65b0b6784262a",
+      "/usr/include/x86_64-linux-gnu/bits/uintn-identity.h": "f2854176fc9476ed0d2f52241b4911861bdc41a133f4bd2a3e9fd1073278086f",
+      "/usr/include/x86_64-linux-gnu/bits/waitflags.h": "fe55139021b16f8d4a2b00309ce9818b679626ba2d685a63ea527414d852d7b3",
+      "/usr/include/x86_64-linux-gnu/bits/waitstatus.h": "af2b2a279b806c772f9dafe54473029d42a06d3c9547a76718745a29565fdbbb",
+      "/usr/include/x86_64-linux-gnu/bits/wchar.h": "169453a3eb0c5e504b513fb3bad0bda7780bb84c7139c501e3deeb75ac731f35",
+      "/usr/include/x86_64-linux-gnu/bits/wordsize.h": "948177c0fc84c4746588f62252029880ec4c6f88b743ba55d952f980303ebfbb",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h": "61be0086b7d7f76026dc7d951e072cae202a722597f4995d2fa8f111b58dc7ed",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h": "50be3fba464b7bb3aaa5b20df677f2ceddf13065de8fb62ad16391466e36bce5",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h": "048c6257a6d3dbff2470a296b06afbf031e4eb7e3eec47014e011518e4facfd9",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h": "ecbeb8f39fa6354e2bcb758ec5a04bb55fa33b8ab164f51b2037c5a5fadab948",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h": "14f7a7f640ac8f0f16ae6997060024b8e65fcf2dac3a20ab654ebb5bc137eb5f",
+      "/usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h": "733f578676f6b7689cb4113c8c38deda7cd7e8890b5d5b22ab2168bbf0a0a264",
+      "/usr/include/x86_64-linux-gnu/gnu/stubs-64.h": "0b6ab3e2ed3ba79b30fe6ba81a68fc41f57965b8d56662763633431b703c9289",
+      "/usr/include/x86_64-linux-gnu/gnu/stubs.h": "ef444295a0a9e8f5c40918399a00cc91ba0bd79774110cdf6e652baa6cfadb2e",
+      "/usr/include/x86_64-linux-gnu/sys/cdefs.h": "69a3c3625bac01b58ab781d02c7800592b5082c4ea962a456260dcf288216f68",
+      "/usr/include/x86_64-linux-gnu/sys/select.h": "0e36149f12e27b0d38e28e25dd392c4a3c75c06a3cf85c3d906bc9fef4a45e4b",
+      "/usr/include/x86_64-linux-gnu/sys/types.h": "3134ee1a8359f7d4d69e40db42b70f94c10f1e9e40b9925454bccbf7608d5ced",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h": "7ead4a2428691baf94bec3fd2db8984dbb1c5f597edf0f9bc3068fb43dad22f7",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h": "c93f57f1538121cdbc27b59a47f1ed82b078d40e404b46481c83bafadd5deada",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h": "86a7914ab7d6a18465a6fb9a7b54f945cad604fdbf3ca0d10e4e0254e0037911",
+      "/usr/lib/linux/uapi/x86/asm/bitsperlong.h": "8ef5efeb3f25ae47ce03ba892f5caf77631b1257715fc12de72c21e61db17e43",
+      "/usr/lib/linux/uapi/x86/asm/errno.h": "4ee384515a4325315992e61dd957f0fa91f3858fe7c079de59f56edded51de86",
+      "/usr/lib/linux/uapi/x86/asm/posix_types.h": "983090c7e5e7eaff27114ec216889a8ad26e40ad8fbb78b8ae6c09391dc61543",
+      "/usr/lib/linux/uapi/x86/asm/posix_types_64.h": "5cdabc01dac0a3e9731ac16353210a615ca44e85b6ec9eafd2e79206e0b26c76",
+      "/usr/lib/linux/uapi/x86/asm/types.h": "b6bdcd528bce555b2ecb58e8a1624e3e13e09312c31318023c4e86b957e2b01f",
+      "/workspace/transputer/tb/ispy_read_protocol.h": "8363185d3a72f5fd75ad60f5254fd014eb9aa6b891e5ce9cad887dc3bf5b0565",
+      "/workspace/transputer/tb/tb_ispy_read_protocol.cpp": "a4eb6672e69de371f9d182ce6a868df98b552157273be815187d269781a62422"
+    }
+  },
+  "dependency_reconstruction": "For each measurements.dependency_probes entry, replace dependency_sha256_reference with dependency_identity_pools[reference] under dependency_sha256 to recover its original captured dictionary.",
+  "discriminators": {
+    "schema": 1,
+    "observer_sha256": "ccc6ece2091754b67eec30670928ad3fc70a8601f1d39b01c38bbf64e4ac961d",
+    "source_identity": {
+      "tb_ispy_read_protocol.cpp": "a4eb6672e69de371f9d182ce6a868df98b552157273be815187d269781a62422",
+      "ispy_read_protocol.h": "8363185d3a72f5fd75ad60f5254fd014eb9aa6b891e5ce9cad887dc3bf5b0565"
+    },
+    "driver_sha256": "6b3696e4dcb85e1c949c732a02befa50e3983ecf94ce7e8e58d9d503b954b79d",
+    "shadow": {
+      "previous_dependencies_count": 185,
+      "fresh_dependencies_count": 186,
+      "all_previous_dependency_hashes_unchanged": true,
+      "two_repository_inputs_unchanged": true,
+      "compiler_bytes_unchanged": true,
+      "new_header_path": "/tmp/protocol-provenance-8km6j311/thread",
+      "new_header_sha256": "4b6edb1bce731534829cb0383d3695a7fd6b4352310581fd860f8685b5a94a17",
+      "binary_hashes": {
+        "original_sha256": "a3771b8d7a00b64939b37aa84369497d3154b6457e1fe2feef19c94c7ba77f98",
+        "shadow_sha256": "63bbeb63606c5f13c49e7a16b7de16af283b666b318d4a01bbfdfc7fbd69dc77"
+      },
+      "original_build": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-o",
+          "/tmp/protocol-provenance-8km6j311/original"
+        ],
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "seconds": 0.48671866301447153
+      },
+      "original_runtime": {
+        "argv": [
+          "/tmp/protocol-provenance-8km6j311/original"
+        ],
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "seconds": 0.03302330698352307
+      },
+      "shadow_build": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-o",
+          "/tmp/protocol-provenance-8km6j311/shadow"
+        ],
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "seconds": 0.45729652396403253
+      },
+      "shadow_runtime": {
+        "argv": [
+          "/tmp/protocol-provenance-8km6j311/shadow"
+        ],
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "seconds": 0.03327807295136154
+      },
+      "before_dependency_probe": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-M",
+          "-MT",
+          "protocol"
+        ],
+        "returncode": 0,
+        "stdout": "protocol: /tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h \\\n /tmp/protocol-provenance-8km6j311/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "stderr": "",
+        "seconds": 0.06986139004584402
+      },
+      "after_dependency_probe": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-M",
+          "-MT",
+          "protocol"
+        ],
+        "returncode": 0,
+        "stdout": "protocol: /tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h \\\n /tmp/protocol-provenance-8km6j311/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h \\\n /tmp/protocol-provenance-8km6j311/thread /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "stderr": "",
+        "seconds": 0.039485285989940166
+      },
+      "error_shadow_dependency_probe": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-M",
+          "-MT",
+          "protocol"
+        ],
+        "returncode": 1,
+        "stdout": "protocol: /tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp \\\n /usr/include/stdc-predef.h \\\n /tmp/protocol-provenance-8km6j311/ispy_read_protocol.h \\\n /usr/include/c++/14/algorithm /usr/include/c++/14/bits/stl_algobase.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/os_defines.h \\\n /usr/include/features.h /usr/include/features-time64.h \\\n /usr/include/x86_64-linux-gnu/bits/wordsize.h \\\n /usr/include/x86_64-linux-gnu/bits/timesize.h \\\n /usr/include/x86_64-linux-gnu/sys/cdefs.h \\\n /usr/include/x86_64-linux-gnu/bits/long-double.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs.h \\\n /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/cpu_defines.h \\\n /usr/include/c++/14/pstl/pstl_config.h \\\n /usr/include/c++/14/bits/functexcept.h \\\n /usr/include/c++/14/bits/exception_defines.h \\\n /usr/include/c++/14/bits/cpp_type_traits.h \\\n /usr/include/c++/14/bits/version.h /usr/include/c++/14/ext/type_traits.h \\\n /usr/include/c++/14/ext/numeric_traits.h \\\n /usr/include/c++/14/bits/stl_pair.h /usr/include/c++/14/type_traits \\\n /usr/include/c++/14/bits/move.h /usr/include/c++/14/bits/utility.h \\\n /usr/include/c++/14/bits/stl_iterator_base_types.h \\\n /usr/include/c++/14/bits/stl_iterator_base_funcs.h \\\n /usr/include/c++/14/bits/concept_check.h \\\n /usr/include/c++/14/debug/assertions.h \\\n /usr/include/c++/14/bits/stl_iterator.h \\\n /usr/include/c++/14/bits/ptr_traits.h /usr/include/c++/14/debug/debug.h \\\n /usr/include/c++/14/bits/predefined_ops.h /usr/include/c++/14/bit \\\n /usr/include/c++/14/concepts /usr/include/c++/14/bits/stl_algo.h \\\n /usr/include/c++/14/bits/algorithmfwd.h \\\n /usr/include/c++/14/initializer_list /usr/include/c++/14/bits/stl_heap.h \\\n /usr/include/c++/14/bits/uniform_int_dist.h \\\n /usr/include/c++/14/bits/stl_tempbuf.h /usr/include/c++/14/new \\\n /usr/include/c++/14/bits/exception.h \\\n /usr/include/c++/14/bits/stl_construct.h /usr/include/c++/14/cstdlib \\\n /usr/include/stdlib.h \\\n /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \\\n /usr/include/x86_64-linux-gnu/bits/waitflags.h \\\n /usr/include/x86_64-linux-gnu/bits/waitstatus.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn.h \\\n /usr/include/x86_64-linux-gnu/bits/floatn-common.h \\\n /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \\\n /usr/include/x86_64-linux-gnu/sys/types.h \\\n /usr/include/x86_64-linux-gnu/bits/types.h \\\n /usr/include/x86_64-linux-gnu/bits/typesizes.h \\\n /usr/include/x86_64-linux-gnu/bits/time64.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clock_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/clockid_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/time_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/timer_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-intn.h /usr/include/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endian.h \\\n /usr/include/x86_64-linux-gnu/bits/endianness.h \\\n /usr/include/x86_64-linux-gnu/bits/byteswap.h \\\n /usr/include/x86_64-linux-gnu/bits/uintn-identity.h \\\n /usr/include/x86_64-linux-gnu/sys/select.h \\\n /usr/include/x86_64-linux-gnu/bits/select.h \\\n /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \\\n /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \\\n /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \\\n /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \\\n /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h /usr/include/alloca.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \\\n /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \\\n /usr/include/c++/14/bits/std_abs.h \\\n /usr/include/c++/14/pstl/glue_algorithm_defs.h \\\n /usr/include/c++/14/pstl/execution_defs.h /usr/include/c++/14/cstdint \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h /usr/include/stdint.h \\\n /usr/include/x86_64-linux-gnu/bits/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \\\n /usr/include/x86_64-linux-gnu/bits/stdint-least.h \\\n /usr/include/c++/14/cstdio /usr/include/stdio.h \\\n /usr/lib/gcc/x86_64-linux-gnu/14/include/stdarg.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/__FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_FILE.h \\\n /usr/include/x86_64-linux-gnu/bits/types/cookie_io_functions_t.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \\\n /usr/include/x86_64-linux-gnu/bits/stdio.h /usr/include/c++/14/deque \\\n /usr/include/c++/14/bits/requires_hosted.h \\\n /usr/include/c++/14/bits/allocator.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/c++allocator.h \\\n /usr/include/c++/14/bits/new_allocator.h \\\n /usr/include/c++/14/bits/memoryfwd.h \\\n /usr/include/c++/14/bits/stl_uninitialized.h \\\n /usr/include/c++/14/ext/alloc_traits.h \\\n /usr/include/c++/14/bits/alloc_traits.h \\\n /usr/include/c++/14/bits/stl_deque.h /usr/include/c++/14/bits/refwrap.h \\\n /usr/include/c++/14/bits/invoke.h \\\n /usr/include/c++/14/bits/stl_function.h \\\n /usr/include/c++/14/backward/binders.h \\\n /usr/include/c++/14/bits/range_access.h \\\n /usr/include/c++/14/bits/deque.tcc \\\n /usr/include/c++/14/bits/memory_resource.h /usr/include/c++/14/cstddef \\\n /usr/include/c++/14/bits/uses_allocator.h \\\n /usr/include/c++/14/bits/uses_allocator_args.h /usr/include/c++/14/tuple \\\n /usr/include/c++/14/limits /usr/include/c++/14/vector \\\n /usr/include/c++/14/bits/stl_vector.h \\\n /usr/include/c++/14/bits/stl_bvector.h \\\n /usr/include/c++/14/bits/functional_hash.h \\\n /usr/include/c++/14/bits/hash_bytes.h \\\n /usr/include/c++/14/bits/vector.tcc /usr/include/c++/14/chrono \\\n /usr/include/c++/14/bits/chrono.h /usr/include/c++/14/ratio \\\n /usr/include/c++/14/ctime /usr/include/time.h \\\n /usr/include/x86_64-linux-gnu/bits/time.h \\\n /usr/include/x86_64-linux-gnu/bits/timex.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \\\n /usr/include/c++/14/bits/parse_numbers.h \\\n /tmp/protocol-provenance-8km6j311/thread /usr/include/c++/14/thread \\\n /usr/include/c++/14/bits/std_thread.h /usr/include/c++/14/iosfwd \\\n /usr/include/c++/14/bits/stringfwd.h /usr/include/c++/14/bits/postypes.h \\\n /usr/include/c++/14/cwchar /usr/include/wchar.h \\\n /usr/include/x86_64-linux-gnu/bits/types/wint_t.h \\\n /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h \\\n /usr/include/c++/14/bits/unique_ptr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr.h \\\n /usr/include/x86_64-linux-gnu/c++/14/bits/gthr-default.h \\\n /usr/include/pthread.h /usr/include/sched.h \\\n /usr/include/x86_64-linux-gnu/bits/sched.h \\\n /usr/include/linux/sched/types.h /usr/include/linux/types.h \\\n /usr/lib/linux/uapi/x86/asm/types.h /usr/include/asm-generic/types.h \\\n /usr/include/asm-generic/int-ll64.h \\\n /usr/lib/linux/uapi/x86/asm/bitsperlong.h \\\n /usr/include/asm-generic/bitsperlong.h /usr/include/linux/posix_types.h \\\n /usr/include/linux/stddef.h /usr/lib/linux/uapi/x86/asm/posix_types.h \\\n /usr/lib/linux/uapi/x86/asm/posix_types_64.h \\\n /usr/include/asm-generic/posix_types.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct_sched_param.h \\\n /usr/include/x86_64-linux-gnu/bits/cpu-set.h \\\n /usr/include/x86_64-linux-gnu/bits/setjmp.h \\\n /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h \\\n /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h \\\n /usr/include/c++/14/bits/this_thread_sleep.h /usr/include/c++/14/cerrno \\\n /usr/include/errno.h /usr/include/x86_64-linux-gnu/bits/errno.h \\\n /usr/include/linux/errno.h /usr/lib/linux/uapi/x86/asm/errno.h \\\n /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h \\\n /usr/include/x86_64-linux-gnu/bits/types/error_t.h\n",
+        "stderr": "In file included from /tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp:7:\n/tmp/protocol-provenance-8km6j311/thread:1:2: error: #error T425_SHADOW_THREAD_SELECTED\n    1 | #error T425_SHADOW_THREAD_SELECTED\n      |  ^~~~~\n",
+        "seconds": 0.038993678987026215
+      }
+    },
+    "link_inputs": {
+      "actual_link_trace": {
+        "argv": [
+          "g++",
+          "-std=c++17",
+          "-O2",
+          "-pthread",
+          "-I/tmp/protocol-provenance-8km6j311",
+          "/tmp/protocol-provenance-8km6j311/tb_ispy_read_protocol.cpp",
+          "-Wl,-t",
+          "-o",
+          "/tmp/protocol-provenance-8km6j311/linked"
+        ],
+        "returncode": 0,
+        "stdout": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/Scrt1.o\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crti.o\n/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o\n/tmp/ccU5zKD3.o\n/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libm.so\n/lib/x86_64-linux-gnu/libm.so.6\n/lib/x86_64-linux-gnu/libmvec.so.1\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libgcc_s.so.1\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libpthread.a\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libc.so\n/lib/x86_64-linux-gnu/libc.so.6\n/usr/lib/x86_64-linux-gnu/libc_nonshared.a\n/lib64/ld-linux-x86-64.so.2\n/usr/lib/x86_64-linux-gnu/libc_nonshared.a\n/lib64/ld-linux-x86-64.so.2\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libgcc_s.so.1\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a\n/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a\n/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o\n/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crtn.o\n",
+        "stderr": "",
+        "seconds": 0.467399125918746
+      },
+      "direct_queried_input_paths": [
+        "/usr/bin/x86_64-linux-gnu-as",
+        "/usr/bin/x86_64-linux-gnu-ld.bfd",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so",
+        "/usr/lib/x86_64-linux-gnu/Scrt1.o",
+        "/usr/lib/x86_64-linux-gnu/crt1.o",
+        "/usr/lib/x86_64-linux-gnu/crti.o",
+        "/usr/lib/x86_64-linux-gnu/crtn.o",
+        "/usr/lib/x86_64-linux-gnu/libc.so",
+        "/usr/lib/x86_64-linux-gnu/libpthread.a",
+        "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+        "/usr/libexec/gcc/x86_64-linux-gnu/14/cc1plus",
+        "/usr/libexec/gcc/x86_64-linux-gnu/14/collect2",
+        "/usr/libexec/gcc/x86_64-linux-gnu/14/liblto_plugin.so",
+        "/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper"
+      ],
+      "selected_file_hashes": {
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/Scrt1.o": "4ca31259aee8415b60fe566c00cecfa5858f1103296b8043f175ccf2489f00ec",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crti.o": "78acef26a7007f5320c98633376f2903e33895e694fbc2b91d189b38addbca8a",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o": "37af2040527c75078f900a29ea4a71b22576aa5c26f1f29af7b5935cebbe571e",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libm.so": "55de4a3e12e17c3e2b18eb95ee21b3f46a8893ea6cab68c0a1c3a5caaf32e6cf",
+        "/lib/x86_64-linux-gnu/libm.so.6": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3",
+        "/lib/x86_64-linux-gnu/libmvec.so.1": "cd2f99df70ed0fa44f79bd6322396180d19eaa1fb527b1b6e2aec9cdfc034d9d",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so": "69a56a9993b7729b29b274e65016031c81f2397f176ed5ad44d59bd50425e0bd",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libgcc_s.so.1": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a": "c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libpthread.a": "f0a17a43c74d2fe5474fa2fd29c8f14799e777d7d75a2cc4d11c20a6e7b161c5",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libc.so": "fe2a4ce2930fc6b3966aa987fae808375446c8d3823b8c21792e991aad9c75df",
+        "/lib/x86_64-linux-gnu/libc.so.6": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92",
+        "/usr/lib/x86_64-linux-gnu/libc_nonshared.a": "22a836e3aff767b559a703d42bde40fdb0e550297dbd99dd565f6a68b3ae8dda",
+        "/lib64/ld-linux-x86-64.so.2": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o": "8981687575c10a2e2146947bce387769cbd118f5b8c5dda489f514dc7d2ed4c7",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crtn.o": "121f2a5f12b13471dd8c7dabe3ff334df08540c270564d1a2b3c47ecbd8d3101"
+      },
+      "linker_scripts": {
+        "/usr/lib/x86_64-linux-gnu/libc.so": {
+          "sha256": "fe2a4ce2930fc6b3966aa987fae808375446c8d3823b8c21792e991aad9c75df",
+          "contents": "/* GNU ld script\n   Use the shared library, but some functions are only in\n   the static library, so try that secondarily.  */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libc_nonshared.a  AS_NEEDED ( /lib64/ld-linux-x86-64.so.2 ) )\n"
+        },
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so": {
+          "sha256": "69a56a9993b7729b29b274e65016031c81f2397f176ed5ad44d59bd50425e0bd",
+          "contents": "/* GNU ld script\n   Use the shared library, but some functions are only in\n   the static library.  */\nGROUP ( libgcc_s.so.1 -lgcc )\n"
+        }
+      },
+      "uncovered_direct_query_paths": [
+        "/lib/x86_64-linux-gnu/libc.so.6",
+        "/lib/x86_64-linux-gnu/libm.so.6",
+        "/lib/x86_64-linux-gnu/libmvec.so.1",
+        "/lib64/ld-linux-x86-64.so.2",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/Scrt1.o",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crti.o",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/crtn.o",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libc.so",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libgcc_s.so.1",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libm.so",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/../../../x86_64-linux-gnu/libpthread.a",
+        "/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so",
+        "/usr/lib/x86_64-linux-gnu/libc_nonshared.a"
+      ]
+    },
+    "scope": [
+      "All copied repository inputs retain exact tracked bytes; temporary shadow files never modify repository tb/.",
+      "The successful shadow changes binary identity while both executions run every original assertion; error shadow demonstrates a build/preprocessing error that a stale hit must not hide.",
+      "Selected link inputs expose omissions in the candidate direct-query fingerprint. This probe does not claim exhaustive compiler/loader/linker dependency resolution."
+    ]
+  },
+  "canonical_link_input_verification": {
+    "passed": true,
+    "selected_canonical_file_hashes": {
+      "/usr/lib/x86_64-linux-gnu/Scrt1.o": "4ca31259aee8415b60fe566c00cecfa5858f1103296b8043f175ccf2489f00ec",
+      "/usr/lib/x86_64-linux-gnu/crti.o": "78acef26a7007f5320c98633376f2903e33895e694fbc2b91d189b38addbca8a",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o": "37af2040527c75078f900a29ea4a71b22576aa5c26f1f29af7b5935cebbe571e",
+      "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00",
+      "/usr/lib/x86_64-linux-gnu/libm.so": "55de4a3e12e17c3e2b18eb95ee21b3f46a8893ea6cab68c0a1c3a5caaf32e6cf",
+      "/usr/lib/x86_64-linux-gnu/libm.so.6": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3",
+      "/usr/lib/x86_64-linux-gnu/libmvec.so.1": "cd2f99df70ed0fa44f79bd6322396180d19eaa1fb527b1b6e2aec9cdfc034d9d",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so": "69a56a9993b7729b29b274e65016031c81f2397f176ed5ad44d59bd50425e0bd",
+      "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a": "c53c33f587ceaf0fc9a4b6bb5c5437082068f64ac70eb3b7a0d899e7ac5ffd3d",
+      "/usr/lib/x86_64-linux-gnu/libpthread.a": "f0a17a43c74d2fe5474fa2fd29c8f14799e777d7d75a2cc4d11c20a6e7b161c5",
+      "/usr/lib/x86_64-linux-gnu/libc.so": "fe2a4ce2930fc6b3966aa987fae808375446c8d3823b8c21792e991aad9c75df",
+      "/usr/lib/x86_64-linux-gnu/libc.so.6": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92",
+      "/usr/lib/x86_64-linux-gnu/libc_nonshared.a": "22a836e3aff767b559a703d42bde40fdb0e550297dbd99dd565f6a68b3ae8dda",
+      "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o": "8981687575c10a2e2146947bce387769cbd118f5b8c5dda489f514dc7d2ed4c7",
+      "/usr/lib/x86_64-linux-gnu/crtn.o": "121f2a5f12b13471dd8c7dabe3ff334df08540c270564d1a2b3c47ecbd8d3101"
+    },
+    "not_in_direct_queried_paths": {
+      "/usr/lib/x86_64-linux-gnu/libm.so": "55de4a3e12e17c3e2b18eb95ee21b3f46a8893ea6cab68c0a1c3a5caaf32e6cf",
+      "/usr/lib/x86_64-linux-gnu/libm.so.6": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3",
+      "/usr/lib/x86_64-linux-gnu/libmvec.so.1": "cd2f99df70ed0fa44f79bd6322396180d19eaa1fb527b1b6e2aec9cdfc034d9d",
+      "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af",
+      "/usr/lib/x86_64-linux-gnu/libc.so.6": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92",
+      "/usr/lib/x86_64-linux-gnu/libc_nonshared.a": "22a836e3aff767b559a703d42bde40fdb0e550297dbd99dd565f6a68b3ae8dda",
+      "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307"
+    },
+    "direct_queried_canonical_paths": [
+      "/usr/bin/x86_64-linux-gnu-as",
+      "/usr/bin/x86_64-linux-gnu-ld.bfd",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/crtendS.o",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc.a",
+      "/usr/lib/gcc/x86_64-linux-gnu/14/libgcc_s.so",
+      "/usr/lib/x86_64-linux-gnu/Scrt1.o",
+      "/usr/lib/x86_64-linux-gnu/crt1.o",
+      "/usr/lib/x86_64-linux-gnu/crti.o",
+      "/usr/lib/x86_64-linux-gnu/crtn.o",
+      "/usr/lib/x86_64-linux-gnu/libc.so",
+      "/usr/lib/x86_64-linux-gnu/libpthread.a",
+      "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+      "/usr/libexec/gcc/x86_64-linux-gnu/14/cc1plus",
+      "/usr/libexec/gcc/x86_64-linux-gnu/14/collect2",
+      "/usr/libexec/gcc/x86_64-linux-gnu/14/liblto_plugin.so",
+      "/usr/libexec/gcc/x86_64-linux-gnu/14/lto-wrapper"
+    ],
+    "limits": [
+      "Canonical path comparison removes aliases; this is a probe of actual link inputs, not a claim of full compiler/loader closure."
+    ],
+    "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "os_release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nDEBIAN_VERSION_FULL=13.7\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"\n",
+    "observer_sha256": "86b16b496b216da5676d1532a7f58d6cd07f39e6692a72c1d95faf1a555a73bb"
+  },
+  "raw_lexical_path_qualification": "discriminators.link_inputs.uncovered_direct_query_paths is a raw lexical path difference and includes aliases of hashed files; use canonical_link_input_verification.not_in_direct_queried_paths for actual omissions in the selected direct query set.",
+  "preservation": {
+    "source_sha256": {
+      "tests/test_verilatorlink_read_timeout.py": "3d9d98a2b25e62d8e455fa7d5d384ac679cf8a222a86291c7bfcf7799736e21c",
+      "tb/tb_ispy_read_protocol.cpp": "a4eb6672e69de371f9d182ce6a868df98b552157273be815187d269781a62422",
+      "tb/ispy_read_protocol.h": "8363185d3a72f5fd75ad60f5254fd014eb9aa6b891e5ce9cad887dc3bf5b0565"
+    },
+    "baseline_assertions_unmodified": true,
+    "shadow_uses_temporary_copy_only": true
+  },
+  "raw_artifact_sha256": {
+    "baseline-and-probes.json": "d4447b8955120ef89da453aee8da7ea8b5161e5cc6761bed937cdc8ae99288d5",
+    "discriminators.json": "db7784226372449252fc31bd8cbd605086b9b1aba1ee07e2b423b38b9a257666",
+    "canonical-link-inputs.json": "e9ed77d17c6d27fa40c93a51056b7bc7ed5b46243845c1d232ef06a9d179e380"
+  },
+  "publication_script_sha256": "b195504b68096ffcb02b6a1b81c2c371cbd84a52c980f8c0de37c5ef04873ede",
+  "validation": {
+    "unchanged_method_runs": 7,
+    "unchanged_method_tests_per_run": 1,
+    "original_and_successful_shadow_executions_pass": true,
+    "error_shadow_dependency_probe_rejected": true,
+    "canonical_link_inputs_rehashed": true,
+    "strict_mkdocs": true,
+    "diff_check": true
+  },
+  "limits": [
+    "Component medians and one 17-query sweep are incomplete probe costs, not a measured cache-hit time or end-to-end saving.",
+    "Dependency-output parsing uses shlex for this observed no-whitespace corpus; it is not a general GNU Make parser or a supported cache interface.",
+    "185 dependencies includes the source, own header and system headers; selected tool hashing covers 47,419,795 bytes and does not prove the full native toolchain closure.",
+    "The same two tracked inputs and previous dependency hashes can coexist with a newly selected header; fresh discovery/errors must remain visible.",
+    "Seven sequential local samples establish neither hosted performance nor a long-run timing distribution.",
+    "No tracked tests, scripts, build, CI or hardware implementation changed in this phase; these focused checks resolve cache-adoption uncertainty.",
+    "Complete-method timings include the unittest runner and observation overhead; subprocess timings measure the original commands. Report serialization occurs afterward."
+  ],
+  "next_priority_historical_evidence": {
+    "source": "test-harness-warm-routing-profile.json",
+    "measured_revision": "37c492f9fd2d98e3863f82cef6920f823bb0aabc",
+    "scope": "Same unittest discovery as make test, warm caches, excludes preceding lint. subprocess.run timings are inclusive; direct Popen work is captured only in fixture/test wall time. Test durations include setUp/tearDown.",
+    "slowest_six_tests": [
+      {
+        "test": "test_ispy_topologies.TestIspyTopologies.test_line",
+        "seconds": 105.47208175901324
+      },
+      {
+        "test": "test_sim_t425.TestT425Golden.test_corpus",
+        "seconds": 16.58849640598055
+      },
+      {
+        "test": "test_generated_source_cache.TestGeneratedSourceCache.test_relocated_snapshot_reuses_and_all_input_classes_invalidate",
+        "seconds": 14.506739629083313
+      },
+      {
+        "test": "test_control_bundle_integration.TestControlBundleIntegration.test_complete_family_reuse_corruption_and_native_header_invalidation",
+        "seconds": 14.083455154905096
+      },
+      {
+        "test": "test_ispy2_network.TestIspy2Network.test_both_nodes_discovered",
+        "seconds": 11.138715784996748
+      },
+      {
+        "test": "test_native_memory.NativeBackendSelection.test_backend_selector_elaboration",
+        "seconds": 8.99702378094662
+      }
+    ],
+    "qualification": "Historical attribution only; refresh at current code before choosing an implementation. Shared topology work/waits can overlap individual method timings."
+  }
+}
