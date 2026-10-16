@@ -3625,7 +3625,7 @@ artifact upload before interpreting hosted diagnostics as complete cache
 inventories. The phase-7 local observer includes both cache types explicitly.
 
 
-## Test harness improvement phase 8: routing reuse and hosted checkpoint (in progress)
+## Test harness improvement phase 8: routing reuse and hosted checkpoint (complete)
 
 Branch: `work/test-harness-improvements`; baseline `18ce011`. The earlier
 GitHub comparison at `8c4056c` (run 38838874946) passed identical 38-suite /
@@ -3662,10 +3662,9 @@ incompatible keys; the corrected check is recorded separately.
 Root gates pass: smoke 310 (1.399s), full regression 852 (314.919s, no skips,
 with concurrent synthesis and preceding lint excluded from unittest time),
 all eighteen synthesis profiles, actionlint1.7.7, strict MkDocs and diff checks.
-Shared cache-helper hashes remain unchanged. Commit/push this implementation,
-then run a new manual `ci.yml` performance dispatch with the original immutable
-base `757f81e68275fac168293d785682fb5a17008cc8`. Hosted checkpoint remains in
-progress until both jobs and their evidence are verified.
+Shared cache-helper hashes remain unchanged. Implementation `37c492f` and
+correction `b1669e6` are committed and pushed. The paired hosted checkpoint and
+normal restored quick route are verified below.
 The new selected workload is broader; raise only the diagnostic ceiling from
 35 to 45 minutes, matching the existing cold tier. The routine quick ceiling
 remains eight minutes. Compare exact head/base/selection identities, genuine
@@ -3674,7 +3673,7 @@ costs after completion. Keep failed or partial runs distinct; do not compare
 the old 38-suite timings as an equal-workload before/after speedup.
 
 
-### Phase 8 interim results and diagnostic correction (in progress)
+### Phase 8 interim results and diagnostic correction (complete)
 
 Implementation `37c492f9fd2d98e3863f82cef6920f823bb0aabc` is pushed.
 Paired GitHub run https://github.com/philpem/veriputer/actions/runs/38911464815
@@ -3700,7 +3699,7 @@ normal quick. Preserve conservative fingerprints and existing manifests.
 The normal cold tier subsequently passed in 36m24s, selected runner
 2,135.445 s: the same 305 tests and 53 programs, no skips. The required quick
 gate passed and the normal archive was saved (27,174,254 bytes, cache ID
-9055201315). A warm repeat at the corrected head remains required.
+9055201315). The corrected-head warm repeat passes, as recorded below.
 
 The diagnostic now uses the environment assignment
 `QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile" make quick-check`.
@@ -3717,9 +3716,8 @@ both initial logs and all existing watchdogs.
 Sequential retry passes all 853 tests without skips in 303.420 s (314.186 s
 including preceding lint). All eighteen synthesis profiles pass in 1,011.494 s.
 Smoke 310, actionlint 1.7.7 and strict documentation checks pass.
-Commit and push the correction, then repeat normal quick at the fixed head and
-original base to verify restored completion within the eight-minute tier. Keep phase 8
-in progress until that production-route result is recorded.
+Correction `b1669e6` is pushed; the normal restored quick result below completes
+phase 8 within the unchanged eight-minute tier.
 
 The isolated whole-suite warm checkpoint at `37c492f` passed all 852 tests in
 269.519 s (4m29.5s), with no skips and unchanged source hashes. All 156 observed
@@ -3732,6 +3730,23 @@ production reuse. Evidence:
 `docs/investigations/test-harness-warm-routing-profile.json`. The older
 835-test checkpoint took 279.918 s; seventeen additional tests, new compiler
 witnesses and single-run conditions prevent a causal whole-suite speedup claim.
+
+### Phase 8 completed normal warm validation
+
+GitHub run https://github.com/philpem/veriputer/actions/runs/38923511180 at
+`b1669e626dab2e68aae2daa2cf2a98ef6aab69e7`, original base
+`757f81e68275fac168293d785682fb5a17008cc8`, passes
+all 306 tests / 53 trace programs in 89.793 s, with no skips, deferral or cache
+misses. The same seventy suites include the new GNU Make regression. Warm job
+134 s (2m14s): tools 22 s, archive restore 2 s, smoke/lint 10 s, selected step
+90 s. It restores the normal cold archive from run 38916353820, skips the cold
+tier and passes required `quick`. Full selection/result/job evidence is tracked
+in `docs/investigations/test-harness-hosted-interim-profile.json`.
+This verifies routine reuse of the normal cold archive. A corrected diagnostic
+pair and diagnostic-to-production archive transfer remain unmeasured; do not
+claim them from the earlier MAKEFLAGS-contaminated pair.
+
+## Test harness improvement phase 9: remaining fixtures and hosted setup (planned)
 
 Hosted setup is now the largest observed restored-job cost: tool installation
 varied from 18 s to 388 s on otherwise matching runner images. The restored

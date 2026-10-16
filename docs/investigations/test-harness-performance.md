@@ -808,10 +808,18 @@ changing that limit. An interrupted synthesis attempt is superseded by the
 successful detached full run. The normal
 run's cold job passes in 36 minutes 24 seconds, completing the same 305 tests
 and 53 programs; the required `quick` gate passes and a 27,174,254-byte archive
-is saved under the normal namespace. A normal restored quick run is required
-to validate routine completion after
-the correction. Diagnostic-to-production archive reuse remains unverified
-until a corrected paired comparison is run.
+is saved under the normal namespace.
+
+The [normal warm follow-up](https://github.com/philpem/veriputer/actions/runs/38923511180)
+at corrected head `b1669e6` restores that normal archive and passes the required
+`quick` gate. Its warm job takes 134 seconds (2 minutes 14 seconds), including
+22 seconds installing tools, two seconds restoring the archive, ten seconds
+for smoke/lint and 89.793 seconds of selected checks. All 306 tests and 53
+trace programs pass without skips, deferral or cache misses; the cold tier is
+skipped. The same seventy suites now include the new GNU Make regression.
+Phase 8 is complete. Diagnostic-to-production archive transfer remains
+unverified until a corrected paired comparison is run; the successful normal
+follow-up proves routine reuse of the normal cold archive.
 
 ## Next steps and concurrency
 
