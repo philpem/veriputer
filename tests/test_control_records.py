@@ -5,7 +5,7 @@ Check both final-decode-to-commit and final-decode-to-next-byte separately.
 External memory in t425_top is the read-zero stub; its fallback must not be
 compared with a golden model that stores external RAM.
 """
-from scripts.rtl_sources import all_sources
+from scripts.control_build_cache import build_all
 
 
 from pathlib import Path
@@ -29,70 +29,7 @@ class ControlRecordsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         BUILD.mkdir(parents=True, exist_ok=True)
-        cls.exe = {}
-        vr = Path(
-            subprocess.check_output(
-                ["verilator", "--getenv", "VERILATOR_ROOT"], text=True
-            ).strip()
-        )
-        for mode in range(3):
-            obj = BUILD / f"obj{mode}"
-            sources = sorted(all_sources(ROOT))
-            audit = ROOT / "tb/tb_control_records.cpp"
-            probe = ROOT / "tb/tb_control_record_probe.cpp"
-            cmd = [
-                "verilator",
-                "--cc",
-                "--exe",
-                "--build",
-                "--public-flat-rw",
-                "-j",
-                "2",
-                "-Wno-fatal",
-                "-I" + str(ROOT / "rtl/t425"),
-                "--top-module",
-                "t425_top",
-                "-GINCLUDE_T800_OPS=1",
-                "-GENTRY_WPTR=2147485696",
-                f"-GSELF_TICK={int(mode == 2)}",
-                f"-GACCURATE_INSTRUCTION_TIMING={int(mode == 1)}",
-                "--Mdir",
-                str(obj),
-                "-o",
-                "audit_sim",
-                *[str(p) for p in sources],
-                str(audit),
-                "-CFLAGS",
-                "-O2 -std=c++17",
-            ]
-            with (BUILD / f"build{mode}.log").open("w") as log:
-                subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
-            cls.exe[mode] = {"audit": obj / "audit_sim"}
-            for name, tb in [("trace", ROOT / "tb/tb_t425.cpp"), ("probe", probe)]:
-                exe = BUILD / f"{name}{mode}"
-                cmd = [
-                    "g++",
-                    "-O2",
-                    "-std=c++17",
-                    "-I" + str(obj),
-                    "-I" + str(vr / "include"),
-                    "-I" + str(vr / "include/vltstd"),
-                    str(tb),
-                    str(obj / "Vt425_top__ALL.a"),
-                    *[
-                        str(obj / p)
-                        for p in (
-                            "verilated.o",
-                            "verilated_dpi.o",
-                            "verilated_threads.o",
-                        )
-                    ],
-                    "-pthread",
-                    "-o",
-                    str(exe),
-                ]
-                subprocess.run(cmd, check=True)
-                cls.exe[mode][name] = exe
+        cls.exe = build_all()
 
     def run_case(self, name, blob, mode, timing=True):
         binary = BUILD / f"{name}.bin"

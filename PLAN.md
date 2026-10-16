@@ -41,6 +41,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
 | Generated HDL cache identity | Capture immutable relative HDL trees before outputs exist; fingerprint logical paths/bytes and preserve operand order/include layout. Compile private snapshots under repository scope, validate consumed dependencies and reject original/private mutation or unsupported path-sensitive inputs. Preserve core override bytes and caller timeout policy; identical trees at different locations share executables. |
+| Control fixture build reuse | Publish fixed per-mode control/branch/debug executable families under `obj/test-cache/control-bundles`; fingerprint tracked HDL/native/header inputs, recipes and both model/native toolchains. Keep generated archives private, retain all runtime checks and accept eager full-family cold setup for direct class selections. Runtime image/trace paths remain serialised. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
@@ -3550,3 +3551,73 @@ The new provenance witness takes 14.330s including 13.113s of intentional real
 compiler calls; keep that correctness workload distinct from optimisation
 candidates. Do not introduce broad parallel test workers without fixture/run
 isolation or trim coverage to improve timing figures.
+
+
+## Test harness improvement phase 7: control-family build reuse (complete)
+
+Branch: `work/test-harness-improvements`; baseline `e68d61e`. The measured
+control-record/branch/debug setup now uses fixed final-executable
+bundles in `scripts/control_build_cache.py`. Three mode bundles publish sixteen
+executables; the debug native-memory model uses ordinary `build_model` as a
+seventeenth executable. Generated archives and headers remain private. The
+existing shared cache helper and RTL/testbench sources remain unchanged.
+
+The fifteen public tests and three runtime helpers in
+`tests/test_control_records.py`, `tests/test_branch_timing.py` and
+`tests/test_debug_break_rtl.py` retain identical ASTs outside fixture setup.
+The unchanged baseline passes fifteen tests and 1,186 simulator launches in
+27.471s, with existing build objects already warm. An empty isolated cache
+passes the same workload in 73.589s with seventeen build/link requests; warm
+reuse with builds disabled passes in 7.467s with zero compiler requests and
+identical keys/executable hashes. The warm group saves 20.004s (about 3.7x).
+The cold conditions differ, so no cold-time improvement is claimed.
+
+Twelve pure bundle tests pass; the dedicated tiny real-model witness passes
+in 13.670s and adds correctness workload to full discovery. Direct warm
+selections preserve control 5 tests/197 launches, branch 7/467, debug 3/522,
+and a single control method 1/96, with compilation forbidden. These checks
+use private runtime artifact directories alongside gates; timings are
+validation only. Normal fixture runtime paths remain shared.
+
+All required gates pass: smoke 310 tests (1.345s), full regression 849 tests
+(357.279s, no skips, fresh default-cache bundles/native-debug builds alongside
+synthesis), all eighteen synthesis profiles, strict MkDocs and diff checks.
+The full timing excludes preceding lint and is not an isolated warm profile.
+Self-contained source/toolchain/recipe/AST/key/hash and workload evidence is
+published in `docs/investigations/test-harness-control-cache-profile.json`;
+verification, maintenance and performance guides are updated. Baseline
+observer ownership and environment-query classification corrections are
+recorded explicitly. The shared cache helper and RTL/testbench inputs stayed
+unchanged. This phase is complete; existing user PLAN additions and
+`.opencode/` remain outside the phase commit.
+
+Direct cold class selection eagerly links the whole shared family, adding
+seven links for control-only, four for branch-only and three for debug-only
+selection compared with their previous setups. Test execution stays selected;
+shared runtime BUILD paths still require serial execution.
+
+Next implementation: migrate
+`tests/test_ispy_topologies.py::TestIspyLinkRouting.test_asymmetric_link_ack`
+(previous warm compiler requests: three / 7.833s). It generates both HDL and
+C++; the current GeneratedSources API accepts HDL only, and its bounded
+CFLAGS reject `-DNET_TOPOLOGY`. Prefer extracting the unchanged native body
+to tracked `tests/fixtures/ispy-routing/routing.hpp`, with three tiny tracked
+`.cpp` wrappers defining NET_TOPOLOGY 2/3/4 before including it. Direct native
+operands and sibling headers are already fingerprinted; keeping them outside
+`tb/` avoids invalidating unrelated repository-scope entries. Capture only
+the generated boundary HDL in a separate `inputs/` directory, keep outputs
+outside it, and use existing `build_model(..., generated_sources=snapshot,
+timeout=None)` with accepted `-CFLAGS '-std=c++17'`. Verify that the interface
+extractor and loader-width assertion remain, and preserve real `ispy_net.v`,
+ring/ring3/all configurations (nodes 2/3/2), both edge directions, four data
+patterns and four acknowledgement phases: all 256 data/valid/ACK checks.
+Measure unchanged/cold/warm coverage before claiming a gain. This proposal
+is read-only preparation; no routing implementation has landed in phase 7.
+
+Diagnostics follow-up: existing `scripts/quick_profile.py` observes ordinary
+`build_model` requests, while `.github/workflows/harness-performance.yml`
+inventories `obj/test-cache/*/manifest.json`. Those observers omit nested
+bundles even though the recursive CI archive saves/restores them correctly.
+Add explicit bundle request/key/hash events and nested manifest inventory/
+artifact upload before interpreting hosted diagnostics as complete cache
+inventories. The phase-7 local observer includes both cache types explicitly.

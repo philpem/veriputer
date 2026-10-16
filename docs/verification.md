@@ -144,6 +144,30 @@ mount the workspace at different paths. Existing generated makefiles are not
 reused. Builds that select the same legacy named path must remain serialised; these aliases do
 not make the remaining build/run paths safe for parallel test workers.
 
+The control-record, branch-timing and debugger-exchange fixtures share fixed
+executable bundles through `scripts/control_build_cache.py`. The nested cache
+`obj/test-cache/control-bundles/` stores 16 completed executables across three
+configurations: mode 0 uses native timing, mode 1 uses accurate instruction
+timing and mode 2 uses virtual ticks. Each configuration includes the audit,
+trace, control probe, branch probe and debugger-exchange drivers; mode 1 also
+includes the debug-control driver. The native external-memory debugger build
+remains a separate `build_model` entry with its original parameters.
+
+Each bundle fingerprints the model recipe, repository source/header inputs,
+native link recipes, compiler identity and helper implementation. A per-key
+lock protects publication, and reuse requires a complete manifest with matching
+hashes for every executable. Generated headers, model archives and runtime
+objects stay in private build staging. CI's existing `obj/test-cache/` archive
+includes these nested bundles; `T425_CACHE_ONLY=1` rejects a missing or invalid
+bundle with `CacheMiss`.
+
+Selecting any one of these classes or methods requests all three bundles.
+On a cold cache this adds seven native links for control records, four for
+branch timing or three for debugger exchange compared with the previous
+individual setup. All selected tests, runtime arguments, images, traces and
+assertions still execute. Their shared runtime directory,
+`sim/build/test_control_records/`, remains serialised.
+
 Quick and manual regression CI restore this executable cache. Every selected
 test still executes after a cache hit. The helper checks compatibility after
 restore; the Actions archive key alone does not establish compatibility.
