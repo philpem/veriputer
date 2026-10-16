@@ -204,6 +204,9 @@ def plan_changes(paths):
                           'tests.test_control_bundle_integration', 'tests.test_control_records',
                           'tests.test_branch_timing', 'tests.test_debug_break_rtl'))
             reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
+        elif path in ('scripts/move_build_cache.py', 'tests/test_move_build_cache.py'):
+            tests.update(('tests.test_move_build_cache', 'tests.test_move_words'))
+            reasons.append(f'{path}: complete MOVE bundle and native runtime assertions')
         elif path in ('scripts/control_build_cache.py', 'tests/test_control_build_cache.py'):
             tests.update(('tests.test_control_build_cache', 'tests.test_control_bundle_integration',
                           'tests.test_control_records', 'tests.test_branch_timing',
