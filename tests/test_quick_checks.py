@@ -271,6 +271,106 @@ class QuickSelection(unittest.TestCase):
                 self.assertEqual(event['dependency_scope'], 'explicit')
                 self.assertGreaterEqual(event['seconds'], 0)
 
+    def test_profile_bundle_outcomes_identity_and_state_restoration(self):
+        cache, bundle = quick_profile.verilator_cache, quick_profile.control_build_cache
+        for outcome in ('hit', 'build', 'miss', 'failed'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                target = root / 'custom-cache' / 'bundle-key'
+                target.mkdir(parents=True)
+                roles = ['audit', 'trace']
+                hashes = {role: str(index) * 64 for index, role in enumerate(roles)}
+                executables = {role: target / role for role in roles}
+                if outcome == 'hit':
+                    for path in executables.values():
+                        path.write_text('existing')
+
+                def describe(mode, **kwargs):
+                    # A bundle's internal ordinary-model fingerprint must not
+                    # steal its key or create a spurious normal-cache request.
+                    cache.describe(['verilator'])
+                    return 'bundle-key', {'roles': roles}
+
+                def build(mode, **kwargs):
+                    bundle.describe_mode(mode, root=kwargs['root'])
+                    if outcome == 'miss':
+                        raise cache.CacheMiss('bundle-key', kwargs['root'])
+                    if outcome == 'failed':
+                        raise RuntimeError('semantic failure')
+                    if outcome == 'build':
+                        subprocess.run(['verilator', '--cc', '--build'], cwd=root)
+                    (target / 'manifest.json').write_text(json.dumps({'executables': hashes}))
+                    return executables
+
+                with mock.patch.object(cache, 'describe', return_value=('model-key', {'dependency_scope': 'repository'})) as model_describe, \
+                     mock.patch.object(bundle, 'describe_mode', side_effect=describe) as bundle_describe, \
+                     mock.patch.object(bundle, 'build_mode', side_effect=build) as bundle_build, \
+                     mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
+                    original_model_build = cache.build_model
+                    with quick_profile.record(root / 'profile.jsonl'):
+                        if outcome in ('hit', 'build'):
+                            self.assertIs(bundle.build_mode(1, root=root, cache_dir=root / 'custom-cache',
+                                                            timeout=None), executables)
+                        else:
+                            error = cache.CacheMiss if outcome == 'miss' else RuntimeError
+                            with self.assertRaises(error):
+                                bundle.build_mode(1, root=root, cache_dir=root / 'custom-cache', timeout=None)
+                    self.assertIs(bundle.build_mode, bundle_build)
+                    self.assertIs(bundle.describe_mode, bundle_describe)
+                    self.assertIs(cache.describe, model_describe)
+                    self.assertIs(cache.build_model, original_model_build)
+                    self.assertIs(subprocess.run, run)
+                    bundle_build.assert_called_once_with(1, root=root, cache_dir=root / 'custom-cache', timeout=None)
+                    model_describe.assert_called_once_with(['verilator'])
+                    self.assertEqual(run.call_count, int(outcome == 'build'))
+                events = [json.loads(line) for line in (root / 'profile.jsonl').read_text().splitlines()]
+                self.assertFalse(any(event['kind'] == 'cache_request' for event in events))
+                event = next(event for event in events if event['kind'] == 'control_bundle_request')
+                self.assertEqual((event['key'], event['mode'], event['roles']), ('bundle-key', 1, roles))
+                self.assertEqual(event['root'], str(root.resolve()))
+                self.assertEqual(event['outcome'], outcome)
+                self.assertEqual(event['succeeded'], outcome in ('hit', 'build'))
+                self.assertEqual(event['executables_present'], outcome == 'hit')
+                self.assertEqual(event['build_requests'], int(outcome == 'build'))
+                self.assertGreaterEqual(event['seconds'], 0)
+                if event['succeeded']:
+                    self.assertEqual(event['executable_hashes'], hashes)
+
+    def test_profile_failed_bundle_does_not_capture_next_normal_key(self):
+        cache, bundle = quick_profile.verilator_cache, quick_profile.control_build_cache
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / 'obj/test-cache/model-key/sim'
+            executable.parent.mkdir(parents=True)
+            executable.write_text('existing')
+
+            def build(command, **kwargs):
+                cache.describe(command)
+                return executable
+
+            with mock.patch.object(cache, 'describe', return_value=('model-key', {'dependency_scope': 'repository'})), \
+                 mock.patch.object(cache, 'build_model', side_effect=build), \
+                 mock.patch.object(bundle, 'build_mode', side_effect=ValueError('invalid request')):
+                with quick_profile.record(root / 'profile.jsonl'):
+                    with self.assertRaisesRegex(ValueError, 'invalid request'):
+                        bundle.build_mode(99, root=root)
+                    self.assertEqual(cache.build_model(['verilator'], root=root), executable)
+            events = [json.loads(line) for line in (root / 'profile.jsonl').read_text().splitlines()][1:]
+            self.assertEqual([event['kind'] for event in events], ['control_bundle_request', 'cache_request'])
+            self.assertNotIn('key', events[0])
+            self.assertEqual(events[0]['outcome'], 'failed')
+            self.assertEqual(events[1]['key'], 'model-key')
+            self.assertEqual(events[1]['outcome'], 'hit')
+
+    def test_routing_fixture_inputs_select_only_routing_class(self):
+        for path in ('tests/fixtures/ispy-routing/tb.cpp',
+                     'tests/fixtures/ispy-routing/header.h',
+                     'tests/fixtures/ispy-routing/top.v'):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertEqual(plan['tests'], ['tests.test_ispy_topologies.TestIspyLinkRouting'])
+                self.assertFalse(plan['broad_trace'])
+
     def test_shared_build_helper_selects_provenance_and_real_reuse_witnesses(self):
         for path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             with self.subTest(path=path):

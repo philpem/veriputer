@@ -17,7 +17,7 @@ jobs:
   measure:
     runs-on: ubuntu-24.04
     # Diagnostic ceiling only. The production quick job remains eight minutes.
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       COMPARISON_BASE: ${{ inputs.comparison_base }}
       CACHE_MODE: ${{ inputs.cache_mode }}
@@ -96,7 +96,9 @@ jobs:
                     'archive_hit': os.environ.get('ARCHIVE_HIT'),
                     'matched_key': os.environ.get('ARCHIVE_MATCHED_KEY'),
                     'executable_keys': sorted(p.parent.name for p in
-                                              Path('obj/test-cache').glob('*/manifest.json'))}
+                                              Path('obj/test-cache').glob('*/manifest.json')),
+                    'control_bundle_keys': sorted(p.parent.name for p in
+                                                  Path('obj/test-cache/control-bundles').glob('*/manifest.json'))}
           (directory / 'archive.json').write_text(json.dumps(report, indent=2) + '\n')
           PY
       - name: Publish selected coverage
@@ -116,4 +118,5 @@ jobs:
             sim/build/quick-check/*.jsonl
             sim/build/quick-check/*.md
             obj/test-cache/*/manifest.json
+            obj/test-cache/control-bundles/*/manifest.json
           if-no-files-found: error

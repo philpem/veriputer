@@ -191,6 +191,24 @@ The nested bundle directory is covered by the existing CI cache archive and
 by `make clean`; cache-only requests must raise `CacheMiss` before compiling
 or deleting an invalid entry.
 
+### Routing witness inputs and hosted diagnostics
+
+`tests/test_ispy_topologies.py::TestIspyLinkRouting` captures only its generated
+boundary HDL under a private `inputs/` directory. The original C++ checker is
+tracked as `tests/fixtures/ispy-routing/routing.hpp`; three small drivers define
+`NET_TOPOLOGY` before including it. Keep these native inputs outside `tb/` to
+avoid invalidating unrelated repository-scope cache entries. Preserve topology
+parameters, the loader-width assertion, production interface extraction and
+all 256 routing checks. Outputs must stay outside the captured input tree.
+
+`scripts/quick_profile.py` observes ordinary model requests and fixed control
+bundle requests separately. Preserve the original calls and hook restoration;
+profiling must not add fingerprint, compiler or link requests. A bundle's
+internal model fingerprint must not capture an ordinary request's identity.
+The hosted archive inventory and uploaded manifests must include both ordinary
+entries and nested `control-bundles/` entries. Archive presence alone does not
+establish a validated executable hit.
+
 ## Known limitations
 
 The scheduler, timers, soft channels, hard-link DMA and link boot are

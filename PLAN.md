@@ -42,6 +42,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
 | Generated HDL cache identity | Capture immutable relative HDL trees before outputs exist; fingerprint logical paths/bytes and preserve operand order/include layout. Compile private snapshots under repository scope, validate consumed dependencies and reject original/private mutation or unsupported path-sensitive inputs. Preserve core override bytes and caller timeout policy; identical trees at different locations share executables. |
 | Control fixture build reuse | Publish fixed per-mode control/branch/debug executable families under `obj/test-cache/control-bundles`; fingerprint tracked HDL/native/header inputs, recipes and both model/native toolchains. Keep generated archives private, retain all runtime checks and accept eager full-family cold setup for direct class selections. Runtime image/trace paths remain serialised. |
+| Routing probe build reuse | Keep stable routing C++ in tracked fixture headers/topology wrappers outside `tb/`; capture only generated boundary HDL and publish final executables through the existing cache. Preserve all routing checks and full-network release policy; hosted inventories distinguish ordinary models from complete control bundles. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
@@ -3621,3 +3622,52 @@ bundles even though the recursive CI archive saves/restores them correctly.
 Add explicit bundle request/key/hash events and nested manifest inventory/
 artifact upload before interpreting hosted diagnostics as complete cache
 inventories. The phase-7 local observer includes both cache types explicitly.
+
+
+## Test harness improvement phase 8: routing reuse and hosted checkpoint (in progress)
+
+Branch: `work/test-harness-improvements`; baseline `18ce011`. The earlier
+GitHub comparison at `8c4056c` (run 38838874946) passed identical 38-suite /
+53-program coverage: 29m36s cold, 2m29s restored, all 69 executable hashes
+matching, 73 restored hits and zero managed builds. GitHub run history checked
+again this phase confirms no later performance pair through `18ce011`;
+subsequent quick-routing validations are separate from performance benchmarks.
+
+Implement routing reuse with tracked native C++/topology wrappers outside
+`tb/`, existing generated-HDL snapshots and unchanged three topology runs /
+256 routing checks. Preserve the full network class and release-only policy.
+Add focused quick selection for the new routing fixture files. Extend
+`scripts/quick_profile.py` to observe bundle requests and complete role hashes,
+and `.github/workflows/harness-performance.yml` to inventory/upload nested
+manifests. Keep shared cache helpers byte-identical, avoid fingerprint churn
+and preserve ordinary event schemas and failure semantics.
+
+Local implementation is complete. Routing measurements pass one test / three
+simulator launches / 256 checks per pass: original 8.317s, empty isolated cache
+8.969s (three builds), warm 0.509s (three hits, compilation forbidden). Original
+2,358-byte C++ checker and generated stub bytes are preserved; nonrouting
+classes/functions retain source bytes and ASTs, and all three cold/warm keys
+and executable hashes match. Source/toolchain/recipe/manifest and preservation
+evidence is published in
+`docs/investigations/test-harness-routing-cache-profile.json`.
+
+New profiler validation passes 31 focused tests and all fifteen real
+control/branch/debug methods: nine production bundle hits with all sixteen
+role hashes, plus one native-debug model hit. Private runtime artifacts avoid
+collisions with the full gate; no extra tool/build requests are introduced.
+An initial observer attempt omitted MAKEFLAGS= and correctly rejected
+incompatible keys; the corrected check is recorded separately.
+
+Root gates pass: smoke 310 (1.399s), full regression 852 (314.919s, no skips,
+with concurrent synthesis and preceding lint excluded from unittest time),
+all eighteen synthesis profiles, actionlint1.7.7, strict MkDocs and diff checks.
+Shared cache-helper hashes remain unchanged. Commit/push this implementation,
+then run a new manual `ci.yml` performance dispatch with the original immutable
+base `757f81e68275fac168293d785682fb5a17008cc8`. Hosted checkpoint remains in
+progress until both jobs and their evidence are verified.
+The new selected workload is broader; raise only the diagnostic ceiling from
+35 to 45 minutes, matching the existing cold tier. The routine quick ceiling
+remains eight minutes. Compare exact head/base/selection identities, genuine
+production cache requests, model/bundle manifest hashes and archive transfer
+costs after completion. Keep failed or partial runs distinct; do not compare
+the old 38-suite timings as an equal-workload before/after speedup.

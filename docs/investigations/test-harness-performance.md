@@ -673,9 +673,44 @@ concurrent synthesis; its unittest timing excludes lint and is validation only.
 Strict documentation and diff checks pass.
 
 Bundles live under `obj/test-cache/control-bundles/`, within the existing CI
-archive. Ordinary single-executable inventory globs and cache-request
-observers do not enumerate these nested families; the measurements here
-observe them explicitly. No hosted cold/restored result is claimed.
+archive. The original ordinary single-executable inventory globs and cache-request
+observer omitted these nested families. The diagnostic refresh below adds
+explicit bundle events, inventory and manifest upload. No hosted cold/restored
+result is claimed for this phase-7 measurement.
+
+## Routing reuse and hosted diagnostic refresh
+
+The boundary routing witness retains its generated HDL and moves the original
+2,358-byte native checker unchanged into a tracked header with three topology
+drivers. The existing generated-HDL snapshot interface now caches its three
+completed executables. Production interface extraction, the loader-width
+assertion and the full network-discovery class remain unchanged.
+
+| Sample | Seconds | Tests / simulator launches | Compiler requests |
+|--------|--------:|----------------------------|------------------:|
+| Original routing witness | 8.317 | 1 / 3 | 3 |
+| Migrated, empty isolated cache | 8.969 | 1 / 3 | 3 |
+| Migrated, warm with builds forbidden | 0.509 | 1 / 3 | 0 |
+
+Every pass checks ring, ring3 and all, both directions, four data patterns and
+four acknowledgement phases: 256 data/valid/ACK checks. Cold and warm reuse
+the same keys and executable hashes. Warm execution saves 7.808 seconds in
+this isolated ten-CPU Docker sample; the two fresh-build timings do not show a
+cold improvement. The [routing evidence](test-harness-routing-cache-profile.json)
+retains source, checker/stub preservation, recipe, toolchain and executable
+identities. Both shared cache helpers remain unchanged.
+
+Hosted diagnostics now emit separate control-bundle request events with keys,
+roles, validated hashes and outcomes, inventory nested bundle manifests and
+upload them alongside ordinary manifests. Unit checks preserve ordinary event
+schemas and verify failure propagation and hook restoration. The diagnostic
+ceiling increases to 45 minutes for the expanded cold workload; routine fast
+CI stays at eight minutes. Local gates pass 310 smoke tests, all 852 regression tests (314.919 seconds
+alongside synthesis), all eighteen synthesis profiles, actionlint and strict
+documentation checks. The full time excludes preceding lint and is validation
+only. A fresh same-head cold/restored comparison is pending. The earlier [hosted comparison](#identical-hosted-cold-and-restored-checks)
+measured a narrower workload; it cannot establish a before/after ratio for
+these additional improvements.
 
 ## Next steps and concurrency
 
@@ -695,8 +730,8 @@ controls managed calls; direct compiler subprocesses can still run.
 
 Generated-source reuse is implemented for the three named fixtures above.
 The shared control-record/branch/debug migration above addresses the first
-ranked group. The next measured target is the routing harness, whose generated
-HDL and native C++ need compatible source provenance. Smaller standalone candidates include
+ranked group. The routing witness now reuses generated-HDL snapshots and tracked native
+drivers. Smaller standalone candidates include
 link-throughput and FP-conversion fixtures. Any native cache needs explicit
 source/header/toolchain provenance and cold/warm evidence.
 

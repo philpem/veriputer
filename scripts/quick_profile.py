@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from scripts import verilator_cache
+from scripts import control_build_cache, verilator_cache
 
 
 def category(command):
@@ -40,6 +40,8 @@ def record(path):
     original_run = subprocess.run
     original_build = verilator_cache.build_model
     original_describe = verilator_cache.describe
+    original_bundle_build = control_build_cache.build_mode
+    original_bundle_describe = control_build_cache.describe_mode
     active = []
     builds = 0
     with path.open('w', buffering=1) as stream:
@@ -69,7 +71,7 @@ def record(path):
 
         def describe(*args, **kwargs):
             value = original_describe(*args, **kwargs)
-            if active and 'key' not in active[-1]:
+            if active and active[-1]['kind'] == 'cache_request' and 'key' not in active[-1]:
                 event = active[-1]
                 key, manifest = value
                 cache = event.pop('cache')
@@ -97,12 +99,59 @@ def record(path):
                                     else 'hit' if event.get('executable_present') else 'unobserved')
                 emit(event)
 
+        def bundle_describe(*args, **kwargs):
+            value = original_bundle_describe(*args, **kwargs)
+            if active and active[-1]['kind'] == 'control_bundle_request' and 'key' not in active[-1]:
+                event = active[-1]
+                key, inputs = value
+                directory = event.pop('cache') / key
+                event.update(key=key, roles=inputs['roles'],
+                             executables_present=all((directory / role).is_file()
+                                                     for role in inputs['roles']))
+            return value
+
+        def bundle_build(mode, **kwargs):
+            root = Path(kwargs.get('root', control_build_cache.ROOT)).resolve()
+            directory = Path(kwargs.get('cache_dir') or root / 'obj/test-cache/control-bundles')
+            event = {'kind': 'control_bundle_request', 'root': str(root),
+                     'mode': mode, 'cache': directory}
+            active.append(event)
+            started, before = time.perf_counter(), builds
+            succeeded, missing = False, False
+            try:
+                value = original_bundle_build(mode, **kwargs)
+                succeeded = True
+                # The build helper has already validated these manifest hashes.
+                # Read its publication without repeating fingerprint/tool calls.
+                try:
+                    metadata = json.loads((next(iter(value.values())).parent / 'manifest.json').read_text())
+                    event['executable_hashes'] = metadata['executables']
+                except (OSError, ValueError, KeyError, TypeError, StopIteration):
+                    event['executable_hashes_unavailable'] = True
+                return value
+            except verilator_cache.CacheMiss:
+                missing = True
+                raise
+            finally:
+                active.pop()
+                event.pop('cache', None)
+                event.update(seconds=time.perf_counter() - started, succeeded=succeeded,
+                             build_requests=builds - before)
+                event['outcome'] = ('miss' if missing else 'failed' if not succeeded
+                                    else 'build' if builds > before
+                                    else 'hit' if event.get('executables_present') else 'unobserved')
+                emit(event)
+
         subprocess.run = run
         verilator_cache.describe = describe
         verilator_cache.build_model = build
+        control_build_cache.describe_mode = bundle_describe
+        control_build_cache.build_mode = bundle_build
         try:
             yield
         finally:
             subprocess.run = original_run
             verilator_cache.describe = original_describe
             verilator_cache.build_model = original_build
+            control_build_cache.describe_mode = original_bundle_describe
+            control_build_cache.build_mode = original_bundle_build
