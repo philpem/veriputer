@@ -920,6 +920,52 @@ archive bytes; indexes still fetch 12.4 MB. This sample establishes normal
 package and executable reuse, not a timing distribution or a speedup against
 older phases with different workloads. Phase 9 is complete.
 
+## MOVE-word executable bundle (in progress)
+
+`scripts/move_build_cache.py` now builds the real- and virtual-timer MOVE
+models privately, then links the real-model wake and reset probes before
+publishing four final executables. The fixture retains its named runtime
+aliases and shared artifact directory. Generated model headers, archives and
+runtime objects remain private. The shared cache helpers and production
+RTL/testbench bytes are unchanged.
+
+| Sample | Seconds | Methods / simulator launches | Compiler/link requests |
+|--------|--------:|-----------------------------:|-----------------------:|
+| Original, existing incremental objects | 5.125 | 4 / 67 | 4 |
+| Migrated, empty isolated cache | 53.406 | 4 / 67 | 4 |
+| Migrated, warm with builds forbidden | 1.531 | 4 / 67 | 0 |
+
+Warm execution saves 3.594 seconds for this measured fixture. The original
+sample reuses existing objects, while the migrated cold sample builds both
+models from scratch; these conditions do not establish a cold improvement.
+Each condition has one isolated local sample, with no whole-suite or hosted
+speedup claim.
+
+The [MOVE evidence](test-harness-move-cache-profile.json) retains the exact
+17,626-byte generated native source fingerprint, model/link recipes,
+source/toolchain identities and manifests. All 67 runtime argument sequences,
+return codes, input-binary hashes and stdout/stderr hashes match, as do 211
+runtime file hashes. Coverage retains 56 trace/timing launches, seven wake
+launches and four reset phases. The four executable hashes and bundle key
+match between cold and warm. All four test methods and the runtime helper
+remain byte- and AST-identical.
+
+The first relative-cache attempt compiled successfully but produced invalid
+relative targets for the runtime aliases. It failed after 52.950 seconds with
+twelve test/subtest errors and contributes no passing coverage. Resolving the
+cache directory before returning executable paths fixes the defect. The
+subsequent complete cold/warm samples pass; a separate lookup verifies four
+absolute existing paths from a relative cache request without compiling.
+Twelve MOVE unit tests and 38 quick-check tests pass together. Actual profiler
+verification records one MOVE bundle hit, all four executable hashes and 67
+simulator requests, with zero compiler requests or ordinary-cache events.
+That profiler verification runs alongside synthesis and is excluded from the
+isolated performance samples. Local gates pass 335 smoke tests, all 884 full
+tests without skips (344.584 seconds), eighteen synthesis profiles (895.288
+seconds), workflow lint and strict documentation checks. Source/hardware hashes
+remain unchanged during their respective gates. Hosted cold/warm qualification
+is pending, so phase 10 remains in progress.
+
 ## Next steps and concurrency
 
 Package-archive reuse has passed its hosted setup pair and normal warm quick
@@ -928,15 +974,30 @@ The earlier 18-to-388-second installation samples do not establish a setup-time
 distribution. A smaller closure remains a separate investigation, beginning
 with simulated package plans before changing recommendations.
 
-The next implementation candidate is the MOVE-word fixture, whose last warm
-sample records four compiler/link requests taking 3.843 seconds. Design a
-completed-executable bundle containing three real-mode drivers and one virtual
-probe. Preserve the generated instrumentation's dependency on production
-`tb/tb_t425.cpp`; ordinary executable caching discards the model archive needed
-by the wake/reset links. Retain all 56 trace/timing launches, seven wake
-launches, four reset phases, physical word strobes and resumable copy journal.
-The shared runtime directory still requires serial execution. Measure the
-unchanged, empty-cache and warm workloads before claiming a gain.
+Complete normal hosted cold/warm qualification before closing phase 10. The
+[MOVE evidence](test-harness-move-cache-profile.json) also refreshes the earlier
+remaining-build inventory against current source hashes: twelve unchanged
+direct Verilator sites remain across eleven test files, plus the separate
+TVS1/TVS2 builders. It lists every callable and source fingerprint. These are
+static sites, not measured fresh compilations or demonstrated savings.
+
+The smallest remaining measured native candidate is
+`tests/test_verilatorlink_read_timeout.py::TestSimulatorReadProtocol.test_cycle_deadlines_and_buffer_ownership`.
+Its tracked C++ driver and header cost 0.494 seconds to compile in the earlier
+[warm checkpoint](test-harness-warm-routing-profile.json). Benchmark a narrow
+native-cache fingerprint before adopting it, preserving source/header/compiler
+and environment provenance and all independent deadline/buffer assertions.
+The ordinary helper supports Verilator builds, so this requires separate
+native-build ownership. The remaining warm Verilator requests mostly take
+0.05–0.06 seconds each; adding cache fingerprinting could cost more. No further
+performance benefit is established by the static inventory.
+
+ISPY native clients additionally need third-party header provenance and an
+explicit policy for the temporary socket embedded in ISPY2's `DEFAULTLINK`.
+The FP-observation harness generates native headers from the production driver.
+TVS builders retain their own source/parameter/executable manifests; TVS2
+already verifies and reuses its executable. Preserve those ownership and
+reference-validation contracts before changing build reuse.
 
 Preserve the distinction between isolated performance samples and gates run
 alongside synthesis. The first public method now waits for all workers before

@@ -98,7 +98,9 @@ jobs:
                     'executable_keys': sorted(p.parent.name for p in
                                               Path('obj/test-cache').glob('*/manifest.json')),
                     'control_bundle_keys': sorted(p.parent.name for p in
-                                                  Path('obj/test-cache/control-bundles').glob('*/manifest.json'))}
+                                                  Path('obj/test-cache/control-bundles').glob('*/manifest.json')),
+                    'move_bundle_keys': sorted(p.parent.name for p in
+                                               Path('obj/test-cache/move-bundles').glob('*/manifest.json'))}
           (directory / 'archive.json').write_text(json.dumps(report, indent=2) + '\n')
           PY
       - name: Publish selected coverage
@@ -119,4 +121,5 @@ jobs:
             sim/build/quick-check/*.md
             obj/test-cache/*/manifest.json
             obj/test-cache/control-bundles/*/manifest.json
+            obj/test-cache/move-bundles/*/manifest.json
           if-no-files-found: error

@@ -4,10 +4,11 @@ Both timer policies are built separately. The accepted-final-opcode through
 commit metric excludes prefixes and fetch refill. Unaligned +1 overlap is a
 separate pre-existing golden/RTL discrepancy, outside this word-path repair.
 """
-from scripts.rtl_sources import all_sources
+from scripts.move_build_cache import build_bundle
 
 from pathlib import Path
 import sys, subprocess, json, re, unittest, shutil
+import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'sim/build/test_move_words'
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -20,26 +21,16 @@ class MoveWordsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         BUILD.mkdir(parents=True, exist_ok=True)
-        D = BUILD
-        S = ROOT
-        p = S / 'tb/tb_t425.cpp'
-        s = p.read_text()
-        s = s.replace('#include "Vt425_top.h"', '#include "Vt425_top.h"\n#include "Vt425_top___024root.h"\n#include "Vt425_top_t425_top.h"')
-        s = s.replace('    long cur_cycle = 0;', '    long cur_cycle = 0;\n    long move_begin = -1; unsigned move_words = 0;')
-        s = s.replace('        m->clk_i = 1; m->eval();\n#ifdef TRACE_FST', '        m->tick_i = (cur_cycle % 20) == 0;\n          m->eval();\n          auto *r = m->rootp->t425_top;\n          if (r->core__DOT__state == 1 && r->core__DOT__body_en &&\n              r->core__DOT__dec_op_ok && r->core__DOT__dfn == 15 &&\n              r->core__DOT__op_now == 0x4a) {\n              move_begin = cur_cycle; move_words = 0;\n          }\n          m->clk_i = 1; m->eval();\n          if (m->wr_copy_word_o) {\n              move_words++;\n              fprintf(stderr,"MOVE_WORD cycle=%ld addr=%u data=%u state=%u\\n",\n                  cur_cycle,m->wr_addr_o,m->wr_data_o,r->core__DOT__state);\n          }\n          if (m->trace_valid_o && m->trace_fn_o == 15 && m->trace_op_o == 0x4a)\n              fprintf(stderr,"MOVE_EDGE begin=%ld end=%ld latency=%ld words=%u\\n",\n                  move_begin,cur_cycle,cur_cycle-move_begin+1,move_words);\n  #ifdef TRACE_FST')
-        (D / 'tb_probe.cpp').write_text(s)
-        for virtual in [False, True]:
-            name = 'virtual' if virtual else 'real'
-            cmd = ['verilator', '--cc', '--exe', '--build', '--public-flat-rw', '-j', '1', '-Wno-fatal', '-I' + str(S / 'rtl/t425'), '--top-module', 't425_top', f'-GSELF_TICK={int(virtual)}', '--Mdir', str(D / ('obj_' + name)), '-o', 'probe_sim', *[str(p) for p in sorted(all_sources(S))], str(D / 'tb_probe.cpp'), '-CFLAGS', '-O2 -std=c++17']
-            (D / ('build-' + name + '-command.json')).write_text(json.dumps(cmd, indent=2) + '\n')
-            with (D / ('build-' + name + '.log')).open('w') as f:
-                subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, check=True)
-            print('built', name, flush=True)
-        verilator_root = Path(subprocess.check_output(
-            ['verilator', '--getenv', 'VERILATOR_ROOT'], text=True).strip())
-        for name in ['wake', 'reset']:
-            cmd = ['g++', '-O2', '-std=c++17', '-I' + str(D / 'obj_real'), '-I' + str(verilator_root / 'include'), '-I' + str(verilator_root / 'include/vltstd'), str(ROOT / 'tb' / ('tb_t425_move_' + name + '.cpp')), str(D / 'obj_real/Vt425_top__ALL.a'), *[str(D / 'obj_real' / f) for f in ['verilated.o', 'verilated_dpi.o', 'verilated_threads.o']], '-pthread', '-o', str(D / (name + '_probe'))]
-            subprocess.run(cmd, check=True)
+        executables = build_bundle(timeout=None)
+        aliases = {'real': BUILD / 'obj_real/probe_sim',
+                   'virtual': BUILD / 'obj_virtual/probe_sim',
+                   'wake': BUILD / 'wake_probe', 'reset': BUILD / 'reset_probe'}
+        for name, alias in aliases.items():
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='.move-alias-', dir=alias.parent) as temporary:
+                link = Path(temporary) / 'executable'
+                link.symlink_to(executables[name])
+                link.replace(alias)
 
     def test_trace_and_timing(self):
         D = BUILD

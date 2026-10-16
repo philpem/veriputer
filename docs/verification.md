@@ -168,6 +168,18 @@ individual setup. All selected tests, runtime arguments, images, traces and
 assertions still execute. Their shared runtime directory,
 `sim/build/test_control_records/`, remains serialised.
 
+The MOVE-word fixture uses `scripts/move_build_cache.py` to reuse a fixed
+four-executable bundle under `obj/test-cache/move-bundles/`: real- and
+virtual-tick instrumented probes plus wake and reset drivers linked against
+the real model. Its key includes both the original production driver and the
+exact generated instrumentation, model/native-link recipes, repository inputs
+and actual tools. Each instrumentation anchor must occur exactly once.
+Matching model headers, archives and runtime objects stay in private staging;
+only verified executables and their manifest are published. Cache-only misses
+raise `CacheMiss` before compiling. The fixture still executes all four test
+methods and 67 simulator launches, with private runtime aliases and outputs in
+`sim/build/test_move_words/`; those outputs require serial execution.
+
 Quick and manual regression CI restore this executable cache. Every selected
 test still executes after a cache hit. The helper checks compatibility after
 restore; the Actions archive key alone does not establish compatibility.

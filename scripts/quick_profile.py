@@ -20,7 +20,8 @@ def category(command):
         return 'build_request' if '--build' in words or '--binary' in words else 'lint'
     if verb in ('make', 'gcc', 'g++', 'c++'):
         return 'build_request'
-    if verb == 'sim' or verb.startswith(('Vtb_', 'Vt425_', 'Vt805_', 'longshift_')):
+    if (verb in ('sim', 'probe_sim', 'wake_probe', 'reset_probe') or
+            verb.startswith(('Vtb_', 'Vt425_', 'Vt805_', 'longshift_'))):
         return 'simulator'
     if verb.startswith('python'):
         return 'python_driver'
@@ -36,12 +37,16 @@ def record(path):
     compiler work. Cache request duration includes fingerprinting and any build.
     Load fixture modules inside this context to observe imported build aliases.
     """
+    from scripts import move_build_cache
+
     path = Path(path)
     original_run = subprocess.run
     original_build = verilator_cache.build_model
     original_describe = verilator_cache.describe
     original_bundle_build = control_build_cache.build_mode
     original_bundle_describe = control_build_cache.describe_mode
+    original_move_build = move_build_cache.build_bundle
+    original_move_describe = move_build_cache.describe_bundle
     active = []
     builds = 0
     with path.open('w', buffering=1) as stream:
@@ -142,11 +147,56 @@ def record(path):
                                     else 'hit' if event.get('executables_present') else 'unobserved')
                 emit(event)
 
+        def move_describe(*args, **kwargs):
+            value = original_move_describe(*args, **kwargs)
+            if active and active[-1]['kind'] == 'move_bundle_request' and 'key' not in active[-1]:
+                event = active[-1]
+                key, inputs = value
+                directory = event.pop('cache') / key
+                event.update(key=key, roles=inputs['roles'],
+                             executables_present=all((directory / role).is_file()
+                                                     for role in inputs['roles']))
+            return value
+
+        def move_build(**kwargs):
+            root = Path(kwargs.get('root', move_build_cache.ROOT)).resolve()
+            directory = Path(kwargs.get('cache_dir') or root / 'obj/test-cache/move-bundles')
+            event = {'kind': 'move_bundle_request', 'root': str(root),
+                     'cache': directory}
+            active.append(event)
+            started, before = time.perf_counter(), builds
+            succeeded, missing = False, False
+            try:
+                value = original_move_build(**kwargs)
+                succeeded = True
+                # The build helper has already validated these manifest hashes.
+                # Read its publication without repeating fingerprint/tool calls.
+                try:
+                    metadata = json.loads((next(iter(value.values())).parent / 'manifest.json').read_text())
+                    event['executable_hashes'] = metadata['executables']
+                except (OSError, ValueError, KeyError, TypeError, StopIteration):
+                    event['executable_hashes_unavailable'] = True
+                return value
+            except verilator_cache.CacheMiss:
+                missing = True
+                raise
+            finally:
+                active.pop()
+                event.pop('cache', None)
+                event.update(seconds=time.perf_counter() - started, succeeded=succeeded,
+                             build_requests=builds - before)
+                event['outcome'] = ('miss' if missing else 'failed' if not succeeded
+                                    else 'build' if builds > before
+                                    else 'hit' if event.get('executables_present') else 'unobserved')
+                emit(event)
+
         subprocess.run = run
         verilator_cache.describe = describe
         verilator_cache.build_model = build
         control_build_cache.describe_mode = bundle_describe
         control_build_cache.build_mode = bundle_build
+        move_build_cache.describe_bundle = move_describe
+        move_build_cache.build_bundle = move_build
         try:
             yield
         finally:
@@ -155,3 +205,5 @@ def record(path):
             verilator_cache.build_model = original_build
             control_build_cache.describe_mode = original_bundle_describe
             control_build_cache.build_mode = original_bundle_build
+            move_build_cache.describe_bundle = original_move_describe
+            move_build_cache.build_bundle = original_move_build
