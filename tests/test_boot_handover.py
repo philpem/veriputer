@@ -6,6 +6,7 @@ current bootstrap. START polls already-received inputs in order (Instruction
 Set Appendix): a still-held wire byte is eligible as the next boot control.
 """
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 import pathlib
 import shutil
@@ -30,12 +31,10 @@ class TestBootHandover(unittest.TestCase):
                    *[str(source_path(name + ".v", ROOT))
                      for name in ("link_engine", "link_port", "link_boot")],
                    str(ROOT / "tb/tb_boot_handover.cpp")]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     def run_case(self, case):
-        subprocess.run([self.build_dir.name + "/Vboot_handover_dut", case],
+        subprocess.run([str(self.exe), case], cwd=self.build_dir.name,
                        check=True)
 
     def test_transport_read_handover(self):

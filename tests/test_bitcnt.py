@@ -1,5 +1,6 @@
 """Serial bit consumption, balanced-tree result, busy rejection and cancellation."""
 from pathlib import Path
+from scripts.verilator_cache import build_model
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +17,6 @@ class TestBitcntBlock(unittest.TestCase):
                        f'-GBITCNT_ALGORITHM={algorithm}', '--Mdir', tmp, '-o', 'check',
                        '-CFLAGS', f'-std=c++17 -DBITCNT_ALGORITHM={algorithm}',
                        str(ROOT/'rtl/t425/arithmetic/t425_bitcnt.v'), str(ROOT/'tb/tb_t425_bitcnt.cpp')]
-                r = subprocess.run(cmd, capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
-                r = subprocess.run([str(Path(tmp)/'check')], capture_output=True, text=True)
+                executable = build_model(cmd)
+                r = subprocess.run([str(executable)], cwd=tmp, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stdout+r.stderr)

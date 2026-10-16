@@ -1,5 +1,6 @@
 """Standalone reset and mixed-port collision tests without image initialization."""
 from scripts.rtl_sources import source_path
+from scripts.verilator_cache import build_model
 
 import pathlib
 import shutil
@@ -20,16 +21,15 @@ class TestMemoryReset(unittest.TestCase):
         sources = [ROOT / "tb/memory_reset_dut.v"]
         sources += [source_path(name + ".v", ROOT)
                     for name in ("mem_core", "mem_bram", "mem_ext")]
-        subprocess.run([
+        cls.binary = str(build_model([
             "verilator", "--cc", "--exe", "--build", "-Wno-fatal",
             "--x-initial", "unique",
             "--top-module", "memory_reset_dut", "--Mdir", build,
             *map(str, sources), str(ROOT / "tb/tb_memory_reset.cpp"),
-        ], check=True, capture_output=True, text=True)
-        cls.binary = str(pathlib.Path(build) / "Vmemory_reset_dut")
+        ]))
 
     def test_control_reset(self):
-        subprocess.run([self.binary, "reset"], check=True)
+        subprocess.run([self.binary, "reset"], cwd=self.build_dir.name, check=True)
 
     def test_mixed_port_collisions(self):
-        subprocess.run([self.binary, "collisions"], check=True)
+        subprocess.run([self.binary, "collisions"], cwd=self.build_dir.name, check=True)

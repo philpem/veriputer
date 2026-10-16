@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Select PR instruction checks while keeping full TVS and ISPY as release gates."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 from tests import test_sim_t425 as corpus
 from scripts.rtl_sources import PATHS
+from scripts import verilator_cache
 
 SMOKE = ('asm/smoke_direct.asm', 'asm/sec_alu.asm', 'asm/read_after_write.asm')
 BLOCKS = {
@@ -186,7 +188,7 @@ def plan_changes(paths):
         elif path == 'scripts/check_fpga.py':
             tests.add('tests.test_memory_geometry.FpgaDepthArguments')
         elif path in ('.github/workflows/ci.yml', '.github/workflows/harness-performance.yml'):
-            tests.update(('tests.test_quick_checks', 'tests.test_memory_geometry'))
+            tests.update(('tests.test_quick_checks', 'tests.test_quick_ci', 'tests.test_memory_geometry'))
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
         elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             tests.update(('tests.test_verilator_cache', 'tests.test_instruction_timing',
@@ -195,6 +197,8 @@ def plan_changes(paths):
             reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
         elif path in ('scripts/run_quick_checks.py', 'scripts/quick_profile.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
+        elif path in ('scripts/quick_ci.py', 'tests/test_quick_ci.py'):
+            tests.add('tests.test_quick_ci')
         elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py', 'scripts/rtl_sources.py'):
             tests.update(RUNNER_TESTS)
         elif path in ('tb/verilatorlink.c', 'tb/ispy_read_protocol.h'):
@@ -232,10 +236,65 @@ def plan_changes(paths):
 
 
 class QuickCorpus(corpus.TestT425Golden):
+    @classmethod
+    def setUpClass(cls):
+        # A child run_sim miss becomes an assertion in corpus.check. Resolve
+        # every selected variant here so routing sees the original CacheMiss.
+        if verilator_cache.is_cache_only():
+            from scripts import run_sim
+            variants = set()
+            for name in CASES:
+                marker = corpus.T800_RE.search((ROOT / 'tests' / name).read_text())
+                variants.add(bool(marker and marker.group(1) != '0'))
+            for enabled in sorted(variants):
+                run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'] if enabled else [])
+
     def test_corpus(self):
         for name in CASES:
             with self.subTest(assembly=name):
                 self.check(str(ROOT / 'tests' / name))
+
+
+@contextmanager
+def cache_only(enabled):
+    previous = os.environ.get(verilator_cache.CACHE_ONLY_ENV)
+    if enabled:
+        os.environ[verilator_cache.CACHE_ONLY_ENV] = '1'
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(verilator_cache.CACHE_ONLY_ENV, None)
+        else:
+            os.environ[verilator_cache.CACHE_ONLY_ENV] = previous
+
+
+class DeferredResult(unittest.TextTestResult):
+    """Keep cache deferral distinct from a semantic failure, including subtests."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cache_misses = []
+
+    def addError(self, test, error):
+        if issubclass(error[0], verilator_cache.CacheMiss):
+            miss = error[1]
+            self.cache_misses.append(dict(key=miss.key, root=miss.root, test=str(test)))
+            self.errors.append((test, str(miss)))
+            self.stream.writeln('DEFERRED: ' + str(miss))
+            self.stop()
+        else:
+            super().addError(test, error)
+
+    def addSubTest(self, test, subtest, error):
+        if error and issubclass(error[0], verilator_cache.CacheMiss):
+            self.addError(subtest, error)
+        else:
+            super().addSubTest(test, subtest, error)
+
+    def deferred(self):
+        return bool(self.cache_misses and not self.failures and not self.skipped and
+                    not self.unexpectedSuccesses and
+                    len(self.errors) == len(self.cache_misses))
 
 
 def main():
@@ -244,6 +303,8 @@ def main():
     parser.add_argument('--base', help='PR base SHA or push previous SHA; missing base broadens coverage')
     parser.add_argument('--require-base', action='store_true', help='Fail unless the explicit base resolves to a commit')
     parser.add_argument('--profile', action='store_true', help='Stream subprocess and cache-request timing diagnostics')
+    parser.add_argument('--defer-cold', action='store_true', help='Run validated hits only; return 75 for an explicit cold-cache deferral')
+    parser.add_argument('--selection', type=Path, help='Require the same saved head/base/workload before executing')
     parser.add_argument('--smoke-only', action='store_true', help='Explicit minimal local execution probe')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'sim/build/quick-check')
     args = parser.parse_args()
@@ -263,28 +324,41 @@ def main():
         parser.error('Cannot compare the required base with HEAD')
     CASES = plan['programs']
     print(json.dumps(plan, indent=2), flush=True)
+    saved = json.loads(args.selection.read_text()) if args.selection else None
     selection = write_selection(args.output_dir, plan, args.base)
+    if args.selection:
+        for key in ('head', 'base', 'selection_sha256', 'tests', 'programs', 'broad_trace'):
+            if saved[key] != selection[key]:
+                parser.error('Saved selection differs: ' + key)
     start = time.monotonic()
     if args.profile:
         from scripts.quick_profile import record
         profiling = record(args.output_dir / 'profile.jsonl')
     else:
         profiling = nullcontext()
-    with profiling:
+    with profiling, cache_only(args.defer_cold):
         loader = unittest.defaultTestLoader
         suite = loader.loadTestsFromNames(plan['tests'])
         suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))
-        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        runner_args = dict(verbosity=2)
+        if args.defer_cold:
+            runner_args.update(resultclass=DeferredResult, failfast=True)
+        result = unittest.TextTestRunner(**runner_args).run(suite)
+    deferred = args.defer_cold and result.deferred()
     plan.update(seconds=round(time.monotonic() - start, 3), tests_run=result.testsRun,
                 passed=result.wasSuccessful() and not result.skipped, base=args.base,
-                head=selection['head'], selection_sha256=selection['selection_sha256'])
+                head=selection['head'], selection_sha256=selection['selection_sha256'],
+                deferred=deferred, cache_misses=result.cache_misses if args.defer_cold else [],
+                failures=len(result.failures), errors=len(result.errors), skipped=len(result.skipped))
+    plan['unexpected_successes'] = len(result.unexpectedSuccesses)
     (args.output_dir / 'results.json').write_text(json.dumps(plan, indent=2) + '\n')
     (args.output_dir / 'results.md').write_text(
         '# Targeted CI checks\n\n'
         f"Passed: {plan['passed']}. Trace programs: {len(CASES)}. Broad fallback: {plan['broad_trace']}.\n\n"
+        f"Deferred to cold validation: {deferred}.\n\n"
         f"Focused suites: {', '.join(plan['tests']) or 'none'}.\n\n"
         f"Elapsed check time: {plan['seconds']} s.\n")
-    return int(not plan['passed'])
+    return 75 if deferred else int(not plan['passed'])
 
 
 if __name__ == '__main__':

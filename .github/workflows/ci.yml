@@ -12,7 +12,7 @@ on:
         options: [quick, regression, synthesis, packaging, full, performance]
         default: quick
       comparison_base:
-        description: Immutable base commit for performance selection
+        description: Immutable base commit for manual change selection
         type: string
         default: ''
 
@@ -38,10 +38,13 @@ jobs:
       comparison_base: ${{ inputs.comparison_base }}
       cache_mode: restored
 
-  quick:
+  quick-warm:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.validation == 'quick' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    outputs:
+      route: ${{ steps.checks.outputs.route }}
+      selection_artifact_name: ${{ steps.selection-artifact.outputs.name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,21 +54,110 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y verilator yosys
-      # The helper validates each executable's full inputs and tool identity.
-      # Restore across revisions, but save a fresh snapshot after each run so
-      # newly selected configurations can extend an existing immutable cache.
       - name: Restore regression executables
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-
-      - name: Smoke and change-selected instruction checks
+      - run: make smoke lint
+      - name: Run selected checks or explicitly defer a cold cache
+        id: checks
         env:
-          QUICK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: make quick-check QUICK_ARGS="--base $QUICK_BASE"
+          QUICK_BASE: ${{ inputs.comparison_base || github.event.pull_request.base.sha || github.event.before }}
+          MANUAL_COMPARISON_BASE: ${{ inputs.comparison_base }}
+        shell: bash
+        run: |
+          arguments=(--base="$QUICK_BASE" --defer-cold)
+          if test -n "$MANUAL_COMPARISON_BASE"; then
+            arguments+=(--require-base)
+          fi
+          set +e
+          MAKEFLAGS='' PYTHONPATH=tools python3 scripts/run_quick_checks.py "${arguments[@]}"
+          status=$?
+          set -e
+          python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Save completed warm validation cache
+        if: ${{ steps.checks.outputs.route == 'complete' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish selected coverage
+        if: always()
+        run: |
+          if test -f sim/build/quick-check/results.md; then
+            cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Record immutable warm selection artifact name
+        id: selection-artifact
+        if: always()
+        run: echo "name=quick-warm-selection-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ steps.selection-artifact.outputs.name }}
+          path: |
+            sim/build/quick-check/results.*
+            sim/build/quick-check/selection.json
+          if-no-files-found: warn
+
+  quick-cold:
+    needs: quick-warm
+    if: ${{ !cancelled() && needs.quick-warm.result == 'success' && needs.quick-warm.outputs.route == 'deferred' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      route: ${{ steps.checks.outputs.route }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Require the warm job's selection artifact
+        env:
+          SELECTION_ARTIFACT_NAME: ${{ needs.quick-warm.outputs.selection_artifact_name }}
+        run: test -n "$SELECTION_ARTIFACT_NAME"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.quick-warm.outputs.selection_artifact_name }}
+          path: sim/build/quick-warm
+      - name: Restore regression executables
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-
+      - run: make smoke lint
+      - name: Complete the identical selected workload
+        id: checks
+        env:
+          QUICK_BASE: ${{ inputs.comparison_base || github.event.pull_request.base.sha || github.event.before }}
+          MANUAL_COMPARISON_BASE: ${{ inputs.comparison_base }}
+        shell: bash
+        run: |
+          arguments=(--base="$QUICK_BASE" --selection=sim/build/quick-warm/selection.json)
+          if test -n "$MANUAL_COMPARISON_BASE"; then
+            arguments+=(--require-base)
+          fi
+          set +e
+          MAKEFLAGS='' PYTHONPATH=tools python3 scripts/run_quick_checks.py "${arguments[@]}"
+          status=$?
+          set -e
+          python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Save completed cold validation cache
+        if: ${{ steps.checks.outputs.route == 'complete' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish completed coverage
         if: always()
         run: |
           if test -f sim/build/quick-check/results.md; then
@@ -74,11 +166,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: quick-check-selection
+          name: quick-cold-selection-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             sim/build/quick-check/results.*
             sim/build/quick-check/selection.json
           if-no-files-found: warn
+
+  # Keep the required check name stable. Deferral alone never passes coverage.
+  quick:
+    needs: [quick-warm, quick-cold]
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.validation == 'quick') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require completed selected coverage
+        env:
+          WARM_RESULT: ${{ needs.quick-warm.result }}
+          WARM_ROUTE: ${{ needs.quick-warm.outputs.route }}
+          COLD_RESULT: ${{ needs.quick-cold.result }}
+          COLD_ROUTE: ${{ needs.quick-cold.outputs.route }}
+        run: python3 scripts/quick_ci.py finish --warm-result="$WARM_RESULT" --warm-route="$WARM_ROUTE" --cold-result="$COLD_RESULT" --cold-route="$COLD_ROUTE"
 
   # Full regression incl. the Verilator corpus (installs the same tools as dev)
   verilator:
