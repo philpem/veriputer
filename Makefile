@@ -45,7 +45,7 @@ test-one:
 # enough to run before every commit; the RTL paths are covered by `make test`.
 smoke:
 	PYTHONPATH=tools $(PYTHON) -m unittest -v \
-	    tests.test_verilator_cache tests.test_quick_ci tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_fp_ieee tests.test_fp_ops tests.test_fp_execution tests.test_fp_preemption tests.test_debug_ops \
+	    tests.test_verilator_cache tests.test_quick_ci tests.test_ispy_overlap_lifecycle tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_fp_ieee tests.test_fp_ops tests.test_fp_execution tests.test_fp_preemption tests.test_debug_ops \
 	    tests.test_analyse_golden tests.test_scheduler_golden \
 	    tests.test_timer_golden tests.test_channels_golden \
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden

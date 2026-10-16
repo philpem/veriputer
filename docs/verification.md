@@ -583,6 +583,15 @@ MemStart.
 12, the soft-input wake repair and START polling of already-received bytes. A
 zero exit status alone does not establish complete discovery.
 
+Full module loading overlaps five independent simulator/client pairs while
+keeping the three public unittest methods, their assertions and class fixtures
+serial. Each pair has private socket/trace paths. All workers finish before
+cleanup; failfast also releases resources for cases left unrun. Direct class
+or method selections retain their existing work. Clock/read-timeout policies
+are unchanged. Host arrival and final disconnect can vary timer values,
+scheduler writes and terminal trace length between runs; see the
+[retained-trace investigation](investigations/test-harness-performance.md#retained-traces-and-bounded-ispy-overlap).
+
 The scheduler repair clears stale `ch_run_after` state when a soft input parks in `StChanW`.
 Previously, a worker could resume without its feeder running and rendezvous
 with its own descriptor. Independent timed and untimed regressions in `tests/test_soft_channel_alt.py` fail

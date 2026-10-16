@@ -41,7 +41,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
 | Hosted harness measurements | Compare sequential cold/restored diagnostic jobs at one head and explicit immutable base, using an exact run-specific archive key. Record selection identity, toolchain, actual executable reuse and archive costs. Routine CI keeps an eight-minute fast tier, explicitly defers managed cache misses to a 45-minute cold tier with the same saved selection, and requires completed coverage in the final quick check; semantic failures never request a cold retry. |
-| ISPY scheduling | Preserve the production schedule until repeated retained-trace comparisons explain the observed three-record difference in the five-case overlap probe. Keep all topology maps, node-boot assertions and simulated read-deadline policies; the local timing gain alone does not establish trace equivalence. |
+| ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -3365,3 +3365,77 @@ had concurrent local hardware validation. No causal trace-I/O claim is made.
 All implementation commits are pushed on `work/test-harness-improvements`.
 This publication is documentation-only: strict MkDocs and diff/link/JSON
 checks apply; do not replay hardware gates solely for these results.
+
+### ISPY retained-trace investigation and bounded overlap — done (2026-10-16)
+
+Continue after `91108cd`. Four alternating normal/concurrent samples retained
+all raw JSONL before cleanup, with the original three methods/five cases,
+flags, clock/read-timeout policy and assertions. All 20 topology cases pass:
+normal 164.045s / 165.467s; concurrent 103.324s / 110.390s. All six comparisons
+preserve every field/type in all fifteen files: 68/90 files byte-identical;
+common PC/fn/op/Wptr sequences match. Differences are timer propagation,
+channel wake-write attribution, a conditional run-queue-link write and
+terminal work. Exact queue occupancy is inferred, not exposed in the trace.
+
+All four all/node-zero traces have 5551 records, reproducing the lower count
+under the normal schedule too. One concurrent single trace adds 29 terminal
+records. A controlled final-close diagnostic uses one wrapped client binary
+and two focused all cases (zero / 5000us delay), with unchanged simulator/read
+deadlines. Both pass; the delay adds 45 records, whose first three occupy
+310 bytes. This establishes an EOF termination-window mechanism; the lost
+historical pair's exact three records cannot be reconstructed.
+
+Implemented fixture-specific `_TopologyOverlap` and `load_tests` in
+`tests/test_ispy_topologies.py`. Complete module selection overlaps five
+process pairs, while standard unittest methods/results/class fixtures remain
+serial. Direct/partial/skipped selections preserve their existing work.
+Per-topology ExitStacks, worker barriers and class cleanup cover failure and
+failfast; native clients are killed/reaped, and setup failures release their
+directories. All 17 focused `tests/test_ispy_overlap_lifecycle.py` tests pass;
+they are included in `make smoke`. Root AST checks preserve all original
+subprocess calls, single/line methods, `_finish`, `_assert_full` and the
+multi-link subtest assertion body. Shared cache helper/RTL/harness unchanged.
+
+The actual production module-loader sample passes all three methods/five
+cases in 111.850s with five cache hits and ten successful process exits,
+31.8–32.4% below the two normal samples. Trace retention is included; no
+concurrent hardware/docs validation ran during that sample. Full-gate timings
+alongside synthesis are validation only, not isolated performance evidence.
+Smoke passes 286 tests; full regression passes 822 tests in 334.943s
+(alongside synthesis); all 18 synthesis profiles, strict documentation build,
+source/evidence checks and diff checks pass.
+
+Published self-contained comparisons/source pointers in
+`docs/investigations/test-harness-ispy-trace-investigation.json`; prose in the
+performance investigation, verification and maintenance guides. This phase
+is complete. Generated-source reuse in `tests/test_engine_wake_pc.py`,
+`tests/test_current_word_coherence.py` and `tests/test_fp_activation_rtl.py`,
+then native relinking, remain separate measured follow-ups. Do not introduce
+general parallel test workers before isolating all legacy output directories.
+
+Next implementation breakdown (read-only audit; not started):
+
+1. Extend `scripts/verilator_cache.py` with immutable logical identities and
+   private materialisation for generated HDL. Current `describe` hashes real
+   temporary paths, so simply wrapping these commands will miss each session.
+   Retain repository dependency scope: explicit scope is HDL `--binary` only
+   and cannot serve these C++ fixtures. Preserve ordered operands, flattened
+   source layout and existing include search; do not add override-file sibling
+   directories as includes or strip arbitrary temporary prefixes. Cover content
+   changes, includes, path collisions/traversal and snapshot mutation.
+2. Migrate `tests/test_engine_wake_pc.py` first (one model, sixteen RTL runs):
+   preserve `T425_ENGINE_WAKE_CORE`, sorted cloned sources, `-GSELF_TICK=0`
+   and `tb/tb_engine_wake_pc.cpp`.
+3. Migrate `tests/test_current_word_coherence.py` next (fast/slow models):
+   preserve `T425_CURRENT_CORE`, distinct engine-busy connection in slow top,
+   source order, variant selection and `TB_TIMING=1` runtime setting.
+4. Migrate only the generated peer in `tests/test_fp_activation_rtl.py`;
+   its ordinary FPU model already uses cached `run_sim.build`. Preserve mixed
+   tracked/generated inputs, `--prefix Vt425_top`, `-O2 -std=c++17`, embedded
+   FPU parameters and public-port rewiring.
+
+Keep compilation `timeout=None` for these currently unbounded builds; the
+helper's 300-second default would change behaviour. Preserve runtime argv,
+private images/traces, cwd and assertion bodies. A helper change invalidates
+existing helper-hashed keys, so plan fresh cold/warm evidence and required
+code gates; do not infer savings from historical build times alone.

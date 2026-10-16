@@ -451,7 +451,7 @@ original assertions and topology maps pass in 109.297 seconds, an observed
 52.100-second reduction in this pair. Peak simulator/client pairs rise from
 three to five. Contention extends the ring3 simulator lifetime from 97.246 to
 107.452 seconds, while overlapping the formerly serial line and single cases.
-Production scheduling is unchanged.
+Production scheduling was unchanged at this checkpoint; the retained-trace follow-up below supersedes that decision.
 
 The probe has three fewer records in `all/rtl0.jsonl` (5,554 to 5,551); other
 fourteen trace files have matching counts and bytes. Raw traces were not
@@ -464,15 +464,80 @@ limits. The normal sample briefly overlapped a strict documentation build;
 neither sample had concurrent hardware validation. No trace-I/O bottleneck or
 hosted scheduling gain is established.
 
+## Retained traces and bounded ISPY overlap
+
+Four alternating samples at `91108cd` retained all fifteen raw traces before
+cleanup. Each ran the original three methods and all five topology cases;
+all twenty cases passed their existing assertions, including full maps,
+line-peer boot and process exits.
+The normal samples took 164.045 and 165.467 seconds; overlapping the three
+methods took 103.324 and 110.390 seconds under the same ten-CPU Docker limit.
+These are local measurements, including trace retention overhead.
+
+All six pairwise comparisons retain every JSON field and type. Of ninety
+file comparisons, sixty-eight are byte-identical. Every shared record keeps
+its PC, instruction function/operand and workspace pointer. Other differences
+occur on node zero, including between two normal runs:
+
+- Early timer reads differ by one tick and propagate through registers,
+  division scratch state and workspace writes. The observed division result
+  remains twenty.
+- Timed ALT setup records different timer values. Channel-input completion
+  writes can be attached to different commits because the trace collects
+  scheduler writes between instruction commits.
+- One ring run omits a genuine run-queue-link write to `0x80000078` that occurs
+  in the other three runs. The engine-wake enqueue path in
+  `rtl/t425/core/t425_core.v` explains the address and descriptor. Queue
+  occupancy is inferred from that source path; the trace does not expose
+  scheduler state and cannot prove the exact branch taken.
+- One concurrent single-node run records twenty-nine additional terminal
+  instructions. Its common instruction sequence still matches the others.
+
+All four fully connected node-zero traces have 5,551 records, including both
+normal runs. A separate diagnostic wraps the native client's final socket
+close with either zero or 5,000 microseconds of delay, using the same binary
+and unchanged simulator/read deadlines. Both focused cases pass. The delayed
+close adds forty-five genuine terminal commits; its first three appended
+records occupy 310 bytes, matching the earlier count/size difference.
+`CloseLink` closes the socket without sending `Q`, and the simulator continues
+clocking until it observes EOF. This establishes a termination-window
+mechanism. The historical pair's raw traces were lost, so its exact three
+records remain unrecoverable. Earlier timer values also differ in the
+controlled diagnostic; its complete traces are not a common-prefix proof.
+
+The [retained-trace investigation record](test-harness-ispy-trace-investigation.json)
+publishes source hashes, all sample maps/counts/hashes, six pairwise edit
+summaries, complete changed records, terminal tails and source pointers.
+No differing register or memory write was filtered from the comparison.
+These asynchronous host-driven runs establish the existing integration
+contract, not cross-run equality of complete traces or a new golden-model
+trace equivalence claim.
+
+The fixture now overlaps its five independent simulator/client pairs when
+module loading selects all three discovery methods exactly once. A fixed
+coordinator runs process work in threads; normal unittest methods, results
+and class fixtures remain serial. Each pair owns its socket, traces and
+cleanup stack. Workers finish before case cleanup, and class cleanup releases
+resources belonging to cases left unrun by failfast. Native clients are killed
+and reaped on failure. Seventeen pure-Python lifecycle tests cover selection,
+skips, failures and cleanup. Direct class/method selections retain their
+existing scope and scheduling. Clock settings, read deadlines, full maps,
+boot assertions and subprocess arguments are preserved.
+
+An isolated production module-loader sample takes 111.850 seconds, including
+trace retention and one 1.869-second class setup. All three public methods and
+five topology cases pass, with five cache hits and ten successful process
+exits. This is 52.195–53.617 seconds (31.8–32.4%) below the two unchanged
+samples. The source record identifies the changed fixture separately from
+the unchanged simulator/cache sources. This single production sample does
+not establish hosted performance or a stable timing distribution.
+
 ## Next steps and concurrency
 
-Before changing ISPY scheduling, repeat normal and concurrent runs while
-retaining raw traces. Localise the `all` node-zero difference against host
-command receipt, simulated deadlines and disconnect/termination cycles;
-characterise ordinary run-to-run variation and define acceptable invariants.
-Preserve all three methods, five topology cases, node-boot assertions and
-clock/read-timeout policies. Adopt overlap only after explaining the trace
-variation and confirming the benefit under intended CPU limits.
+Preserve the distinction between isolated performance samples and gates run
+alongside synthesis. The first public method now waits for all workers before
+cleanup, so its reported duration includes the other topology runs; individual
+method durations do not describe per-topology costs.
 
 Generated-source reuse remains a separate implementation target for
 `tests/test_engine_wake_pc.py`, `tests/test_current_word_coherence.py` and

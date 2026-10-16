@@ -642,6 +642,16 @@ its `_external_tick` build directory. It must run the model just produced by
 `run_sim.py`, including in a clean checkout. An older untagged simulator must
 not mask a missing build or test a different timer profile.
 
+`tests/test_ispy_topologies.py` attaches its bounded process coordinator only
+when module loading selects each discovery method exactly once. Keep normal
+unittest fixture/result ownership, per-topology cleanup stacks and the barrier
+before case cleanup. Partial, direct and decorated-skip selections retain
+their original work. `tests/test_ispy_overlap_lifecycle.py` exercises failure,
+failfast and cleanup paths without Verilator; it belongs in `make smoke`.
+Preserve every map/boot assertion and subprocess timing argument when changing
+this plumbing. Trace lengths alone are not a stable invariant for asynchronous
+host-driven discovery; retain raw records when investigating differences.
+
 
 ### Maintaining external waits
 
