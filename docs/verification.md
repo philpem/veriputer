@@ -68,14 +68,21 @@ validate logic area, clock frequency, place-and-route, device fit or physical
 operation. Record which configurations were actually checked with each
 validation result.
 
-The t425 corpus runs every `tests/asm/*.asm` file:
+The t425 corpus runs the top-level `*.asm` files in `tests/asm/`, `tests/sched/`,
+`tests/timer/` and `tests/channels/`:
 
-1. `tpasm.py` assembles it to a raw binary.
+1. `tpasm.assemble_file` assembles each file to a raw binary and label listing
+   in the test process.
 2. `golden_trace.py` runs the golden model for N steps (`; steps=N` in the
    source, default 80) and writes the expected trace.
 3. The Verilator model runs for N instructions and writes the RTL trace.
 4. The runner compares record by record: `pc, fn, op, A, B, C, Wptr` plus
    the list of `(address, old, new)` CPU writes attached to each record.
+
+The assembler CLI delegates to the same file operation. The corpus avoids a
+separate assembler interpreter for each program; binary/listing formats and
+assembly diagnostics stay the same. Golden and RTL execution still run for
+every program.
 
 An interrupted move emits one record at suspension. Resumption emits no second
 move record; its remaining writes attach to the next instruction record.

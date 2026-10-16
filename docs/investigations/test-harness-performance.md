@@ -6,6 +6,9 @@ The [measurement record](test-harness-performance.json) contains the sampled
 timings, tool versions, case counts and retrieved Actions job timestamps.
 Its baseline revision is `757f81e68275fac168293d785682fb5a17008cc8`.
 
+For the chronological checkpoints and focused gains, see the
+[improvement progression](test-harness-progression.md).
+
 ## Local measurements
 
 Docker measurements used Verilator 5.032, Python 3.13.5, two compiler jobs and
@@ -1094,6 +1097,50 @@ and flag evidence. The corrected probes disable that setup and use immutable
 paths directly. Their recorded build intervals are warm lookups, separately
 qualified from the earlier cold compilation.
 
+## Corpus lookup attribution and in-process assembly
+
+The [phase-13 evidence](test-harness-assembler-profile.json) follows the
+remaining corpus lookup cost. The original 53-case corpus passes in 16.574
+seconds with nested timing observers. Inclusive lookup takes 10.060 seconds;
+toolchain checks account for 7.142 seconds, including 106 `verilator -V` calls
+at 4.732 seconds. Digest calls total 1.937 seconds, including file reads.
+Path traversal and resolution are smaller observed components. Nested calls
+overlap, and observer overhead prevents treating these as a partition of the
+previous profile. Both input descriptions around the cache lock remain intact.
+
+Phase 13 takes the smaller assembler change. `tpasm.assemble_file` contains
+the existing CLI's file operation, and both CLI and corpus call it. The corpus
+avoids 53 assembler interpreter launches while retaining all 53 `run_sim`,
+golden-model and RTL runs. API and CLI tests cover binary/listing bytes,
+optional listings, stable ordering of labels at equal addresses, output
+messages and malformed/missing input failures.
+
+| Matched order | Original corpus (s) | In-process assembly (s) |
+|---------------|--------------------:|------------------------:|
+| Original, then API | 16.337 | 15.065 |
+| API, then original | 16.234 | 15.583 |
+| Two-sample median | 16.286 | 15.324 |
+
+Median assembly time alone falls from 1.162 to 0.020 seconds. All four passes
+retain identical simulator arguments, 53 assembly messages and 265 captured
+binary/listing/trace/memory-file hashes. These samples run alongside the
+required synthesis gate, with the same ten-CPU limit for each corpus run;
+they are not isolated whole-suite or hosted performance measurements. The
+assembler component falls consistently, while total corpus time also includes
+unmodified lookup, startup, golden execution and comparison work.
+
+Local gates pass 338 smoke tests and all 887 regression tests without skips
+(325.960 seconds for regression, excluding lint). All eighteen synthesis
+profiles pass in 850.278 seconds. Synthesis finishes before the normal smoke/
+regression gate; source hashes remain unchanged during both. Strict MkDocs and
+diff checks pass. The current full gate is a correctness checkpoint, separately
+qualified from the focused before/after samples.
+
+Shared cache-helper bytes remain unchanged, preserving existing executable
+keys. Removing repeated identity queries or memoising toolchain state would
+need an explicit immutable boundary and mutation coverage; the measured
+remaining cost alone does not justify weakening input validation.
+
 ## Next steps and concurrency
 
 Package-archive reuse has passed its hosted setup pair and normal warm quick
@@ -1110,13 +1157,14 @@ static sites, not measured fresh compilations or demonstrated savings.
 
 The native protocol cache remains deferred. Refreshed attribution identifies
 simulator execution and repeated corpus identity queries as larger measured
-costs. The combined compiler-flag probe provides no repeatable saving. Next
-investigate repeated corpus tool-identity queries while preserving complete
-cache validity and invalidation checks. The two queries per hit guard inputs
+costs. The combined compiler-flag probe provides no repeatable saving. The
+assembler improvement above avoids changing cache ownership. Further lookup
+optimisation needs measured benefit with complete cache validity and
+invalidation checks. The two queries per hit guard inputs
 before and after locking; retain that mutation check. Attribute the remaining
 lookup work before designing an immutable toolchain boundary. Keep the full
-corpus and both successful and rejected backend outcomes. The remaining warm Verilator requests mostly take
-0.05–0.06 seconds; additional hashing could cost more. Static site counts
+corpus and both successful and rejected backend outcomes. The remaining warm
+Verilator requests mostly take 0.05–0.06 seconds; additional hashing could cost more. Static site counts
 establish no benefit.
 
 ISPY native clients additionally need third-party header provenance and an

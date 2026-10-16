@@ -1,8 +1,14 @@
 """End-to-end test: tpasm assembles a program, the golden model executes it."""
 
+from contextlib import redirect_stdout
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
-from tpasm import assemble
+from tpasm import AsmError, assemble, assemble_file
 from golden import Machine, s32
 
 
@@ -36,6 +42,71 @@ PROG2 = """
         done:
         j done
 """
+
+
+class TestAsmFiles(unittest.TestCase):
+    def run_cli(self, source, binary, listing):
+        command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'tools/tpasm.py'),
+                   str(source), '-o', str(binary)]
+        if listing is not None:
+            command += ['-l', str(listing)]
+        return subprocess.run(command, capture_output=True, text=True)
+
+    def test_file_api_matches_cli_with_optional_listing(self):
+        for with_listing in (False, True):
+            with self.subTest(listing=with_listing), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                source, binary = directory / 'input.asm', directory / 'output.bin'
+                listing = directory / 'output.lst' if with_listing else None
+                source.write_text('entry: .byte 7,255\n')
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    assemble_file(source, binary, listing)
+                self.assertEqual(binary.read_bytes(), b'\x07\xff')
+                if listing is not None:
+                    self.assertEqual(listing.read_text(), '00000000  entry\n')
+                    listing.unlink()
+                binary.unlink()
+                cli = self.run_cli(source, binary, listing)
+                self.assertEqual(cli.returncode, 0, cli.stderr)
+                self.assertEqual(cli.stdout, output.getvalue())
+                self.assertEqual(cli.stdout, f'{binary}: 2 bytes, 1 labels\n')
+                self.assertEqual(binary.read_bytes(), b'\x07\xff')
+                if listing is not None:
+                    self.assertEqual(listing.read_text(), '00000000  entry\n')
+
+    def test_listing_orders_addresses_and_preserves_tied_label_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source, binary, listing = (directory / name for name in
+                                       ('input.asm', 'output.bin', 'output.lst'))
+            source.write_text('.org 16\nhigh: .byte 170\n.org 0\nz_first:\na_second: .byte 1\n')
+            with redirect_stdout(io.StringIO()):
+                assemble_file(source, binary, listing)
+            self.assertEqual(listing.read_text(),
+                             '00000000  z_first\n00000000  a_second\n00000010  high\n')
+
+    def test_input_failures_do_not_create_outputs(self):
+        for malformed in (False, True):
+            with self.subTest(malformed=malformed), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                source, binary, listing = (directory / name for name in
+                                           ('input.asm', 'output.bin', 'output.lst'))
+                if malformed:
+                    source.write_text('unknown_instruction\n')
+                output = io.StringIO()
+                error_type = AsmError if malformed else FileNotFoundError
+                with redirect_stdout(output), self.assertRaises(error_type) as raised:
+                    assemble_file(source, binary, listing)
+                self.assertEqual(output.getvalue(), '')
+                self.assertFalse(binary.exists())
+                self.assertFalse(listing.exists())
+                cli = self.run_cli(source, binary, listing)
+                self.assertNotEqual(cli.returncode, 0)
+                self.assertIn(str(raised.exception), cli.stderr)
+                self.assertEqual(cli.stdout, '')
+                self.assertFalse(binary.exists())
+                self.assertFalse(listing.exists())
 
 
 class TestAsmGolden(unittest.TestCase):
