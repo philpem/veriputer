@@ -493,7 +493,7 @@ def build_model(command, *, root=ROOT, cache_dir=None, timeout=300,
     """Build or reuse an immutable executable; raise on failed/stale builds."""
     root = Path(root).resolve()
     command = list(map(str, command))
-    cache = Path(cache_dir) if cache_dir else root / 'obj' / 'test-cache'
+    cache = Path(cache_dir).resolve() if cache_dir else root / 'obj' / 'test-cache'
     cache.mkdir(parents=True, exist_ok=True)
     def inputs():
         return describe(command, root, dependency_scope=dependency_scope,
@@ -522,7 +522,9 @@ def build_model(command, *, root=ROOT, cache_dir=None, timeout=300,
         if not allow_build or is_cache_only(root):
             raise CacheMiss(key, root)
         # An interrupted/invalid publication is disposable under the lock.
-        if target.exists():
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.exists():
             shutil.rmtree(target)
         with tempfile.TemporaryDirectory(prefix='.build-', dir=cache) as temporary:
             stage = Path(temporary)

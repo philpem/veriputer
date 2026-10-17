@@ -63,7 +63,7 @@ runs:
     - name: Restore package archives
       id: restore
       if: ${{ inputs.cache-mode != 'cold' }}
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.archive-dir }}/*.deb
         key: ${{ steps.identity.outputs.cache-key }}
@@ -101,7 +101,7 @@ runs:
         PY
     - name: Save package archives
       if: ${{ success() && steps.restore.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.archive-dir }}/*.deb
         key: ${{ steps.identity.outputs.cache-key }}

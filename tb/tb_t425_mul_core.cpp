@@ -4,6 +4,7 @@
 #include "Vt425_top___024root.h"
 #include "Vt425_top_t425_top.h"
 #include "verilated.h"
+#include "batch_args.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -121,15 +122,16 @@ static int run_case(int argc,char**argv) {
     return 0;
 }
 
-// One quoted argument vector per line. Each run_case owns a fresh DUT and
-// performs the same reset/load sequence as the original standalone invocation.
+// One quoted argument vector per logical record (quoted newlines allowed).
+// Each run_case owns a fresh DUT and performs the same reset/load sequence
+// as the original standalone invocation.
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     if (argc != 2 || std::string(argv[1]) != "--batch")
         return run_case(argc, argv);
     std::string line;
     unsigned count = 0;
-    while (std::getline(std::cin, line)) {
+    while (read_batch_record(std::cin, line)) {
         case_context = "batch case " + std::to_string(count + 1) + ": " + line;
         std::istringstream input(line);
         std::vector<std::string> args{argv[0]};

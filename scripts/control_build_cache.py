@@ -121,7 +121,7 @@ def build_mode(mode, *, root=ROOT, cache_dir=None, timeout=None, allow_build=Tru
     """Build/reuse one fixed five/six-executable family, never model archives."""
     roles = _roles(mode)
     root = Path(root).resolve()
-    directory = Path(cache_dir) if cache_dir is not None else root / 'obj/test-cache/control-bundles'
+    directory = Path(cache_dir).resolve() if cache_dir is not None else root / 'obj/test-cache/control-bundles'
     directory.mkdir(parents=True, exist_ok=True)
     key, inputs = describe_mode(mode, root=root)
     target = directory / key

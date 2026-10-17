@@ -195,6 +195,11 @@ def plan_changes(paths):
             tests.update(('tests.test_quick_checks', 'tests.test_quick_ci',
                           'tests.test_memory_geometry', 'tests.test_setup_hdl_tools'))
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
+        elif path in ('scripts/batch_args.py', 'tb/batch_args.h'):
+            tests.update(('tests.test_mul_core', 'tests.test_div_core_algorithms',
+                          'tests.test_longshift_algorithms', 'tests.test_norm_core',
+                          'tests.test_bitcnt_core'))
+            reasons.append(f'{path}: shared batch argument encoding and native readers')
         elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
             tests.update(('tests.test_verilator_cache', 'tests.test_instruction_timing',
                           'tests.test_norm_core', 'tests.test_fp_overlap',

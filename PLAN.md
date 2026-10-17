@@ -52,6 +52,9 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Corpus assembler reuse | The CLI and corpus share `tpasm.assemble_file`; keep per-program assembly and every golden/RTL run. Preserve file bytes, listing order, messages and failures. Cache identity queries still run before and after locking; no cross-call identity memoisation. |
 | Performance comparison | Preserve matched test IDs/order and scheduler ownership, report observation boundaries and retain slower samples. Added-case intervals and nested fixture/cache/subprocess timings do not justify causal whole-suite speedup or regression claims. An unprofiled gate cannot be decomposed retrospectively. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
+| Harness path contracts | Resolve explicit relative cache directories against the caller working directory and return absolute executable paths. Native batch records use `std::quoted` escaping with literal quoted newlines; preserve standalone argv, fresh DUT/reset semantics and full configuration matrices. |
+| CI evidence extraction | Use the pinned artifact action's raw-download mode plus Python ZIP extraction for JSON/report evidence while the upstream extractor emits DEP0005. Retain upstream digest verification, exactly one raw archive, original destination paths and downstream selection/package-identity checks; never suppress deprecation warnings. |
+| Hosted action runtimes | Use immutable pins to verified Node.js 24 action releases. Preserve cache keys, artifact names, selected coverage and fail-closed cold routing; run actionlint and verify upstream inputs when updating pins. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -4215,3 +4218,87 @@ Automatic PR CI is running; inspect the required quick check on the current
 PR head before review/merge. No merge is performed by this phase. No further
 micro-optimisation is required to review this branch. Native caching, combined O3 and general parallel workers remain
 deferred; P3 custom-relative-path handling is the concrete follow-up above.
+
+
+## Test harness improvement phase 15: review fixes and CI runtime updates (done)
+
+CI workflow run #26 (`38966424330`) passed at reviewed head `4297195`,
+including cold continuation and required quick. The PR merge revision
+`114ea552449cca5bb08f55f923b1bab986041ba2` passed 374 tests across 78 selection
+entries and 53 trace programs in 1487.768 s, with no failures/errors/skips.
+This closes the old head's pending check; it does not validate these new edits.
+
+The review fixes resolve relative paths in `scripts/verilator_cache.py` and
+`scripts/control_build_cache.py`, and replace invalid file/symlink cache entries
+without following outside targets. Three new bounded regression methods cover
+cold/warm private-runtime launches, cache-only preservation, all damaged shapes
+and staging cleanup. `scripts/batch_args.py` and `tb/batch_args.h` align quoting
+and logical-record framing for all five arithmetic batch writers. Existing MUL
+and DIV compatibility checks exercise tabs/newlines/CR/quotes/backslashes/Unicode
+through standalone and batch execution, and reject malformed later records.
+The shared helper/header select all five native consumer suites in quick CI.
+
+CI #26 also reported deprecated Node20 GitHub Actions. All 35 action references
+now pin verified Node24 releases; existing job permissions, cache inputs,
+artifact paths/names, selected workloads and routing remain intact. Upstream
+metadata confirms every supplied input is supported; actionlint passes.
+
+Docker synthesis passes all 18 profiles in 812.180 s with unchanged inputs.
+The real Verilator relative-cache witness passes cold/warm builds and private
+runtime launches in 4.838 s. Smoke passes all 341 tests (2.243 s unittest).
+The full regression passes all 891 tests without skips (1731.335 s unittest,
+1740.980 s including lint); executable source hashes are unchanged. These are
+cold-rebuild correctness gates, not a matched performance comparison. The
+self-contained witness/pins/gate evidence is
+`docs/investigations/test-harness-review-fixes.json`.
+
+Strict MkDocs and diff checks pass; local implementation and gates are complete.
+Implementation `ce783a5` passes hosted CI #27 (`38995228286`): all 378 selected
+tests across 78 selection entries and 53 programs, no failures/errors/skips,
+2285.896 s selected time, completed cold continuation and required quick.
+Warm/cold/result head/base/workload digests match. Node20, punycode and url.parse
+warnings are gone; the completed warm log has no warning matches. One DEP0005
+Buffer warning remains in the latest download-artifact ZIP extractor; phase 16
+below addresses it without suppressing warnings. Keep the pre-existing 664 PLAN
+lines and `.opencode/` outside these commits. Do not merge as part of this repair.
+
+
+## Test harness improvement phase 16: artifact extractor deprecation (done)
+
+The supported `skip-decompress: true` input in download-artifact v8.0.2 keeps
+upstream artifact transport/digest verification but bypasses its deprecated
+Buffer-using ZIP extractor. Both `.github/workflows/ci.yml` and
+`.github/workflows/toolchain-cache.yml` download to private raw directories,
+require exactly one raw file and extract with `python3 -m zipfile` into the
+original destinations, then remove raw archives/directories after success.
+Existing selection and package-identity checks remain.
+This handles JSON/report artifacts only; executable caching is unchanged.
+
+The real CI #27 selection ZIP has SHA256
+`21eee3205546bfe6fbbf46d3be573ff95a6f8015f27a6d00c284f9a8441c2960`;
+Python extraction matches all four original files byte for byte. Eight checks
+run the exact two workflow snippets against valid, missing, extra and corrupt
+archives; only valid archives pass. Actionlint and independent review pass.
+
+All 18 synthesis profiles pass (784.309 s, same RTL/Makefile inputs), as do
+341 smoke tests and all 891 regression tests without skips (263.000 s unittest,
+272.513 s including lint). Executable source hashes are unchanged during gates;
+actionlint, strict MkDocs and diff checks pass.
+
+Implementation `3a4027d` passes normal PR CI #29 (`39020178953`): all 378 tests
+across 78 selection entries and 53 programs warm in 159.957 s, no misses,
+failures/errors/skips, cold skipped and required quick PASS. Selection/result
+head/base/digest match; full logs have zero warning/deprecation matches.
+Manual toolchain CI #28 (`39020176149`) passes both cold and restored jobs with
+zero warning/deprecation matches. The actual raw download/extraction runs,
+32 archive hashes match before/after, installed packages/tool binaries/toolchain
+identities match, and the exact archive cache hits. Restored evidence contains
+only `cold/cold.json` and `restored.json`; raw archives are cleaned up.
+
+All three review findings and CI #26 deprecation warnings are addressed.
+Evidence: `docs/investigations/test-harness-review-fixes.json`. Next: final PR #1
+review and draft-to-ready transition; no further harness implementation is
+required for these findings. Keep helper fingerprints stable and preserve
+user664/.opencode. Native caching, combined O3 and general parallel workers
+remain deferred pending measured adoption cases. Do not merge as part of this
+repair; inspect the automatic check on the documentation closure head.

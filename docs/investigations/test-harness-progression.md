@@ -217,8 +217,22 @@ attributing it to test growth. One sequential pair is not a timing distribution;
 current implementations are used in both scopes, rather than replaying old
 source. No production optimisation was added during this finalization.
 
-Independent review found no blocking issue. A retained pure reproducer confirms
+Independent review found no blocking issue. At review preparation, a pure reproducer confirmed
 that explicit relative cache directories in the general/control APIs can return
 paths that fail from a private runtime directory. Production default paths are
-absolute and pass the same probe. This API edge remains a separate gated
-follow-up, avoiding unrelated cache-key rotation during review preparation.
+absolute and passed the same probe. This API edge was retained as a separate
+gated follow-up during review preparation; the subsequent repair is linked below.
+
+
+CI #26 subsequently passed the whole-branch PR selection: 374 tests across
+78 selection entries and 53 trace programs, with completed cold continuation
+and required quick. The review fixes and Node.js action-runtime update are
+[recorded separately](test-harness-performance.md#review-fixes-and-hosted-action-runtimes);
+they do not establish a new performance comparison.
+
+The review repairs pass local gates with 341 smoke tests, all 891 regression
+tests without skips and eighteen synthesis profiles. Final hosted quick
+[CI #29](https://github.com/philpem/veriputer/actions/runs/39020178953) passes
+378 tests warm in 159.957 s; the separate package-cache diagnostic also passes.
+Both full logs have no warning/deprecation matches. These are correctness and
+CI-runtime checkpoints, not a new matched speedup comparison.
