@@ -50,17 +50,17 @@ jobs:
       route: ${{ steps.checks.outputs.route }}
       selection_artifact_name: ${{ steps.selection-artifact.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
       - name: Set up HDL tools
         uses: ./.github/actions/setup-hdl-tools
       - name: Restore regression executables
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -85,7 +85,7 @@ jobs:
           python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Save completed warm validation cache
         if: ${{ steps.checks.outputs.route == 'complete' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -99,7 +99,7 @@ jobs:
         id: selection-artifact
         if: always()
         run: echo "name=quick-warm-selection-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ${{ steps.selection-artifact.outputs.name }}
@@ -117,11 +117,11 @@ jobs:
     outputs:
       route: ${{ steps.checks.outputs.route }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
       - name: Set up HDL tools
@@ -130,12 +130,12 @@ jobs:
         env:
           SELECTION_ARTIFACT_NAME: ${{ needs.quick-warm.outputs.selection_artifact_name }}
         run: test -n "$SELECTION_ARTIFACT_NAME"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.quick-warm.outputs.selection_artifact_name }}
           path: sim/build/quick-warm
       - name: Restore regression executables
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -160,7 +160,7 @@ jobs:
           python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Save completed cold validation cache
         if: ${{ steps.checks.outputs.route == 'complete' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -170,7 +170,7 @@ jobs:
           if test -f sim/build/quick-check/results.md; then
             cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: quick-cold-selection-${{ github.run_id }}-${{ github.run_attempt }}
@@ -187,7 +187,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require completed selected coverage
         env:
           WARM_RESULT: ${{ needs.quick-warm.result }}
@@ -203,7 +203,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'regression' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
@@ -211,7 +211,7 @@ jobs:
         uses: ./.github/actions/setup-hdl-tools
       - run: verilator --version
       - name: Restore regression executables
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: obj/test-cache
           key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -224,7 +224,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'synthesis' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
@@ -237,11 +237,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
       - name: Install pinned FPGA synthesis tools
@@ -266,7 +266,7 @@ jobs:
         run: make synth-fpga
       - name: Upload FPGA diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fpga-bram-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -282,11 +282,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
       - name: Set up HDL tools

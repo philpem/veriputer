@@ -206,12 +206,26 @@ under `tests/fixtures/ispy-routing/`; edits there select the routing class.
 Its ring, ring3 and all configurations retain all 256 data/valid/ACK checks.
 Full network discovery remains a separate release gate.
 
+Explicit relative `cache_dir` arguments in the general and control-bundle
+helpers resolve against the caller's working directory. Both cold builds and
+warm hits return absolute executable paths, so callers can launch them from
+private runtime directories. With builds enabled, the general helper replaces
+invalid file or symlink entries under the cache lock; removing a symlink leaves
+its target untouched. Cache-only requests preserve invalid entries and report
+a miss.
+
 Multiply, divide, long-shift, NORM and BITCNT core tests submit independent cases
 in batches. Each case
 constructs a fresh DUT and performs the original reset/load sequence. The
 scoreboards retain result, latency, alignment, flag, halt and cancellation
 checks. Batch failures report the record number and complete arguments;
 standalone invocations remain available for reproducing a case.
+`scripts/batch_args.py` quotes arguments for the native `std::quoted` readers;
+it escapes quotes and backslashes and preserves other characters literally.
+The shared reader in `tb/batch_args.h` ends a record at a newline outside
+quotes, so image paths can contain tabs, newlines and Unicode. The multiply
+and divide compatibility tests compare standalone and batch execution with
+these paths and reject an unterminated quoted record.
 
 ### Reusing hosted HDL packages
 

@@ -4,10 +4,10 @@ The shared C++ scoreboard checks external ticks, unchanged pending registers,
 retirement traces, error flags, halt-on-error and reset before completion.
 """
 from scripts.rtl_sources import all_sources
+from scripts.batch_args import encode_batch_record
 from scripts.verilator_cache import build_model
 
 from pathlib import Path
-import json
 import random
 import shutil
 import subprocess
@@ -117,8 +117,7 @@ class TestDivCoreAlgorithms(unittest.TestCase):
             if not commands:
                 continue
             with self.subTest(configuration=key):
-                records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
-                                               for arg in command)
+                records = '\n'.join(encode_batch_record(command)
                                     for command in commands) + '\n'
                 result = subprocess.run([str(self.executables[key]), '--batch'],
                                         input=records, capture_output=True, text=True)
@@ -154,22 +153,30 @@ class TestDivCoreAlgorithms(unittest.TestCase):
             self.pending[algorithm, mode].append(command[1:])
 
     def test_batch_protocol_and_standalone_compatibility(self):
-        # Whitespace in generated image paths exercises quoted arguments.
+        # Exercise literal control characters, quotes, backslashes and Unicode
+        # through both the standalone argv and the native batch reader.
         self.case('div', 3, 10, 7, 0)
         self.case('div', 3, 10, 7, 0)
         for key, commands in self.pending.items():
             exe = self.executables[key]
-            for command in commands:
+            for index, command in enumerate(commands):
+                original = Path(command[0])
+                unusual = original.with_name(f'case {index} tab\tline\nreturn\rquote"slash\\"終.bin')
+                unusual.write_bytes(original.read_bytes())
+                command[0] = str(unusual)
                 result = subprocess.run([str(exe), *command], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
-                                          for arg in command) for command in commands)
+            records = '\n'.join(encode_batch_record(command) for command in commands)
             # A bad later record must fail with its position and full input,
             # rather than silently accepting the preceding successful cases.
             result = subprocess.run([str(exe), '--batch'], input=records + '\ninvalid\n',
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('batch case 3: invalid', result.stderr)
+            result = subprocess.run([str(exe), '--batch'], input=records + '\n"unclosed',
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('batch case 3: "unclosed', result.stderr)
         self.run_batch()
 
     def test_results_native_timing_errors_flags_alignments_and_ticks(self):

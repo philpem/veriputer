@@ -1,6 +1,7 @@
 """Exercise build provenance and atomic reuse without invoking HDL tools."""
 import multiprocessing
 import fcntl
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -56,6 +57,63 @@ class TestVerilatorCache(unittest.TestCase):
         executable.write_text('#!/bin/sh\nexit 0\n')
         executable.chmod(0o755)
         return subprocess.CompletedProcess(command, 0, '', '')
+
+    def test_relative_cache_returns_absolute_executable_for_private_runtime_cwd(self):
+        relative = os.path.relpath(self.directory, Path.cwd())
+        runtime = self.root / 'private-runtime'
+        runtime.mkdir()
+        with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler) as compiler:
+            cold = cache.build_model(self.command, root=self.root, cache_dir=relative)
+            warm = cache.build_model(self.command, root=self.root, cache_dir=relative,
+                                     allow_build=False)
+            self.assertEqual(cold, warm)
+            self.assertTrue(cold.is_absolute())
+            self.assertEqual(cold.parent.parent, self.directory)
+            for executable in (cold, warm):
+                with subprocess.Popen([str(executable)], cwd=runtime) as process:
+                    self.assertEqual(process.wait(timeout=10), 0)
+            self.assertEqual(compiler.call_count, 1)
+            command = compiler.call_args.args[0]
+            self.assertTrue(Path(command[command.index('--Mdir') + 1]).is_absolute())
+
+    def test_invalid_key_path_shapes_rebuild_without_following_symlinks(self):
+        key, _ = self.describe()
+        for shape in ('file', 'directory_symlink', 'dangling_symlink'):
+            with self.subTest(shape=shape):
+                directory = self.directory / shape
+                directory.mkdir(parents=True)
+                target = directory / key
+                outside = self.root / ('outside-' + shape)
+                if shape == 'file':
+                    target.write_text('invalid entry')
+                elif shape == 'directory_symlink':
+                    outside.mkdir()
+                    (outside / 'sentinel').write_text('preserve')
+                    target.symlink_to(outside, target_is_directory=True)
+                else:
+                    target.symlink_to(outside, target_is_directory=True)
+                with mock.patch.object(cache.subprocess, 'run', side_effect=self.compiler) as compiler:
+                    with self.assertRaises(cache.CacheMiss):
+                        cache.build_model(self.command, root=self.root, cache_dir=directory,
+                                          allow_build=False)
+                    compiler.assert_not_called()
+                    if shape == 'file':
+                        self.assertEqual(target.read_text(), 'invalid entry')
+                    else:
+                        self.assertEqual(target.readlink(), outside)
+                    self.assertFalse(list(directory.glob('.build-*')))
+                    executable = cache.build_model(self.command, root=self.root, cache_dir=directory)
+                    self.assertFalse(target.is_symlink())
+                    self.assertTrue(executable.is_file())
+                    self.assertEqual(cache.build_model(self.command, root=self.root,
+                                                      cache_dir=directory, allow_build=False), executable)
+                    self.assertEqual(compiler.call_count, 1)
+                if shape == 'directory_symlink':
+                    self.assertEqual({path.name for path in outside.iterdir()}, {'sentinel'})
+                    self.assertEqual((outside / 'sentinel').read_text(), 'preserve')
+                else:
+                    self.assertFalse(outside.exists())
+                self.assertFalse(list(directory.glob('.build-*')))
 
     def test_source_header_and_harness_contents_invalidate(self):
         baseline, _ = self.describe()

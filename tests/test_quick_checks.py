@@ -566,6 +566,14 @@ class QuickSelection(unittest.TestCase):
                                  'tests.test_control_bundle_integration', 'tests.test_control_records',
                                  'tests.test_branch_timing', 'tests.test_debug_break_rtl'}.issubset(selected))
 
+    def test_shared_batch_protocol_changes_select_all_native_consumers(self):
+        expected = {'tests.test_mul_core', 'tests.test_div_core_algorithms',
+                    'tests.test_longshift_algorithms', 'tests.test_norm_core',
+                    'tests.test_bitcnt_core'}
+        for path in ('scripts/batch_args.py', 'tb/batch_args.h'):
+            with self.subTest(path=path):
+                self.assertEqual(set(quick.plan_changes([path])['tests']), expected)
+
     def test_control_bundle_changes_select_unit_and_real_family_coverage(self):
         for path in ('scripts/control_build_cache.py', 'tests/test_control_build_cache.py'):
             with self.subTest(path=path):

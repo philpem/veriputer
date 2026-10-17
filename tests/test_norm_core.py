@@ -1,9 +1,9 @@
 """NORM selector x timing tests: independent results, retire budgets and flags."""
 from scripts.rtl_sources import all_sources
+from scripts.batch_args import encode_batch_record
 from scripts.verilator_cache import build_model
 
 from pathlib import Path
-import json
 import shutil
 import subprocess
 import tempfile
@@ -80,8 +80,7 @@ class TestNormCore(unittest.TestCase):
                     commands.append(cmd[1:])
             # Every record owns its image through reset/reload and receives a
             # fresh DUT from the shared instruction-timing harness.
-            records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
-                                         for arg in command)
+            records = '\n'.join(encode_batch_record(command)
                                 for command in commands) + '\n'
             r = subprocess.run([str(exe), '--batch'], input=records,
                                capture_output=True, text=True)

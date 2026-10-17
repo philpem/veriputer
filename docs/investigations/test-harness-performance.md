@@ -1174,14 +1174,16 @@ they do not establish a distribution or the historical run's exact cause.
 Direct Popen work remains represented in fixture/test wall time, and nested
 subprocess/cache intervals are not independent wall-time components.
 
-Review finds no blocking issue. Explicit relative cache-directory values in
-`verilator_cache.build_model` and `control_build_cache.build_mode` remain a
-non-blocking API follow-up: warm paths can fail when launched from another
+Review found no blocking issue. Explicit relative cache-directory values in
+`verilator_cache.build_model` and `control_build_cache.build_mode` were retained as a
+non-blocking API follow-up: warm paths could fail when launched from another
 working directory. A pure hash-validating reproducer confirms the edge and
-passing absolute defaults. The follow-up must resolve or reject relative
-paths, add cold/warm tests across distinct working directories and run all
+passing absolute defaults. The follow-up required resolving or rejecting relative
+paths, adding cold/warm tests across distinct working directories and running all
 code gates. Current production callers use absolute defaults. Finalization
-changes documentation/evidence only; no runtime or cache-helper changes occur.
+changed documentation/evidence only; no runtime or cache-helper changes occurred.
+The subsequent [review repair](#review-fixes-and-hosted-action-runtimes) addresses
+this edge with separate code gates.
 
 ## Next steps and concurrency
 
@@ -1243,3 +1245,45 @@ mode also changes surrounding core paths. Introduce general parallel test
 workers only after isolating all remaining build directories and run outputs;
 the shared helper's locks do not make unrelated legacy fixtures safe to run
 concurrently.
+
+## Review fixes and hosted action runtimes
+
+CI #26 ([run 38966424330](https://github.com/philpem/veriputer/actions/runs/38966424330))
+completed the whole-branch selection at reviewed head `4297195`: 374 tests,
+78 selection entries and 53 trace programs passed in 1487.768 seconds, without
+errors, failures or skips. The warm job deferred a validated cache miss; cold
+validation and the required `quick` gate completed successfully. The run used
+PR merge revision `114ea552449cca5bb08f55f923b1bab986041ba2` against base
+`757f81e68275fac168293d785682fb5a17008cc8`. This is a correctness checkpoint,
+not a matched timing comparison with narrower phase-specific runs.
+
+The subsequent review repair covers three bounded edge cases. Explicit relative
+cache directories now resolve against the caller's working directory in the
+general and control APIs. Damaged general-cache entries that are files or
+symlinks can be replaced under the lock without following outside targets;
+cache-only requests still report a miss without deletion. Arithmetic batch
+writers and both native readers share a quoting/framing contract that preserves
+literal control characters, quotes, backslashes and Unicode in image paths.
+The existing standalone/batch compatibility checks retain their matrices and
+fresh-DUT semantics and exercise unusual paths and malformed later records.
+
+CI #26 also reported deprecated action runtimes. Immutable pins now select
+Node.js 24 releases of checkout, setup-python, cache, upload-artifact and
+download-artifact. The action metadata at each pinned commit supports every
+supplied input; cache keys, artifact paths and names, job permissions and
+warm/cold routing remain unchanged. The release/runtime sources are GitHub
+(n.d., [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1),
+[setup-python](https://github.com/actions/setup-python/releases/tag/v7.0.0),
+[cache](https://github.com/actions/cache/releases/tag/v6.1.0),
+[upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2)
+and [download-artifact](https://github.com/actions/download-artifact/releases/tag/v8.0.2)).
+These updates require a fresh hosted run; CI #26 validates the previous pins.
+The [review-fix evidence](test-harness-review-fixes.json) retains the real
+relative-cache witness and its producer source, action pins and validation scope.
+
+The repair passes 341 smoke tests, all 891 regression tests without skips and
+all eighteen synthesis profiles. The cold-rebuild regression takes 1731.335 s
+(1740.980 s including lint); synthesis takes 812.180 s. Inputs remain unchanged
+during each gate. A real Verilator model builds cold and reuses warm from an
+explicit relative cache, then launches from a third working directory. These
+are correctness gates after fingerprint changes, not matched speedup samples.

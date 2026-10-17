@@ -6,10 +6,10 @@ measured silicon register contract is A=low and B=C=high in both directions,
 including all-zero output for unsigned counts above 64.
 """
 from scripts.rtl_sources import all_sources
+from scripts.batch_args import encode_batch_record
 from scripts.verilator_cache import build_model
 
 from pathlib import Path
-import json
 import shutil
 import subprocess
 import tempfile
@@ -113,8 +113,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                                 commands.append(command[1:])
                 # Keep every image intact until the harness has consumed the
                 # batch; each record still constructs and resets a fresh DUT.
-                records = '\n'.join(' '.join(json.dumps(arg, ensure_ascii=False)
-                                             for arg in command)
+                records = '\n'.join(encode_batch_record(command)
                                     for command in commands) + '\n'
                 result = subprocess.run([str(exe), '--batch'], input=records,
                                         capture_output=True, text=True)

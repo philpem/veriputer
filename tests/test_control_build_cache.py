@@ -1,5 +1,6 @@
 """Verify fixed bundle provenance and publication without HDL/native tools."""
 import multiprocessing
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -76,6 +77,26 @@ class TestControlBuildCache(unittest.TestCase):
 
     def describe(self, mode=1):
         return bundle.describe_mode(mode, root=self.root)
+
+    def test_relative_cache_returns_absolute_family_for_private_runtime_cwd(self):
+        relative = os.path.relpath(self.directory, Path.cwd())
+        runtime = self.root / 'private-runtime'
+        runtime.mkdir()
+        cold = bundle.build_mode(1, root=self.root, cache_dir=relative)
+        warm = bundle.build_mode(1, root=self.root, cache_dir=relative, allow_build=False)
+        self.assertEqual(cold, warm)
+        self.assertEqual(len(self.commands), 6)
+        for family in (cold, warm):
+            self.assertEqual(set(family), set(bundle._roles(1)))
+            for executable in family.values():
+                self.assertTrue(executable.is_absolute())
+                self.assertEqual(executable.parent.parent, self.directory)
+                with subprocess.Popen([str(executable)], cwd=runtime) as process:
+                    self.assertEqual(process.wait(timeout=10), 0)
+        model = self.commands[0][0]
+        self.assertTrue(Path(model[model.index('--Mdir') + 1]).is_absolute())
+        for command, _ in self.commands[1:]:
+            self.assertTrue(Path(command[command.index('-o') + 1]).is_absolute())
 
     def test_full_group_publishes_sixteen_executables_and_warm_reuses(self):
         result = bundle.build_all(root=self.root, cache_dir=self.directory)

@@ -52,6 +52,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Corpus assembler reuse | The CLI and corpus share `tpasm.assemble_file`; keep per-program assembly and every golden/RTL run. Preserve file bytes, listing order, messages and failures. Cache identity queries still run before and after locking; no cross-call identity memoisation. |
 | Performance comparison | Preserve matched test IDs/order and scheduler ownership, report observation boundaries and retain slower samples. Added-case intervals and nested fixture/cache/subprocess timings do not justify causal whole-suite speedup or regression claims. An unprofiled gate cannot be decomposed retrospectively. |
 | ISPY scheduling | Overlap the five private simulator/client pairs only for the complete three-method module selection; keep unittest methods/results serial and direct/partial selections at their original scope. Preserve full maps, boot assertions and clock/read deadlines. Retained comparisons classify timer, scheduler-write and EOF variation; they do not establish cross-run golden-trace equality or reconstruct the lost historical three records. |
+| Harness path contracts | Resolve explicit relative cache directories against the caller working directory and return absolute executable paths. Native batch records use `std::quoted` escaping with literal quoted newlines; preserve standalone argv, fresh DUT/reset semantics and full configuration matrices. |
+| Hosted action runtimes | Use immutable pins to verified Node.js 24 action releases. Preserve cache keys, artifact names, selected coverage and fail-closed cold routing; run actionlint and verify upstream inputs when updating pins. |
 | Regression build reuse | Cache immutable completed test executables by content, effective parameters, flags, environment and toolchain; per-key locks and atomic publication precede concurrency. Keep run files private, execute tests on every hit, and retain all arithmetic timing-mode matrices unless measured redundancy proves a safe reduction. |
 | First HW target | Zynq-7010 EBAZ4205; Spartan-3A XC3S700A / Cyclone II ports afterwards; eventual EP2C5-on-TRAM wrapper |
 | Published documentation | Harvard author-date references and tracked source errata; self-contained findings and tracked evidence, with no private scratchpad or ignored-log dependencies. Documentation-only commits use strict MkDocs and targeted documentation checks; code/test/build changes retain full gates. |
@@ -4215,3 +4217,44 @@ Automatic PR CI is running; inspect the required quick check on the current
 PR head before review/merge. No merge is performed by this phase. No further
 micro-optimisation is required to review this branch. Native caching, combined O3 and general parallel workers remain
 deferred; P3 custom-relative-path handling is the concrete follow-up above.
+
+
+## Test harness improvement phase 15: review fixes and CI runtime updates (in progress)
+
+CI workflow run #26 (`38966424330`) passed at reviewed head `4297195`,
+including cold continuation and required quick. The PR merge revision
+`114ea552449cca5bb08f55f923b1bab986041ba2` passed 374 tests across 78 selection
+entries and 53 trace programs in 1487.768 s, with no failures/errors/skips.
+This closes the old head's pending check; it does not validate these new edits.
+
+The review fixes resolve relative paths in `scripts/verilator_cache.py` and
+`scripts/control_build_cache.py`, and replace invalid file/symlink cache entries
+without following outside targets. Three new bounded regression methods cover
+cold/warm private-runtime launches, cache-only preservation, all damaged shapes
+and staging cleanup. `scripts/batch_args.py` and `tb/batch_args.h` align quoting
+and logical-record framing for all five arithmetic batch writers. Existing MUL
+and DIV compatibility checks exercise tabs/newlines/CR/quotes/backslashes/Unicode
+through standalone and batch execution, and reject malformed later records.
+The shared helper/header select all five native consumer suites in quick CI.
+
+CI #26 also reported deprecated Node20 GitHub Actions. All 35 action references
+now pin verified Node24 releases; existing job permissions, cache inputs,
+artifact paths/names, selected workloads and routing remain intact. Upstream
+metadata confirms every supplied input is supported; actionlint passes.
+
+Docker synthesis passes all 18 profiles in 812.180 s with unchanged inputs.
+The real Verilator relative-cache witness passes cold/warm builds and private
+runtime launches in 4.838 s. Smoke passes all 341 tests (2.243 s unittest).
+The full regression passes all 891 tests without skips (1731.335 s unittest,
+1740.980 s including lint); executable source hashes are unchanged. These are
+cold-rebuild correctness gates, not a matched performance comparison. The
+self-contained witness/pins/gate evidence is
+`docs/investigations/test-harness-review-fixes.json`.
+
+Strict MkDocs and diff checks pass; local implementation and gates are complete.
+Next: inspect the automatic PR run after pushing this implementation for
+completed quick coverage and removal of Node20 warnings. Download its selection,
+results and HDL setup artifacts, check head/base/workload identity and zero
+failures/skips, then record hosted closure here and update the PR body and
+Hindsight initiative. Keep the pre-existing 664 PLAN lines and `.opencode/`
+outside these commits. Do not merge as part of this repair.
