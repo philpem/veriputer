@@ -1287,3 +1287,31 @@ all eighteen synthesis profiles. The cold-rebuild regression takes 1731.335 s
 during each gate. A real Verilator model builds cold and reuses warm from an
 explicit relative cache, then launches from a third working directory. These
 are correctness gates after fingerprint changes, not matched speedup samples.
+
+### Avoiding the upstream artifact extractor warning
+
+Implementation `ce783a5` passes [CI #27](https://github.com/philpem/veriputer/actions/runs/38995228286):
+378 selected tests, 78 selection entries and 53 trace programs, with no failures,
+errors or skips. Warm/cold selection identity matches, and required quick passes.
+The Node20, punycode and `url.parse()` warnings are absent. One DEP0005 warning
+remains while download-artifact v8.0.2 extracts the saved selection ZIP.
+
+The follow-up uses the pinned action's supported raw-download input and Python
+ZIP extraction for the JSON/report artifacts. Upstream transport and digest
+checks remain active. Both the cold continuation and package-cache comparison
+require one raw file, extract into their original destinations and remove the
+raw archive/directory after success, preserving published report contents.
+Missing, extra or corrupt archives fail before validation. Existing saved
+selection and package/tool identity checks run after extraction.
+
+The real CI #27 ZIP extracts to the same four files byte for byte, including
+when its raw filename has no extension. Eight checks exercise the exact two
+workflow snippets with valid, missing, extra and corrupt inputs; successful
+extraction removes the private raw directory. This change avoids the deprecated
+extractor call without suppressing warnings or changing executable cache keys.
+
+The extractor follow-up passes all eighteen synthesis profiles, 341 smoke tests
+and all 891 regression tests without skips. The repeated regression takes
+263.000 s (272.513 s including lint) with the existing executable cache. Source
+hashes remain unchanged during validation. This warm correctness gate is not
+a matched speedup comparison with the earlier cold-rebuild gate.

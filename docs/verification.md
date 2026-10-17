@@ -251,6 +251,14 @@ package-cache restoration alone does not prove executable compatibility.
 Setup evidence is saved as `sim/build/quick-check/hdl-tools.json` and included
 in the quick and performance artifacts.
 
+The cold-continuation and package-cache comparison jobs download JSON/report
+evidence with the pinned artifact action's `skip-decompress: true` input
+(GitHub, n.d., [download action inputs](https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/action.yml)).
+The action retains transport and digest verification. Each job requires one raw
+archive and extracts it with Python's standard `zipfile` tool into the original
+destination, avoiding the upstream extractor's deprecated `Buffer()` call.
+Saved-selection and package-identity checks still run after extraction.
+
 To measure provisioning on two fresh hosted jobs at the same source revision:
 
 ```sh

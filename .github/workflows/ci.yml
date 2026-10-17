@@ -133,7 +133,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.quick-warm.outputs.selection_artifact_name }}
-          path: sim/build/quick-warm
+          path: sim/build/quick-warm-archive
+          skip-decompress: true
+      - name: Extract the saved selection archive
+        shell: bash
+        run: |
+          set -- sim/build/quick-warm-archive/*
+          test "$#" -eq 1
+          python3 -m zipfile -e "$1" sim/build/quick-warm
+          rm -- "$1"
+          rmdir sim/build/quick-warm-archive
       - name: Restore regression executables
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

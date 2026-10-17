@@ -103,5 +103,150 @@
     "tests/test_verilator_cache.py": "262f570665b0e234cc5ef3736b046ac520d316726b99dfc7acbe8d91d228f5fa",
     "scripts/batch_args.py": "c0da2fa6f1341975ad909b40611d23ce1b558f3eea7761c2ec73de50c823574a",
     "tb/batch_args.h": "6dd8ea0020372dc92e63df2941a3f49e532e722191d83e6be5e260ff7d2c085c"
+  },
+  "implementation_revision": "ce783a5a1901b946589126d0ac907351469b1ca4",
+  "hosted_validation": {
+    "run_id": 38995228286,
+    "number": 27,
+    "url": "https://github.com/philpem/veriputer/actions/runs/38995228286",
+    "status": "success",
+    "pr_merge_head": "b5798fe05a12127d80dabb600f7c7230973d7f38",
+    "base": "757f81e68275fac168293d785682fb5a17008cc8",
+    "selection_sha256": "e83ccb7967d9e2466d26fed7f133760002d18d59fcf7e4fd299e31bbd92389f7",
+    "selection_entries": 78,
+    "trace_programs": 53,
+    "warm": {
+      "deferred": true,
+      "cache_misses": 1,
+      "warning_matches": 0,
+      "log_bytes": 276378,
+      "warning_patterns": [
+        "##[warning]",
+        "DEP0169",
+        "deprecated (case-insensitive)"
+      ]
+    },
+    "tests_run": 378,
+    "seconds": 2285.896,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "required_quick": "success",
+    "node20_warnings": 0,
+    "punycode_warnings": 0,
+    "url_parse_warnings": 0,
+    "remaining_warnings": [
+      {
+        "code": "DEP0005",
+        "step": "actions/download-artifact@v8.0.2 ZIP extraction",
+        "count": 1
+      }
+    ]
+  },
+  "artifact_extraction_followup": {
+    "status": "local_gates_passed_hosted_pending",
+    "reason": "CI #27 retained one upstream download-artifact v8.0.2 ZIP extraction DEP0005 warning",
+    "mode": "skip-decompress true; exactly one raw file; Python zipfile extraction; remove raw file/directory after success",
+    "upstream_transport_and_digest_verification_retained": true,
+    "warnings_suppressed": false,
+    "source_sha256": {
+      ".github/workflows/ci.yml": "e144c5e663682e78888bd042d643066405c735663bbf85b153c56e5be3b3d46e",
+      ".github/workflows/toolchain-cache.yml": "862d07be59f6c323140e177b2d49ef6aa06f5974a6e3baf8fafc28f649ac1930"
+    },
+    "workflow_snippets": {
+      ".github/workflows/ci.yml": "set -- sim/build/quick-warm-archive/*\ntest \"$#\" -eq 1\npython3 -m zipfile -e \"$1\" sim/build/quick-warm\nrm -- \"$1\"\nrmdir sim/build/quick-warm-archive\n",
+      ".github/workflows/toolchain-cache.yml": "set -- sim/build/toolchain-cache/cold-archive/*\ntest \"$#\" -eq 1\npython3 -m zipfile -e \"$1\" sim/build/toolchain-cache/cold\nrm -- \"$1\"\nrmdir sim/build/toolchain-cache/cold-archive\n"
+    },
+    "real_archive_witness": {
+      "passed": true,
+      "archive_sha256": "21eee3205546bfe6fbbf46d3be573ff95a6f8015f27a6d00c284f9a8441c2960",
+      "members": [
+        "hdl-tools.json",
+        "results.json",
+        "results.md",
+        "selection.json"
+      ],
+      "all_bytes_match_original_download": true,
+      "raw_filename_without_extension_supported": true,
+      "member_sha256": {
+        "hdl-tools.json": "d1023d39eff9e424565013225d319a5b025a9c362b84c26a0de64f2bb78d7f08",
+        "results.json": "2b038b39cf2c5d521a62e81312a764196ac446000aef7d74165c29e4ab5f60c1",
+        "results.md": "214331a5b565ad1a9cf8a26a3858dbff3a4632ed970349e31b304c0934ceda77",
+        "selection.json": "b3a69773951ef2990717626becb361d684a5304e3ef5d545a6d68f2887a6233b"
+      }
+    },
+    "snippet_checks": [
+      {
+        "workflow": ".github/workflows/ci.yml",
+        "case": "valid",
+        "exit_code": 0,
+        "raw_directory_removed": true
+      },
+      {
+        "workflow": ".github/workflows/ci.yml",
+        "case": "missing",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      },
+      {
+        "workflow": ".github/workflows/ci.yml",
+        "case": "multiple",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      },
+      {
+        "workflow": ".github/workflows/ci.yml",
+        "case": "corrupt",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      },
+      {
+        "workflow": ".github/workflows/toolchain-cache.yml",
+        "case": "valid",
+        "exit_code": 0,
+        "raw_directory_removed": true
+      },
+      {
+        "workflow": ".github/workflows/toolchain-cache.yml",
+        "case": "missing",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      },
+      {
+        "workflow": ".github/workflows/toolchain-cache.yml",
+        "case": "multiple",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      },
+      {
+        "workflow": ".github/workflows/toolchain-cache.yml",
+        "case": "corrupt",
+        "exit_code": 1,
+        "raw_directory_removed": false
+      }
+    ],
+    "local_gates": {
+      "synthesis": {
+        "passed": true,
+        "profiles": 18,
+        "seconds": 784.3092117559863,
+        "inputs_unchanged": true
+      },
+      "smoke": {
+        "passed": true,
+        "tests": 341,
+        "unittest_seconds": 2.507
+      },
+      "regression": {
+        "passed": true,
+        "tests": 891,
+        "skips": 0,
+        "unittest_seconds": 263.0,
+        "total_seconds": 272.5131262700306
+      },
+      "sources_unchanged": true,
+      "actionlint_passed": true,
+      "strict_mkdocs_passed": true
+    }
   }
 }
