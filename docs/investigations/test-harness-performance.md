@@ -1315,3 +1315,13 @@ and all 891 regression tests without skips. The repeated regression takes
 263.000 s (272.513 s including lint) with the existing executable cache. Source
 hashes remain unchanged during validation. This warm correctness gate is not
 a matched speedup comparison with the earlier cold-rebuild gate.
+
+Implementation `3a4027d` passes [normal CI #29](https://github.com/philpem/veriputer/actions/runs/39020178953):
+all 378 selected tests and 53 trace programs warm in 159.957 s, no errors,
+failures, skips or cache misses, cold skipped and required quick passed.
+[Toolchain CI #28](https://github.com/philpem/veriputer/actions/runs/39020176149)
+passes both jobs, including actual raw artifact download and Python extraction.
+All 32 archive hashes, installed packages, tool binaries and toolchain identities
+match; the exact archive cache hits. The restored artifact retains only
+`cold/cold.json` and `restored.json`. Both full run logs have zero warning or
+deprecation matches. The review repairs and CI warning cleanup are complete.

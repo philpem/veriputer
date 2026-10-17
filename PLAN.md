@@ -4263,7 +4263,7 @@ below addresses it without suppressing warnings. Keep the pre-existing 664 PLAN
 lines and `.opencode/` outside these commits. Do not merge as part of this repair.
 
 
-## Test harness improvement phase 16: artifact extractor deprecation (in progress)
+## Test harness improvement phase 16: artifact extractor deprecation (done)
 
 The supported `skip-decompress: true` input in download-artifact v8.0.2 keeps
 upstream artifact transport/digest verification but bypasses its deprecated
@@ -4285,9 +4285,20 @@ All 18 synthesis profiles pass (784.309 s, same RTL/Makefile inputs), as do
 272.513 s including lint). Executable source hashes are unchanged during gates;
 actionlint, strict MkDocs and diff checks pass.
 
-Next after pushing: inspect the normal PR quick run and manually dispatch `ci.yml` with `validation=toolchain` on this branch: its
-restored job exercises raw artifact download/extraction even if normal quick is
-fully warm. Require zero Node deprecation warnings, matching archive/tool
-identities and completed quick coverage. Record results here and in
-`docs/investigations/test-harness-review-fixes.json`; keep helper bytes stable
-and preserve user664/.opencode. Update the PR body and Hindsight at closure.
+Implementation `3a4027d` passes normal PR CI #29 (`39020178953`): all 378 tests
+across 78 selection entries and 53 programs warm in 159.957 s, no misses,
+failures/errors/skips, cold skipped and required quick PASS. Selection/result
+head/base/digest match; full logs have zero warning/deprecation matches.
+Manual toolchain CI #28 (`39020176149`) passes both cold and restored jobs with
+zero warning/deprecation matches. The actual raw download/extraction runs,
+32 archive hashes match before/after, installed packages/tool binaries/toolchain
+identities match, and the exact archive cache hits. Restored evidence contains
+only `cold/cold.json` and `restored.json`; raw archives are cleaned up.
+
+All three review findings and CI #26 deprecation warnings are addressed.
+Evidence: `docs/investigations/test-harness-review-fixes.json`. Next: final PR #1
+review and draft-to-ready transition; no further harness implementation is
+required for these findings. Keep helper fingerprints stable and preserve
+user664/.opencode. Native caching, combined O3 and general parallel workers
+remain deferred pending measured adoption cases. Do not merge as part of this
+repair; inspect the automatic check on the documentation closure head.

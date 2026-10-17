@@ -229,3 +229,10 @@ CI #26 subsequently passed the whole-branch PR selection: 374 tests across
 and required quick. The review fixes and Node.js action-runtime update are
 [recorded separately](test-harness-performance.md#review-fixes-and-hosted-action-runtimes);
 they do not establish a new performance comparison.
+
+The review repairs pass local gates with 341 smoke tests, all 891 regression
+tests without skips and eighteen synthesis profiles. Final hosted quick
+[CI #29](https://github.com/philpem/veriputer/actions/runs/39020178953) passes
+378 tests warm in 159.957 s; the separate package-cache diagnostic also passes.
+Both full logs have no warning/deprecation matches. These are correctness and
+CI-runtime checkpoints, not a new matched speedup comparison.
