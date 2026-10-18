@@ -336,6 +336,12 @@ establishes workspace and timer queues before entering the payload. Parallel
 links between cores remain the production on-chip communication path; serial
 transport is composed at external physical boundaries.
 
+The shared simulation link bootstrap similarly uses ordinary instructions for
+software setup. A primary receives a second stage in upper internal RAM; that
+stage loads the payload at MemStart before jumping to it. The model's temporary
+loader reservation and timing limits are documented in the
+[verification guide](verification.md#booting-a-cpu-test-from-simulation-rom).
+
 ## Hardware event guards
 
 The event channel at `0x80000020` has a dedicated handshake. `enbc` arms an

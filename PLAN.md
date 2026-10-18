@@ -4345,7 +4345,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | PR | Status | Scope |
 | --- | --- | --- |
 | 1 | Done | Shared ROM boot and preload-consumer inventory |
-| 2 | Pending | Shared parallel-link boot, software setup and larger-image loader |
+| 2 | Done | Shared parallel-link boot, software setup and larger-image loader |
 | 3 | Pending | Instruction and arithmetic CPU harness migrations |
 | 4 | Pending | Scheduler, timer and debugger CPU harness migrations |
 | 5 | Pending | FP CPU harness migrations |
@@ -4387,3 +4387,50 @@ Before PR3 migration, define/check entry A/B/C/Wptr, timer phase and initial
 data; keep startup records rather than silently dropping mismatches. Do not
 inject downstream timer heads through an arbitrary link or reset away state
 under inspection. Retain module-level unit stimulus.
+
+
+### PR2 shared parallel-link boot (done)
+
+Branch `work/cpu-link-boot` is stacked on PR1 `work/cpu-rom-boot` (PR #3,
+commit `0f3a95e`). Hosted quick and its cold continuation pass for PR1.
+
+`tools/cpu_boot.py` now builds a real count-load primary and an executed
+second stage. The primary captures C's incoming boot channel, uses temporary
+workspace `0x80000fe0`, initialises timer heads through stores, and receives
+stage two at `0x80000f00`. Stage two receives the payload at MemStart,
+sets the requested workspace, clears A/B/C and jumps to the payload. It
+reserves [F00,FC0) for code, [FC0,FE0) for context and [FE0,1000) for temporary
+workspace; payload is bounded to 3728 bytes below F00. This is a bootstrap
+reservation, not a change to hardware RAM size.
+
+The shared composition `tb/cpu_boot.v` selects ROM or real link boot and
+exposes all four native parallel lanes. `tb/tb_cpu_boot.cpp` replaces the
+ROM-specific driver filename and handles both modes without CPU preload.
+`cpu_link_boot` is the build alias; `link_boot` still names the standalone
+receiver source inventory. `scripts/run_link.py` preserves full startup/body
+traces and uses the original golden stream peer. Entry is the second visit to
+MemStart, so partial streams cannot pass on the primary's first instruction.
+ACK is sampled before the accepting clock edge; tests cover all incoming links,
+idle gaps and byte-perfect 256/257/3728-byte payloads.
+
+Confirmed timing gotcha: delayed boot can advance virtual timer quanta while
+input waits. A payload LDTIMER observes that elapsed time (delay11 gives low
+clock3 versus0 for a small probe). The existing golden peer pumps transfers
+atomically, so arbitrary-delivery timer reads need a time-aware oracle before
+PR4 migration. Do not reset clocks or discard mismatches to force equality.
+A dedicated regression asserts preserved elapsed time without claiming the
+atomic peer models it. Startup scratch/loader bytes also remain in RAM;
+software must establish test data explicitly.
+
+PR2 qualified: `make smoke` passes 352 tests; `make test` passes 927 tests
+(8 optional D7205A toolchain skips); all 19 `make synth-check` profiles pass.
+The 72 focused boot/cache/source checks, documented link command, strict MkDocs
+build and diff checks pass. Executable gate inputs remained unchanged.
+
+Next: migrate ordinary instruction
+and arithmetic CPU harnesses through the raw-image link API, preserving existing
+code addresses and assertions. The 53 assembly corpus payloads are at most958
+bytes, within loader bounds. Sources using old relative label conventions should
+retain assembled bytes; new source API uses signed MemStart origins consistently.
+Timer/Analyse/event-sensitive corpus entries require their later scoped migration,
+not silent bootstrap/timer-phase adjustment. Independent module tests stay direct.
