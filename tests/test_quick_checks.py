@@ -23,12 +23,13 @@ spec.loader.exec_module(quick)
 
 class QuickSelection(unittest.TestCase):
     def test_rom_boot_sources_select_full_startup_and_memory_checks(self):
-        for path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'tb/cpu_boot.v',
-                     'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp',
+        for path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
+                     'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp', 'tb/tb_cpu_boot.cpp',
                      'tb/cpu_trace.h'):
             with self.subTest(path=path):
                 plan = quick.plan_changes([path])
-                self.assertTrue({'tests.test_cpu_boot_image', 'tests.test_rom_boot'}
+                self.assertTrue({'tests.test_cpu_boot_image', 'tests.test_rom_boot',
+                                 'tests.test_link_boot_harness'}
                                 <= set(plan['tests']))
 
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
@@ -81,7 +82,7 @@ class QuickSelection(unittest.TestCase):
                   {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT, 'text': True}),
                  (subprocess.CalledProcessError(75, command, output='', stderr=marker),
                   {'capture_output': True, 'text': True, 'check': True}))
-        for script in ('run_sim.py', 'run_rom.py'):
+        for script in ('run_sim.py', 'run_rom.py', 'run_link.py'):
             command = [quick.sys.executable, str(ROOT / 'scripts' / script)]
             for outcome, options in cases:
                 with self.subTest(script=script, options=options):
@@ -103,7 +104,7 @@ class QuickSelection(unittest.TestCase):
                    ('stderr', marker.replace('a' * 64, 'not-a-hash'), 75),
                    ('stderr', marker.replace(str(ROOT), '/tmp/different-root'), 75),
                    ('stderr', '', 75))
-        for script in ('run_sim.py', 'run_rom.py'):
+        for script in ('run_sim.py', 'run_rom.py', 'run_link.py'):
             command = [quick.sys.executable, str(ROOT / 'scripts' / script)]
             for channel, message, status in invalid:
                 with self.subTest(channel=channel, message=message, status=status):
@@ -115,8 +116,10 @@ class QuickSelection(unittest.TestCase):
         outcome = subprocess.CompletedProcess(command, 75, '', marker)
         for other in ([quick.sys.executable, '/tmp/run_sim.py'],
                       [quick.sys.executable, '/tmp/run_rom.py'],
+                      [quick.sys.executable, '/tmp/run_link.py'],
                       ['sh', str(ROOT / 'scripts/run_sim.py')],
-                      ['sh', str(ROOT / 'scripts/run_rom.py')]):
+                      ['sh', str(ROOT / 'scripts/run_rom.py')],
+                      ['sh', str(ROOT / 'scripts/run_link.py')]):
             with mock.patch.object(subprocess, 'run', return_value=outcome):
                 with quick.child_cache_misses(True):
                     self.assertIs(subprocess.run(other, capture_output=True, text=True), outcome)

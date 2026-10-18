@@ -21,13 +21,12 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1 is complete; the other rows describe planned work, not implemented
-behaviour.
+replacement permits removal of an interface. PR1 and PR2 are complete. Later rows describe planned work, not implemented behaviour.
 
 | PR | Status | Work and completion criteria |
 | --- | --- | --- |
 | 1 | Done | Add reusable simulation ROM on the native external-memory interface, image construction and startup software using genuine ROM boot. Check execution, software initialisation and read-only ROM behaviour. Record preload consumers and their migration destinations. |
-| 2 | Pending | Add shared parallel-link boot helpers and a second-stage loader for larger images. Check transfer boundaries, backpressure, boot-channel identity and execution from internal RAM without direct injection. |
+| 2 | Done | Add shared parallel-link boot helpers and a second-stage loader for larger images. Check transfer boundaries, backpressure, boot-channel identity and execution from internal RAM without direct injection. |
 | 3 | Pending | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
 | 4 | Pending | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
 | 5 | Pending | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |

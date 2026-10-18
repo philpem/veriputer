@@ -41,7 +41,7 @@ def all_sources(root=ROOT, headers=False):
 
 def sources_for(top, root=ROOT):
     """Return the exact processor inventory for a runner or hardware top."""
-    if top == 'rom_boot':
+    if top in ('rom_boot', 'cpu_link_boot'):
         return sources_for('t425_top', root) + [
             Path(root) / 'tb/sim_rom.v', Path(root) / 'tb/cpu_boot.v']
     top = ALIASES.get(top, top)

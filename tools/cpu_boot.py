@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Build a complete simulation ROM whose startup uses ordinary CPU instructions.
+"""Build ROM and parallel-link images with instruction-driven CPU startup.
 
 The reset vector jumps backwards to a trampoline; the trampoline jumps to the
 ROM base. Startup establishes a workspace and empty timer queues before falling
-through to the caller's program. No CPU or RAM preload interface is required.
+through to the caller's program. Link images use a count-loaded primary and a
+second-stage loader to receive a payload into internal RAM. Neither path needs
+a CPU or RAM preload interface.
 """
 
 import argparse
@@ -92,6 +94,102 @@ def build_rom_program(source, workspace=DEFAULT_WORKSPACE):
     program = build_rom_image(payload, workspace)
     return RomProgram(program.image, entry, ROM_BASE, payload, workspace, labels)
 
+
+
+LINK_LOADER_PC = 0x80000F00
+LINK_WORKSPACE = 0x80000FE0
+LINK_PAYLOAD_MAX = LINK_LOADER_PC - MEM_START
+
+
+@dataclass(frozen=True)
+class LinkProgram:
+    stream: bytes
+    primary: bytes
+    loader: bytes
+    payload: bytes
+    entry_pc: int
+    workspace: int
+    loader_pc: int = LINK_LOADER_PC
+    entry_visits: int = 2
+    labels: dict = field(default_factory=dict)
+
+
+def _signed_address(address):
+    return address - (1 << 32)
+
+
+def build_link_image(payload, workspace=DEFAULT_WORKSPACE):
+    """Build a count-load bootstrap followed by a loader and RAM payload.
+
+    The running primary receives the second stage at 0x80000f00. That stage
+    receives the final payload over the original boot channel, replacing the
+    primary at MemStart. The top 256 bytes are reserved during bootstrap for
+    stage two, saved process context and its temporary workspace.
+    """
+    payload = bytes(payload)
+    if not 1 <= len(payload) <= LINK_PAYLOAD_MAX:
+        raise ValueError(f'link payload must contain 1..{LINK_PAYLOAD_MAX} bytes')
+    minimum_workspace = ((MEM_START + len(payload) + 3) & ~3) + 32
+    if (not isinstance(workspace, int) or workspace & 3 or
+            not minimum_workspace <= workspace <= DEFAULT_WORKSPACE):
+        raise ValueError('workspace must be word aligned, at least 32 bytes '
+                         'above the payload and at or below 0x80001000')
+    loader_pc = _signed_address(LINK_LOADER_PC)
+    loader, _ = assemble(f"""
+        ldc {MEM_START}
+        ldl 0
+        ldc {len(payload)}
+        in
+        ldc {workspace}
+        gajw
+        ldc 0
+        ldc 0
+        ldc 0
+    """, org=loader_pc)
+    loader += encode_rel(F['j'], loader_pc + len(loader), _signed_address(MEM_START))
+    if len(loader) > 192:
+        raise ValueError('second-stage loader exceeds reserved RAM')
+    primary, _ = assemble(f"""
+        stl 0
+        stl 0
+        stl 0
+        ldl 0
+        ldc {LINK_WORKSPACE}
+        stnl 0
+        ldc {LINK_WORKSPACE}
+        gajw
+        ldc 0x80000000
+        ldc 0x80000024
+        stnl 0
+        ldc 0x80000000
+        ldc 0x80000028
+        stnl 0
+        ldc {LINK_LOADER_PC}
+        ldl 0
+        ldc {len(loader)}
+        in
+        ldc {LINK_LOADER_PC}
+        gcall
+    """, org=_signed_address(MEM_START))
+    if not 2 <= len(primary) <= 255:
+        raise ValueError('primary bootstrap exceeds count-load limit')
+    stream = bytes((len(primary),)) + primary + loader + payload
+    return LinkProgram(stream, primary, loader, payload, MEM_START, workspace)
+
+
+def build_link_program(source, workspace=DEFAULT_WORKSPACE):
+    """Assemble a contiguous program for internal fast RAM and link-boot it."""
+    if any(kind == 'directive' and mnemonic == 'org'
+           for _, kind, mnemonic, _, _ in parse_lines(source)):
+        raise ValueError('.org is unavailable in a contiguous link payload')
+    # tpasm computes relative branch differences using Python integers. Use
+    # signed origins consistently for addresses in the high half of memory.
+    payload, labels = assemble(source, org=_signed_address(MEM_START))
+    program = build_link_image(payload, workspace)
+    return LinkProgram(program.stream, program.primary, program.loader,
+                       program.payload, program.entry_pc, program.workspace,
+                       labels={name: address & 0xFFFFFFFF
+                               for name, address in labels.items()})
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)

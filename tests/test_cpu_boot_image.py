@@ -139,3 +139,88 @@ class TestRomRunnerCli(unittest.TestCase):
                     else:
                         build.assert_called_once_with('rom_boot', genvars=['-GREAD_LATENCY=7'],
                                                       tag='_latency7')
+
+
+class TestLinkBootImage(unittest.TestCase):
+    def boot(self, program, link=0, timer_head=0):
+        from boot import boot_btl
+        machine = Machine()
+        for address in (0x80000024, 0x80000028):
+            machine.mem.w32(address, timer_head)
+        host = boot_btl(machine, program.stream, link=link)
+        loader_entered = False
+        for _ in range(128):
+            if machine.Iptr == program.loader_pc:
+                loader_entered = True
+            if loader_entered and machine.Iptr == program.entry_pc:
+                return machine, host
+            machine.step()
+        self.fail('link loader did not reach payload')
+
+    def test_each_boot_link_captures_channel_and_executes_payload(self):
+        from cpu_boot import build_link_program
+        from boot import link_in_word
+        program = build_link_program('body: ldc 42\nstl -1\nstopp')
+        self.assertEqual(program.labels['body'], 0x80000070)
+        self.assertEqual(program.entry_visits, 2)
+        self.assertEqual(program.stream, bytes((len(program.primary),)) +
+                         program.primary + program.loader + program.payload)
+        self.assertLessEqual(len(program.primary), 255)
+        self.assertLessEqual(len(program.loader), 192)
+        for link in range(4):
+            with self.subTest(link=link):
+                machine, host = self.boot(program, link, timer_head=0xDEADBEEF)
+                self.assertEqual((machine.A, machine.B, machine.C), (0, 0, 0))
+                self.assertEqual(machine.Wptr, program.workspace)
+                self.assertEqual(machine.Priority, 1)
+                self.assertEqual(machine.mem.r32(0x80000FE0), link_in_word(link))
+                self.assertEqual(machine.mem.r32(0x80000024), 0x80000000)
+                self.assertEqual(machine.mem.r32(0x80000028), 0x80000000)
+                self.assertEqual(host.remaining(), 0)
+                self.assertEqual(host.acked, len(program.loader) + len(program.payload))
+                self.assertEqual(bytes(machine.mem.r8(program.entry_pc + i)
+                                       for i in range(len(program.payload))), program.payload)
+                machine.step()
+                machine.step()
+                self.assertEqual(machine.mem.r32(program.workspace - 4), 42)
+
+    def test_payload_count_boundaries_and_maximum(self):
+        from cpu_boot import build_link_image, LINK_PAYLOAD_MAX
+        # Data is deliberately non-instructional: only startup executes here.
+        for length in (1, 255, 256, 257, LINK_PAYLOAD_MAX):
+            with self.subTest(length=length):
+                payload = bytes(i & 255 for i in range(length))
+                program = build_link_image(payload)
+                machine, host = self.boot(program)
+                self.assertEqual(host.remaining(), 0)
+                self.assertEqual(bytes(machine.mem.r8(program.entry_pc + i)
+                                       for i in range(length)), payload)
+                self.assertEqual((machine.A, machine.B, machine.C), (0, 0, 0))
+
+    def test_relative_labels_execute_from_signed_internal_address(self):
+        from cpu_boot import build_link_program
+        program = build_link_program('j body\nldc 99\nbody: ldc 7\nstl -1\nstopp')
+        machine, _ = self.boot(program)
+        self.assertGreaterEqual(program.labels['body'], program.entry_pc)
+        machine.step()
+        self.assertEqual(machine.Iptr, program.labels['body'])
+        machine.step()
+        machine.step()
+        self.assertEqual(machine.mem.r32(program.workspace - 4), 7)
+
+    def test_invalid_payload_workspace_and_origin(self):
+        from cpu_boot import build_link_image, build_link_program, LINK_PAYLOAD_MAX
+        for payload in (b'', bytes(LINK_PAYLOAD_MAX + 1)):
+            with self.subTest(length=len(payload)), self.assertRaises(ValueError):
+                build_link_image(payload)
+        for workspace in (0x80000070, 0x80000090, 0x80000FFF, 0x80001004, None):
+            with self.subTest(workspace=workspace), self.assertRaises(ValueError):
+                build_link_image(b'\x40', workspace)
+        # Exact payload-to-workspace gap is 32 bytes after word alignment.
+        program = build_link_image(b'\x40', 0x80000094)
+        machine, _ = self.boot(program)
+        self.assertEqual(machine.Wptr, 0x80000094)
+        with self.assertRaises(ValueError):
+            build_link_program('.org 0x80000070\nldc 0')
+        with self.assertRaises(ValueError):
+            build_link_program('')

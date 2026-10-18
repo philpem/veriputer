@@ -65,9 +65,45 @@ the model's convenience constructor defaults, establish empty timer queues.
 `tests/test_rom_boot.py` checks those writes and independently checks payload
 results, wait-state equivalence, rejected ROM writes and unmapped reads.
 
-This first harness supports integer ROM tests. Internal instruction-timing
-tests will migrate through parallel-link boot so their code executes from fast
-RAM. Existing CPU harnesses remain pending their migration, recorded in the
+The shared integer harness also supports parallel-link boot into internal RAM:
+
+```
+PYTHONPATH=tools python3 scripts/run_link.py --source tests/boot/rom_smoke.asm \
+    --workdir sim/build/link-smoke --steps 20 --link 3 --golden
+```
+
+The host sends a real count-load primary, followed by a software loader and the
+payload on the selected link. The primary captures the boot channel, establishes
+a temporary workspace and empty timer queues, and receives the second stage at
+`0x80000F00`. That stage receives the final payload at `MemStart`, installs the
+requested workspace, clears A/B/C and jumps to the payload. No CPU preload or
+boot-protocol poke initialises the RAM or timer queues. All four incoming links
+are covered; on-chip transport remains parallel.
+
+The current loader reserves the top 256 bytes during bootstrap, leaving a
+maximum payload of 3,728 bytes below `0x80000F00`. The final workspace needs at
+least 32 bytes above the aligned payload end. This reservation bounds bootstrap
+storage; it does not reduce the hardware RAM configuration. Temporary loader
+code and context remain in RAM after boot, so tests must explicitly establish
+any data they require. Source payloads use their actual signed assembly origin
+at `MemStart`; the raw-image API preserves already-assembled bytes.
+
+`tb/tb_cpu_boot.cpp` drives either boot path and keeps one integer trace observer.
+For link boot, both the primary and payload start at `MemStart`; the second
+visit marks payload entry. `--steps` applies after that boundary. A missing
+stream tail times out while the loader waits, rather than passing after the
+primary's first instruction. The runner saves the stream in `boot.btl`, and the
+complete instruction trace remains in `rtl.jsonl`.
+
+`--byte-delay` adds idle cycles between offered bytes and exercises ACK
+backpressure. Those cycles can advance virtual timer quanta while the CPU waits.
+The existing golden stream peer pumps transfers atomically, so its full-trace
+comparison does not model arbitrary boot-delay timer readings. The link tests
+compare non-time-sensitive traces and separately assert that delayed boot
+preserves elapsed timer time. Timer-sensitive migrations must account for this
+entry phase; they must not reset clocks or discard mismatches implicitly.
+
+Existing CPU harnesses remain pending their migration, recorded in the
 [cleanup sequence and preload inventory](design/cpu-harness-cleanup.md).
 
 ## Running the gates

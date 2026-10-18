@@ -147,11 +147,12 @@ def plan_changes(paths):
         if path == 'rtl/t425/' + name and name in PATHS:
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
-        if path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'tb/cpu_boot.v',
-                    'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp',
+        if path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
+                    'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp', 'tb/tb_cpu_boot.cpp',
                     'tb/cpu_trace.h'):
-            tests.update(('tests.test_cpu_boot_image', 'tests.test_rom_boot'))
-            reasons.append(f'{path}: ROM startup, immutable memory and full trace checks')
+            tests.update(('tests.test_cpu_boot_image', 'tests.test_rom_boot',
+                          'tests.test_link_boot_harness'))
+            reasons.append(f'{path}: ROM/link startup, memory and full trace checks')
         elif path in FPU_SOURCES:
             tests.update(FPU_SOURCES[path])
             tests.update(FPU_INTEGRATION)
@@ -315,7 +316,8 @@ def is_run_sim_command(command, cwd=None):
         return (Path(interpreter).resolve() == Path(sys.executable).resolve() and
                 (script if script.is_absolute() else directory / script).resolve() in
                 {verilator_cache.ROOT / 'scripts/run_sim.py',
-                 verilator_cache.ROOT / 'scripts/run_rom.py'})
+                 verilator_cache.ROOT / 'scripts/run_rom.py',
+                 verilator_cache.ROOT / 'scripts/run_link.py'})
     except (TypeError, ValueError, OSError):
         return False
 
