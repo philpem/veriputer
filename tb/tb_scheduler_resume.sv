@@ -45,12 +45,9 @@ module scheduler_resume_timing;
         .analyse_i(analyse),
         .errorin_i(1'b0),
         .eventreq_i(eventreq),
-        .boot_iptr_i(32'b0),
-        .boot_en_i(1'b0),
+
         .bootfromrom_i(1'b1),
-        .load_en_i(1'b0),
-        .load_widx_i(10'b0),
-        .load_data_i(32'b0),
+
         .link0_out_ack_i(1'b0),
         .link0_in_d_i(8'b0),
         .link0_in_valid_i(1'b0),

@@ -184,11 +184,7 @@ int main(int argc, char **argv) {
     if (!boot_core1) host1.load(stream1);
     auto *m = new Vsoc2;
     CoreIo io0, io1;
-    m->boot0_iptr_i = m->boot1_iptr_i = 0;
-    m->boot0_en_i = m->boot1_en_i = 1;
-    m->load0_en_i = m->load1_en_i = 0;
-    m->load0_widx_i = m->load1_widx_i = 0;
-    m->load0_data_i = m->load1_data_i = 0;
+
     m->host0_in_d_i = m->host1_in_d_i = 0;
     m->host0_in_valid_i = m->host1_in_valid_i = 0;
     m->clk_i = 0; m->rst_i = 1; m->eval();

@@ -21,7 +21,7 @@ module tb_boot_serial #(
     parameter integer INCLUDE_T805_FPU = 0,
     parameter integer CLKS_PER_BIT = 4,
     parameter integer OVERSAMPLE   = 4,
-    parameter [31:0]  ENTRY_WPTR   = 32'h8000_1000,
+
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
     parameter integer BITCNT_ALGORITHM = BITCOUNTER_SERIAL,
@@ -43,8 +43,6 @@ module tb_boot_serial #(
     input  wire        host_ra_i,
 
     // retained bytes are not used by this wrapper (single host peer)
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,
 
     output wire        trace_valid_o,
     output wire [31:0] trace_pc_o,
@@ -115,7 +113,7 @@ module tb_boot_serial #(
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
-        .ENTRY_WPTR (ENTRY_WPTR),
+
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
@@ -132,11 +130,7 @@ module tb_boot_serial #(
         .tmr_step_o   (),
         .timer_hi_o   (),
         .timer_lo_o   (),
-        .boot_iptr_i  (boot_iptr_i),
-        .boot_en_i    (boot_en_i),
-        .load_en_i    (1'b0),
-        .load_widx_i  (32'd0),
-        .load_data_i  (32'd0),
+
         .trace_valid_o(trace_valid_o),
         .trace_pc_o   (trace_pc_o),
         .trace_fn_o   (trace_fn_o),

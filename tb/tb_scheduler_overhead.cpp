@@ -376,14 +376,11 @@ static void check_reset_activation() {
 static void check_boot_hold() {
   Vt425_top d;
   // No image or CPU state is injected while the receiver owns bootstrap.
-  d.load_en_i=0;d.load_widx_i=0;d.load_data_i=0;
   d.tick_i=0;d.analyse_i=0;d.errorin_i=0;d.eventreq_i=0;d.bootfromrom_i=0;
   d.link0_in_valid_i=d.link1_in_valid_i=d.link2_in_valid_i=d.link3_in_valid_i=0;
   d.link0_out_ack_i=d.link1_out_ack_i=d.link2_out_ack_i=d.link3_out_ack_i=0;
   d.memory_init_hold_i = 0;
   d.rst_i = 1;
-  d.boot_en_i = 1;
-  d.boot_iptr_i = 0x80000070;
   edge(d);
   d.rst_i = 0;
   for (int tick = 0; tick < 20; ++tick) {

@@ -143,7 +143,7 @@ class TestControlBuildCache(unittest.TestCase):
         self.assertEqual(model[:12], ['verilator', '--cc', '--exe', '--build', '--public-flat-rw',
                                      '-j', '2', '-Wno-fatal', '-I' + str(self.root / 'rtl/t425'),
                                      '--top-module', 't425_top', '-GINCLUDE_T800_OPS=1'])
-        self.assertIn('-GENTRY_WPTR=2147485696', model)
+        self.assertFalse(any('ENTRY_WPTR' in flag for flag in model))
         self.assertIn('-GSELF_TICK=0', model)
         self.assertIn('-GACCURATE_INSTRUCTION_TIMING=1', model)
         self.assertEqual(model[-2:], ['-CFLAGS', '-O2 -std=c++17'])

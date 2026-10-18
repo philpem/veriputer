@@ -35,7 +35,7 @@ module tb_memory_boot_boundary;
         .clk_i(cpu_clk), .tm_clk_i(tm_clk), .clockin_ce_i(clockin_ce),
         .rst_i(rst), .power_rst_i(power_rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),
-        .boot_iptr_i(32'h80000070), .boot_en_i(1'b1), .bootfromrom_i(1'b0),
+          .bootfromrom_i(1'b0),
         .mem_config_i(mem_config), .mem_wait_i(1'b0),
         .pad_data_i(pad_in), .pad_data_o(pad_out), .pad_oe_o(oe),
         .not_mem_rd_o(not_rd), .not_mem_wrb_o(not_wrb), .not_mem_s_o(not_s),

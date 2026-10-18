@@ -1,7 +1,6 @@
 from tests.core_edge_utils import BaseCoreRtl
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_minint_divisor_sign(self):
         for op in ('div', 'rem'):

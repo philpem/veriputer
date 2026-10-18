@@ -7,7 +7,6 @@ from tests.postnormsn_vectors import VECTORS, source
 
 
 class TestPostnormsnRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_vectors(self):
         for w0, exponent, high, low, a, b, c in VECTORS:
@@ -28,7 +27,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from tpasm import assemble
+from tests.protocol_rom import prepare, check_startup
+from tests.fp_boot_artifacts import run_artifact
 from tests.core_edge_utils import ROOT
 
 
@@ -47,13 +47,13 @@ class TestPostnormsnStall(unittest.TestCase):
         cls.exe = build_model(cmd)
 
     def test_external_workspace_response_stalls(self):
-        blob, _ = assemble('ajw -8\nldc 0\nldc 1\nldc 1\npostnormsn\n')
-        image = pathlib.Path(self.build.name)/'image.bin'; image.write_bytes(blob)
+        body = 'ajw -8\nldc 0\nldc 1\nldc 1\npostnormsn\n'
+        setup = 'ldc 0\nldc 0x80000fe0\nstnl 0\n'
         for delay in (0, 1, 13):
             with self.subTest(delay=delay):
-                result = subprocess.run([str(self.exe),
-                                         str(image), str(delay)],
-                                        cwd=self.build.name,
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                directory, entry, expected = prepare(self.id() + f'/{delay}', body, setup)
+                result = run_artifact([str(self.exe), str(directory / 'rom.bin'),
+                                       str(delay), hex(entry), str(directory / 'trace.jsonl')], directory)
+                self.assertEqual(result.returncode, 0, f'{directory}: {result.stdout}{result.stderr}')
                 self.assertIn('reads=1', result.stdout)
+                check_startup(self, directory, entry, expected)

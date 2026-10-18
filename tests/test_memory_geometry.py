@@ -1,4 +1,4 @@
-"""Arbitrary-depth loader and coupled memory regression."""
+"""Arbitrary-depth ordinary-port and booted memory regression."""
 from scripts.verilator_cache import build_model
 from scripts.rtl_sources import all_sources
 
@@ -55,7 +55,7 @@ class MemoryParameterBounds(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class TopMemoryGeometry(unittest.TestCase):
-    def test_public_loader_and_exact_boundary(self):
+    def test_real_boot_and_exact_boundary(self):
         with tempfile.TemporaryDirectory(prefix="top_memory_geometry_") as directory:
             rtl = sorted(all_sources(ROOT))
             executable = build_model([
@@ -66,8 +66,15 @@ class TopMemoryGeometry(unittest.TestCase):
             ], dependency_scope="explicit")
             result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("loader/decode/execute PASS", result.stdout)
+            artifact = ROOT / 'sim/build/cpu-boot-traces/memory-geometry'
+            artifact.mkdir(parents=True, exist_ok=True)
+            artifact = Path(tempfile.mkdtemp(prefix='run-', dir=artifact))
+            (artifact / 'stdout.txt').write_text(result.stdout)
+            (artifact / 'stderr.txt').write_text(result.stderr)
+            (artifact / 'trace.jsonl').write_text(''.join(
+                line[4:] + '\n' for line in result.stdout.splitlines() if line.startswith('CPU ')))
+            self.assertEqual(result.returncode, 0, f'{artifact}: {result.stdout}{result.stderr}')
+            self.assertIn("boot/decode/execute PASS", result.stdout)
 
 
 class FpgaDepthArguments(unittest.TestCase):
@@ -90,5 +97,5 @@ class FpgaDepthArguments(unittest.TestCase):
     def test_focused_wrapper_has_no_unresolved_width_function(self):
         wrapper = self.fpga.memory_wrapper(8193)
         self.assertIn(".INT_RAM_WORDS(8193)", wrapper)
-        self.assertIn(".load_widx_i(0)", wrapper)
+        self.assertNotIn("load_widx_i", wrapper)
         self.assertNotIn("load_index_width", wrapper)

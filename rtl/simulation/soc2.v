@@ -15,7 +15,7 @@
 //   core1.Link2 out_ack       <- core0.Link1 in_ack
 //
 // Link0 on each core is an external host bootstrap endpoint. All remaining
-// unused lanes are tied off; the only inter-core path is the cross-connect. The per-core trace / write / load / error ports are
+// unused lanes are tied off; the only inter-core path is the cross-connect. The per-core trace / write / error ports are
 // brought out so the two-core harness can record and diff each core.
 
 `default_nettype none
@@ -42,11 +42,6 @@ module soc2 #(
     input  wire [7:0]  host0_in_d_i,
     input  wire        host0_in_valid_i,
     output wire        host0_in_ack_o,
-    input  wire [31:0] boot0_iptr_i,
-    input  wire        boot0_en_i,   // link-boot mode (Phase 4d)
-    input  wire        load0_en_i,
-    input  wire [9:0]  load0_widx_i,
-    input  wire [31:0] load0_data_i,
 
     output wire        trace0_valid_o,
     output wire [31:0] trace0_pc_o,
@@ -76,11 +71,6 @@ module soc2 #(
     input  wire [7:0]  host1_in_d_i,
     input  wire        host1_in_valid_i,
     output wire        host1_in_ack_o,
-    input  wire [31:0] boot1_iptr_i,
-    input  wire        boot1_en_i,   // link-boot mode (Phase 4d)
-    input  wire        load1_en_i,
-    input  wire [9:0]  load1_widx_i,
-    input  wire [31:0] load1_data_i,
 
     output wire        trace1_valid_o,
     output wire [31:0] trace1_pc_o,
@@ -152,8 +142,7 @@ module soc2 #(
         .eventreq_i       (1'b0),
         .eventack_o       (),
         .eventwaiting_o   (),
-        .boot_iptr_i      (boot0_iptr_i),
-        .boot_en_i        (boot0_en_i),
+
         .bootfromrom_i    (1'b0),
         .ext_mem_req_o(),
         .ext_mem_addr_o(),
@@ -162,9 +151,7 @@ module soc2 #(
         .ext_mem_wdata_o(),
         .ext_mem_ready_i(1'b0),
         .ext_mem_rdata_i(32'b0),
-        .load_en_i        (load0_en_i),
-        .load_widx_i      (load0_widx_i),
-        .load_data_i      (load0_data_i),
+
         .trace_valid_o    (trace0_valid_o),
         .trace_pc_o       (trace0_pc_o),
         .trace_fn_o       (trace0_fn_o),
@@ -245,8 +232,7 @@ module soc2 #(
         .eventreq_i       (1'b0),
         .eventack_o       (),
         .eventwaiting_o   (),
-        .boot_iptr_i      (boot1_iptr_i),
-        .boot_en_i        (boot1_en_i),
+
         .bootfromrom_i    (1'b0),
         .ext_mem_req_o(),
         .ext_mem_addr_o(),
@@ -255,9 +241,7 @@ module soc2 #(
         .ext_mem_wdata_o(),
         .ext_mem_ready_i(1'b0),
         .ext_mem_rdata_i(32'b0),
-        .load_en_i        (load1_en_i),
-        .load_widx_i      (load1_widx_i),
-        .load_data_i      (load1_data_i),
+
         .trace_valid_o    (trace1_valid_o),
         .trace_pc_o       (trace1_pc_o),
         .trace_fn_o       (trace1_fn_o),

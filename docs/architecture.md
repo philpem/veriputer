@@ -32,7 +32,7 @@ change instruction availability, timing or revision behaviour; see
 ```text
                     +-----------------------------------------------+
                     |                  t425_top                     |
- harness image ---> | simulation load port                          |
+                    | BootFromROM selects ROM or link bootstrap     |
                     |                                               |
                     | t425_core <-- port A --> mem_core             |
                     |    |                     dual-port user RAM   |
@@ -55,7 +55,7 @@ change instruction availability, timing or revision behaviour; see
   write are serialised in the CPU's favour: engine readiness is withheld so
   its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
-  user RAM array. The simulation load port has priority over control reset.
+  user RAM array. All writes use ordinary CPU or engine memory ports.
 - Requests outside the configured internal window, after reserved-register
   decoding, pass through the external-only `mem_arb`. `MEMORY_NATIVE` captures
   its payload and exposes a stable external request until completion.
@@ -331,7 +331,7 @@ ports. The explicit attached wrapper supplies pin configuration and the bus
 controller with external DMA; physical board qualification remains open.
 
 The [simulation ROM harness](verification.md#booting-a-cpu-test-from-simulation-rom)
-uses these native ports with CPU preload disabled. A software startup program
+uses these native ports. A software startup program
 establishes workspace and timer queues before entering the payload. Parallel
 links between cores remain the production on-chip communication path; serial
 transport is composed at external physical boundaries.
@@ -353,8 +353,8 @@ CPU trace driver also accepts a parallel-link stream for ordinary
 control/branch probes. PR3 covers eight arithmetic suites, ordinary corpus and
 edge cases, ordinary MOVE word-path cases, throughput, coherence and identity
 checks. PR3 is complete. PR4 migrates scheduler, timer, event, debugger and
-Analyse fixtures through the same boot paths and is complete. FP harness
-migration is in progress in PR5; network harness migration follows.
+Analyse fixtures through the same boot paths and is complete. FP and network
+harness migrations are complete in PR5 and PR6.
 
 Scheduler fixtures execute stores, queue-pointer instructions, `gajw` and
 `runp` to establish their measured process state. A high-priority Event waiter
@@ -365,10 +365,9 @@ workspaces, including `0x80000060`, use the same architectural operations.
 Synthetic NotProcess subcases remain labelled explicitly; software installs
 that descriptor with `gajw` to exercise the dispatcher helper branches.
 
-With link boot enabled, reset during execution returns the core to `StStart`
-(the link-bootstrap waiting state, encoded as 110). A legacy injected-entry
-fixture instead returned to `StFetch`. Reset assertions must follow the selected
-boot mode while retaining cancellation, ownership and write-suppression checks.
+With link boot selected, reset during execution returns the core to `StStart`
+(the link-bootstrap waiting state, encoded as 110). Reset assertions must retain
+cancellation, ownership and write-suppression checks.
 The migration changes test entry and stimulus; it does not change the CPU's
 instruction or reset semantics.
 
@@ -435,10 +434,9 @@ release copies them into A/B once and installs polling Wdesc `MemStart | 1`.
 The instruction pointer remains the retained caller pointer during polling;
 count-load completion installs MemStart and the first-free workspace before
 fetching. Ordinary Reset clears Error/HaltOnError and J0-break enable; Analyse
-retains them. Power-on Iptr/Wdesc are unspecified. The legacy simulation image
-entry retains its deterministic constructor reset policy. The internal
-`link_boot_i` input selects this lifecycle from the wrapper's `boot_en_i`;
-ROM entry retains its existing policy. The opt-in golden bootstrap model
+retains them. Power-on Iptr/Wdesc are unspecified. `bootfromrom_i` selects
+ROM entry or this link-bootstrap lifecycle. The public simulation entry
+overrides and preload ports have been removed. The opt-in golden bootstrap model
 tracks genuine halt-snapshot validity independently of TESTPRANAL reset-mode
 reporting, so a later scheduler-empty STOPP reset captures live idle context. The
 [TVS2 lifecycle investigation](investigations/tvs2-qualification.md#start-lifecycle-resolution)
@@ -493,9 +491,8 @@ resumes without a second move record; resumed writes accumulate into the
 next emitted instruction record. Scheduler switches emit no records. This
 is the project's interrupted-move trace convention, shared by the RTL and golden model.
 
-`t425_hw` is the hardware integration boundary. It ties off the simulation
-loader, omits trace fanout, exposes parallel link lanes and core service and
-timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Transport
+`t425_hw` is the hardware integration boundary. It omits trace fanout and
+exposes parallel link lanes, core service and timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Transport
 inputs use the processor clock domain; the core synchronises EventReq, and
 `SYNC_TICK=1` synchronises an external tick source. `errorpin_o` combines the
 sticky Error flag with ErrorIn, while `error_o` reports the fatal

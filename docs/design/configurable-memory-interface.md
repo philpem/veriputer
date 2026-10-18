@@ -273,11 +273,10 @@ FPGA can provide that much RAM.
 
 Use full-width range comparisons before indexing the array; a rounded-up address width
 must not expose spare addresses beyond a non-power-of-two depth. At depth 1, use a minimum
-1-bit physical index and return to external memory for every user address. Index widths,
-loader widths and testbench mirror arrays must be derived from the count rather than fixed
-10/12-bit slices. The implemented loader widths now expand with the count, retaining
-minimum widths of 10 bits at the top and 12 bits in `mem_core`. The generic RAM repair
-verifies odd depths, loader aliases and the internal/external fetch boundary; see the
+1-bit physical index and return to external memory for every user address. Physical index widths and testbench mirror arrays derive from the count.
+CPU and engine accesses use the full address-range check before indexing; there
+is no separate harness image-loading port. The RAM checks verify odd depths,
+address aliases and the internal/external fetch boundary; see the
 [HDL user guide](../hdl-user-guide.md).
 
 Cover depths 0, 1, 27, 28, 29, 31, 32, 33, 255, 257, 1000, 1023, 1024, 1025, 1536 and 4097
@@ -285,7 +284,8 @@ and a larger practical synthesis geometry. Check the final valid word, first inv
 aliases differing above the index bits, partial writes, fetch/prefetch, engine transfers,
 scheduler context accesses and rows crossing the internal/external boundary. Depths at or
 below 28 words have no user RAM because of the reserved bank; state that explicitly.
-`ENTRY_WPTR` does not grow automatically with RAM, and boot workspaces can be external.
+Bootstrap software must choose a workspace within writable memory; boot workspaces
+can be external.
 
 The authentic `DisableIntRAM` pin requires a separate semantic audit. Datasheet section 4
 says internal addresses map to external RAM and the pin is held stable after reset. Today

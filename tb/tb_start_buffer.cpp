@@ -45,7 +45,7 @@ int main(int argc,char **argv) {
     std::vector<unsigned char> program; int b;
     while((b=std::fgetc(f))!=EOF) program.push_back(b);
     std::fclose(f); CHECK(program.size()>1 && program.size()<256);
-    Sim s; s.d.rst_i=1; s.d.boot_en_i=1; s.d.load_en_i=0;
+    Sim s; s.d.rst_i=1;
     for(unsigned n=0;n<4;n++) { s.valid(n)=0; s.data(n)=0; }
     s.tick(); s.d.rst_i=0; s.tick();
     // Link3 wins before Link0's control arrives, then its START-only program

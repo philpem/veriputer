@@ -4,7 +4,7 @@
 // parallel byte lane is brought out to the harness (which exposes it over the
 // AF_UNIX socket that ispy speaks); node 0's Link1 is cross-wired to node 1's
 // Link1 (data+valid one way, ack the other). Both cores are in link-boot mode
-// (boot_en_i driven by the harness), so node 0 count-loads its bootstrap from
+// (BootFromROM low), so node 0 count-loads its bootstrap from
 // the host and node 1 count-loads its bootstrap from node 0 over the network
 // link - the standard transputer network bring-up.
 //
@@ -47,11 +47,7 @@ module ispy2 #(
     input  wire        host_out_ack_i,
 
     // -------- node 0 --------
-    input  wire [31:0] boot0_iptr_i,
-    input  wire        boot0_en_i,
-    input  wire        load0_en_i,
-    input  wire [9:0]  load0_widx_i,
-    input  wire [31:0] load0_data_i,
+
     input  wire        analyse0_i,
 
     output wire        trace0_valid_o,
@@ -79,11 +75,6 @@ module ispy2 #(
     output wire        halted0_o,
 
     // -------- node 1 --------
-    input  wire [31:0] boot1_iptr_i,
-    input  wire        boot1_en_i,
-    input  wire        load1_en_i,
-    input  wire [9:0]  load1_widx_i,
-    input  wire [31:0] load1_data_i,
 
     output wire        trace1_valid_o,
     output wire [31:0] trace1_pc_o,
@@ -148,8 +139,7 @@ module ispy2 #(
         .eventreq_i       (1'b0),
         .eventack_o       (),
         .eventwaiting_o   (),
-        .boot_iptr_i      (boot0_iptr_i),
-        .boot_en_i        (boot0_en_i),
+
         .bootfromrom_i    (1'b0),
         .ext_mem_req_o(),
         .ext_mem_addr_o(),
@@ -158,9 +148,7 @@ module ispy2 #(
         .ext_mem_wdata_o(),
         .ext_mem_ready_i(1'b0),
         .ext_mem_rdata_i(32'b0),
-        .load_en_i        (load0_en_i),
-        .load_widx_i      (load0_widx_i),
-        .load_data_i      (load0_data_i),
+
         .trace_valid_o    (trace0_valid_o),
         .trace_pc_o       (trace0_pc_o),
         .trace_fn_o       (trace0_fn_o),
@@ -240,8 +228,7 @@ module ispy2 #(
         .eventreq_i       (1'b0),
         .eventack_o       (),
         .eventwaiting_o   (),
-        .boot_iptr_i      (boot1_iptr_i),
-        .boot_en_i        (boot1_en_i),
+
         .bootfromrom_i    (1'b0),
         .ext_mem_req_o(),
         .ext_mem_addr_o(),
@@ -250,9 +237,7 @@ module ispy2 #(
         .ext_mem_wdata_o(),
         .ext_mem_ready_i(1'b0),
         .ext_mem_rdata_i(32'b0),
-        .load_en_i        (load1_en_i),
-        .load_widx_i      (load1_widx_i),
-        .load_data_i      (load1_data_i),
+
         .trace_valid_o    (trace1_valid_o),
         .trace_pc_o       (trace1_pc_o),
         .trace_fn_o       (trace1_fn_o),

@@ -8,13 +8,14 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "cpu_trace.h"
 
 // Independent public-interface endpoint: stale reply is intentionally held
 // until DONE. One command may replace another exactly on its completion edge.
 #define CHECK(c) do { if(!(c)) { std::fprintf(stderr,"%s:%d cycle=%u mode=%s: %s\n",__FILE__,__LINE__,cycle,mode.c_str(),#c); std::exit(2); } } while(0)
 struct Command { unsigned op,hc,pri; uint32_t ptr,cnt; };
 int main(int argc, char **argv) {
-    if(argc!=6) return 2;
+    if(argc!=8) return 2;
     const std::string mode=argv[2];
     const unsigned reply_delay=std::stoul(argv[3]), memory_delay=std::stoul(argv[4]), hc=std::stoul(argv[5]);
     unsigned cycle=0;
@@ -22,12 +23,15 @@ int main(int argc, char **argv) {
     const std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(input),{}};
     CHECK(!bytes.empty());
     std::map<uint32_t,uint32_t> memory;
-    for(unsigned i=0;i<bytes.size();i++) memory[(0x80000070u+i)&~3u] |= uint32_t(bytes[i]) << (8*((0x70+i)&3));
+    CHECK(bytes.size()==65536);
+    for(unsigned i=0;i<bytes.size();i++) memory[(0x7fff0000u+i)&~3u] |= uint32_t(bytes[i]) << (8*(i&3));
     const uint32_t wptr=0x80000fe0u, oldword=0x80000d01u;
-    memory[wptr]=0xffffffffu; // IsThisSelectedProcess can claim this guard.
-    memory[wptr-12]=0x80000001u;
+    const uint32_t entry=std::stoul(argv[6],nullptr,0);
+    FILE *trace_file=std::fopen(argv[7],"w"); CHECK(trace_file);
+    CpuTrace observer;
+    bool body=false, saw_reset=false;
     std::array<uint32_t,8> linkword;
-    linkword.fill(0x80000000u); linkword[hc]=oldword;
+    linkword.fill(0); // Software startup initializes the public endpoint words.
     const bool ready=mode.find("ready")!=std::string::npos;
     const bool status=mode.find("enbc")==0 || mode.find("disc")==0;
     std::vector<unsigned> expected;
@@ -73,6 +77,7 @@ int main(int argc, char **argv) {
             if(bus_wr) CHECK(d.mem_wdata_o==bus_data && d.mem_wbe_o==bus_be);
             if(!d.mem_ready_i) stalls++;
             else if(bus_wr) for(unsigned lane=0;lane<4;lane++) if(bus_be & (1u<<lane)) {
+                CHECK(bus_addr < 0x7fff0000u || bus_addr > 0x7fffffffu);
                 auto &word=memory[bus_addr&~3u]; const unsigned shift=8*lane;
                 word=(word & ~(255u<<shift)) | (bus_data & (255u<<shift));
             }
@@ -109,8 +114,19 @@ int main(int argc, char **argv) {
         d.clk_i=1; d.eval();
         if(accepted) bus=false;
         CHECK(!d.error_o);
-        if(d.trace_valid_o && std::getenv("CORE_LINK_TRACE")) std::fprintf(stderr,"trace cycle=%u pc=%08x fn=%x op=%x a=%08x\n",cycle,d.trace_pc_o,d.trace_fn_o,d.trace_op_o,d.trace_a_o);
+        if(d.wr_valid_o) observer.write(d.wr_addr_o,d.wr_data_o,d.wr_be_o);
         if(d.trace_valid_o) {
+            observer.emit(trace_file,d); CHECK(!std::fflush(trace_file) && !std::ferror(trace_file));
+            if(!saw_reset) { CHECK(d.trace_pc_o==0x7ffffffeu); saw_reset=true; }
+            if(!body && d.trace_pc_o==entry) {
+                CHECK(d.trace_wptr_o==0x80000fe0u && d.trace_a_o==0 && d.trace_b_o==0 && d.trace_c_o==0);
+                CHECK(memory[wptr]==0xffffffffu && memory[wptr-12]==0x80000001u);
+                CHECK(commands==0 && replies==0 && !pending && !event);
+                body=true; stalls=0;
+            }
+        }
+        if(d.trace_valid_o && std::getenv("CORE_LINK_TRACE")) std::fprintf(stderr,"trace cycle=%u pc=%08x fn=%x op=%x a=%08x\n",cycle,d.trace_pc_o,d.trace_fn_o,d.trace_op_o,d.trace_a_o);
+        if(body && d.trace_valid_o) {
             if(d.trace_fn_o==4 && d.trace_a_o==0x1357) marker=true;
             if(d.trace_fn_o==15 && d.trace_op_o==(mode=="reset"?0x12u:mode=="perform"?7u:mode.find("enbc")==0?0x48u:0x2fu)) {
                 CHECK(!operation_committed); operation_committed=true; operation_a=d.trace_a_o;
@@ -130,6 +146,7 @@ int main(int argc, char **argv) {
             if(mode=="reset") CHECK(operation_a==oldword);
             if(mode=="perform") CHECK(memory[0x80001e00u]==0xa5);
             if(status || mode=="reset") CHECK(linkword[hc]==((mode=="enbc-false")?wptr|1u: (mode=="enbc-ready")?oldword:0x80000000u));
+            CHECK(body && saw_reset); std::fclose(trace_file);
             return 0;
         }
     }

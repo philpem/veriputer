@@ -4,7 +4,6 @@ from tests.fmul_vectors import VECTORS, FLOORS
 
 
 class TestFmulRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_vectors(self):
         for (left, right, expected, error), floor in zip(VECTORS, FLOORS):

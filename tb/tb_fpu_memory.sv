@@ -26,9 +26,9 @@ module tb_fpu_memory;
         .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),
-        .bootfromrom_i(1'b0), .boot_en_i(1'b1),
-        .boot_iptr_i(32'h80000070), .memory_init_hold_i(hold_init),
-        .load_en_i(1'b0), .load_widx_i(0), .load_data_i(32'd0),
+        .bootfromrom_i(1'b0),
+         .memory_init_hold_i(hold_init),
+
         .ext_mem_req_o(req), .ext_mem_addr_o(addr), .ext_mem_wr_o(wr),
         .ext_mem_wbe_o(be), .ext_mem_wdata_o(wdata),
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),

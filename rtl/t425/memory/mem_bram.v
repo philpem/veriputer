@@ -16,9 +16,8 @@
 //   (wait states), which the core already tolerates (FINDINGS F21 rewrite).
 //
 // INT_RAM_WORDS is the number of 32-bit user-RAM words (default 1024 = 4KB,
-// the T425's internal RAM; 0 = no user RAM). Byte write-enables and the
-// sim-only image load port are preserved. The load port has the highest
-// priority.
+// the T425's internal RAM; 0 = no user RAM). Writes use the native
+// memory interface and its byte write-enables.
 
 `default_nettype none
 
@@ -27,15 +26,6 @@ module mem_bram #(
 )(
     input  wire        clk_i,
     input  wire        rst_i,  // synchronous control reset; RAM contents survive
-
-    // sim-only image load port (harness / boot aid); highest priority.
-    // 12-bit word index: covers the default 4096-word array; t425_top
-    // zero-extends its existing 10-bit load_widx_i port onto this.
-    input  wire        load_en_i,
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [11:0] load_widx_i,   // wide for parameterised arrays; only INT_RAM_WORDS bits used
-    /* verilator lint_on UNUSEDSIGNAL */
-    input  wire [31:0] load_data_i,
 
     // CPU native memory interface
     /* verilator lint_off UNUSEDSIGNAL */
@@ -83,13 +73,7 @@ module mem_bram #(
     reg [31:0] cpu_rdata;
 
     always @(posedge clk_i) begin
-        if (load_en_i) begin
-            // image load overrides any in-flight access
-            cpu_pend <= 1'b0;
-            /* verilator lint_off WIDTHTRUNC */
-            mem[load_widx_i] <= load_data_i;
-            /* verilator lint_on WIDTHTRUNC */
-        end else if (rst_i) begin
+        if (rst_i) begin
             cpu_pend <= 1'b0;
         end else begin
             if (mem_req_i && !cpu_pend) begin

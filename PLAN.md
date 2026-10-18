@@ -25,7 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
-| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. |
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. Retire the superseded synthetic tb_stub in PR9; retain mem_ext until its active zero-read compatibility consumers migrate. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -136,7 +136,7 @@ irrevocable until ACK because the parallel interface has no cancellation.
 Analyse inhibits new output data reads; input and issued transfers can retire
 after CPU halt. Architectural debug stop is distinct from scheduler idle.
 
-`t425_hw` ties off the simulation loader and omits trace fanout. Board
+`t425_hw` omits trace fanout; CPU loading uses genuine boot paths. Board
 clock/reset conditioning, serial pin integration and physical memory timing
 require board qualification.
 External tick operation uses a board-supplied microsecond tick; SELF_TICK
@@ -4350,7 +4350,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 4 | Done | Scheduler, timer and debugger CPU harness migrations |
 | 5 | Done | FP CPU harness migrations |
 | 6 | Done | Network/ISPY boot and software initialisation |
-| 7 | Pending | Remove obsolete CPU preload and test-entry plumbing |
+| 7 | Done | Remove obsolete CPU preload and test-entry plumbing |
 | 8 | Pending | Separate functional retirement/descheduling from trace outputs |
 | 9 | Pending | Isolate observation instrumentation without duplicating commit logic |
 
@@ -4824,3 +4824,60 @@ PR7 next steps:
    gates, update docs/memory and commit one PR. PR8 then separates authoritative
    functional retirement; PR9 isolates observation and measures hardware results.
    Preserve user's 664 unstaged plan additions and `.opencode/` files.
+
+### CPU harness cleanup PR7: remove preload and injected entry — done
+
+Obsolete interfaces are removed; all required qualification gates pass.
+
+- Remove CPU/RAM/reserved-bank loader ports, loader-priority branches,
+  `ENTRY_WPTR`, public `boot_iptr_i`/`boot_en_i` and the core's separate
+  link-lifecycle selector. `BootFromROM` selects genuine ROM or link boot.
+  Preserve engine hold/Wptr/C, startup memory-configuration hold, warm memory,
+  START and Analyse context capture. External link Reset retains live Wdesc
+  until the existing snapshot/release sequence installs polling Wdesc.
+- Bare-core command and POSTNORMSN fixtures now execute immutable ROM with
+  software workspace setup; their delayed memif, poisoned replies, exact
+  command sequences, request stability and literal/stall assertions remain.
+  `tests/protocol_rom.py` retains complete startup/body images and traces.
+- Odd-depth top geometry uses real POKE/PEEK and count-loads a trampoline to
+  the final internal word. Standalone memory units initialise through ordinary
+  CPU ports, retaining reset/collision/non-alias and all geometry checks.
+- General CPU execution requires real parallel-link boot. Remove dead Python
+  direct-entry branches and unused BOOT_LINK flags. `tb/fp_observer.h` shares
+  the unchanged issue/completion/START/drain policy with an explicit pin-frame
+  unit driver; the unit no longer supplies a fake CPU model.
+- Generated ISPY routing tests have explicit simulation-only stimulus ports.
+  Update manifests, control builders, FPGA extraction and public interface docs.
+
+PR7 qualified: `make smoke` passes 370 tests; `make test` passes 982 tests
+in 925.604 seconds (eight optional D7205A toolchain skips). All 19 synthesis
+profiles, strict MkDocs and diff checks pass. Frozen executable inputs remained
+unchanged during the final gate. All five original ISPY maps pass with their
+original limits. Focused checks include 60 native cases, 25 reset/Analyse/ROM
+cases, 42 runner/CLI checks and an actual 17-test MOVE/cache rebuild.
+Independent lifecycle, memory, FP extraction and interface-consumer reviews
+found no remaining blockers.
+
+Diagnostic runs caught deleted numbered pins in cold/warm SoC/ISPY drivers,
+the legacy default entry below MemStart, build-only routing through execution
+validation, and the generated MOVE driver's missing private observer header.
+Those are corrected: all CPU/host routes default to MemStart; ordinary CPU
+build-only requests remain valid; MOVE bundles snapshot, copy and verify their
+shared observer header before compilation and publication. Failed diagnostic
+logs are retained separately from the passing final gate under
+`sim/build/cpu-cleanup/pr7-*`. No assertions or time limits were relaxed.
+
+Next steps: publish PR7 stacked on `work/cpu-network-harnesses`.
+Phase eight must rename the existing registered
+retirement storage and deferred scheduler-retirement control without adding a
+pipeline, decoder or second retirement detector. Preserve prior-edge reads,
+nonblocking assignment precedence and deferred metadata from the old process.
+Phase nine then gates observation-only state, proves public execution equivalence
+with observations disabled and measures identical production synthesis profiles.
+
+Conditional inventory: `tb_stub` has one active synthetic native test and
+plumbing mocks, now superseded by genuine CPU trace/memory tests; retire it in
+PR9 while retaining comparator and runner contracts. Keep `mem_ext`: ISPY
+external discovery, explicit backend-selection tests, memory reset and boundary
+fixtures still depend on its zero-read/acknowledge behaviour. Replacing that
+compatibility backend requires a separate native-endpoint migration.

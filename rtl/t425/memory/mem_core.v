@@ -30,9 +30,8 @@
 // the engine, which holds its payload until ready, retries. In practice the
 // engine-pump protocol serialises the two masters, so this is a guard.
 //
-// The sim-only image load port (load_en_i) has the highest priority and keeps
-// the RAM initial-only (zero-initialised, never reset), so a pre-release image
-// survives rst_i, matching the golden loader.
+// Reset cancels pending control responses. RAM is zero-initialised once,
+// never reset; data written through either functional port survives rst_i.
 
 `default_nettype none
 
@@ -41,15 +40,6 @@ module mem_core #(
 )(
     input  wire        clk_i,
     input  wire        rst_i,  // synchronous control reset; RAM contents survive
-
-    // sim-only image load port (harness / boot aid); highest priority.
-    // Offset word index; retain at least 12 bits for legacy harnesses and
-    // expand to cover every word in larger arrays. Out-of-depth loads are ignored.
-    input  wire        load_en_i,
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [load_index_width(INT_RAM_WORDS, 12)-1:0] load_widx_i,
-    /* verilator lint_on UNUSEDSIGNAL */
-    input  wire [31:0] load_data_i,
 
     // Port A: coupled CPU port
     /* verilator lint_off UNUSEDSIGNAL */
@@ -102,21 +92,6 @@ module mem_core #(
         end
     endgenerate
 
-
-    // Preserve legacy loader widths, expanding for larger non-power-of-two RAMs.
-    function integer load_index_width;
-        input integer words;
-        input integer minimum;
-        integer remainder;
-        begin
-            load_index_width = minimum;
-            for (remainder = words - 1; remainder >= (1 << minimum);
-                 remainder = remainder >> 1)
-                load_index_width = load_index_width + 1;
-        end
-    endfunction
-
-
     // ceil(log2()) as a Verilog-2001 constant function (no $clog2).
     function integer clog2;
         input integer value;
@@ -138,9 +113,6 @@ module mem_core #(
     // /*verilator public*/ exposes the array to the C++ testbench only (a
     // comment to synthesis tools).
     reg [31:0] mem [0:DEPTH-1] /*verilator public*/;
-
-    wire [31:0] load_index = {{(32 - load_index_width(INT_RAM_WORDS, 12)){1'b0}},
-                              load_widx_i};
 
     integer i;
     initial begin
@@ -192,16 +164,7 @@ module mem_core #(
     wire [IHI:2] b_acc_word = b_acc_eng ? b_word : f_word;
 
     always @(posedge clk_i) begin
-        if (load_en_i) begin
-            // image load overrides any in-flight access
-            a_pend  <= 1'b0;
-            b_pend  <= 1'b0;
-            b_is_eng <= 1'b0;
-            /* verilator lint_off WIDTHTRUNC */
-            if (INT_RAM_WORDS > 0 && load_index < INT_RAM_WORDS)
-                mem[load_widx_i] <= load_data_i;
-            /* verilator lint_on WIDTHTRUNC */
-        end else if (rst_i) begin
+        if (rst_i) begin
             a_pend <= 1'b0;
             b_pend <= 1'b0;
             b_is_eng <= 1'b0;

@@ -103,16 +103,6 @@ module cpu_boot #(
         .mem_wbe_i(mem_wbe), .mem_wdata_i(mem_wdata),
         .mem_ready_o(mem_ready), .mem_rdata_o(mem_rdata)
     );
-    // t425_top's loader width expands beyond its historical ten bits.
-    function integer load_index_width;
-        input integer words;
-        integer remainder;
-        begin
-            load_index_width = 10;
-            for (remainder = words - 1; remainder >= 1024; remainder = remainder >> 1)
-                load_index_width = load_index_width + 1;
-        end
-    endfunction
     t425_top #(
         .SELF_TICK(SELF_TICK),
         .SYNC_TICK(SYNC_TICK),
@@ -149,13 +139,10 @@ module cpu_boot #(
         .eventreq_i(eventreq_i),
         .eventack_o(eventack_o),
         .eventwaiting_o(eventwaiting_o),
-        .boot_iptr_i(32'b0),
-        .boot_en_i(BOOT_FROM_ROM == 0),
+
         .memory_init_hold_i(1'b0),
         .bootfromrom_i(BOOT_FROM_ROM != 0),
-        .load_en_i(1'b0),
-        .load_widx_i({load_index_width(INT_RAM_WORDS){1'b0}}),
-        .load_data_i(32'b0),
+
         .trace_valid_o(trace_valid_o),
         .trace_pc_o(trace_pc_o),
         .trace_fn_o(trace_fn_o),

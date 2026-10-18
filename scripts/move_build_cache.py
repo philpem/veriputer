@@ -118,6 +118,7 @@ def describe_bundle(*, root=ROOT):
               'implementation_sha256': cache.digest(__file__),
               'original_source_sha256': cache.digest(original),
               'generated_source_sha256': hashlib.sha256(generated).hexdigest(),
+              'observer_header_sha256': cache.digest(root / 'tb/fp_observer.h'),
               'models': models, 'model_commands': normalize(recipes),
               'native_commands': normalize(native), 'native_compiler': _native_identity()}
     key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -179,6 +180,13 @@ def build_bundle(*, root=ROOT, cache_dir=None, timeout=None, allow_build=True):
             stage = Path(temporary)
             driver = stage / 'tb_probe.cpp'
             driver.write_text(instrument_source((root / 'tb/tb_t425.cpp').read_text()))
+            # Quoted includes resolve beside the private generated driver.
+            # Stage the shared observer without changing relocation recipes,
+            # and verify the exact immutable input snapshot before publication.
+            observer_header = stage / 'fp_observer.h'
+            shutil.copy2(root / 'tb/fp_observer.h', observer_header)
+            if cache.digest(observer_header) != inputs['observer_header_sha256']:
+                raise RuntimeError('MOVE bundle observer header changed before compilation')
             if cache.digest(driver) != inputs['generated_source_sha256']:
                 raise RuntimeError('MOVE bundle generated source changed before compilation')
             outputs = stage / 'executables'
@@ -194,6 +202,8 @@ def build_bundle(*, root=ROOT, cache_dir=None, timeout=None, allow_build=True):
                 raise RuntimeError('MOVE bundle inputs changed during compilation')
             if cache.digest(driver) != inputs['generated_source_sha256']:
                 raise RuntimeError('MOVE bundle private generated source changed during compilation')
+            if cache.digest(observer_header) != inputs['observer_header_sha256']:
+                raise RuntimeError('MOVE bundle private observer header changed during compilation')
             if ({path.name for path in outputs.iterdir()} != set(ROLES) or
                     any(not (outputs / name).is_file() or (outputs / name).is_symlink() or
                         not (outputs / name).stat().st_mode & 0o111 for name in ROLES)):

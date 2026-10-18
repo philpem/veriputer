@@ -46,7 +46,7 @@ int main(int argc,char**argv){
  bool input_error=argc>4 && !strcmp(argv[4],"input_error");
  bool error_mode=output_error || input_error || (argc>4 && !strcmp(argv[4],"error"));
  Vanalyse_bootstrap_dut m;
- m.boot_iptr_i=0;m.boot_en_i=1;m.bootfromrom_i=0;m.analyse_i=0;m.errorin_i=0;m.eventreq_i=0;m.tick_i=0;
+ m.bootfromrom_i=0;m.analyse_i=0;m.errorin_i=0;m.eventreq_i=0;m.tick_i=0;
  m.link0_in_d_i=0;m.link1_in_d_i=0;m.link2_in_d_i=0;m.link3_in_d_i=0;
  m.link0_in_valid_i=0;m.link1_in_valid_i=0;m.link2_in_valid_i=0;m.link3_in_valid_i=0;
  m.link0_out_ack_i=0;m.link1_out_ack_i=0;m.link2_out_ack_i=0;m.link3_out_ack_i=0;
@@ -150,7 +150,7 @@ int main(int argc,char**argv){
  }
 
  observer.writes.clear();
- m.analyse_i=1;m.bootfromrom_i=rom;m.boot_en_i=!rom;m.rst_i=1;
+ m.analyse_i=1;m.bootfromrom_i=rom;m.rst_i=1;
  for(int c=0;c<6;c++)cycle(); // repeated reset must not overwrite snapshots
  m.rst_i=0;
  for(int c=0;c<100;c++){

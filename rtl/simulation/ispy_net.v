@@ -16,7 +16,7 @@
 //   all         2    n0.L1 <-> n1.L3, n0.L2 <-> n1.L2, n0.L3 <-> n1.L1
 //
 // Node 0 is loaded/booted from the host; nodes 1 and 2 are link-booted
-// (boot_en_i driven high, no RAM image) - the standard transputer network
+// (BootFromROM low) - the standard transputer network
 // bring-up where node 0 distributes its neighbours' bootstraps.
 //
 // Parameters are integers (Verilog-2001 subset; no string parameters). The
@@ -70,11 +70,7 @@ module ispy_net #(
     input  wire        host_out_ack_i,
 
     // -------- node 0 --------
-    input  wire [31:0] boot0_iptr_i,
-    input  wire        boot0_en_i,
-    input  wire        load0_en_i,
-    input  wire [9:0]  load0_widx_i,
-    input  wire [31:0] load0_data_i,
+
     input  wire        analyse0_i,
 
     output wire        trace0_valid_o,
@@ -101,16 +97,11 @@ module ispy_net #(
     output wire        errorpin0_o,
     output wire        halted0_o,
 
-    // node 1 / node 2 load+boot inputs are consumed only when NODES selects
+    // node 1 / node 2 observation outputs are consumed only when NODES selects
     // those cores; silence the expected unused-signal warning for the
     // topologies that instantiate fewer nodes.
     /* verilator lint_off UNUSEDSIGNAL */
     // -------- node 1 --------
-    input  wire [31:0] boot1_iptr_i,
-    input  wire        boot1_en_i,
-    input  wire        load1_en_i,
-    input  wire [9:0]  load1_widx_i,
-    input  wire [31:0] load1_data_i,
 
     output wire        trace1_valid_o,
     output wire [31:0] trace1_pc_o,
@@ -137,11 +128,7 @@ module ispy_net #(
     output wire        halted1_o,
 
     // -------- node 2 --------
-    input  wire [31:0] boot2_iptr_i,
-    input  wire        boot2_en_i,
-    input  wire        load2_en_i,
-    input  wire [9:0]  load2_widx_i,
-    input  wire [31:0] load2_data_i,
+
     /* verilator lint_on UNUSEDSIGNAL */
 
     output wire        trace2_valid_o,
@@ -312,8 +299,7 @@ module ispy_net #(
         .eventreq_i       (1'b0),
         .eventack_o       (),
         .eventwaiting_o   (),
-        .boot_iptr_i      (boot0_iptr_i),
-        .boot_en_i        (boot0_en_i),
+
         .bootfromrom_i    (1'b0),
         .ext_mem_req_o(),
         .ext_mem_addr_o(),
@@ -322,9 +308,7 @@ module ispy_net #(
         .ext_mem_wdata_o(),
         .ext_mem_ready_i(1'b0),
         .ext_mem_rdata_i(32'b0),
-        .load_en_i        (load0_en_i),
-        .load_widx_i      (load0_widx_i),
-        .load_data_i      (load0_data_i),
+
         .trace_valid_o    (trace0_valid_o),
         .trace_pc_o       (trace0_pc_o),
         .trace_fn_o       (trace0_fn_o),
@@ -407,8 +391,7 @@ module ispy_net #(
                 .eventreq_i       (1'b0),
                 .eventack_o       (),
                 .eventwaiting_o   (),
-                .boot_iptr_i      (boot1_iptr_i),
-                .boot_en_i        (boot1_en_i),
+
                 .bootfromrom_i    (1'b0),
                 .ext_mem_req_o(),
                 .ext_mem_addr_o(),
@@ -417,9 +400,7 @@ module ispy_net #(
                 .ext_mem_wdata_o(),
                 .ext_mem_ready_i(1'b0),
                 .ext_mem_rdata_i(32'b0),
-                .load_en_i        (load1_en_i),
-                .load_widx_i      (load1_widx_i),
-                .load_data_i      (load1_data_i),
+
                 .trace_valid_o    (trace1_valid_o),
                 .trace_pc_o       (trace1_pc_o),
                 .trace_fn_o       (trace1_fn_o),
@@ -526,8 +507,7 @@ module ispy_net #(
                 .eventreq_i       (1'b0),
                 .eventack_o       (),
                 .eventwaiting_o   (),
-                .boot_iptr_i      (boot2_iptr_i),
-                .boot_en_i        (boot2_en_i),
+
                 .bootfromrom_i    (1'b0),
                 .ext_mem_req_o(),
                 .ext_mem_addr_o(),
@@ -536,9 +516,7 @@ module ispy_net #(
                 .ext_mem_wdata_o(),
                 .ext_mem_ready_i(1'b0),
                 .ext_mem_rdata_i(32'b0),
-                .load_en_i        (load2_en_i),
-                .load_widx_i      (load2_widx_i),
-                .load_data_i      (load2_data_i),
+
                 .trace_valid_o    (trace2_valid_o),
                 .trace_pc_o       (trace2_pc_o),
                 .trace_fn_o       (trace2_fn_o),

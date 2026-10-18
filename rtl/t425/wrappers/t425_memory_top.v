@@ -6,7 +6,7 @@
 // No PLL, fabric clock generation, loader, trace ports or backend0 activation.
 `default_nettype none
 module t425_memory_top #(
-    parameter ENTRY_WPTR = 32'h8000_1000,
+
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer INT_RAM_WORDS = 1024,
@@ -76,8 +76,7 @@ module t425_memory_top #(
     input  wire        eventreq_i,
     output wire        eventack_o,
     output wire        eventwaiting_o,
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
     output wire        error_o,
     output wire        errorpin_o, // datasheet Error pin: ErrorFlag | ErrorIn
@@ -176,7 +175,7 @@ module t425_memory_top #(
     /* verilator lint_off PINCONNECTEMPTY */
     t425_top #(
         .MEMORY_BACKEND(MEMORY_NATIVE),
-        .ENTRY_WPTR(ENTRY_WPTR),
+
         .INT_RAM_WORDS(INT_RAM_WORDS),
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
@@ -212,12 +211,9 @@ module t425_memory_top #(
         .eventreq_i(eventreq_i),
         .eventack_o(eventack_o),
         .eventwaiting_o(eventwaiting_o),
-        .boot_iptr_i(boot_iptr_i),
-        .boot_en_i(boot_en_i),
+
         .bootfromrom_i(bootfromrom_i),
-        .load_en_i(1'b0),
-        .load_widx_i(0),
-        .load_data_i(32'b0),
+
         .fp_complete_valid_o(), .fp_complete_pc_o(), .fp_complete_op_o(),
         .fp_trace_valid_o(), .fp_trace_fa_o(), .fp_trace_fb_o(),
         .fp_trace_fc_o(), .fp_trace_double_o(), .fp_trace_round_o(),

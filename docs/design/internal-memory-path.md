@@ -217,12 +217,11 @@ exercises the module standalone, so it stays green unchanged.
   pump the engine – so collision handling is a safeguard rather than the normal
   path.
 
-### Reset, configuration and the load port
+### Reset and configuration
 
-- The RAM stays zero-initialised, not reset (`mem_bram.v:72`), so a pre-release
-  image load survives `rst_i`, matching the golden loader.
-- The sim-only image load port (`load_en_i`) keeps the **highest** priority on
-  port A (`t425_top.v:405`), unchanged.
+- RAM is initialised at elaboration and retained across control reset. CPU
+  software and engine DMA use ordinary memory ports; the former simulation
+  image-loader port was removed by CPU harness cleanup PR7.
 - `boot_hold_i`/`bootfromrom` gating (no CPU access while the boot receiver owns
   RAM, `t425_core.v:1595`) applies to port A as it does to `memif` today.
 - A `parameter integer INT_RAM_WORDS` (0 = no user RAM, all internal addresses
@@ -263,7 +262,7 @@ per-access count”, not “reach the datasheet stream average”.
 | Prefetch interaction (M1–M3) | the prefetch reads internal RAM through port A and can collide with a decode-issued load/store | Port A is single-outstanding: a foreground access has priority and the prefetch waits or is suppressed. `pf_issue` already requires `!rd_act && !wr_act` (`t425_core.v:1395`); with the fast port the decode-issued access must likewise block a same-cycle prefetch, and S4 must re-tune the refill so the load's decode can issue its read when the prefetch is in flight. |
 | Arbiter tie rules | CPU must win ties; a granted transfer is never preempted | Port A is independent (CPU always proceeds); port B's ready is withheld on a collision, never preempted mid-transfer. `mem_arb` external arbitration unchanged. `tests/test_mem_arb.py`. |
 | Boot hold | the CPU must not touch RAM while the boot receiver loads it | `boot_hold_i` gates port A as it gates `rd_act` today (`t425_core.v:1595`). |
-| Image load / reset | a pre-release load must not be erased; the load port has top priority | RAM stays initial-only; `load_en_i` overrides port A. |
+| Reset | boot-loaded code must survive control reset | RAM stays initial-only and retains ordinary CPU/engine writes. |
 | Trace contract | one JSONL record per commit, byte-identical corpus | Timing-only; the store's write channel pulse and trace record are emitted in the decode cycle exactly as `StWrite` emitted them a cycle later. Corpus must diff byte-for-byte. |
 
 ## 5. Staged implementation plan

@@ -29,7 +29,7 @@ module dma_boot_case #(parameter integer MODE=0)(output reg done=0);
         .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(clockin_ce),
         .rst_i(rst),.power_rst_i(power_rst),.tick_i(1'b0),
         .analyse_i(1'b0),.errorin_i(1'b0),.eventreq_i(1'b0),
-        .boot_iptr_i(32'h80000070),.boot_en_i(MODE!=0),.bootfromrom_i(MODE==0),
+        .bootfromrom_i(MODE==0),
         .dma_req_i(dma_req),.dma_granted_o(grant),.refresh_pending_o(refresh_pending),
         .mem_config_i(1'b1),.mem_wait_i(1'b0),.pad_data_i(pad_in),
         .pad_data_o(pad_out),.pad_oe_o(oe),.not_mem_rd_o(not_rd),

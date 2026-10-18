@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "sim/build/test_control_records"
 sys.path.insert(0, str(ROOT / "tools"))
 from tpasm import assemble
-from golden import Machine
 
 
 @unittest.skipUnless(shutil.which("verilator"), "verilator not installed")
@@ -38,40 +37,21 @@ class ControlRecordsTest(unittest.TestCase):
         from scripts.run_sim import build
         cls.rom_exe = build('rom_boot')
 
-    def run_case(self, name, blob, mode, timing=True, link_boot=True, virtual_rom=False):
+    def run_case(self, name, blob, mode, timing=True, virtual_rom=False):
         if virtual_rom:
             self.assertEqual(mode, 2)
             self.assertFalse(timing)
             return ControlRecordsTest._run_virtual_rom_case(self, name, blob)
         binary = BUILD / f"{name}.bin"
         binary.write_bytes(blob)
-        m = Machine(
-            iptr=2147483760,
-            wptr=2147485696,
-            ram_range=(2147483648, 2147487744),
-            include_t800_ops=True,
-        )
-        m.mem.load(2147483760, blob)
-        m.run(20 if name == "current_word_alias" else 80)
-        gold = [
-            {
-                k: [list(w) for w in r[k]] if k == "writes" else r[k]
-                for k in ("pc", "fn", "op", "A", "B", "C", "Wptr", "writes")
-            }
-            for r in m.trace
-        ]
-        startup = 0
-        expected = gold
-        load_args = ['--mem-load', str(binary), '--mem-base', '0x80000070']
-        if link_boot:
-            program = build_link_image(blob, workspace=0x80000800)
-            boot_path = binary.with_name(binary.name + '.boot')
-            boot_path.write_bytes(program.stream)
-            startup = len(golden_trace(program, 0, include_t800_ops=True))
-            expected = golden_trace(program, 20 if name == 'current_word_alias' else 80,
-                                    include_t800_ops=True)
-            gold = expected[startup:]
-            load_args = ['--link-stream', str(boot_path)]
+        program = build_link_image(blob, workspace=0x80000800)
+        boot_path = binary.with_name(binary.name + '.boot')
+        boot_path.write_bytes(program.stream)
+        startup = len(golden_trace(program, 0, include_t800_ops=True))
+        expected = golden_trace(program, 20 if name == 'current_word_alias' else 80,
+                                include_t800_ops=True)
+        gold = expected[startup:]
+        load_args = ['--link-stream', str(boot_path)]
         trace = BUILD / f"{name}_m{mode}.jsonl"
         p = subprocess.run(
             [
@@ -90,16 +70,15 @@ class ControlRecordsTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         full_trace = [json.loads(x) for x in trace.read_text().splitlines()]
         self.assertEqual(full_trace, expected, name)
-        if link_boot:
-            self.assertEqual(full_trace[startup]['pc'], program.entry_pc)
-            self.assertEqual(tuple(full_trace[startup - 1][k] for k in ('A', 'B', 'C', 'Wptr')),
+        self.assertEqual(full_trace[startup]['pc'], program.entry_pc)
+        self.assertEqual(tuple(full_trace[startup - 1][k] for k in ('A', 'B', 'C', 'Wptr')),
                              (0, 0, 0, program.workspace))
         actual = full_trace[startup:]
         if not timing:
             return []
         p = subprocess.run(
             [str(self.exe[mode]["audit"]), str(binary),
-             *(["--link-boot"] if link_boot else [])], capture_output=True, text=True
+             "--link-boot"], capture_output=True, text=True
         )
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         (BUILD / f"{name}_m{mode}.log").write_text(p.stdout + p.stderr)

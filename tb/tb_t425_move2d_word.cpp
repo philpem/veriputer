@@ -66,9 +66,8 @@ int main(int argc, char **argv) {
     bool pending=false,completed=false;
     uint32_t native_address=0;bool native_write=false;
     uint32_t native_data=0;unsigned native_lanes=0;
-    d.memory_init_hold_i=0;d.boot_iptr_i=0;d.boot_en_i=0;d.bootfromrom_i=1;
+    d.memory_init_hold_i=0;d.bootfromrom_i=1;
     d.analyse_i=0;d.errorin_i=0;d.eventreq_i=0;d.tick_i=0;
-    d.load_en_i=0;d.load_widx_i=0;d.load_data_i=0;
     d.link0_in_valid_i=d.link1_in_valid_i=d.link2_in_valid_i=d.link3_in_valid_i=0;
     d.link0_out_ack_i=d.link1_out_ack_i=d.link2_out_ack_i=d.link3_out_ack_i=0;
     d.ext_mem_ready_i=0;d.ext_mem_rdata_i=0;d.clk_i=0;

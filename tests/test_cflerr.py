@@ -3,7 +3,6 @@ from tests.core_edge_utils import BaseCoreRtl
 
 
 class TestCflerrRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_classes_and_sticky_error(self):
         cases = ((0, False), (0x80000000, False), (1, False),

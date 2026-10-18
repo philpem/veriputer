@@ -21,14 +21,10 @@ module boot_reset_lifecycle_dut(
     input  wire        eventreq_i,
     output wire        eventack_o,
     output wire        eventwaiting_o,
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
 
     // memory image load (sim harness / boot aid; superseded by link boot)
-    input  wire        load_en_i,
-    input  wire [9:0]  load_widx_i,
-    input  wire [31:0] load_data_i,
 
     // instruction-commit trace
     output wire        trace_valid_o,
@@ -104,12 +100,9 @@ module boot_reset_lifecycle_dut(
  .eventreq_i(eventreq_i),
  .eventack_o(eventack_o),
  .eventwaiting_o(eventwaiting_o),
- .boot_iptr_i(boot_iptr_i),
- .boot_en_i(boot_en_i),
+
  .bootfromrom_i(bootfromrom_i),
- .load_en_i(load_en_i),
- .load_widx_i(load_widx_i),
- .load_data_i(load_data_i),
+
  .trace_valid_o(trace_valid_o),
  .trace_pc_o(trace_pc_o),
  .trace_fn_o(trace_fn_o),

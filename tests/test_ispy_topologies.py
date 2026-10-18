@@ -365,8 +365,8 @@ class TestIspyLinkRouting(unittest.TestCase):
     """Exercise wrapper lanes without boot code, timers, or the CPU scheduler.
 
     A boundary stub offers bytes and independent RX acknowledgements through
-    each node's load input. Its trace outputs expose the wrapper's incoming
-    lanes. The real ispy_net crossbar is elaborated unchanged.
+    explicit unit stimulus inputs added only to a generated wrapper/stub. Its
+    trace outputs expose incoming lanes; production crossbar logic is unchanged.
     """
 
     def test_asymmetric_link_ack(self):
@@ -374,11 +374,7 @@ class TestIspyLinkRouting(unittest.TestCase):
         with open(os.path.join(ROOT, 'rtl', 't425', 'wrappers', 't425_top.v')) as f:
             source = f.read()
             header = re.split(r'(?m)^\);$', source, maxsplit=1)[0] + ');\n'
-        # The public loader width depends on this module-local constant function.
-        # Preserve its declaration when extracting the boundary-only stub.
-        width_function = re.search(
-            r'function integer load_index_width;.*?endfunction', source, re.S)
-        self.assertIsNotNone(width_function, 'loader width function missing')
+        header = header.replace(');\n', ', input wire [31:0] unit_stimulus_i);\n', 1)
         outputs = re.findall(r'output\s+wire\s*(?:\[[^]]+\]\s*)?(\w+)',
                              header)
         drives = {
@@ -389,10 +385,10 @@ class TestIspyLinkRouting(unittest.TestCase):
         }
         for link in range(1, 4):
             drives[f'link{link}_out_d_o'] = (
-                f'load_data_i[{8 * link + 7}:{8 * link}]')
-            drives[f'link{link}_out_valid_o'] = f'load_data_i[{link - 1}]'
-            drives[f'link{link}_in_ack_o'] = f'load_data_i[{link + 2}]'
-        stub = (header + width_function.group(0) + '\n' +
+                f'unit_stimulus_i[{8 * link + 7}:{8 * link}]')
+            drives[f'link{link}_out_valid_o'] = f'unit_stimulus_i[{link - 1}]'
+            drives[f'link{link}_in_ack_o'] = f'unit_stimulus_i[{link + 2}]'
+        stub = (header +
                 '`include "t425_algorithms.vh"\n'
                 '`include "t425_device_ids.vh"\n') + '\n'.join(
             f"assign {port} = {drives.get(port, '0')};" for port in outputs)
@@ -403,6 +399,21 @@ class TestIspyLinkRouting(unittest.TestCase):
             stub_path = os.path.join(inputs, 't425_top.v')
             with open(stub_path, 'w') as f:
                 f.write(stub)
+            # Extend only the generated unit wrapper. Production has no test
+            # stimulus ports; the exact existing link crossbar is retained.
+            wrapper_path = os.path.join(inputs, 'ispy_net.v')
+            with open(os.path.join(ROOT, 'rtl', 'simulation', 'ispy_net.v')) as stream:
+                wrapper = stream.read()
+            wrapper = wrapper.replace(')(\n', ')(\n' + ''.join(
+                f'    input wire [31:0] unit{node}_data_i,\n' for node in range(3)), 1)
+            node_index = iter(range(3))
+            wrapper, count = re.subn(
+                r'\.memory_init_hold_i\(1\'b0\),',
+                lambda match: match.group(0) +
+                    f' .unit_stimulus_i(unit{next(node_index)}_data_i),', wrapper)
+            self.assertEqual(count, 3, 'expected three existing node bindings')
+            with open(wrapper_path, 'w') as stream:
+                stream.write(wrapper)
             snapshot = GeneratedSources.capture(inputs)
             for top in ('ring', 'ring3', 'all'):
                 with self.subTest(topology=top):
@@ -413,8 +424,7 @@ class TestIspyLinkRouting(unittest.TestCase):
                         ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                          '-Wno-fatal', '--top-module', 'ispy_net', '--Mdir', obj,
                          f'-GTOPOLOGY={code}', f'-GNODES={nodes}',
-                         os.path.join(ROOT, 'rtl', 'simulation', 'ispy_net.v'),
-                         stub_path,
+                         wrapper_path, stub_path,
                          os.path.join(ROOT, 'tests', 'fixtures', 'ispy-routing', f'{top}.cpp'),
                          '-CFLAGS', '-std=c++17'],
                         generated_sources=snapshot, timeout=None)

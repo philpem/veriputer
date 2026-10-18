@@ -6,7 +6,7 @@
 `default_nettype none
 
 module t425_hw #(
-    parameter ENTRY_WPTR = 32'h8000_1000,
+
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer INT_RAM_WORDS = 1024,
@@ -48,8 +48,7 @@ module t425_hw #(
     input  wire        eventreq_i,
     output wire        eventack_o,
     output wire        eventwaiting_o,
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+
     input  wire        memory_init_hold_i, // startup-only controller hold
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
     output wire        error_o,
@@ -87,7 +86,7 @@ module t425_hw #(
 
     t425_top #(
         .MEMORY_BACKEND(MEMORY_BACKEND),
-        .ENTRY_WPTR(ENTRY_WPTR),
+
         .INT_RAM_WORDS(INT_RAM_WORDS),
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
@@ -122,13 +121,10 @@ module t425_hw #(
         .eventreq_i(eventreq_i),
         .eventack_o(eventack_o),
         .eventwaiting_o(eventwaiting_o),
-        .boot_iptr_i(boot_iptr_i),
-        .boot_en_i(boot_en_i),
+
         .bootfromrom_i(bootfromrom_i),
         .memory_init_hold_i(memory_init_hold_i),
-        .load_en_i(1'b0),
-        .load_widx_i(0),
-        .load_data_i(32'b0),
+
         .fp_complete_valid_o(), .fp_complete_pc_o(), .fp_complete_op_o(),
         .fp_trace_valid_o(), .fp_trace_fa_o(), .fp_trace_fb_o(),
         .fp_trace_fc_o(), .fp_trace_double_o(), .fp_trace_round_o(),

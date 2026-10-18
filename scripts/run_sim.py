@@ -411,8 +411,8 @@ def main():
     ap.add_argument('--expect')                       # stub mode
     ap.add_argument('--mem-expect')
     # t425 mode
-    ap.add_argument('--cpu-boot', choices=('legacy', 'link'), default='legacy',
-                    help='CPU image entry path; link boots through the parallel lane')
+    ap.add_argument('--cpu-boot', choices=('link',), default=None,
+                    help='CPU images boot through the genuine parallel link')
     ap.add_argument('--boot-runs', type=int, choices=(1, 2), default=1,
                     help='repeat the real link stream once after START (requires final halt)')
     ap.add_argument('--relocatable-payload', action='store_true',
@@ -425,7 +425,7 @@ def main():
     ap.add_argument('--tick-period', type=int, default=20)
     ap.add_argument('--sync-tick', action='store_true',
                     help='build t425_top with SYNC_TICK=1 (timer mode)')
-    ap.add_argument('--entry', default='0x80000000')
+    ap.add_argument('--entry', default='0x80000070')
     ap.add_argument('--wptr', default='0x80001000')
     ap.add_argument('--golden', action='store_true')
     ap.add_argument('--loopback', action='store_true')
@@ -482,6 +482,8 @@ def main():
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
+    if args.top == 't425_top' and not args.build_only:
+        args.cpu_boot = 'link'
     if args.cpu_boot == 'link':
         allowed = {'--cpu-boot', '--top', '--prog', '--steps', '--golden',
                    '--entry', '--wptr', '--workdir', '--mem-expect', '--device-id',
@@ -824,49 +826,6 @@ def main():
             else:
                 extra += ['--boot-exit-pc', hex(link_loader_exit_pc(program))]
             records, mem = run('cpu_link_boot', exe, wd, extra)
-    elif args.top == 't425_top':
-        if not (args.prog and args.golden):
-            raise SystemExit('t425 mode needs --prog and --golden')
-        expect_path = os.path.join(wd, 'golden.jsonl')
-        gtrace = [sys.executable, os.path.join(ROOT, 'tools', 'golden_trace.py'),
-                  '--bin', args.prog, '--steps', str(args.steps),
-                  '--entry', args.entry, '--wptr', args.wptr, '--out', expect_path]
-        if args.loopback:
-            gtrace.append('--loopback')
-        if args.analyse:
-            gtrace.append('--analyse')
-        if args.errorin:
-            gtrace.append('--errorin')
-        if args.eventreq:
-            gtrace.append('--eventreq')
-        gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
-        if args.t805_fpu:
-            golden_fp_path = os.path.join(wd, 'golden_fp.jsonl')
-            if os.path.exists(golden_fp_path):
-                os.unlink(golden_fp_path)
-            gtrace += ['--fp-trace-out', golden_fp_path]
-        subprocess.run(gtrace, check=True, cwd=ROOT)
-        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
-                 '--max-instructions', str(args.steps),
-                 '--max-cycles', str(args.steps * 40 + 400)]  # scheduler ops are multi-cycle
-        if args.loopback:
-            extra.append('--loopback')
-        if args.analyse:
-            extra.append('--analyse')
-        if args.errorin:
-            extra.append('--errorin')
-        if args.eventreq:
-            extra.append('--eventreq')
-        if args.eventreq_delay is not None:
-            extra += ['--eventreq-delay', str(args.eventreq_delay)]
-        if args.t805_fpu:
-            fp_path = os.path.join(wd, 'rtl_fp.jsonl')
-            # A stale stream must never satisfy a run that omitted output.
-            if os.path.exists(fp_path):
-                os.unlink(fp_path)
-            extra += ['--fp-trace-out', fp_path]
-        exe = build_model(args.top)
-        records, mem = run(args.top, exe, wd, extra)
     else:
         expect_path = args.expect
         exe = build_model(args.top)

@@ -1,18 +1,13 @@
 // tb_t425.cpp - Verilator harness for the Phase 2a core (t425_top).
 //
-//   ./t425_top_sim --mem-load prog.bin --mem-base 0x80000000
+//   ./t425_top_sim --link-stream boot.btl
 //                  --max-instructions N --max-cycles M
 //                  --trace-out rtl.jsonl --mem-out mem.json [--fst waves.fst]
 //
-// Optional --link-stream boot.btl selects real parallel Link0 boot. In that
-// mode there is no RAM/register preload; the stream establishes workspace
-// and state. Full bootstrap trace is retained, and instruction limits apply
-// from the second MemStart retirement (the two-stage loader payload).
-//
-// Legacy mode loads the image into on-chip RAM via the load port, runs the core,
-// and records the commit trace. Write-channel pulses are collected between
-// commits; old values come from a software mirror of the RAM (kept in lockstep
-// with every write the core issues).
+// Real parallel-link boot is mandatory. The stream establishes workspace
+// and architectural state. Full bootstrap trace is retained; limits count
+// body retirements from the second MemStart visit in the canonical loader.
+// Write pulses are collected between commits with old values from a mirror.
 //
 // Exit codes: 0 = N instructions committed or scheduler idle (halted_o),
 //             3 = cycle timeout,
@@ -24,7 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
+#include "fp_observer.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -37,24 +32,19 @@
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
 
-    const char *mem_load = nullptr;
     const char *link_stream = nullptr;
     const char *reboot_stream = nullptr;
     long boot_link = 0, boot_runs = 1;
     bool bootstrap_failed = false, boot_link_given = false;
     long runs = 1;
-    bool mem_base_given = false;
     const char *trace_out = nullptr;
     const char *fp_trace_out = nullptr;
     const char *mem_out = nullptr;
     const char *fst_out = nullptr;
-    long mem_base = 0x80000000L;
     long max_instructions = 100;
     long max_cycles = 100000;
-    bool loopback = false;
     bool analyse = false;
     bool errorin = false;
-    bool bootfromrom = false;
     bool eventreq = false;
     bool eventreq_from_entry = false;
     long eventreq_delay = 0;
@@ -62,7 +52,12 @@ int main(int argc, char **argv) {
     const char *pins_out = nullptr;
 
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
+        if (!strcmp(argv[i], "--mem-load") || !strcmp(argv[i], "--mem-base") ||
+            !strcmp(argv[i], "--entry") || !strcmp(argv[i], "--loopback") ||
+            !strcmp(argv[i], "--bootfromrom")) {
+            fprintf(stderr, "removed preload/entry/loopback option: %s; use real link boot\n", argv[i]);
+            return 2;
+        }
         else if (!strcmp(argv[i], "--link-stream")) {
             if (i + 1 == argc) {
                 fprintf(stderr, "--link-stream requires an image path\n"); return 2;
@@ -88,19 +83,14 @@ int main(int argc, char **argv) {
             if (i + 1 == argc) { fprintf(stderr, "--reboot-stream requires a path\n"); return 2; }
             reboot_stream = argv[++i];
         }
-        else if (!strcmp(argv[i], "--mem-base") && i + 1 < argc) {
-            mem_base = strtol(argv[++i], nullptr, 0); mem_base_given = true;
-        }
         else if (!strcmp(argv[i], "--max-instructions") && i + 1 < argc) max_instructions = atol(argv[++i]);
         else if (!strcmp(argv[i], "--max-cycles") && i + 1 < argc) max_cycles = atol(argv[++i]);
         else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
         else if (!strcmp(argv[i], "--fp-trace-out") && i + 1 < argc) fp_trace_out = argv[++i];
         else if (!strcmp(argv[i], "--mem-out") && i + 1 < argc) mem_out = argv[++i];
         else if (!strcmp(argv[i], "--fst") && i + 1 < argc) fst_out = argv[++i];
-        else if (!strcmp(argv[i], "--loopback")) loopback = true;
         else if (!strcmp(argv[i], "--analyse")) analyse = true;
         else if (!strcmp(argv[i], "--errorin")) errorin = true;
-        else if (!strcmp(argv[i], "--bootfromrom")) bootfromrom = true;
         else if (!strcmp(argv[i], "--eventreq-from-entry")) eventreq_from_entry = true;
         else if (!strcmp(argv[i], "--eventreq")) eventreq = true;
         else if (!strcmp(argv[i], "--eventreq-delay") && i + 1 < argc) {
@@ -112,11 +102,12 @@ int main(int argc, char **argv) {
             eventreq_drop = atol(argv[++i]);
         }
         else if (!strcmp(argv[i], "--pins-out") && i + 1 < argc) pins_out = argv[++i];
+        else { fprintf(stderr, "unknown option or missing value: %s\n", argv[i]); return 2; }
     }
 
     const bool link_boot = link_stream != nullptr;
-    if (link_boot && (mem_load || mem_base_given || loopback || analyse || errorin ||
-        bootfromrom || (eventreq && !eventreq_from_entry) ||
+    if (!link_boot) { fprintf(stderr, "--link-stream is required for real CPU boot\n"); return 2; }
+    if (link_boot && (analyse || errorin || (eventreq && !eventreq_from_entry) ||
         max_instructions < 1 || max_cycles < 1)) {
         fprintf(stderr, "--link-stream requires positive limits and excludes preload, "
                 "entry overrides, loopback, service pins, event pins without an entry epoch, options\n");
@@ -177,71 +168,27 @@ int main(int argc, char **argv) {
     // software mirror of the on-chip RAM (old values + final image)
     std::map<uint32_t, uint32_t> mirror;
 
-    // boot PC = image load base (--entry); drive before reset release
-    m->boot_iptr_i = link_boot ? 0 : (uint32_t)mem_base;
-    m->boot_en_i = link_boot;
-    if (link_boot) {
-        m->tick_i = 0;
-        m->link0_in_valid_i = m->link1_in_valid_i = 0;
-        m->link2_in_valid_i = m->link3_in_valid_i = 0;
-        m->link0_in_d_i = m->link1_in_d_i = 0;
-        m->link2_in_d_i = m->link3_in_d_i = 0;
-        m->link0_out_ack_i = m->link1_out_ack_i = 0;
-        m->link2_out_ack_i = m->link3_out_ack_i = 0;
-        m->ext_mem_ready_i = 0; m->ext_mem_rdata_i = 0;
-    }
+    m->tick_i = 0;
+    m->link0_in_valid_i = m->link1_in_valid_i = 0;
+    m->link2_in_valid_i = m->link3_in_valid_i = 0;
+    m->link0_in_d_i = m->link1_in_d_i = 0;
+    m->link2_in_d_i = m->link3_in_d_i = 0;
+    m->link0_out_ack_i = m->link1_out_ack_i = 0;
+    m->link2_out_ack_i = m->link3_out_ack_i = 0;
+    m->ext_mem_ready_i = 0; m->ext_mem_rdata_i = 0;
     // Phase 7 service pins: held high for the whole run when requested.
     m->analyse_i = analyse ? 1 : 0;
     m->errorin_i = errorin ? 1 : 0;
-    m->bootfromrom_i = bootfromrom ? 1 : 0;
+    m->bootfromrom_i = 0;
     // Phase 7c hardware event channel: EventReq must be low during reset;
     // the run loop raises it per --eventreq / --eventreq-delay.
     m->eventreq_i = 0;
 
-    // ---- load image via the load port (core held in reset) ----
-    std::vector<uint32_t> image;
-    if (mem_load) {
-        FILE *f = fopen(mem_load, "rb");
-        if (!f) { fprintf(stderr, "cannot open %s\n", mem_load); return 2; }
-        std::vector<uint8_t> bytes;
-        uint8_t buf[4096];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
-        fclose(f);
-        bytes.resize((bytes.size() + 3) & ~(size_t)3, 0);   // pad final word
-        for (size_t i = 0; i < bytes.size(); i += 4)
-            image.push_back((uint32_t)bytes[i] | ((uint32_t)bytes[i + 1] << 8) |
-                            ((uint32_t)bytes[i + 2] << 16) | ((uint32_t)bytes[i + 3] << 24));
-    }
-    m->clk_i = 0;
-    m->rst_i = 1;
-    m->load_en_i = 0;
-    m->eval();
-    // Timer queue heads (0x80000024/0x80000028) start at NotProcess.p -
-    // the reset-hardware convention. Written BEFORE the image so a program
-    // that occupies those words wins, matching the golden model's loader.
-    for (int ti = 0; !link_boot && ti < 2; ti++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((0x80000024u / 4) + ti);
-        m->load_data_i = 0x80000000u;
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
-        mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
-    }
-    m->load_en_i = 0;
-    for (size_t i = 0; i < image.size(); i++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((mem_base / 4) + i);
-        m->load_data_i = image[i];
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
-        mirror[(uint32_t)(mem_base + 4 * i)] = image[i];
-    }
-    m->load_en_i = 0;
-    if (link_boot) {
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
-    }
+    // Reset the CPU, then supply the canonical count-load over the chosen
+    // real parallel link. All architectural setup belongs to that software.
+    m->clk_i = 0; m->rst_i = 1; m->eval();
+    m->clk_i = 1; m->eval();
+    m->clk_i = 0; m->eval();
     m->rst_i = 0;   // release reset; link mode now waits for host count-load
 
     // ---- run ----
@@ -258,34 +205,9 @@ int main(int argc, char **argv) {
     long cur_cycle = 0;
     int prev_wait = -1, prev_ack = -1;
     std::vector<uint32_t> wr_addr_q, wr_old_q, wr_new_q;
-    struct FpIssue {
-        long commit;
-        uint32_t pc, op, wdesc;
-    };
-    std::deque<FpIssue> fp_pending;
-    bool fp_draining = false;
-
+    FpObserver observer(fp_tr);
 
     auto tick = [&]() {
-        if (loopback) {
-            // single-core link loopback: wire each link's out lane back into
-            // its own in lane (engine out -> engine in; engine in-ack ->
-            // engine out-ack). OUTPUTS are read, INPUTS are driven.
-            m->eval();
-            m->link0_in_valid_i = m->link0_out_valid_o;
-            m->link0_in_d_i     = m->link0_out_d_o;
-            m->link0_out_ack_i  = m->link0_in_ack_o;
-            m->link1_in_valid_i = m->link1_out_valid_o;
-            m->link1_in_d_i     = m->link1_out_d_o;
-            m->link1_out_ack_i  = m->link1_in_ack_o;
-            m->link2_in_valid_i = m->link2_out_valid_o;
-            m->link2_in_d_i     = m->link2_out_d_o;
-            m->link2_out_ack_i  = m->link2_in_ack_o;
-            m->link3_in_valid_i = m->link3_out_valid_o;
-            m->link3_in_d_i     = m->link3_out_d_o;
-            m->link3_out_ack_i  = m->link3_in_ack_o;
-            m->eval();
-        }
         bool accepted_byte = false;
         if (link_boot) {
             const bool valid = sent_bytes < stream.size();
@@ -354,29 +276,14 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        // The issue hint belongs to a CPU commit. Numerical completion may
-        // arrive after later integer commits, including while the CPU is held.
-        // Enqueue first so a synchronous issue/completion pair works too.
-        if (fp_tr && m->fp_trace_valid_o && !m->trace_valid_o) {
-            fprintf(stderr, "FP issue without CPU commit\n");
-            exit_code = 1;
-        }
-        if (fp_draining && m->trace_valid_o && (tr || fp_tr)) {
-            fprintf(stderr, "CPU commit while draining FP completion\n");
-            exit_code = 1;
-        }
-        if (m->trace_valid_o && (tr || fp_tr || link_boot) && !fp_draining) {
-            if (link_boot) {
-                if (!entered_body && m->trace_pc_o == 0x80000070u && ++entry_visits == 2) {
-                    entered_body = true;
-                    if (!body_records) body_start_cycle = cur_cycle;
-                }
-                if (entered_body) ++body_records;
+        const bool accepted_commit = observer.observe(*m, records, tr != nullptr);
+        if (observer.failed()) exit_code = 1;
+        if (accepted_commit) {
+            if (!entered_body && m->trace_pc_o == 0x80000070u && ++entry_visits == 2) {
+                entered_body = true;
+                if (!body_records) body_start_cycle = cur_cycle;
             }
-            if (fp_tr && m->fp_trace_valid_o) {
-                fp_pending.push_back({records, m->trace_pc_o, m->trace_op_o,
-                                      m->fp_trace_wdesc_o});
-            }
+            if (entered_body) ++body_records;
             std::string writes = "[";
             for (size_t i = 0; i < wr_addr_q.size(); i++) {
                 char buf[80];
@@ -385,68 +292,12 @@ int main(int argc, char **argv) {
                 writes += buf;
             }
             writes += "]";
-            if (tr) fprintf(tr,
-                    "{\"pc\":%u,\"fn\":%u,\"op\":%u,\"A\":%u,\"B\":%u,\"C\":%u,"
-                    "\"Wptr\":%u,\"writes\":%s}\n",
-                    m->trace_pc_o, (unsigned)m->trace_fn_o, m->trace_op_o,
-                    m->trace_a_o, m->trace_b_o, m->trace_c_o, m->trace_wptr_o,
-                    writes.c_str());
+            write_cpu_trace(tr, *m, writes.c_str());
             if (link_boot && tr && (fflush(tr) || ferror(tr))) {
                 fprintf(stderr, "link trace write failed\n"); exit_code = 1;
             }
             wr_addr_q.clear(); wr_old_q.clear(); wr_new_q.clear();
             ++records;
-        }
-        if (fp_tr && m->fp_complete_valid_o) {
-            if (fp_pending.empty()) {
-                fprintf(stderr, "FP completion without pending issue\n");
-                exit_code = 1;
-            } else {
-                const FpIssue issue = fp_pending.front();
-                if (issue.pc != m->fp_complete_pc_o ||
-                    issue.op != m->fp_complete_op_o ||
-                    issue.wdesc != m->fp_trace_wdesc_o) {
-                    fprintf(stderr,
-                            "FP completion metadata does not match oldest issue: "
-                            "expected pc=%08x op=%x owner=%08x; "
-                            "got pc=%08x op=%x owner=%08x\n",
-                            issue.pc, issue.op, issue.wdesc,
-                            m->fp_complete_pc_o, m->fp_complete_op_o,
-                            m->fp_trace_wdesc_o);
-                    exit_code = 1;
-                } else {
-                    static const char *round_names[] = {
-                        "nearest", "zero", "positive", "negative"
-                    };
-                    fprintf(fp_tr,
-                            "{\"version\":1,\"commit\":%ld,\"pc\":%u,\"op\":%u,"
-                            "\"wdesc\":%u,\"stack\":[{\"bits\":%llu,\"precision\":%u},"
-                            "{\"bits\":%llu,\"precision\":%u},{\"bits\":%llu,\"precision\":%u}],"
-                            "\"rounding\":\"%s\",\"error\":%s}\n",
-                            issue.commit, issue.pc, issue.op, issue.wdesc,
-                            (unsigned long long)m->fp_trace_fa_o,
-                            (m->fp_trace_double_o & 1) ? 64u : 32u,
-                            (unsigned long long)m->fp_trace_fb_o,
-                            (m->fp_trace_double_o & 2) ? 64u : 32u,
-                            (unsigned long long)m->fp_trace_fc_o,
-                            (m->fp_trace_double_o & 4) ? 64u : 32u,
-                            round_names[m->fp_trace_round_o & 3],
-                            m->fp_trace_error_o ? "true" : "false");
-                    if (fflush(fp_tr) || ferror(fp_tr)) {
-                        fprintf(stderr, "FP trace write failed\n"); exit_code = 1;
-                    }
-                    fp_pending.pop_front();
-                }
-            }
-        }
-        // START commits before its reset edge. Keep a valid completion on
-        // that same edge, then discard only still-pending job metadata: the
-        // reset cancels those jobs and they produce no completion frame.
-        // The top exposes START through the ordinary public CPU trace; its
-        // internal start_rst wire is deliberately not a hierarchy probe.
-        if (fp_tr && (m->rst_i ||
-            (m->trace_valid_o && m->trace_fn_o == 0xF && m->trace_op_o == 0x1FF))) {
-            fp_pending.clear();
         }
         if (link_boot && m->trace_valid_o && m->trace_fn_o == 15 && m->trace_op_o == 0x1ff) {
             if (runs >= boot_runs || sent_bytes != stream.size()) {
@@ -491,9 +342,8 @@ int main(int argc, char **argv) {
             exit_code = 3; break;
         }
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
-        const bool stop_cpu = link_boot ? entered_body &&
-            (m->halted_o || body_records >= max_instructions) :
-            (m->halted_o || records >= max_instructions);
+        const bool stop_cpu = entered_body &&
+            (m->halted_o || body_records >= max_instructions);
         if (stop_cpu) {
             if (link_boot && sent_bytes != stream.size()) {
                 fprintf(stderr, "link program stopped with unread stream bytes\n");
@@ -503,21 +353,17 @@ int main(int argc, char **argv) {
             if (runs != boot_runs || (boot_runs == 2 && !m->halted_o)) {
                 fprintf(stderr, "repeated bootstrap must complete and halt\n"); exit_code = 3; break;
             }
-            if (!fp_tr || fp_pending.empty()) { exit_code = 0; break; }
+            if (observer.stop(true)) { exit_code = 0; break; }
             // Hold CPU execution without resetting or freezing the FPU. This
             // preserves the requested CPU record cap while a final issued
             // operation completes. The core's completion path must remain
             // active under memory_init_hold_i and scheduler idle.
-            fp_draining = true;
             m->memory_init_hold_i = 1;
         }
-        if (fp_draining && fp_pending.empty()) { exit_code = 0; break; }
+        if (observer.stop(false)) { exit_code = 0; break; }
     }
 
-    if (fp_tr && !fp_pending.empty()) {
-        fprintf(stderr, "Unmatched FP issue(s) at exit: %zu\n", fp_pending.size());
-        if (exit_code == 0) exit_code = 1;
-    }
+    exit_code = observer.finish(exit_code);
     if (tr) fclose(tr);
     if (fp_tr) fclose(fp_tr);
     if (pins) fclose(pins);
@@ -526,10 +372,8 @@ int main(int argc, char **argv) {
     // instruction, excluding any trailing idle.
     if (getenv("TB_TIMING")) {
         fprintf(stderr, "COMMITS %ld cycles %ld (%.2f cycles/commit)\n",
-                link_boot ? body_records : records,
-                link_boot ? cyc - body_start_cycle + 1 : cyc,
-                link_boot ? (body_records ? double(cyc - body_start_cycle + 1) / body_records : 0.0) :
-                    (records ? (double)cyc / records : 0.0));
+                body_records, cyc - body_start_cycle + 1,
+                body_records ? double(cyc - body_start_cycle + 1) / body_records : 0.0);
     }
 
     if (link_boot && exit_code == 3)

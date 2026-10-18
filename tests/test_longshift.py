@@ -4,7 +4,6 @@ from tests.test_longshift_golden import CASES
 
 
 class TestLongshiftRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_boundaries_and_sticky_error(self):
         for count, left, right in CASES:
