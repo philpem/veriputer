@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 from tpasm import assemble                             # noqa: E402
+from cpu_boot import build_link_image                  # noqa: E402
 
 TICK_PERIOD = 20
 CYCLES = 4000
@@ -56,6 +57,8 @@ class TestTimerRate(unittest.TestCase):
         bin_path = os.path.join(bindir, 'timer_rate.bin')
         with open(bin_path, 'wb') as f:
             f.write(blob)
+        with open(bin_path + ".boot", "wb") as f:
+            f.write(build_link_image(blob).stream)
 
         cmd = [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
                '--top', 'timer', '--prog', bin_path,
@@ -72,10 +75,15 @@ class TestTimerRate(unittest.TestCase):
         self.assertIsNotNone(m, f'no TIMER line in:\n{r.stdout}')
         cycles, ticks, hi, lo = (int(x) for x in m.groups())
         self.assertEqual(cycles, CYCLES)
-        self.assertEqual(ticks, (CYCLES + TICK_PERIOD - 1) // TICK_PERIOD)
+        startup = re.search(r'BOOT cycles=(\d+) ticks=(\d+) hi=(\d+) lo=(\d+)', r.stdout)
+        self.assertIsNotNone(startup, r.stdout)
+        boot_cycles, boot_ticks, boot_hi, boot_lo = map(int, startup.groups())
+        self.assertGreater(boot_ticks, 0)
+        self.assertLessEqual(abs(boot_hi - boot_ticks), 2)
+        self.assertEqual(ticks, (boot_cycles + CYCLES + TICK_PERIOD - 1) // TICK_PERIOD)
 
-        exp_hi = cycles / TICK_PERIOD
-        exp_lo = cycles / (64.0 * TICK_PERIOD)
+        exp_hi = (boot_cycles + cycles) / TICK_PERIOD
+        exp_lo = (boot_cycles + cycles) / (64.0 * TICK_PERIOD)
         self.assertLessEqual(abs(hi - exp_hi), 2,
                              f'hi={hi} expected ~{exp_hi}')
         self.assertLessEqual(abs(lo - exp_lo), 2,
@@ -132,9 +140,11 @@ second_loop:    j second_loop
                     bin_path = os.path.join(workdir, 'workers.bin')
                     with open(bin_path, 'wb') as f:
                         f.write(blob)
+                    with open(bin_path + ".boot", "wb") as f:
+                        f.write(build_link_image(blob).stream)
                     result = subprocess.run([
                         exe, '--prog', bin_path, '--mem-base', hex(ENTRY),
-                        '--entry', hex(ENTRY), '--cycles', str(2200 * period),
+                        '--entry', hex(ENTRY), '--cycles', str(4400 * period),
                         '--tick-period', str(period),
                     ], capture_output=True, text=True, cwd=ROOT)
                     # A broken harness/build is a failure, never a skip.
@@ -143,7 +153,7 @@ second_loop:    j second_loop
                     switches = [tuple(int(v, 10 if i < 4 else 16)
                                       for i, v in enumerate(match.groups()))
                                 for match in SWITCH_RE.finditer(result.stdout)]
-                    self.assertGreaterEqual(len(switches), 3, result.stdout)
+                    self.assertGreaterEqual(len(switches), 4, result.stdout)
                     first, second = switches[1:3]
                     self.assertEqual(first[4:],
                                      (0x80000f00, ENTRY + labels['first'],
@@ -153,8 +163,36 @@ second_loop:    j second_loop
                                       4, 202, 202))
                     # Allow setup and the next j/dispatch latency, but no
                     # early scheduling after merely 2048 fast instructions.
+                    # Bootstrap consumes real wall time and some process
+                    # slice time. Keep the absolute no-early-switch check,
+                    # then measure a complete slice from a real redispatch.
+                    startup = re.search(r'BOOT cycles=(\d+) ticks=(\d+)', result.stdout)
+                    self.assertIsNotNone(startup, result.stdout)
+                    boot_ticks = int(startup.group(2))
                     self.assertGreaterEqual(second[2], 2048)
-                    self.assertLessEqual(second[2], 2064)
+                    self.assertLessEqual(second[2], boot_ticks + 2064)
+                    third = switches[3]
+                    self.assertEqual(third[4], 0x80000f00)
+                    saves = [tuple(map(int, match.groups())) for match in re.finditer(
+                        r'SLICE cycle=(\d+) ticks=(\d+) hi=(\d+) wptr=[0-9a-f]+ previous_jump_cycle=(\d+)', result.stdout)]
+                    self.assertGreaterEqual(len(saves), 2, result.stdout)
+                    # Count offered external pulses between public scheduler
+                    # context saves, independently of timer-register readings
+                    # and the next process's first instruction latency.
+                    # The last ordinary j did not deschedule. Its accepted
+                    # decode was at most one clock before its retirement (j
+                    # costs one/two clocks in native/accurate mode). The first
+                    # saturation therefore cannot predate that decode. The
+                    # next saturation requires another 2048 physical ticks;
+                    # an instruction that deferred the first save does not
+                    # restart the free-running 1024-tick divider's phase.
+                    previous_decode = saves[0][3] - 1
+                    pulses_before_decode = (previous_decode + period - 1) // period
+                    earliest_saturation_pulse = pulses_before_decode + 1
+                    self.assertGreaterEqual(saves[1][1] - earliest_saturation_pulse, 2048)
+                    self.assertLessEqual(saves[1][1] - saves[0][1], 2064)
+                    for _, offered, observed, _ in saves:
+                        self.assertEqual(observed, offered)
                     self.assertLessEqual(abs(second[1] - second[2]), 1)
                     observations[workload, period] = second
         for period in (20, 25):

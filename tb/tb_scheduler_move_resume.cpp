@@ -5,6 +5,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "scheduler_boot.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -15,59 +16,44 @@ void edge(Vt425_top &d) {
   d.clk_i = 0;
   d.eval();
 }
-void word(Vt425_top &d, unsigned a, unsigned v) {
-  d.load_en_i = 1;
-  d.load_widx_i = (a / 4) & 1023;
-  d.load_data_i = v;
-  edge(d);
-  d.load_en_i = 0;
-}
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   bool accurate = argc < 2 || atoi(argv[1]);
   for (int end = 0; end < 2; end++)
     for (int unaligned = 0; unaligned < 3; unaligned++)
       for (unsigned carry : {0u, 0x80000080u}) {
-        Vt425_top d;
-        d.memory_init_hold_i = 0;
-        d.rst_i = 1;
-        d.boot_iptr_i = 0x80000070;
-        edge(d);
+        std::map<unsigned,unsigned> seed;
         for (unsigned a = 0x80000000; a < 0x80000070; a += 4)
-          word(d, a, 0x80000000);
+          seed[a] = 0x80000000;
         const unsigned src =
                            unaligned == 2 ? 0x80001000 : 0x80000700 + unaligned,
                        dst = 0x80000780 + unaligned;
-        word(d, 0x80000070, end ? 0x404040f3 : 0x4040f521);
-        word(d, 0x80000200, 0x80802020);
-        word(d, 0x80000500, 0x80000200);
-        word(d, 0x80000504, 2);
-        word(d, 0x8000002c, 0x80000601);
-        word(d, 0x80000030, 0x80000200);
-        word(d, 0x80000034, 16);
-        word(d, 0x80000038, dst);
-        word(d, 0x8000003c, src);
-        word(d, 0x80000040, carry | 8);
-        word(d, 0x80000044, 0x80000000);
-        word(d, 0x80000048, src);
-        word(d, 0x8000004c, dst);
-        word(d, 0x80000050, 16);
+        seed[0x80000070] = end ? 0x404040f3 : 0x4040f521;
+        seed[0x80000200] = 0x80802020;
+        seed[0x80000500] = 0x80000200;
+        seed[0x80000504] = 2;
+        seed[0x8000002c] = 0x80000601;
+        seed[0x80000030] = 0x80000200;
+        seed[0x80000034] = 16;
+        seed[0x80000038] = dst;
+        seed[0x8000003c] = src;
+        seed[0x80000040] = carry | 8;
+        seed[0x80000044] = 0x80000000;
+        seed[0x80000048] = src;
+        seed[0x8000004c] = dst;
+        seed[0x80000050] = 16;
         for (unsigned offset = 0; offset < 24; offset += 4) {
           unsigned data = 0;
           for (unsigned lane = 0; lane < 4; lane++)
             data |= (offset + lane) << (8 * lane);
-          word(d, 0x80000700 + offset, data);
-          word(d, 0x80000780 + offset, 0xffffffff);
+          seed[0x80000700 + offset] = data;
+          seed[0x80000780 + offset] = 0xffffffff;
         }
-        d.rst_i = 0;
-        d.eval();
-        auto *r = d.rootp->t425_top;
-        r->core__DOT__wdesc = 0x80000800;
-        const unsigned old_a = end ? 0x80000500 : 0x12345678;
-        r->core__DOT__areg = old_a;
-        r->core__DOT__breg = 0x22334455;
-        r->core__DOT__creg = 0x55667788;
-        r->core__DOT__status_reg = carry;
+    const unsigned fronts[2]={0x80000000u,0x80000000u}, backs[2]={0x80000000u,0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,0x80000800u,end?0x80000500u:0x12345678u,0x22334455u,0x55667788u,carry,fronts,backs,
+                                      0x80000070u,{},0x80000a00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
+  const unsigned old_a=end?0x80000500u:0x12345678u;
         int accepted = -1, entry = -1, read = -1, successor = -1;
         unsigned commits = 0;
         std::map<unsigned, unsigned> bytes;
@@ -99,7 +85,7 @@ int main(int argc, char **argv) {
             successor = c;
             break;
           }
-          edge(d);
+          fixture.edge();
           if (d.trace_valid_o) {
             commits++;
             assert(d.trace_fn_o == 15 && d.trace_op_o == (end ? 3 : 21));

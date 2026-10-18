@@ -52,6 +52,7 @@ int main(int argc, char **argv) {
     bool errorin = false;
     bool bootfromrom = false;
     bool eventreq = false;
+    bool eventreq_from_entry = false;
     long eventreq_delay = 0;
     long eventreq_drop = -1;
     const char *pins_out = nullptr;
@@ -77,6 +78,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--analyse")) analyse = true;
         else if (!strcmp(argv[i], "--errorin")) errorin = true;
         else if (!strcmp(argv[i], "--bootfromrom")) bootfromrom = true;
+        else if (!strcmp(argv[i], "--eventreq-from-entry")) eventreq_from_entry = true;
         else if (!strcmp(argv[i], "--eventreq")) eventreq = true;
         else if (!strcmp(argv[i], "--eventreq-delay") && i + 1 < argc) {
             eventreq = true;
@@ -91,10 +93,15 @@ int main(int argc, char **argv) {
 
     const bool link_boot = link_stream != nullptr;
     if (link_boot && (mem_load || mem_base_given || loopback || analyse || errorin ||
-        bootfromrom || eventreq || pins_out || fp_trace_out ||
+        bootfromrom || (eventreq && !eventreq_from_entry) || fp_trace_out ||
         max_instructions < 1 || max_cycles < 1)) {
         fprintf(stderr, "--link-stream requires positive limits and excludes preload, "
-                "entry overrides, loopback, service/event pins and FP trace options\n");
+                "entry overrides, loopback, service pins, event pins without an entry epoch, and FP trace options\n");
+        return 2;
+    }
+    if (eventreq_from_entry && (!link_boot || !eventreq || eventreq_delay < 0 ||
+        (eventreq_drop >= 0 && eventreq_drop <= eventreq_delay))) {
+        fprintf(stderr, "--eventreq-from-entry requires link boot and ordered event delay/drop\n");
         return 2;
     }
     std::vector<uint8_t> stream;
@@ -397,8 +404,8 @@ int main(int argc, char **argv) {
         if (pins) {
             int w = m->eventwaiting_o, a = m->eventack_o;
             if (w != prev_wait || a != prev_ack) {
-                fprintf(pins, "{\"cycle\":%ld,\"waiting\":%d,\"ack\":%d}\n",
-                        cur_cycle, w, a);
+                fprintf(pins, "{\"cycle\":%ld,\"body_cycle\":%ld,\"waiting\":%d,\"ack\":%d}\n",
+                        cur_cycle, entered_body ? cur_cycle - body_start_cycle : -1, w, a);
                 prev_wait = w; prev_ack = a;
             }
         }
@@ -410,10 +417,13 @@ int main(int argc, char **argv) {
         cur_cycle = cyc;
         // EventReq: low through reset (set above), then per the run policy.
         int ev_level = 0;
-        if (eventreq) {
+        // Link startup consumes physical cycles. Its retirement entry marks
+        // the stimulus epoch; clocks continue uninterrupted across that epoch.
+        const long event_cycle = eventreq_from_entry ? cyc - body_start_cycle : cyc;
+        if (eventreq && (!eventreq_from_entry || entered_body)) {
             ev_level = 1;
-            if (eventreq_delay > 0 && cyc < eventreq_delay) ev_level = 0;
-            if (eventreq_drop >= 0 && cyc >= eventreq_drop) ev_level = 0;
+            if (eventreq_delay > 0 && event_cycle < eventreq_delay) ev_level = 0;
+            if (eventreq_drop >= 0 && event_cycle >= eventreq_drop) ev_level = 0;
         }
         m->eventreq_i = ev_level;
         tick();

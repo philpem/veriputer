@@ -16,6 +16,7 @@
 #include <vector>
 
 class ParallelBoot {
+    unsigned boot_lane = 0;
     std::vector<uint8_t> stream;
     size_t sent = 0;
     size_t primary_size = 0, loader_size = 0;
@@ -71,6 +72,10 @@ class ParallelBoot {
     }
 
 public:
+    explicit ParallelBoot(unsigned lane = 0) : boot_lane(lane) {
+        require(lane < 4, "boot lane must be 0..3");
+    }
+
     // Durable JSONL retains startup and payload retirements. Mirror state
     // survives CPU reset just as the hardware RAM does.
     CpuTrace observer;
@@ -115,11 +120,23 @@ public:
     }
 
     template<class Model> void drive(Model &d) const {
-        d.link0_in_valid_i = sent < stream.size();
-        d.link0_in_d_i = sent < stream.size() ? stream[sent] : 0;
+        const bool valid = sent < stream.size();
+        const uint8_t data = valid ? stream[sent] : 0;
+        switch (boot_lane) {
+        case 0: d.link0_in_valid_i = valid; d.link0_in_d_i = data; break;
+        case 1: d.link1_in_valid_i = valid; d.link1_in_d_i = data; break;
+        case 2: d.link2_in_valid_i = valid; d.link2_in_d_i = data; break;
+        case 3: d.link3_in_valid_i = valid; d.link3_in_d_i = data; break;
+        }
     }
     template<class Model> bool accepted(const Model &d) const {
-        return sent < stream.size() && d.link0_in_ack_o;
+        if (sent == stream.size()) return false;
+        switch (boot_lane) {
+        case 0: return d.link0_in_ack_o;
+        case 1: return d.link1_in_ack_o;
+        case 2: return d.link2_in_ack_o;
+        default: return d.link3_in_ack_o;
+        }
     }
     void complete_edge(bool ack) { if (ack) ++sent; }
 
@@ -134,7 +151,9 @@ public:
         }
     }
 
-    template<class Model, class Clock> void run(Model &d, Clock clock, uint32_t expected_workspace = 0x80001000u) {
+    template<class Model, class Clock> void run(Model &d, Clock clock, uint32_t expected_workspace = 0x80001000u,
+             uint32_t expected_high_head = 0x80000000u,
+             uint32_t setup_pc_begin = 0, uint32_t setup_pc_end = 0) {
         require(!stream.empty(), "boot stream has not been loaded");
         for (unsigned guard = 0; guard < 100000; ++guard) {
             drive(d);
@@ -151,17 +170,19 @@ public:
                     d.trace_pc_o < 0x80000070u + primary_size;
                 const bool loader_pc = d.trace_pc_o >= 0x80000f00u &&
                     d.trace_pc_o < 0x80000f00u + loader_size;
-                require(primary_pc || loader_pc, "unexpected bootstrap retirement");
+                const bool setup_pc = d.trace_pc_o >= setup_pc_begin &&
+                    d.trace_pc_o < setup_pc_end;
+                require(primary_pc || loader_pc || setup_pc, "unexpected bootstrap retirement");
                 if (loader_pc && d.trace_fn_o == 0) {
                     require(uint32_t(0x80000f00u + loader_size + d.trace_op_o) ==
                         0x80000070u, "loader jump does not target payload");
                     require(sent == stream.size(), "bootstrap left stream bytes unread");
                     require(d.trace_a_o == 0 && d.trace_b_o == 0 && d.trace_c_o == 0 &&
                         d.trace_wptr_o == expected_workspace, "incorrect payload entry state");
-                    require(observer.memory[0x80000024u] == 0x80000000u &&
+                    require(observer.memory[0x80000024u] == expected_high_head &&
                         observer.memory[0x80000028u] == 0x80000000u,
                         "startup did not initialise timer queues");
-                    d.link0_in_valid_i = 0;
+                    drive(d); // The consumed stream deasserts its selected lane.
                     d.eval();
                     return;
                 }

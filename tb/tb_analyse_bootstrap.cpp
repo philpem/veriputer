@@ -2,6 +2,9 @@
 // bootstrapped by the real link receiver or held at ROM entry until pin drop.
 #include "Vanalyse_bootstrap_dut.h"
 #include "verilated.h"
+#include "cpu_trace.h"
+#include <filesystem>
+#include <memory>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -13,40 +16,81 @@ int main(int argc,char**argv){
  Verilated::commandArgs(argc,argv);if(argc<4)return 2;
  std::ifstream f(argv[1],std::ios::binary),g(argv[2],std::ios::binary);
  std::vector<unsigned char> initial((std::istreambuf_iterator<char>(f)),{}),boot((std::istreambuf_iterator<char>(g)),{});
+ std::ifstream image_stream(std::string(argv[1])+".boot",std::ios::binary);
+ std::vector<unsigned char> initial_stream((std::istreambuf_iterator<char>(image_stream)),{});
+ if(!f || !g || !image_stream || initial.empty() || boot.empty() || boot.size()>255 ||
+    initial_stream.empty() || initial_stream[0]<2 || initial_stream.size()<1u+initial_stream[0])return 2;
+ // Keep complete initial setup and retained-state bootstrap traces beyond
+ // TemporaryDirectory cleanup. Warm reset never installs another setup image.
+ namespace fs=std::filesystem;
+ const char* artifact_override=std::getenv("CPU_BOOT_ARTIFACT_DIR");
+ fs::path artifact_base=artifact_override?fs::path(artifact_override):fs::current_path()/"sim/build/cpu-boot-traces";
+ fs::create_directories(artifact_base);
+ auto pattern=(artifact_base/"analyse-XXXXXX").string();
+ std::vector<char> name(pattern.begin(),pattern.end());name.push_back('\0');
+ char* made=::mkdtemp(name.data());if(!made)return 2;
+ fs::path artifact_dir(made);
+ fs::copy_file(argv[1],artifact_dir/"initial.bin");
+ fs::copy_file(std::string(argv[1])+".boot",artifact_dir/"initial.btl");
+ fs::copy_file(argv[2],artifact_dir/"rebootstrap.bin");
+ std::ofstream metadata(artifact_dir/"options.txt");
+ metadata<<"rom="<<argv[3]<<"\nmode="<<(argc>4?argv[4]:"default")<<"\n";
+ metadata.close();if(!metadata)return 2;
+ std::unique_ptr<FILE,int(*)(FILE*)> trace_file(fopen((artifact_dir/"trace.jsonl").string().c_str(),"w"),&fclose);
+ if(!trace_file)return 2;
+ fprintf(stderr,"CPU boot artifacts: %s\n",artifact_dir.string().c_str());
+ CpuTrace observer;
+ bool initial_boot_complete=false;
  bool rom=atoi(argv[3]);
  bool output_error=argc>4 && !strcmp(argv[4],"output_error");
  bool input_error=argc>4 && !strcmp(argv[4],"input_error");
  bool error_mode=output_error || input_error || (argc>4 && !strcmp(argv[4],"error"));
  Vanalyse_bootstrap_dut m;
- m.boot_iptr_i=0x80000070;m.boot_en_i=0;m.bootfromrom_i=0;m.analyse_i=0;m.errorin_i=0;m.eventreq_i=0;m.tick_i=0;
+ m.boot_iptr_i=0;m.boot_en_i=1;m.bootfromrom_i=0;m.analyse_i=0;m.errorin_i=0;m.eventreq_i=0;m.tick_i=0;
+ m.link0_in_d_i=0;m.link1_in_d_i=0;m.link2_in_d_i=0;m.link3_in_d_i=0;
  m.link0_in_valid_i=0;m.link1_in_valid_i=0;m.link2_in_valid_i=0;m.link3_in_valid_i=0;
  m.link0_out_ack_i=0;m.link1_out_ack_i=0;m.link2_out_ack_i=0;m.link3_out_ack_i=0;
  unsigned dma_reads=0, dma_writes=0, input_acks=0;
  auto cycle=[&](){
   m.clk_i=0;m.eval();
-  if(!m.rst_i && m.debug_dma_read_o && m.debug_dma_ready_o) dma_reads++;
-  if(!m.rst_i && m.e_we_o && m.debug_dma_ready_o) {
+  if(initial_boot_complete && !m.rst_i && m.debug_dma_read_o && m.debug_dma_ready_o) dma_reads++;
+  if(initial_boot_complete && !m.rst_i && m.e_we_o && m.debug_dma_ready_o) {
    if(input_error) {
     assert(m.e_waddr_o==0x80000c00u+dma_writes);
     assert(m.e_wdata_o==((0x50u+dma_writes)<<(8*dma_writes)));
    }
    dma_writes++;
   }
-  if(input_error && m.link0_in_ack_o) {
+  if(initial_boot_complete && input_error && m.link0_in_ack_o) {
    input_acks++;m.link0_in_valid_i=0;m.eventreq_i=1;
   }
   m.clk_i=1;m.eval();m.clk_i=0;m.eval();
+  if(!m.rst_i){
+   observer.sample_writes(m);
+   if(m.trace_valid_o){observer.emit(trace_file.get(),m);if(fflush(trace_file.get())||ferror(trace_file.get()))std::abort();}
+  }
  };
- m.rst_i=1;m.load_en_i=0;cycle();
- auto load=[&](uint32_t a,uint32_t d){m.load_en_i=1;m.load_widx_i=(a/4)&1023;m.load_data_i=d;cycle();};
- // Deliberately non-empty, inert timer heads. Reset must retain these words.
- load(0x80000024,0x80000b00);load(0x80000028,0x80000b80);
- for(size_t i=0;i<initial.size();i+=4){uint32_t d=0;for(size_t j=0;j<4&&i+j<initial.size();j++)d|=uint32_t(initial[i+j])<<(8*j);load(0x80000070+i,d);}
- m.load_en_i=0;m.rst_i=0;
+ m.clk_i=0;m.rst_i=1;cycle();m.rst_i=0;
+ // Initial software setup arrives on Link3, leaving Link0 free for the DMA
+ // scenarios and the later raw count-load which must retain Analyse A/B.
+ size_t sent=0;
+ for(unsigned guard=0;guard<100000;guard++){
+  m.link3_in_valid_i=sent<initial_stream.size();
+  m.link3_in_d_i=sent<initial_stream.size()?initial_stream[sent]:0;
+  m.eval();bool accepted=m.link3_in_valid_i&&m.link3_in_ack_o;
+  cycle();if(accepted)++sent;
+  if(m.trace_valid_o && m.trace_fn_o==0 && m.trace_pc_o>=0x80000f00u && m.trace_pc_o<0x80000fc0u){
+   if(sent!=initial_stream.size() || m.trace_a_o || m.trace_b_o || m.trace_c_o ||
+      m.trace_wptr_o!=0x80001000u || m.debug_head0_o!=0x80000b00u || m.debug_head1_o!=0x80000b80u)return 25;
+   initial_boot_complete=true;m.link3_in_valid_i=0;m.eval();break;
+  }
+  if(m.error_o)return 26;
+ }
+ if(!initial_boot_complete)return 27;
  bool raised=false;
  for(int c=0;c<3000;c++){
   cycle();
-  if(m.trace_valid_o&&m.trace_fn_o==15&&m.trace_op_o==0xb3){if(!error_mode)m.analyse_i=1;raised=true;}
+  if(initial_boot_complete&&m.trace_valid_o&&m.trace_pc_o>=0x80000070u&&m.trace_pc_o<0x80000070u+initial.size()&&m.trace_fn_o==15&&m.trace_op_o==0xb3){if(!error_mode)m.analyse_i=1;raised=true;}
   if(input_error && raised && !input_acks) {m.link0_in_valid_i=1;m.link0_in_d_i=0x50;}
   if(output_error && m.link0_out_valid_o) m.eventreq_i=1;
   if(raised&&m.halted_o)break;
@@ -105,6 +149,7 @@ int main(int argc,char**argv){
   return writes==3 && acks==3 ? 0 : 11;
  }
 
+ observer.writes.clear();
  m.analyse_i=1;m.bootfromrom_i=rom;m.boot_en_i=!rom;m.rst_i=1;
  for(int c=0;c<6;c++)cycle(); // repeated reset must not overwrite snapshots
  m.rst_i=0;

@@ -4347,7 +4347,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 1 | Done | Shared ROM boot and preload-consumer inventory |
 | 2 | Done | Shared parallel-link boot, software setup and larger-image loader |
 | 3 | Done | Instruction and arithmetic CPU harness migrations |
-| 4 | Pending | Scheduler, timer and debugger CPU harness migrations |
+| 4 | Done | Scheduler, timer and debugger CPU harness migrations |
 | 5 | Pending | FP CPU harness migrations |
 | 6 | Pending | Network/ISPY boot and software initialisation |
 | 7 | Pending | Remove obsolete CPU preload and test-entry plumbing |
@@ -4506,3 +4506,142 @@ Next is PR4, scheduler/timer/event/debug/Analyse migration:
 
 FP and network setup, global loader removal and observation cleanup remain
 phases 5–9. Keep on-chip transport parallel throughout.
+
+
+### CPU harness cleanup PR4: scheduler, timer and service controls — done
+
+Branch `work/cpu-control-harnesses` follows qualified PR3. This section records
+current PR4 work; the preceding PR3 next-step list is the phase's opening scope.
+Complete cumulative qualification and commit are pending. Preserve the unrelated
+664-line local PLAN additions and `.opencode/`; they remain outside these PRs.
+
+Implemented working-tree scope:
+
+- All six C++ scheduler fixtures use `tb/scheduler_image.h` and
+  `tb/scheduler_boot.h` for real count-load/second-stage boot and executed
+  workspace, ABC, status, queue and saved-bank preparation. High-priority entry
+  uses RUNP; reserved workspace `0x80000060` uses RUNP/GAJW. Original literal
+  context, alias, ordered-write, prefix and accepted-decode timing checks remain.
+  `tests/test_scheduler_boot_image.py` compares C++ and canonical Python streams
+  at boundary lengths, independently of a Verilated processor model.
+- Real high Event IN preparation replaces ordinary event-arm/waiting/priority
+  injections in scheduler and event fixtures. `tb/tb_debug_break.cpp` uses native
+  external RAM responses for waits, including aligned word indexing of byte-DMA
+  writes. Exact bank reads/writes, request stability and internal latency checks
+  remain. Intentional internal reset collisions and unreachable stall probes in
+  `tb/tb_scheduler_safety.cpp` remain explicitly labelled module fault stimuli.
+- Genuine link boot makes a mid-execution reset return to StStart110 instead of
+  legacy injected-entry StFetch0. Updated checks retain controller cancellation,
+  suppressed writes and bootstrap ownership; no architectural RTL change follows
+  from that test-entry difference.
+- Timer harnesses count the offered external pulse calendar through startup.
+  Slice bounds use public worker jumps/context saves and offered pulse counts;
+  observed timer registers are checked separately. Do not copy an observed clock
+  into the expected slice duration or reset elapsed time at payload entry.
+- `tb/tb_analyse_bootstrap.cpp` initially boots Link3 with software-established
+  stale heads. Its later raw warm count-load preserves Analyse A/B, retained
+  heads and pending DMA before software touches them. TESTPRANAL's unresolved
+  live-pin interpretation is not resolved by changing golden semantics.
+- `scripts/run_sim.py --cpu-boot link` supports qualified service controls and
+  debugger entry80; loader-exit qualification prevents primary/body address
+  aliases consuming the body budget. Cold Analyse holds the pin through reset
+  and uses a straight-line count-load with explicit raw-body relocation consent
+  (`--relocatable-payload`). START sends and checks a second real stream after
+  the START commit; retain inherited handoff registers and RAM, require complete
+  transfers and final halt, and reject a truncated warm stream.
+- Reviewed corpus selection adds five scheduler, nine timer and nine control
+  assembly cases. `sched_ldpri.asm` terminates explicitly; `sec_testreg.asm`
+  boots Link3 to leave tested Link0 channel registers untouched. Timer/ALT and
+  register-byte edge classes opt in individually. `sec_t800_move2d` also opts in
+  through the extension selection. The channel corpus and
+  `four_link_concurrent` remain separate work.
+- `tb/tb_t425_move_wake.cpp` and `tb/tb_t425_move_reset.cpp` now use genuine
+  parallel boot and software source/bank setup. Existing partial-copy bounds,
+  saved cursors, high-before-low ordering and reset-strobe checks remain.
+  Incoming ACK is sampled before its accepting edge, and wake ticks include
+  bootstrap. Focused three-method/11-case execution and 12 MOVE cache tests pass;
+  cumulative phase gates remain pending.
+- The dedicated MOVE2D word probe executes high-priority RUNP and a complete
+  4 KiB fixture-copy MOVE from immutable ROM. This preserves literal guard-byte,
+  physical write, exact timing and reset-restart checks without bootstrap scratch
+  changing fixture memory. Each reset epoch retains its complete startup trace.
+- Event pin cases retain body-relative pulse offsets 100/400 and complete startup
+  trace comparison. Virtual-timer CALL/RET/LEND/CJ uses genuine ROM boot plus an
+  independent global-retirement/64 oracle, including the original baseline and
+  50-LDC prefix rollover; no clock is seeded. Transport fairness uses software
+  setup, retaining explicitly labelled port/service-due arbitration fault stimuli.
+- `tb/tb_rom_entry.sv` uses shared immutable ROM and executed writable setup.
+  `tb/cpu_setup_rom.vh` also emits software ROM setup for
+  `tb/tb_timer_resume.sv` and `tb/tb_scheduler_resume.sv`, preparing real timer
+  alarms/Event waiters and retaining continuation, reset and Analyse checks.
+  SV timer-walk fixtures deliberately withhold external ticks until their third
+  unsuccessful comparison while the CPU clock runs normally, then offer ticks
+  or EventReq to trigger genuine preemption. This replaces direct alarm injection;
+  it does not preserve the old fixture's continuous-tick stimulus before that
+  checkpoint or reset/assign hardware timer phase.
+
+Qualification:
+
+- `make smoke`: 363 tests passed. Final `make test`: 956 tests passed with eight
+  optional D7205A toolchain skips in 460.573 seconds. The first cold run passed
+  the same 956 tests in 1536.681 seconds. The final repeat includes the last
+  quick-selection correction for `tests/control_boot_setup.py` and both of its
+  consumers. No RTL or harness changed in that last selector refinement.
+- `make synth-check`: all 19 profiles passed. Production RTL is unchanged;
+  this phase claims no production resource savings. Strict MkDocs and diff
+  checks pass, and all new helper references are tracked.
+- Focused checks include the 1764 scheduler matrix/alias cases, exact scheduler
+  timing/safety and MOVE restore checks, 29 interrupted timer-resume variants,
+  debugger banks/native delays, real Event pins, two complete START bootstraps
+  and truncated warm-stream rejection. The MOVE2D word suite retains all seven
+  methods and 939 executions across four configurations. Virtual timer probes
+  retain all six full-trace programs and independent 64-quantum rollover checks.
+- Ignored logs: `sim/build/cpu-cleanup/pr4-{smoke,test,synth,docs}.log`, with the
+  first full run retained as `pr4-test-initial.log`. The 493-file source/program
+  freeze is `pr4-inputs.json`. Complete per-case images and traces remain under
+  the documented `sim/build/` artifact roots.
+
+Next steps:
+
+1. Open the qualified phase PR from `work/cpu-control-harnesses`, based on
+   `work/cpu-instruction-harnesses`; do not merge the stack without user direction.
+2. Start PR5 on a new branch from this phase commit. Use the detailed FP task
+   breakdown below. Preserve global completion ownership, asynchronous drains,
+   retained architectural FP state and the separate integer/FP trace contracts.
+3. Keep the live-pin TESTPRANAL interpretation explicitly unresolved; the cold
+   reset-latched test is qualified, not a change to golden semantics. Keep the
+   named fault fixtures separate from ordinary architectural setup.
+
+Later phases remain PR5 FP CPU integration, PR6 network/ISPY boot routing,
+PR7 obsolete loader/entry removal, PR8 functional retirement separation and
+PR9 simulation observation isolation. Keep internal FPGA transport parallel.
+
+PR5 preparation (read-only inventory; implementation has not started):
+
+- Shared FP boot/observation support must retain `tb/tb_t425.cpp`'s existing
+  asynchronous issue queue, completion drain and cancellation semantics. Add FP
+  support to its real-link route rather than replacing it with the integer-only
+  `cpu_boot` observer. Keep global CPU/FP commit indices across startup; limits
+  still count payload commits. FP-only capture must drain the final completion
+  without an extra CPU retirement even when no CPU trace file is requested.
+- Migrate `test_fpu_stack_rtl`, `test_fp_numeric_rtl`, the RTL predicate class,
+  `test_fp_sequences_rtl`, `test_fp_preemption_rtl` and `test_t805_fpu_rtl` using
+  a shared booted golden machine with FP enabled. Preserve disabled-op failures
+  with FP disabled, existing unknown-power-on-bank qualification and raw traces.
+  Do not clear the FP bank merely to simplify startup comparisons.
+- The four dedicated SV integrations (`tb_fp_overlap.sv`, `tb_fp_lifecycle.sv`,
+  `tb_fp_interrupt.sv`, `tb_fpu_memory.sv`) need real boot and software data
+  setup. Preserve ownership, exact relative divide timing, native transfer
+  order/byte lanes, blocked successors and reset cancellation. Their padded
+  4/8 KiB images must not be sent blindly to the 3728-byte link payload builder;
+  actual code is small, but sparse data and required zeroes need explicit setup.
+  Link boot avoids counting ROM transactions among native-memory FP assertions.
+- `test_fp_activation_rtl`'s generated peer currently overlays the boot link;
+  choose separate boot/runtime lanes while retaining Event/peer timing checks.
+  `TestAsyncFpObservationRtl` must preserve cap-drain and START cancellation.
+  Its retained START flag at RAM #700 must survive a genuine second bootstrap;
+  reloading a padded image over that flag would restart indefinitely.
+- Pure golden/schema/observer protocol tests and standalone FP arithmetic,
+  conversion and special-function module tests remain unit coverage. Extend
+  build/CLI contract tests for the new FP boot route. Network TVS transports
+  remain PR6 work, with existing FP flags and replay identity preserved.

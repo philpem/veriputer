@@ -21,14 +21,16 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1, PR2 and PR3 are complete. Later rows describe planned work, not implemented behaviour.
+replacement permits removal of an interface. PR1–PR4 are complete; FP and
+network consumers remain next.
+Later rows describe planned work.
 
 | PR | Status | Work and completion criteria |
 | --- | --- | --- |
 | 1 | Done | Add reusable simulation ROM on the native external-memory interface, image construction and startup software using genuine ROM boot. Check execution, software initialisation and read-only ROM behaviour. Record preload consumers and their migration destinations. |
 | 2 | Done | Add shared parallel-link boot helpers and a second-stage loader for larger images. Check transfer boundaries, backpressure, boot-channel identity and execution from internal RAM without direct injection. |
 | 3 | Done | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
-| 4 | Pending | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
+| 4 | Done | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
 | 5 | Pending | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
 | 6 | Pending | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
 | 7 | Pending | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
@@ -75,7 +77,8 @@ full artifact remains available.
 
 Ordinary CALL/RET/LEND and branch/prefetch cases in `tests/test_control_records.py`
 and `tests/test_branch_timing.py` use real link boot. Their timer, Analyse,
-reset and engine-diversion subcases retain the legacy route. The general
+reset and engine-diversion subcases retained the legacy route at PR3
+qualification and received their separate review in PR4. The general
 `tb/tb_t425.cpp` driver accepts `--link-stream` on parallel Link0 so cached
 control bundles retain their existing model and probes without RAM preload.
 Throughput, current-word coherence and unsigned device-identity CPU tests also
@@ -86,17 +89,86 @@ The ordinary MOVE word-path matrix in `tests/test_move_words.py` also uses
 link boot: 28 cases across real and virtual timer profiles. Full boot/body
 trace equality, accepted-decode MOVE latency, physical word-write counts and
 word-path eligibility/suppression assertions remain. Its wake, timer-preemption
-and reset probes remain PR4 work; shared bundle construction does not migrate
-those distinct drivers implicitly.
+and reset probes were deferred to PR4 and now have their own software-boot
+migration; shared bundle construction does not migrate distinct drivers implicitly.
 
-Deferred assembly cases are `four_link_concurrent`, `sec_analyse`, `sec_debug`,
-`sec_errorin`, `sec_event`, `sec_start`, `sec_testreg`, `sec_t800_move2d`,
-`timeslice_j`, `timeslice_lend` and `timeslice_link`. The complete `tests/sched/`,
-`tests/timer/` and `tests/channels/` corpora also retain their previous route.
+At PR3 qualification, reset, pin, scheduler, timer and channel cases remained
+on their earlier routes. PR4 reviews those control cases individually below.
 Startup changes boot-channel state, leaves temporary RAM contents and advances
-elapsed timer time; these cases require their own explicit state/timing review.
-The instruction-level atomic stream oracle is not a timer-aware replacement
-for those later phases.
+elapsed timer time. The instruction-level atomic stream oracle does not model
+arbitrary host-delay timing.
+
+## PR4 control-harness migration
+
+The six scheduler C++ drivers now obtain their program, process records, ABC,
+workspace, flags and queues through executed setup. `tb/scheduler_image.h`
+constructs the image and stream; `tb/scheduler_boot.h` checks the model-specific
+accepted-decode boundary. Its C++ bootstrap bytes are checked against the Python
+builder by `tests/test_scheduler_boot_image.py`. Software enters high priority
+through RUNP and installs reserved-bank workspaces through RUNP/GAJW. Synthetic
+NotProcess helper cases retain their explicit labels. Queue/alias/context and
+accepted-decode timing assertions remain in the original scoreboards.
+
+Event preparation parks a real high-priority IN process before the low-priority
+setup continues. External EventReq then arrives at the existing preemption
+checkpoint. Reset during a save now returns to link bootstrap state `StStart`
+(110); the cancellation, write-enable and ownership assertions remain. Safety
+fixtures retain explicitly labelled internal reset-collision and stall faults
+where ordinary instructions cannot create the selected micro-operation overlap.
+
+Debugger tests initialise the bank and evaluation stack through software.
+Real native-memory responses replace artificial BRAM pending-state manipulation;
+internal instruction occupancy, exact bank transfer counts and stable-request
+checks remain. Timer and slice tests retain the offered external tick calendar
+through bootstrap, deriving bounds from public jumps and context-save writes.
+Timer outputs are observations checked against that independent calendar.
+
+Initial Analyse preparation uses Link3 and software stores for stale timer
+heads. The subsequent raw warm count-load preserves the snapshot, retained heads
+and pending DMA under test. Cold Analyse uses straight-line count-load setup
+with Analyse asserted through reset. Its raw body is relocated only with
+explicit `--relocatable-payload` acknowledgement. TESTPRANAL golden semantics
+are unchanged; this qualified case does not settle the live-pin interpretation.
+START coverage sends a second real stream after START retirement and checks
+retained RAM plus complete warm startup and final halt.
+
+The explicit corpus selections include the five scheduler programs, nine timer
+programs and nine control assembly cases, in addition to PR3's 17 ordinary
+programs. The control set includes timeslice, debug, Analyse, START, ErrorIn,
+Event and test-register cases. `sec_testreg` boots on Link3 so its Link0 register
+assertions remain independent of bootstrap traffic. `sec_debug` preserves its
+entry at `0x80000080`. `sched_ldpri` now terminates explicitly because code beyond
+a booted payload can retain loader bytes. The explicit extension selection also
+boots `sec_t800_move2d`. The channel corpus and `four_link_concurrent` remain
+outside these selections.
+
+The ROM-entry lifecycle uses shared immutable simulation ROM. Migration of the
+initial setup in `tb/tb_timer_resume.sv` and `tb/tb_scheduler_resume.sv` uses
+`tb/cpu_setup_rom.vh` to emit ordinary setup instructions into simulation ROM.
+These fixtures withhold the offered external tick until the third unsuccessful
+low-walk comparison while the CPU clock runs normally, then use the genuinely
+armed high deadline or EventReq for preemption. They retain interrupted-operation
+checkpoints and reset/Analyse assertions without assigning timer phase or alarm
+state directly.
+MOVE wake/preemption/reset probes also boot through the shared parallel
+transport. Software establishes the copy source and reserved bank before starting
+the measured processes. Their existing partial-copy boundaries, saved cursors,
+high-before-low ordering and reset word-strobe assertions remain. The wake driver
+counts the external tick calendar through bootstrap and samples incoming-link
+ACK before the accepting edge. The dedicated MOVE2D word probe boots from
+immutable ROM; RUNP establishes high priority and a software MOVE restores the
+complete 4 KiB fixture, preserving its literal guard-byte comparisons. Reset
+repeats that boot, retaining each epoch’s full trace. Event pin cases retain
+body-relative pulse offsets of 100 and 400 clocks and compare complete startup
+traces. Control-record/branch diversion probes passed their focused checks.
+Virtual-timer CALL/RET/LEND/CJ probes use ROM boot and an independent global
+retirement-count oracle; their original baseline plus a 50-LDC software prefix
+checks the zero-to-one rollover without seeding a clock. Transport fairness
+uses software setup but retains explicitly labelled port/service-due arbitration
+fault stimuli at in-flight checkpoints.
+PR4 passes the complete smoke, regression, synthesis and documentation gates.
+FP, network/ISPY, loader removal, functional-retirement
+separation and observation isolation remain PR5–PR9 respectively.
 
 ## Migration groups
 
@@ -121,10 +193,10 @@ retires instructions, so migrations must account for virtual timer phase and
 cycle-driven requests. Reset and Analyse tests must observe the state they
 intend to retain rather than reinitialising it as an incidental harness action.
 
-The Analyse fixture (`tb/analyse_bootstrap_dut.v`) and
-reset-lifecycle fixture (`tb/boot_reset_lifecycle_dut.v`) expose setup
-interfaces that need individual review. Exposing a loader port does not prove
-that its driver actively preloads through it.
+The Analyse fixture (`tb/analyse_bootstrap_dut.v`) now ties direct loading off
+and bootstraps its initial preparation on Link3. Review the reset-lifecycle
+fixture (`tb/boot_reset_lifecycle_dut.v`) separately: exposing a loader port
+does not prove that its driver actively preloads through it.
 
 ### Floating-point CPU tests
 
@@ -178,13 +250,13 @@ geometry boundaries, reset cancellation and arbitration checks.
 
 The top-level geometry test (`tb/tb_memory_geometry_top.sv`) specifically
 checks public loader reachability. Replace this with a booted CPU or link-DMA
-boundary test. The legacy ROM-entry test (`tb/tb_rom_entry.sv`) uses a local
-external-memory backend and preload setup; migrate it to shared ROM support.
+boundary test. PR4 migrates the ROM-entry test (`tb/tb_rom_entry.sv`) to shared
+simulation ROM and software setup.
 The native-memory and native-store-order fixtures already use genuine ROM
 and link boot with preload disabled. Their constant `boot_iptr_i` connection
 is not evidence of injected entry. Preserve their existing boot and memory
-ordering coverage. The legacy ROM-entry fixture's initial preload is part of
-its reset/START/Analyse lifecycle and remains explicit PR4 work.
+ordering coverage. The ROM-entry fixture retains reset/START/Analyse lifecycle
+assertions while preparing its writable state through instructions.
 
 The postnormsn stall (`tb/postnormsn_stall_dut.v`) and
 link-command (`tb/core_link_commands_dut.v`) fixtures directly supply core
@@ -308,3 +380,15 @@ startup/body trace comparison, software initialisation, wait-state equivalence,
 byte-write mirrors, invalid accesses, reset cancellation/image retention and
 typed cold-cache routing. The documented smoke command passes. Production RTL
 is unchanged; this stage establishes the replacement path before migrations.
+
+
+## PR4 validation
+
+The final phase passes 363 smoke tests and 956 full tests, with eight optional
+D7205A toolchain skips. The initial cold regression took 1536.681 seconds; the
+final run after a quick-selection correction took 460.573 seconds. All 19
+synthesis profiles, strict MkDocs and diff checks pass. Production RTL is
+unchanged, so no hardware resource saving is attributed to this migration.
+The dedicated MOVE2D suite retains 939 executions across four configurations;
+control, scheduler, timer, debug, Event and reset assertions remain alongside
+full startup/body trace artifacts.

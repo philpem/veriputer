@@ -1,6 +1,10 @@
 """Real transport bursts let high processes run amid low-priority DMA.
 
-A seeded fixture drives actual RAM and parallel-link handshakes. It checks
+ROM-free parallel bootstrap executes the RAM and CPU setup instructions.
+The arbitration fault fixture then directly drives port requests and service-due
+latches at selected in-flight checkpoints; these deliberately synthetic states
+are distinct from architectural Event IN/TIN tests. It uses actual RAM and
+parallel-link handshakes. It checks
 byte order, complete-pass retirement, CPU/engine exclusivity, and reset during
 DMA independently of the virtual golden's atomic pump policy. Virtual mode
 executes both handler markers only after DMA drains. Stalled external memory

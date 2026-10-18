@@ -2,6 +2,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,38 +18,44 @@
   } while (0)
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
-  CHECK(argc == 4);
+  CHECK(argc == 4 || (argc == 5 && std::string(argv[4]) == "--virtual-tick"));
+  const bool virtual_tick = argc == 5;
   std::ifstream f(argv[1], std::ios::binary);
   std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
   int kind = atoi(argv[2]), wanted = atoi(argv[3]);
+  ParallelBoot boot(3);
   Vt425_top m;
+  unsigned body_ticks = 0, body_commits = 0;
+  bool booting = true;
   m.memory_init_hold_i = 0;
   auto edge = [&]() {
     m.clk_i = 1;
     m.eval();
     m.clk_i = 0;
     m.eval();
+    if (!m.rst_i) boot.observe(m);
+    if (!m.rst_i && !booting) {
+      body_ticks += bool(m.tick_i);
+      body_commits += bool(m.trace_valid_o);
+    }
   };
+  boot.load(argv[1]);
   m.rst_i = 1;
-  m.boot_iptr_i = 0x80000070;
-  m.eval();
-  edge();
-  for (unsigned i = 0; i < b.size(); i += 4) {
-    uint32_t w = 0;
-    for (unsigned j = 0; j < 4 && i + j < b.size(); j++)
-      w |= uint32_t(b[i + j]) << (8 * j);
-    m.load_en_i = 1;
-    m.load_widx_i = (0x80000070 + i) / 4;
-    m.load_data_i = w;
-    edge();
-  }
-  m.load_en_i = 0;
-  m.rst_i = 0;
-  m.eval();
+  boot.reset_inputs(m);
+  m.eval();edge();
+  CHECK(!m.wr_valid_o && !m.trace_valid_o);
+  m.rst_i = 0;m.eval();
+  boot.run(m, edge, 0x80000800u, 0x80000000u,
+           kind == 1 ? 0x80000b00u : 0, kind == 1 ? 0x80000b40u : 0);
+  booting = false;
+  m.tick_i = kind == 2;
+  if (kind == 1) CHECK(m.rootp->t425_top->core__DOT__eng_busy_i);
+  if (kind == 3)
+    puts("MICROFAULT latched-control: forced engine request after fast transaction accepted");
   bool injected = false, committed = false;
   unsigned records = 0, writes = 0, fastwrites = 0;
   int begin = -1;
-  for (int t = 0; t < 5000; t++) {
+  for (int t = 0; t < 50000; t++) {
     m.eval();
     auto *r = m.rootp->t425_top;
     if (kind == 0 && r->core__DOT__state == wanted) {
@@ -73,11 +80,14 @@ int main(int argc, char **argv) {
     if (kind && !injected &&
         ((kind != 3 && control) ||
          (kind == 3 && r->core__DOT__state == wanted))) {
-      if (kind == 1 || kind == 3) {
+      if (kind == 3) {
         r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 1;
         r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_rdy = 0;
-      } else
-        r->core__DOT__slice_count_r = 2;
+      } else if (kind == 2) {
+        // A counted CJ loop supplied real external ticks/retirement quanta.
+        CHECK((virtual_tick ? body_commits : body_ticks) >= 2048);
+        CHECK(r->core__DOT__slice_count_r >= 2);
+      }
       injected = true;
       begin = t;
       m.eval();
@@ -107,7 +117,8 @@ int main(int argc, char **argv) {
             CHECK(fastwrites == 0);
           else
             CHECK(fastwrites > 0);
-          r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 0;
+          if (kind == 1) m.link0_out_ack_i = 1;
+          else r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 0;
           m.eval();
         }
         if (kind == 2)

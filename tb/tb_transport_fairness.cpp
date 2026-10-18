@@ -2,59 +2,57 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "Vt425_top_t425_top.h"
+#include "scheduler_boot.h"
+#include <map>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #define LP(name) r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__##name
-static void edge(Vt425_top &d) {
-  d.clk_i = 1;
-  d.eval();
-  d.clk_i = 0;
-  d.eval();
-}
-static void word(Vt425_top &d, unsigned a, unsigned v) {
-  d.load_en_i = 1;
-  d.load_widx_i = (a / 4) & 1023;
-  d.load_data_i = v;
-  edge(d);
-  d.load_en_i = 0;
-}
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   bool real = argc < 2 || atoi(argv[1]);
   for (int kind = 0; kind < 4; kind++) {
-    Vt425_top d;
-    d.memory_init_hold_i = 0;
-    d.rst_i = 1;
-    d.boot_iptr_i = 0x80000070;
-    edge(d);
-    // Fixture omits CPU setup instructions, but uses actual port transport FSM,
-    // RAM handshake, wire handshakes, byte DMA, and scheduler instruction path.
+    // Bootstrap code, writable data and CPU registers through instructions.
+    // This remains an arbitration fault fixture: below it deliberately drives
+    // port-FSM requests and service-due latches at an in-flight DMA checkpoint.
+    // Those unreachable combinations test cancellation/exclusivity, rather
+    // than architectural Event IN/TIN setup (covered by the CPU suites).
+    std::map<uint32_t, uint32_t> initial;
     for (unsigned a = 0x80000000; a < 0x80000070; a += 4)
-      word(d, a, 0x80000000);
-    word(d, 0x80000070,
-         kind == 2 ? 0x0e60fc22 : 0x0e604040); // div/ldc0, then loop
-    word(d, 0x80000170, 0xf5214e4d);           // ldc13, ldc14, stopp
-    word(d, 0x800003fc, 0x80000170);
-    word(d, 0x800003f0, 0x80000000);
-    word(d, 0x800003f4, 0x80000002);
-    word(d, 0x80000020, 0x80000400);
-    word(d, 0x80000024, 0x80000400);
-    for (unsigned i = 0; i < 256; i += 4) {
-      unsigned v = 0;
-      for (unsigned j = 0; j < 4; j++)
-        v |= ((i + j) ^ 0xa5) << (j * 8);
-      word(d, 0x80000500 + i, v);
-      word(d, 0x80000600 + i, 0);
-    }
-    d.rst_i = 0;
-    d.eval();
+      initial[a] = 0x80000000;
+    initial[0x80000070] = kind == 2 ? 0x0e60fc22 : 0x0e604040;
+    initial[0x80000170] = 0xf5214e4d;
+    initial[0x800003fc] = 0x80000170;
+    initial[0x800003f0] = 0x80000000;
+    initial[0x800003f4] = 0x80000002;
+    initial[0x80000020] = 0x80000400;
+    initial[0x80000024] = 0x80000400;
+    // Populate the transfer buffers with a compact software loop. The saved
+    // scratch workspace is below the setup code and outside both DMA ranges.
+    using namespace scheduler_fixture;
+    Bytes preparation;
+    ldc(preparation, 0x80000b80); opr(preparation, 0x3c);
+    ldc(preparation, 0); direct(preparation, 13, 1);
+    const uint32_t loop = 0x80000c00u + preparation.size();
+    direct(preparation, 7, 1); ldc(preparation, 0xa5); opr(preparation, 0x33);
+    ldc(preparation, 0x01010101); opr(preparation, 8);
+    ldc(preparation, 0x03020100); opr(preparation, 0x33);
+    direct(preparation, 7, 1); ldc(preparation, 0x80000500); opr(preparation, 0x02);
+    direct(preparation, 14, 0);
+    ldc(preparation, 0); direct(preparation, 7, 1);
+    ldc(preparation, 0x80000600); opr(preparation, 0x02); direct(preparation, 14, 0);
+    direct(preparation, 7, 1); direct(preparation, 8, 4); direct(preparation, 13, 1);
+    direct(preparation, 7, 1); direct(preparation, 12, 256);
+    jump(preparation, 0x80000c00u + preparation.size(), loop);
+    preparation.back() |= 0xa0; // Same relative encoding, CJ instead of J.
+    const uint32_t queues[2] = {0x80000000, 0x80000000};
+    scheduler_fixture::Prepared fixture(initial, 0x80000801,
+                                        kind == 2 ? 3 : 0,
+                                        kind == 2 ? 100 : 0, 0, 0,
+                                        queues, queues, 0x80000070, preparation);
+    auto &d = fixture.d;
     auto *r = d.rootp->t425_top;
-    r->core__DOT__wdesc = 0x80000801;
-    if (kind == 2) {
-      r->core__DOT__areg = 3;
-      r->core__DOT__breg = 100;
-    }
     // Channel priority1 denotes low priority, independently of the CPU
     // descriptor.
     LP(o_req) = 1;
@@ -97,7 +95,7 @@ int main(int argc, char **argv) {
       }
       d.eval();
       if (kind == 3 && inject >= 0) {
-        edge(d);
+        fixture.edge();
         assert(r->engine__DOT__ts == 0);
         assert(!r->core__DOT__pump_credit_r);
         assert(!r->core__DOT__pump_count_r);
@@ -156,7 +154,7 @@ int main(int argc, char **argv) {
                  LP(i_cnt) > 0);
         div_decode = c;
       }
-      edge(d);
+      fixture.edge();
       if (real && high_due_before)
         assert(!r->eng_step);
       if (real && !credit_before && r->core__DOT__pump_credit_r) {

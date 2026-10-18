@@ -29,52 +29,22 @@ struct Sim {
     d.eval();
     if (link_mode && !d.rst_i) boot.observe(d);
   }
-  void load(const char *path, bool through_link = false) {
-    link_mode = through_link;
-    if (link_mode) {
-      boot.load(path);
-      d.rst_i = 1;
-      boot.reset_inputs(d);
-      d.eval();
-      edge();
-      CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
-      d.rst_i = 0;
-      d.eval();
-      boot.run(d, [&]() {
-        d.tick_i = (cycle % 20) == 0;
-        d.eval();
-        edge();
-        ++cycle;
-      }, 0x80000800u);
-      return;
-    }
+  void load(const char *path, bool = true) {
+    link_mode = true;
+    boot.load(path);
     d.rst_i = 1;
-    d.tick_i = 0;
-    d.load_en_i = 0;
-    d.boot_en_i = 0;
-    d.boot_iptr_i = 0x80000070;
+    boot.reset_inputs(d);
     d.eval();
     edge();
-    FILE *f = std::fopen(path, "rb");
-    CHECK(f);
-    std::vector<uint8_t> bytes;
-    int byte;
-    while ((byte = std::fgetc(f)) != EOF)
-      bytes.push_back(byte);
-    std::fclose(f);
-    bytes.resize((bytes.size() + 3) & ~size_t(3), 0);
-    for (unsigned i = 0; i < bytes.size(); i += 4) {
-      d.load_en_i = 1;
-      d.load_widx_i = (0x80000070 + i) / 4;
-      d.load_data_i = uint32_t(bytes[i]) | (uint32_t(bytes[i + 1]) << 8) |
-                      (uint32_t(bytes[i + 2]) << 16) |
-                      (uint32_t(bytes[i + 3]) << 24);
-      edge();
-    }
-    d.load_en_i = 0;
+    CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
     d.rst_i = 0;
-    cycle = ticks = 0;
     d.eval();
+    boot.run(d, [&]() {
+      d.tick_i = (cycle % 20) == 0;
+      d.eval();
+      edge();
+      ++cycle;
+    }, 0x80000800u);
   }
   void run() {
     bool pending = false;

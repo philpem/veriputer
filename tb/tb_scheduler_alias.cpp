@@ -6,6 +6,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "scheduler_boot.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -130,30 +131,32 @@ void run_case(const Case &test, int mode, int alignment, int extra_prefixes,
   }
   image[kFirst[test.priority] - 4] = target;
   const auto initial_image = image;
+  const U32 entry_pc = alias == 2 ? kCode : instruction_pc;
+  const auto fixture_path=scheduler_fixture::image(initial_image,descriptor,input_a,input_b,input_c,
+                                                   flags,fronts,backs,entry_pc);
   Vt425_top d;
-  d.memory_init_hold_i = 0;
-  d.rst_i = 1;
-  d.boot_iptr_i = alias == 2 ? kCode : instruction_pc;
-  edge(d);
-  for (const auto &word : image) {
-    d.load_en_i = 1;
-    d.load_widx_i = word.first / 4;
-    d.load_data_i = word.second;
-    edge(d);
+  ParallelBoot boot;
+  boot.load(fixture_path.c_str());d.rst_i=1;boot.reset_inputs(d);edge(d);
+  d.rst_i=0;d.eval();
+  auto clock=[&](){edge(d);if(!d.rst_i)boot.observe(d);};
+  boot.run(d,clock);
+  auto *r=d.rootp->t425_top;
+  bool ready=false, saw_setup=false;
+  for(unsigned guard=0;guard<10000;guard++) {
+    d.eval();
+    if(r->core__DOT__state==1 && r->core__DOT__pc_now>=0x80000c00u &&
+       r->core__DOT__pc_now<0x80000f00u)saw_setup=true;
+    if(saw_setup && r->core__DOT__state==1 && r->core__DOT__body_en &&
+       r->core__DOT__dec_op_ok && r->core__DOT__pc_now==entry_pc){ready=true;break;}
+    clock();require(!d.error_o,"software scheduler setup must execute");
   }
-  d.load_en_i = 0;
-  d.rst_i = 0;
-  d.eval();
-  auto *r = d.rootp->t425_top;
-  r->core__DOT__wdesc = descriptor;
-  r->core__DOT__areg = input_a;
-  r->core__DOT__breg = input_b;
-  r->core__DOT__creg = input_c;
-  r->core__DOT__status_reg = flags;
-  r->core__DOT__fptr0 = fronts[0];
-  r->core__DOT__bptr0 = backs[0];
-  r->core__DOT__fptr1 = fronts[1];
-  r->core__DOT__bptr1 = backs[1];
+  require(ready,"setup reaches exact measured entry");
+  require(r->core__DOT__wdesc==descriptor && r->core__DOT__areg==input_a &&
+          r->core__DOT__breg==input_b && r->core__DOT__creg==input_c,
+          "software establishes scheduler input registers");
+  require(r->core__DOT__status_reg==flags && r->core__DOT__fptr0==fronts[0] &&
+          r->core__DOT__bptr0==backs[0] && r->core__DOT__fptr1==fronts[1] &&
+          r->core__DOT__bptr1==backs[1],"software establishes flags and queues");
   const bool activate =
       (run && test.priority == 1 && (!test.target_priority || test.idle)) ||
       (start && test.idle);
@@ -201,7 +204,7 @@ void run_case(const Case &test, int mode, int alignment, int extra_prefixes,
         (r->core__DOT__pf_valid && r->core__DOT__pf_addr == (target & ~3u)) ||
         (r->core__DOT__mem_busy && r->core__DOT__mem_pf &&
          r->core__DOT__mem_xaddr == (target & ~3u));
-    edge(d);
+    clock();
     if (accepted >= 0 && d.wr_valid_o) {
       const U32 address = d.wr_addr_o;
       if (address == (target & ~3u))

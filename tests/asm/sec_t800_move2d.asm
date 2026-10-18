@@ -2,9 +2,10 @@
 ; Source at Wptr+0..7, destination at Wptr+8..15 (both inside internal RAM).
 ; Semantic reference: ACWG 8.1; register outputs kept unchanged (this model's
 ; convention, matching `move`).
-; Requires the harness ; t800=1 directive.
+; Requires the T800 integer-extension configuration.
+; t800=1
 ; steps=200
-        ajw -32                  ; Wptr = 0x80000FE0
+        ajw -32                  ; Wptr = 0x80000F80
         ; --- move2dall: src rows 0x04030201 / 0x08070605, width 3, 2 rows ---
         ldc 0x04030201
         ldlp 0

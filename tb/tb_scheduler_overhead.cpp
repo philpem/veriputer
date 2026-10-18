@@ -2,6 +2,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "scheduler_boot.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -11,13 +12,6 @@ void edge(Vt425_top &d) {
   d.eval();
   d.clk_i = 0;
   d.eval();
-}
-void word(Vt425_top &d, unsigned a, unsigned v) {
-  d.load_en_i = 1;
-  d.load_widx_i = a / 4;
-  d.load_data_i = v;
-  edge(d);
-  d.load_en_i = 0;
 }
 static void require(bool good, const char *what) {
   if (!good) {
@@ -29,26 +23,19 @@ static void require(bool good, const char *what) {
 // STOPP from the high process restores all six slots, including zero ABC.
 // Observe decode before the restored instruction can alter its registers.
 static void check_restore(unsigned flags) {
-  Vt425_top d;
-  d.memory_init_hold_i = 0;
-  d.rst_i = 1;
-  d.boot_iptr_i = 0x80000070;
-  edge(d);
-  word(d, 0x80000070, 0xf521); // stopp
-  word(d, 0x80000170, 0x40404040);
-  word(d, 0x8000002c, 0x80000601);
-  word(d, 0x80000030, 0x80000170);
-  word(d, 0x80000034, 0);
-  word(d, 0x80000038, 0);
-  word(d, 0x8000003c, 0);
-  word(d, 0x80000040, flags);
-  d.rst_i = 0;
-  d.eval();
-  auto *r = d.rootp->t425_top;
-  r->core__DOT__wdesc = 0x80000600;
-  r->core__DOT__areg = 0x11111111;
-  r->core__DOT__breg = 0x22222222;
-  r->core__DOT__creg = 0x33333333;
+  std::map<unsigned,unsigned> seed;
+  seed[0x80000070] = 0xf521; // stopp
+  seed[0x80000170] = 0x40404040;
+  seed[0x8000002c] = 0x80000601;
+  seed[0x80000030] = 0x80000170;
+  seed[0x80000034] = 0;
+  seed[0x80000038] = 0;
+  seed[0x8000003c] = 0;
+  seed[0x80000040] = flags;
+  const unsigned fronts[2]={0x80000000u,0x80000000u}, backs[2]={0x80000000u,0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,0x80000600u,0x11111111u,0x22222222u,0x33333333u,0,fronts,backs,
+                                      0x80000070u,{},0x80000c00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
   bool restored = false;
   for (int tick = 0; tick < 100; ++tick) {
     d.eval();
@@ -61,7 +48,7 @@ static void check_restore(unsigned flags) {
       restored = true;
       break;
     }
-    edge(d);
+    fixture.edge();
   }
   require(restored, "restore reaches saved continuation");
   printf("Restore flags=%08x\n", flags);
@@ -72,36 +59,24 @@ int semantic_main() {
   check_restore(0x80000080);
   for (int kind = 0; kind < 4; ++kind) {
     for (int queue = 0; queue < 4; ++queue) {
-      Vt425_top d;
-      d.memory_init_hold_i = 0;
-      d.rst_i = 1;
-      d.boot_iptr_i = 0x80000070;
-      edge(d);
+      std::map<unsigned,unsigned> seed;
       // Prefix plus final opcode: DIV, MUL, SHL, MOVE.
       unsigned code = kind == 0   ? 0xfc22
                       : kind == 1 ? 0xf325
                       : kind == 2 ? 0xf124
                                   : 0xfa24;
-      word(d, 0x80000070, code);
-      word(d, 0x80000170, 0x40404040);
-      word(d, 0x800003fc, 0x80000170);
-      word(d, 0x80000020, 0x80000400);
-      word(d, 0x80000800, 0x12345678);
-      word(d, 0x80000804, 0x9abcdef0);
-      word(d, 0x80000808, 0x01234567);
-      word(d, 0x8000080c, 0x89abcdef);
-      d.rst_i = 0;
-      d.eval();
-      auto *r = d.rootp->t425_top;
-      r->core__DOT__wdesc = 0x80000601;
-      r->core__DOT__status_reg = 0x80000080;
-      r->core__DOT__areg = kind == 2 ? 32 : kind == 3 ? 16 : 3;
-      r->core__DOT__breg = kind == 2 ? 1 : kind == 3 ? 0x80000900 : 100;
-      r->core__DOT__creg = kind == 3 ? 0x80000800 : 0x13579bdf;
-      if (queue) {
-        r->core__DOT__fptr1 = 0x80000500;
-        r->core__DOT__bptr1 = queue == 1 ? 0x80000500 : 0x80000700;
-      }
+      seed[0x80000070] = code;
+      seed[0x80000170] = 0x40404040;
+      seed[0x800003fc] = 0x80000170;
+      seed[0x80000020] = 0x80000400;
+      seed[0x80000800] = 0x12345678;
+      seed[0x80000804] = 0x9abcdef0;
+      seed[0x80000808] = 0x01234567;
+      seed[0x8000080c] = 0x89abcdef;
+  const unsigned fronts[2]={0x80000000u,queue?0x80000500u:0x80000000u}, backs[2]={0x80000000u,queue?(queue==1?0x80000500u:0x80000700u):0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,0x80000601u,kind==2?32u:kind==3?16u:3u,kind==2?1u:kind==3?0x80000900u:100u,kind==3?0x80000800u:0x13579bdfu,0x80000080u,fronts,backs,
+                                      0x80000070u,scheduler_fixture::event_wait_preparation(),0x80000c00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
       // tick is sampled before the active edge; commits immediately after.
       // A request one cycle after decode tests in-flight atomic arithmetic.
       bool reset_during_save = false;
@@ -117,9 +92,6 @@ int semantic_main() {
           decode = tick;
         if (decode >= 0 && req < 0 && tick > decode) {
           req = tick;
-          r->core__DOT__event_arm_r = 1;
-          r->core__DOT__event_waiting_r = 1;
-          r->core__DOT__event_pri_r = 0;
           d.eventreq_i = 1;
           d.eval();
         }
@@ -130,9 +102,9 @@ int semantic_main() {
         if (queue == 3 && r->core__DOT__state == 14 &&
             r->core__DOT__save_cnt == 2) {
           d.rst_i = 1;
-          edge(d);
+          fixture.edge();
           require(
-              r->core__DOT__state == 0 && r->core__DOT__save_cnt == 0 &&
+              r->core__DOT__state == 110 && r->core__DOT__save_cnt == 0 &&
                   !d.wr_valid_o && !r->core__DOT__ram_wr_o &&
                   !r->core__DOT__event_waiting_r,
               "reset during SaveRegisters clears control and write enables");
@@ -140,7 +112,7 @@ int semantic_main() {
           printf("ResetDuringSave kind=%d\n", kind);
           break;
         }
-        edge(d);
+        fixture.edge();
         if (d.wr_valid_o && d.wr_addr_o >= 0x8000002c &&
             d.wr_addr_o <= 0x80000050)
           saved[d.wr_addr_o] = d.wr_data_o;
@@ -206,7 +178,7 @@ int semantic_main() {
                          : "MOVE",
              queue, decode, commit, req, ack, handler, handler - req);
       d.rst_i = 1;
-      edge(d);
+      fixture.edge();
       require(r->core__DOT__event_waiting_r == 0 && r->core__DOT__save_cnt == 0,
               "reset clears event/save controller");
     }
@@ -216,11 +188,7 @@ int semantic_main() {
 
 int measured_cases(int accurate) {
   for (int k = 0; k < 14; k++) {
-    Vt425_top d;
-    d.memory_init_hold_i = 0;
-    d.rst_i = 1;
-    d.boot_iptr_i = 0x80000070;
-    edge(d);
+    std::map<unsigned,unsigned> seed;
     unsigned op = k >= 10  ? 0xf923
                   : k == 9 ? 0xf124
                   : k == 8 ? 0xfc22
@@ -229,60 +197,36 @@ int measured_cases(int accurate) {
                   : k == 4 ? 0xfd
                   : k >= 5 ? 0xf3
                            : 0xf521;
-    word(d, 0x80000070, op);
-    word(d, 0x80000170, 0x40404040);
-    word(d, 0x800003fc, 0x80000170);
-    word(d, 0x800003f8, 0x80000500);
-    word(d, 0x800005fc, 0x80000170);
-    word(d, 0x80000300, 0x80000170);
-    word(d, 0x80000304, k == 5 ? 2 : 1);
-    word(d, 0x80000020, 0x80000400);
-    word(d, 0x8000002c, 0x80000601);
-    word(d, 0x80000030, 0x80000170);
-    word(d, 0x80000034, 1);
-    word(d, 0x80000038, 2);
-    word(d, 0x8000003c, 3);
-    word(d, 0x80000040, 0);
-    d.rst_i = 0;
-    d.eval();
-    auto *r = d.rootp->t425_top;
-    r->core__DOT__wdesc = k == 2 || k >= 12 ? 0x80000600 : 0x80000601;
-    r->core__DOT__areg = k >= 10  ? (k < 12 ? 0x80000401 : 0x80000400)
-                         : k == 9 ? 32
-                         : k == 8 ? 3
-                         : k >= 5 ? 0x80000300
-                                  : 0x80000400;
-    r->core__DOT__breg = k == 9 ? 1 : k == 8 ? 100 : 0xff;
-    if (k == 0 || k == 1 || k == 5) {
-      r->core__DOT__fptr1 = 0x80000400;
-      r->core__DOT__bptr1 = k == 1 ? 0x80000500 : 0x80000400;
-    }
-    if (k == 11) {
-      r->core__DOT__fptr1 = 0x80000500;
-      r->core__DOT__bptr1 = 0x80000500;
-    }
-    if (k == 13) {
-      r->core__DOT__fptr0 = 0x80000500;
-      r->core__DOT__bptr0 = 0x80000500;
-    }
+    seed[0x80000070] = op;
+    seed[0x80000170] = 0x40404040;
+    seed[0x800003fc] = 0x80000170;
+    seed[0x800003f8] = 0x80000500;
+    seed[0x800005fc] = 0x80000170;
+    seed[0x80000300] = 0x80000170;
+    seed[0x80000304] = k == 5 ? 2 : 1;
+    seed[0x80000020] = 0x80000400;
+    seed[0x8000002c] = 0x80000601;
+    seed[0x80000030] = 0x80000170;
+    seed[0x80000034] = 1;
+    seed[0x80000038] = 2;
+    seed[0x8000003c] = 3;
+    seed[0x80000040] = 0;
+    const unsigned fronts[2]={k==13?0x80000500u:0x80000000u,k==11?0x80000500u:(k==0||k==1||k==5)?0x80000400u:0x80000000u}, backs[2]={k==13?0x80000500u:0x80000000u,k==1||k==11?0x80000500u:(k==0||k==5)?0x80000400u:0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,k==2||k>=12?0x80000600u:0x80000601u,k>=10?(k<12?0x80000401u:0x80000400u):k==9?32u:k==8?3u:k>=5?0x80000300u:0x80000400u,k==9?1u:k==8?100u:0xffu,0,0,fronts,backs,
+                                      0x80000070u,k>=7&&k<=9?scheduler_fixture::event_wait_preparation():scheduler_fixture::Bytes{},0x80000c00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
     long begin = -1, commit = -1, target = -1, ack = -1, req = -1;
     for (int c = 0; c < 120; c++) {
       d.eval();
       if ((k == 8 || k == 9) && begin >= 0 && req < 0 &&
           r->core__DOT__state != 1) {
         req = c;
-        r->core__DOT__event_arm_r = 1;
-        r->core__DOT__event_waiting_r = 1;
-        r->core__DOT__event_pri_r = 0;
         d.eventreq_i = 1;
         d.eval();
       }
       if (k == 7 && r->core__DOT__state == 1 && begin < 0) {
         begin = c;
         req = c;
-        r->core__DOT__event_arm_r = 1;
-        r->core__DOT__event_waiting_r = 1;
-        r->core__DOT__event_pri_r = 0;
         d.eventreq_i = 1;
         d.eval();
       }
@@ -300,7 +244,7 @@ int measured_cases(int accurate) {
         target = c;
         break;
       }
-      edge(d);
+      fixture.edge();
       if (d.eventack_o && ack < 0)
         ack = c;
       if (d.trace_valid_o && commit < 0)
@@ -355,28 +299,20 @@ int measured_cases(int accurate) {
 
 // Reserved-bank targets retain the ordinary routed memory handshake.
 static void check_fallback(bool activating) {
-  Vt425_top d;
-  d.memory_init_hold_i = 0;
-  d.rst_i = 1;
-  d.boot_iptr_i = 0x80000070;
-  edge(d);
-  word(d, 0x80000070, activating ? 0xf923 : 0xf521);
-  word(d, 0x8000005c, 0x80000170);
-  word(d, 0x80000170, 0x40404040);
-  word(d, 0x8000002c, 0x80000601);
-  word(d, 0x80000030, 0x80000170);
-  word(d, 0x80000034, 0);
-  word(d, 0x80000038, 0);
-  word(d, 0x8000003c, 0);
-  word(d, 0x80000040, 0x80000080);
-  d.rst_i = 0;
-  d.eval();
-  auto *r = d.rootp->t425_top;
-  r->core__DOT__wdesc = activating ? 0x80000601 : 0x80000060;
-  r->core__DOT__areg = 0x80000060;
-  r->core__DOT__breg = 0x12345678;
-  r->core__DOT__creg = 0x87654321;
-  r->core__DOT__status_reg = 0x80000080;
+  std::map<unsigned,unsigned> seed;
+  seed[0x80000070] = activating ? 0xf923 : 0xf521;
+  seed[0x8000005c] = 0x80000170;
+  seed[0x80000170] = 0x40404040;
+  seed[0x8000002c] = 0x80000601;
+  seed[0x80000030] = 0x80000170;
+  seed[0x80000034] = 0;
+  seed[0x80000038] = 0;
+  seed[0x8000003c] = 0;
+  seed[0x80000040] = 0x80000080;
+  const unsigned fronts[2]={0x80000000u,0x80000000u}, backs[2]={0x80000000u,0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,activating?0x80000601u:0x80000060u,0x80000060u,0x12345678u,0x87654321u,0x80000080u,fronts,backs,
+                                      0x80000070u,{},0x80000c00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
   bool reached = false, saw_fallback = false;
   for (int tick = 0; tick < 120; ++tick) {
     d.eval();
@@ -405,7 +341,7 @@ static void check_fallback(bool activating) {
       reached = true;
       break;
     }
-    edge(d);
+    fixture.edge();
   }
   require(reached && saw_fallback, "routed fallback reaches continuation");
   printf("Fallback %s PASS\n", activating ? "RUNP" : "STOPP");
@@ -413,30 +349,25 @@ static void check_fallback(bool activating) {
 
 // Reset after the last SaveW edge must invalidate its fire-and-forget read.
 static void check_reset_activation() {
-  Vt425_top d;
-  d.memory_init_hold_i = 0;
-  d.rst_i = 1;
-  d.boot_iptr_i = 0x80000070;
-  edge(d);
-  word(d, 0x80000070, 0xf923);
-  word(d, 0x800003fc, 0x80000170);
-  d.rst_i = 0;
-  d.eval();
-  auto *r = d.rootp->t425_top;
-  r->core__DOT__wdesc = 0x80000601;
-  r->core__DOT__areg = 0x80000400;
+  std::map<unsigned,unsigned> seed;
+  seed[0x80000070] = 0xf923;
+  seed[0x800003fc] = 0x80000170;
+  const unsigned fronts[2]={0x80000000u,0x80000000u}, backs[2]={0x80000000u,0x80000000u};
+  scheduler_fixture::Prepared fixture(seed,0x80000601u,0x80000400u,0,0,0,fronts,backs,
+                                      0x80000070u,{},0x80000c00u);
+  auto&d=fixture.d;auto*r=d.rootp->t425_top;
   bool reset = false;
   for (int tick = 0; tick < 100; ++tick) {
     d.eval();
     if (r->core__DOT__state == 13 && r->core__DOT__act_fast_r) {
       d.rst_i = 1;
-      edge(d);
+      fixture.edge();
       require(!r->core__DOT__act_fast_r && !d.trace_valid_o && !d.wr_valid_o,
               "reset invalidates fast activation and commit metadata");
       reset = true;
       break;
     }
-    edge(d);
+    fixture.edge();
   }
   require(reset, "reset test reaches pending fast activation");
   printf("ResetFastActivation PASS\n");
@@ -444,12 +375,16 @@ static void check_reset_activation() {
 
 static void check_boot_hold() {
   Vt425_top d;
+  // No image or CPU state is injected while the receiver owns bootstrap.
+  d.load_en_i=0;d.load_widx_i=0;d.load_data_i=0;
+  d.tick_i=0;d.analyse_i=0;d.errorin_i=0;d.eventreq_i=0;d.bootfromrom_i=0;
+  d.link0_in_valid_i=d.link1_in_valid_i=d.link2_in_valid_i=d.link3_in_valid_i=0;
+  d.link0_out_ack_i=d.link1_out_ack_i=d.link2_out_ack_i=d.link3_out_ack_i=0;
   d.memory_init_hold_i = 0;
   d.rst_i = 1;
   d.boot_en_i = 1;
   d.boot_iptr_i = 0x80000070;
   edge(d);
-  word(d, 0x80000070, 0xf521);
   d.rst_i = 0;
   for (int tick = 0; tick < 20; ++tick) {
     edge(d);

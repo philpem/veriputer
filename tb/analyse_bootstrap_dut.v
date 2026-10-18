@@ -25,11 +25,6 @@ module analyse_bootstrap_dut(
     input  wire        boot_en_i,   // link-boot mode (Phase 4d)
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
 
-    // memory image load (sim harness / boot aid; superseded by link boot)
-    input  wire        load_en_i,
-    input  wire [9:0]  load_widx_i,
-    input  wire [31:0] load_data_i,
-
     // instruction-commit trace
     output wire        trace_valid_o,
     output wire [31:0] trace_pc_o,
@@ -42,6 +37,7 @@ module analyse_bootstrap_dut(
 
     // write channel
     output wire        wr_valid_o,
+    output wire        wr_copy_word_o,
     output wire [31:0] wr_addr_o,
     output wire [31:0] wr_data_o,
     output wire [3:0]  wr_be_o,          // 4'hF = word; else one byte lane
@@ -109,9 +105,9 @@ module analyse_bootstrap_dut(
  .boot_iptr_i(boot_iptr_i),
  .boot_en_i(boot_en_i),
  .bootfromrom_i(bootfromrom_i),
- .load_en_i(load_en_i),
- .load_widx_i(load_widx_i),
- .load_data_i(load_data_i),
+ .load_en_i(1'b0),
+ .load_widx_i(10'b0),
+ .load_data_i(32'b0),
  .trace_valid_o(trace_valid_o),
  .trace_pc_o(trace_pc_o),
  .trace_fn_o(trace_fn_o),
@@ -121,6 +117,7 @@ module analyse_bootstrap_dut(
  .trace_c_o(trace_c_o),
  .trace_wptr_o(trace_wptr_o),
  .wr_valid_o(wr_valid_o),
+ .wr_copy_word_o(wr_copy_word_o),
  .wr_addr_o(wr_addr_o),
  .wr_data_o(wr_data_o),
  .wr_be_o(wr_be_o),

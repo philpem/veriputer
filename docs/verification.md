@@ -123,15 +123,35 @@ PYTHONPATH=tools python3 scripts/run_sim.py --top t425_top --cpu-boot link \
 The route preserves device identity, T800 instruction selection, arithmetic
 configuration and final memory assertions. It writes the transmitted `boot.btl`
 and compares complete `rtl.jsonl` and `golden.jsonl` streams, including startup.
-`--steps` counts payload instructions after verified entry. This route requires
-MemStart entry and rejects unsupported pin, event, loopback and FP controls;
-it does not silently fall back to preload when an option is unsupported.
+`--steps` counts payload instructions after verified entry. The route accepts
+MemStart and the debugger entry at `0x80000080`. Debugger entry uses a small
+vector while preserving the body's raw bytes and addresses. The final loader
+jump qualifies entry before service pins become active, so an address shared
+with the primary cannot consume the body budget early. Unsupported loopback
+and FP controls fail explicitly.
 
-`tests/test_sim_t425.py` selects link boot for an explicit set of 17 ordinary
-assembly programs. The remaining reset, timer, register-channel, custom-entry
-and external-pin cases retain their previous route. Quick checks use the same
-selection and prewarm the corresponding legacy or link-boot model variant,
-including T800 profiles.
+`tests/test_sim_t425.py` owns explicit selections for ordinary instructions,
+scheduler and timer programs, and the reviewed reset/service-pin cases. The
+channel corpus and `four_link_concurrent` remain outside those selections.
+A separate reviewed extension selection boots `sec_t800_move2d` with T800
+instructions enabled. Quick checks use the same selection and prewarm the matching
+legacy or link-boot model variant, including T800 profiles.
+
+The START corpus case uses `--boot-runs 2`: the host offers the second stream
+only after an actual START retirement. RAM and the START handoff's register
+values survive into that bootstrap; both complete startup traces are retained.
+The repeated-boot route requires inactive service pins, both complete transfers
+and a final halt. A truncated warm stream must fail.
+
+Cold Analyse uses a count-loaded straight-line setup with Analyse asserted
+through real reset. Setup contains no descheduling instruction, preserving the
+body's intended first halt boundary. This prepends setup to the raw body and
+therefore requires explicit `--relocatable-payload` acknowledgement. Use it only
+when the body tolerates relocation; the runner does not repair absolute code
+references. Analyse is asserted through reset, so the existing RTL and
+reset-latched golden reading agree for this qualified case. The live-pin
+interpretation remains unresolved; the migration does not change
+`tools/golden.py` to conceal a live-pin/reset-latch disagreement.
 
 Eight arithmetic CPU suites (29 CPU configurations) use their existing C++ scoreboards with the shared
 parallel-boot helper. Their raw payload files retain the original PC alignment
@@ -167,13 +187,18 @@ under both timer policies. Full startup/body traces remain in
 `sim/build/test_move_words/cases/`, with the transmitted stream and golden
 trace. Independent MOVE accepted-decode latency, physical word strobes and
 word-path suppression checks remain. Pin/link wakes, timer preemption and
-reset-cancellation probes in that module retain their existing PR4 route.
+reset-cancellation probes in that module migrate separately in PR4. Their
+copy source and reserved-bank setup now execute through ordinary instructions,
+with complete startup/body traces retained. Pin/link wakes preserve partial-copy
+and cursor-save assertions, timer wakes retain the continuous offered tick
+calendar, and reset cases retain word-read/write strobe cancellation checks.
 
 Sixteen ordinary edge classes explicitly select link boot through
 `tests/core_edge_utils.py`. Their original body-indexed assertions remain,
-preceded by a checked full bootstrap. FP, timer, scheduler and event classes
-retain their prior route. CALL/RET/LEND and ordinary branch/prefetch probes
-also use link boot; sensitive subcases in those mixed suites remain deferred.
+preceded by a checked full bootstrap. PR4 adds reviewed timer, ALT and register-byte
+classes individually; FP classes retain their prior route. CALL/RET/LEND and ordinary branch/prefetch probes
+also use link boot. PR4 migrates their sensitive control cases separately,
+retaining explicit micro-operation fault stimuli where needed.
 
 The general `tb/tb_t425.cpp` driver accepts `--link-stream` on parallel Link0.
 This lets ordinary control-bundle tests keep their existing executable family
@@ -1100,7 +1125,70 @@ or validate the physical T425 memory controller or ROM configuration scan.
 `tests/test_analyse_bootstrap.py` drives Analyse and reset on an already running core, checks the retained
 A/B values and flags, and exercises ROM hold/release and link bootstrap. It
 also preserves stale timer heads across the restart, initialises them in the
-loaded program, and verifies a fresh tin.
+loaded program, and verifies a fresh tin. Initial preparation uses real Link3
+boot; warm reset uses the original raw count-load so no startup routine erases
+the retained state before observation.
+
+### Control-harness migration status
+
+PR4 is complete: 363 smoke tests, 956 full tests with eight optional toolchain
+skips, all 19 synthesis profiles and strict documentation checks passed. Scheduler image construction lives in
+`tb/scheduler_image.h`, with model-specific entry checks in
+`tb/scheduler_boot.h`. `tests/test_scheduler_boot_image.py` compares the C++
+bootstrap stream byte-for-byte with the Python builder at transfer boundaries.
+The six scheduler C++ drivers execute setup through real boot while preserving
+literal queue, alias, saved-context, write-order and accepted-decode assertions.
+
+Timers advance according to each fixture's offered tick calendar through
+bootstrap and body execution. `tests/test_timer_rate.py` derives its slice
+bounds from external pulse counts, prior worker jumps and public context-save
+writes. Timer-register readings are checked against that calendar; they do not
+supply the expected slice duration. Fixtures whose physical stimulus deliberately
+withholds ticks until TIN waiters are armed retain that policy during bootstrap.
+
+Debugger context exchange uses software stores for its bank and real RUNP for
+priority entry. Internal timing cases retain their instruction occupancy checks.
+Response-delay cases use the native external RAM handshake, including byte-lane
+boot DMA, stable requests and exact bank read/write counts. The testbench no
+longer clears BRAM pending bits to manufacture those waits.
+
+Analyse lifecycle tests boot initial setup on Link3, leaving Link0 available
+for the transfer under inspection. Software establishes deliberately stale
+queue heads before the halt. The later warm-reset count-load is kept raw: it
+must expose retained Analyse A/B, queue heads and pending DMA before subsequent
+software initialisation. Replaying the ordinary startup at that boundary would
+erase the state being tested.
+
+Some safety probes deliberately inject an internal reset collision or a memory
+stall at an otherwise inaccessible micro-operation boundary. These remain
+explicit module fault stimuli after genuine software setup. They are distinct
+from ordinary workspace, register, queue or program initialisation. For link
+boot, mid-save reset checks expect `StStart` (110), while continuing to assert
+cleared control state, suppressed writes and bootstrap ownership.
+
+The ROM entry lifecycle uses immutable simulation ROM and software setup.
+`tb/cpu_setup_rom.vh` emits software setup into immutable simulation ROM for
+`tb/tb_timer_resume.sv` and `tb/tb_scheduler_resume.sv`. These fixtures withhold
+the external tick source until the third unsuccessful low timer-walk comparison;
+the CPU clock and memory responses continue normally. The subsequent offered
+ticks expire the already armed high timer deadline, or EventReq wakes the parked
+high process. This deliberately controlled stimulus replaces the earlier
+continuous-tick setup and direct alarm injection. No CPU timer is reset or assigned
+a new phase. Checkpoint, alarm, continuation, reset and Analyse assertions remain.
+MOVE wake/preemption/reset probes now boot their software setup and retain their
+independent partial-copy, cursor, ordering and reset-strobe checks. The dedicated
+MOVE2D word probe executes RUNP and a complete 4 KiB fixture-copy MOVE from
+immutable ROM, preserving all guard bytes and exact body timing checks. Event
+pin cases retain body-relative 100/400-clock pulses and full startup trace
+comparison. Virtual-timer CALL/RET/LEND/CJ probes boot from simulation ROM,
+avoiding blocking link-loader idle quanta while preserving their relative code.
+They compare the global retirement count divided by 64 with the timer, including
+an original baseline and a 50-LDC software prefix that crosses the first
+64-quantum boundary; clocks are not seeded.
+Transport fairness retains explicitly labelled internal port/service-due fault
+stimuli after software architectural setup. Control-record/branch diversion
+probes passed their focused checks and the complete regression. FP, network and ISPY migration,
+loader removal and trace/control separation remain phases 5–9.
 
 ## Link ownership and command checks
 

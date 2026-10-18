@@ -38,6 +38,7 @@ class TestSchedulerOverhead(unittest.TestCase):
                     f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
                     '--Mdir', str(obj), '-o', 'scheduler-overhead',
                     '-CFLAGS', '-std=c++17',
+                    '-I' + str(ROOT / 'tb'),
                 ]
                 command += [str(p) for p in sorted(all_sources(ROOT))]
                 command += [str(ROOT / 'tb/tb_scheduler_overhead.cpp')]

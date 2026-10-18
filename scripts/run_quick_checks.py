@@ -24,7 +24,15 @@ SMOKE = ('asm/smoke_direct.asm', 'asm/sec_alu.asm', 'asm/read_after_write.asm')
 CORE_EDGE_TESTS = tuple('tests.test_' + name for name in (
     'div_edges', 'mul_edges', 'shr_edges', 'lsum_edges', 'xword', 'longshift',
     'lmul_tail', 'fetch_coherence', 'ldinf', 'unpacksn', 'cflerr', 'roundsn',
-    'postnormsn_edges', 'fmul_edges', 'division_tail_edges', 'tvs2_register_tails'))
+    'postnormsn_edges', 'fmul_edges', 'division_tail_edges', 'tvs2_register_tails',
+    'taltwt_ready', 'timer_delete_deadline', 'timer_rollover',
+    'soft_channel_alt', 'link_register_bytes'))
+CONTROL_BOOT_TESTS = (
+    'tests.test_scheduler_matrix', 'tests.test_scheduler_alias',
+    'tests.test_scheduler_timing', 'tests.test_scheduler_safety',
+    'tests.test_scheduler_overhead', 'tests.test_scheduler_resume_timing',
+    'tests.test_timer_rate', 'tests.test_debug_timers', 'tests.test_debug_break_rtl',
+    'tests.test_event_alt', 'tests.test_engine_wake_pc', 'tests.test_analyse_bootstrap')
 BLOCKS = {
     't425_mul.v': (('tests.test_mul_block',), ('asm/sec_alu.asm', 'asm/sec_long.asm')),
     't425_div.v': (('tests.test_div_block',), ('asm/sec_div.asm',)),
@@ -152,16 +160,33 @@ def plan_changes(paths):
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
         if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
-            tests.add('tests.test_cpu_boot_runner')
+            tests.update(('tests.test_cpu_boot_runner', 'tests.test_cpu_boot_controls'))
+        if path == 'tools/cpu_boot.py':
+            tests.update(CONTROL_BOOT_TESTS)
+            tests.add('tests.test_scheduler_boot_image')
+        if path == 'tb/tb_t425.cpp':
+            tests.update(('tests.test_event_pins', 'tests.test_cpu_boot_runner'))
+        if path == 'tests/control_boot_setup.py':
+            tests.update(('tests.test_control_records', 'tests.test_branch_timing'))
         if path == 'tests/core_edge_utils.py':
             tests.update(CORE_EDGE_TESTS)
             tests.add('tests.test_cpu_boot_image')
+        if path in ('tb/scheduler_boot.h', 'tb/scheduler_image.h'):
+            tests.update(CONTROL_BOOT_TESTS[:6])
+            tests.update(('tests.test_scheduler_boot_image', 'tests.test_transport_fairness',
+                          'tests.test_move2d_word'))
+        if path in ('tb/cpu_setup_rom.vh', 'tb/sim_rom.v'):
+            tests.update(('tests.test_timer_resume', 'tests.test_scheduler_resume_timing',
+                          'tests.test_rom_entry_bytes', 'tests.test_bootfromrom'))
         if path in ('tb/parallel_boot.h', 'tb/cpu_trace.h'):
+            tests.update(CONTROL_BOOT_TESTS)
             tests.update(('tests.test_cpu_boot_image', 'tests.test_mul_core',
                           'tests.test_div_core_algorithms', 'tests.test_instruction_timing',
                           'tests.test_longshift_algorithms', 'tests.test_norm_core', 'tests.test_shift_core',
                           'tests.test_bitcnt_core', 'tests.test_crc_core',
-                          'tests.test_control_records', 'tests.test_branch_timing'))
+                          'tests.test_control_records', 'tests.test_branch_timing',
+                          'tests.test_move_words', 'tests.test_move2d_word',
+                          'tests.test_transport_fairness'))
             if path == 'tb/cpu_trace.h':
                 tests.update(('tests.test_rom_boot', 'tests.test_link_boot_harness'))
             reasons.append(f'{path}: shared parallel boot/trace arithmetic consumers')
@@ -170,6 +195,9 @@ def plan_changes(paths):
                     'tb/cpu_trace.h'):
             tests.update(('tests.test_cpu_boot_image', 'tests.test_rom_boot',
                           'tests.test_link_boot_harness'))
+            tests.update(('tests.test_control_records', 'tests.test_branch_timing',
+                          'tests.test_cpu_boot_controls', 'tests.test_event_alt',
+                          'tests.test_engine_wake_pc', 'tests.test_analyse_bootstrap'))
             reasons.append(f'{path}: ROM/link startup, memory and full trace checks')
         elif path in FPU_SOURCES:
             tests.update(FPU_SOURCES[path])

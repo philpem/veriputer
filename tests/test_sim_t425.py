@@ -25,8 +25,10 @@ T800_RE = re.compile(r';\s*t800=(\d+)')
 
 
 
-# Explicit migration boundary: pin/reset/timer/scheduler/channel cases retain
-# their existing path until their own startup-state review. Preserve raw bytes.
+# Explicit migration boundary: reviewed corpus programs use real link boot.
+# Pin/reset/custom-entry/channel cases retain their reviewed route. Raw bytes
+# and the full startup trace are preserved; delayed-host timer phases need
+# a separate time-aware oracle.
 LINK_BOOT_CORPUS = frozenset({
     'calls.asm', 'prefixes.asm', 'read_after_write.asm', 'sec_alu.asm',
     'sec_checks.asm', 'sec_div.asm', 'sec_haltonerror.asm', 'sec_lddevid.asm', 'sec_ldmemstartval.asm',
@@ -36,9 +38,34 @@ LINK_BOOT_CORPUS = frozenset({
 })
 
 
+LINK_BOOT_SCHEDULER = frozenset({
+    'sched_startp.asm', 'sched_endp.asm', 'sched_ldpri.asm',
+    'sched_stopp.asm', 'sched_runp.asm',
+})
+LINK_BOOT_TIMER = frozenset({
+    'timer_softcopy_preempt.asm', 'timer_move_preempt.asm',
+    'timer_ldtimer.asm', 'timer_alt_timer.asm', 'timer_alt_skip.asm',
+    'timer_dist_queued.asm', 'timer_tin_wait.asm', 'timer_tin_preempt.asm',
+    'timer_tin_late.asm',
+})
+LINK_BOOT_CONTROLS = frozenset({
+    'timeslice_j.asm', 'timeslice_lend.asm', 'timeslice_link.asm',
+    'sec_testreg.asm', 'sec_debug.asm', 'sec_analyse.asm', 'sec_start.asm',
+    'sec_errorin.asm', 'sec_event.asm',
+})
+
+LINK_BOOT_EXTENSIONS = frozenset({'sec_t800_move2d.asm'})
+
+LINK_BOOT_BY_DIRECTORY = {
+    'asm': LINK_BOOT_CORPUS | LINK_BOOT_CONTROLS | LINK_BOOT_EXTENSIONS,
+    'sched': LINK_BOOT_SCHEDULER,
+    'timer': LINK_BOOT_TIMER,
+}
+
+
 def uses_link_boot(asm_path):
-    return (os.path.basename(os.path.dirname(asm_path)) == 'asm' and
-            os.path.basename(asm_path) in LINK_BOOT_CORPUS)
+    directory = os.path.basename(os.path.dirname(asm_path))
+    return os.path.basename(asm_path) in LINK_BOOT_BY_DIRECTORY.get(directory, ())
 
 
 def verilator_available():
@@ -85,6 +112,12 @@ class TestT425Golden(unittest.TestCase):
                '--workdir', os.path.join(ROOT, 'sim', 'build', stem)]
         if uses_link_boot(asm_path):
             cmd += ['--cpu-boot', 'link']
+        if os.path.basename(asm_path) == 'sec_testreg.asm':
+            cmd += ['--link', '3']
+        if os.path.basename(asm_path) == 'sec_start.asm':
+            cmd += ['--boot-runs', '2']
+        if analyse and uses_link_boot(asm_path):
+            cmd.append('--relocatable-payload')
         if loopback:
             cmd.append('--loopback')
         if t800:

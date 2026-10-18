@@ -7,8 +7,8 @@
 ; RTL's pre-reset trace (the RTL clears the stack on the following cycle).
 ;
 ; The START record itself is the pfix*opr encoding 21 2F FF (fn=0xF, op=0x1FF).
-; After it the core re-fetches from the entry (0x80000070) and re-runs the
-; flag test, then deschedules with stopp; the scheduler has nothing left to
+; After it the core consumes a second real parallel-link bootstrap stream,
+; runs startup and re-runs the flag test, then deschedules with stopp; the scheduler has nothing left to
 ; run, so the machine halts.
 ; steps=40
         ldc 0x80000100   ; A := flag address

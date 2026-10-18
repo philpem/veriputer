@@ -19,10 +19,12 @@
 
 #include "Vt425_top.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <map>
 #include <cstdint>
 
 int main(int argc, char **argv) {
@@ -44,74 +46,64 @@ int main(int argc, char **argv) {
     if (entry < 0) entry = mem_base;
     if (tick_period < 1) tick_period = 1;
 
+    if (!prog || mem_base != 0x80000070L || entry != 0x80000070L || cycles < 1) {
+        fprintf(stderr, "timer harness requires a MemStart program and positive cycles\n");
+        return 2;
+    }
     auto *m = new Vt425_top;
-    m->memory_init_hold_i = 0;
-
-    m->boot_iptr_i = (uint32_t)entry;
-    m->boot_en_i = 0;
-    m->bootfromrom_i = 0;
-    m->analyse_i = 0;
-    m->errorin_i = 0;
-    m->eventreq_i = 0;
-    m->tick_i = 0;
-
-    // ---- load image via the load port (core held in reset) ----
-    std::vector<uint32_t> image;
-    if (prog) {
-        FILE *f = fopen(prog, "rb");
-        if (!f) { fprintf(stderr, "cannot open %s\n", prog); return 2; }
-        std::vector<uint8_t> bytes;
-        uint8_t buf[4096];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
-        fclose(f);
-        bytes.resize((bytes.size() + 3) & ~(size_t)3, 0);
-        for (size_t i = 0; i < bytes.size(); i += 4)
-            image.push_back((uint32_t)bytes[i] | ((uint32_t)bytes[i + 1] << 8) |
-                            ((uint32_t)bytes[i + 2] << 16) | ((uint32_t)bytes[i + 3] << 24));
-    }
-    m->clk_i = 0;
-    m->rst_i = 1;
-    m->load_en_i = 0;
-    m->eval();
-    // timer queue heads -> NotProcess.p before the image, as tb_t425 does
-    for (int ti = 0; ti < 2; ti++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((0x80000024u / 4) + ti);
-        m->load_data_i = 0x80000000u;
+    ParallelBoot boot;
+    boot.load(prog);
+    m->clk_i = 0; m->rst_i = 1;
+    boot.reset_inputs(*m);
+    auto edge = [&]() {
         m->clk_i = 1; m->eval();
         m->clk_i = 0; m->eval();
-    }
-    m->load_en_i = 0;
-    for (size_t i = 0; i < image.size(); i++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((mem_base / 4) + i);
-        m->load_data_i = image[i];
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
-    }
-    m->load_en_i = 0;
-    m->rst_i = 0;   // release reset; core fetches from entry next cycle
+        if (!m->rst_i) boot.observe(*m);
+    };
+    m->eval(); edge();
+    m->rst_i = 0;
+    long absolute_cycle = 0, ticks = 0;
+    boot.run(*m, [&]() {
+        m->tick_i = absolute_cycle % tick_period == 0;
+        if (m->tick_i) ++ticks;
+        edge();
+        ++absolute_cycle;
+    });
+    printf("BOOT cycles=%ld ticks=%ld hi=%u lo=%u\n", absolute_cycle, ticks,
+           m->timer_hi_o, m->timer_lo_o);
 
     // ---- run: one external tick pulse every tick_period reference cycles --
-    long ticks = 0;
     uint32_t last_wptr = 0;
     bool have_wptr = false;
     unsigned long long commits = 0;
+    std::map<uint32_t, long> worker_jump_cycles;
     for (long c = 0; c < cycles; c++) {
-        int tick = ((c % tick_period) == 0) ? 1 : 0;
+        int tick = ((absolute_cycle % tick_period) == 0) ? 1 : 0;
         m->tick_i = tick;
         if (tick) ticks++;
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
+        edge();
+        ++absolute_cycle;
+        // These workers never explicitly store Wptr[-1]. A public write
+        // there is the scheduler saving the outgoing process's Iptr. This
+        // locates the timeslice itself, before next-process trace latency.
+        if (m->wr_valid_o && have_wptr &&
+            (last_wptr == 0x80000f00u || last_wptr == 0x80000e00u) &&
+            m->wr_addr_o == last_wptr - 4) {
+            printf("SLICE cycle=%ld ticks=%ld hi=%u wptr=%08x previous_jump_cycle=%ld\n",
+                   absolute_cycle - 1, ticks, m->timer_hi_o, last_wptr,
+                   worker_jump_cycles.count(last_wptr) ? worker_jump_cycles[last_wptr] : -1);
+        }
         if (m->trace_valid_o) {
             ++commits;
+            if (m->trace_fn_o == 0 &&
+                (m->trace_wptr_o == 0x80000f00u || m->trace_wptr_o == 0x80000e00u))
+                worker_jump_cycles[m->trace_wptr_o] = absolute_cycle - 1;
             // Scheduling itself has no trace record. Observe the first
             // committed instruction in each workspace through public ports.
             if (!have_wptr || last_wptr != m->trace_wptr_o) {
                 printf("SWITCH cycle=%ld ticks=%ld hi=%llu commits=%llu "
                        "wptr=%08x pc=%08x fn=%x op=%08x a=%08x\n",
-                       c, ticks, (unsigned long long)m->timer_hi_o, commits,
+                       absolute_cycle - 1, ticks, (unsigned long long)m->timer_hi_o, commits,
                        m->trace_wptr_o, m->trace_pc_o, m->trace_fn_o,
                        m->trace_op_o, m->trace_a_o);
                 last_wptr = m->trace_wptr_o;
