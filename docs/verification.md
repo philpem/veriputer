@@ -1949,6 +1949,12 @@ from this independent defined-behaviour matrix; the existing fallback is
 preserved. External fixtures use the top's zero-read stub and do not establish
 timing for an arbitrary external-memory interface.
 
+The internal retirement event and public trace aliases have the same cycle
+relationship. Control/branch, Analyse, timer, scheduler-resume, interrupted MOVE
+and FP issue/completion tests retain their existing full traces and independent
+timing assertions when retirement storage is renamed. Scheduler switches remain
+invisible as standalone trace records.
+
 ## Focused protocol and observation units
 
 The bare-core command and POSTNORMSN stall fixtures use immutable external ROM
