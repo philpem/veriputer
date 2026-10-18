@@ -128,7 +128,8 @@ MemStart and the debugger entry at `0x80000080`. Debugger entry uses a small
 vector while preserving the body's raw bytes and addresses. The final loader
 jump qualifies entry before service pins become active, so an address shared
 with the primary cannot consume the body budget early. Unsupported loopback
-and FP controls fail explicitly.
+controls fail explicitly. FP capture uses the dedicated FP-enabled general-driver
+route described below.
 
 `tests/test_sim_t425.py` owns explicit selections for ordinary instructions,
 scheduler and timer programs, and the reviewed reset/service-pin cases. The
@@ -196,14 +197,76 @@ calendar, and reset cases retain word-read/write strobe cancellation checks.
 Sixteen ordinary edge classes explicitly select link boot through
 `tests/core_edge_utils.py`. Their original body-indexed assertions remain,
 preceded by a checked full bootstrap. PR4 adds reviewed timer, ALT and register-byte
-classes individually; FP classes retain their prior route. CALL/RET/LEND and ordinary branch/prefetch probes
+classes individually. PR5 migrates FP classes through the general driver.
+CALL/RET/LEND and ordinary branch/prefetch probes
 also use link boot. PR4 migrates their sensitive control cases separately,
 retaining explicit micro-operation fault stimuli where needed.
 
-The general `tb/tb_t425.cpp` driver accepts `--link-stream` on parallel Link0.
-This lets ordinary control-bundle tests keep their existing executable family
-and internal observation probes. Link mode excludes direct preload and
-unsupported pin/FP/loopback controls; it preserves the complete startup trace.
+The general `tb/tb_t425.cpp` driver accepts `--link-stream` and selects its
+parallel boot lane with `--boot-link 0..3` (default 0). This lets control-bundle
+and FP tests keep their existing executable family and internal observation
+probes. Link mode excludes direct preload and unsupported loopback/service-pin
+combinations; FP capture is supported on an FP-enabled build. Startup remains
+part of the complete CPU trace.
+
+### FP CPU harness boot
+
+PR5 is in progress. The shared stack, numerical, predicate, sequence and
+preemption fixtures execute real link startup before their existing FP programs.
+`--max-instructions` counts payload retirements; FP issue/completion indices
+remain global across startup and warm bootstrap. The existing observer queue
+checks completion PC, opcode and owner workspace. A final pending job drains
+without an extra CPU retirement, including when no CPU trace file is requested.
+The version 1 FP schema is unchanged.
+
+For a small FP program, create and assemble the input before running the same
+public trace-diff route with both instruction gates enabled:
+
+```sh
+cat > /tmp/transputer-fp.asm <<'ASM'
+ldc 0x9c
+fpentry
+fpldzerosn
+fpldzerosn
+fpldzerosn
+fptesterr
+stopp
+ASM
+PYTHONPATH=tools python3 tools/tpasm.py /tmp/transputer-fp.asm \
+    -o /tmp/transputer-fp.bin
+PYTHONPATH=tools python3 scripts/run_sim.py --top t425_top --cpu-boot link \
+    --prog /tmp/transputer-fp.bin --entry 0x80000070 --steps 100 \
+    --t800 --t805-fpu --golden --workdir sim/build/fp-link-example
+```
+
+This retains `boot.btl`, full integer traces and `rtl_fp.jsonl` /
+`golden_fp.jsonl`, and checks both streams. Shared FP suites preserve their
+existing software-initialised comparison boundary; constructor values are not
+silicon reset guarantees. Their raw pre-initialisation observations remain
+available under `sim/build/cpu-boot-traces/fp/` with replay commands and outputs.
+
+The four dedicated SV fixtures use `tb/fp_parallel_boot.vh` and
+`tests/fp_sv_boot.py`. They transmit the explicit 3472-byte code/data window
+`0x80000070..0x80000dff`, leaving the real loader/context region at
+`0x80000f00..0x80000fff`. External timer ticks remain low as in the original
+fixtures. The helper checks the loader exit, full payload DMA mirror and an
+unmeasured first LDC before the existing timing scoreboards run. It retains
+canonical CPU traces, reset/write/FP events, global completion identities and
+memory snapshots at each boot boundary. Integer bootstrap must leave the FP
+bank unchanged. Native-memory tests retain their exact FP transfer counts.
+
+Activation tests boot on Link3 so their runtime Link0 peer remains independent.
+START cancellation sends a second real stream without overwriting its retained
+RAM flag or input data. The atomic golden division cannot represent a job that
+hardware cancels before completion: the cancellation fixture therefore checks
+literal retained operands and each zero-load transition, then compares complete
+FP frames with golden after full stack initialisation. It also checks owner,
+opcode, indices and controls throughout; no frames are discarded.
+
+Lifecycle reset tests retain their 250-cycle cancellation/retention interval
+while the receiver waits without a stream, then receive a full second bootstrap.
+All startup remains captured. Standalone FPU module tests and observer protocol
+stubs remain independent unit coverage.
 
 Throughput and current-word coherence tests use `test_cycles` from
 `tb/tb_cpu_boot.cpp`: the inclusive interval from the first payload retirement

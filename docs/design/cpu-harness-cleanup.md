@@ -31,7 +31,7 @@ Later rows describe planned work.
 | 2 | Done | Add shared parallel-link boot helpers and a second-stage loader for larger images. Check transfer boundaries, backpressure, boot-channel identity and execution from internal RAM without direct injection. |
 | 3 | Done | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
 | 4 | Done | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
-| 5 | Pending | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
+| 5 | Done | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
 | 6 | Pending | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
 | 7 | Pending | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
 | 8 | Pending | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
@@ -170,6 +170,24 @@ PR4 passes the complete smoke, regression, synthesis and documentation gates.
 FP, network/ISPY, loader removal, functional-retirement
 separation and observation isolation remain PR5–PR9 respectively.
 
+## PR5 FP harness migration completed
+
+Shared FP CPU suites now enter through real parallel boot while retaining their
+existing numerical, predicate, sequence and preemption assertions. The general
+driver supports FP capture, explicit boot-lane selection and genuine repeated
+bootstrap without changing version 1 FP ownership or completion-drain semantics.
+The four dedicated SV fixtures also use real link startup, canonical full CPU
+traces, DMA mirrors and indexed FP events. Their original timing, native-memory,
+exception and lifecycle assertions remain.
+
+Activation uses Link3 for bootstrap and Link0 for its runtime peer. START
+cancellation preserves its RAM flag and operands through the second stream;
+known retained FP values are checked independently until software initialises
+the stack, then exact golden comparison resumes. No production RTL or golden
+instruction semantics change. Phase qualification passes 365 smoke tests, 964
+regression tests (eight optional skips), all 19 synthesis profiles and strict
+documentation checks. FP observation stubs and standalone FPU units remain unit coverage.
+
 ## Migration groups
 
 ### Instruction, arithmetic and memory-move CPU tests
@@ -200,13 +218,11 @@ does not prove that its driver actively preloads through it.
 
 ### Floating-point CPU tests
 
-The FP memory (`tb/tb_fpu_memory.sv`),
-overlap (`tb/tb_fp_overlap.sv`),
-lifecycle (`tb/tb_fp_lifecycle.sv`) and
-interrupt (`tb/tb_fp_interrupt.sv`) fixtures preload CPU programs.
-Python FP integration suites also use the shared CPU driver. Prefer link-loaded
-RAM for timing and overlap cases. Keep standalone FPU unit coverage independent
-of CPU boot.
+The FP memory (`tb/tb_fpu_memory.sv`), overlap (`tb/tb_fp_overlap.sv`),
+lifecycle (`tb/tb_fp_lifecycle.sv`) and interrupt (`tb/tb_fp_interrupt.sv`)
+fixtures now load programs and data through real parallel links in PR5. Python
+FP integration suites use the general CPU driver with its existing asynchronous
+observer queue. Their complete phase qualification passes. Standalone FPU unit coverage remains independent of CPU boot.
 
 ### Boot and external diagnostic tests
 

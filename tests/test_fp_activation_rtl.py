@@ -7,13 +7,14 @@ request to the instruction-level golden model. All data/programs are original.
 import json
 import re
 from pathlib import Path
-import subprocess
-import tempfile
 
 from tests.core_edge_utils import BaseCoreRtl, run_sim
 from tests.test_fpu_stack_rtl import BASE, DATA, OUTPUT, INITIALISE, seed, readback
 from tests.test_fp_preemption_rtl import entry, initialise_high, register_process
 from tpasm import assemble
+from cpu_boot import build_link_image
+from scripts.run_link import golden_trace
+from tests.fp_boot_artifacts import artifact_directory, run_artifact
 from scripts.rtl_sources import all_sources
 from scripts.verilator_cache import GeneratedSources, build_model
 
@@ -29,9 +30,7 @@ class TestFpActivationRtl(BaseCoreRtl):
     def setUpClass(cls):
         cls.exe = run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'],
                                 include_t805_fpu=True)
-        cls.peer_directory = tempfile.TemporaryDirectory(prefix='fp-link-activation-')
-        cls.addClassCleanup(cls.peer_directory.cleanup)
-        directory = Path(cls.peer_directory.name)
+        directory = artifact_directory('activation-peer')
         # Reuse the existing cycle-driven request pin as a delayed external
         # byte peer. This wrapper touches only public t425_top ports: EventReq
         # goes to Link0 valid, data is 5A, and the core EventReq stays low.
@@ -67,20 +66,23 @@ class TestFpActivationRtl(BaseCoreRtl):
     def run_activation(self, body, *arguments, exe=None):
         blob, labels = assemble(INITIALISE+body+'\nstopp\n')
         self.assertLess(BASE+len(blob), DATA, 'program must not overlap seeded data')
-        with tempfile.TemporaryDirectory(prefix='fp-activation-') as temporary:
-            directory = Path(temporary)
-            binary, cpu_path, fp_path, pin_path = [directory/name for name in
-                ('program.bin', 'cpu.jsonl', 'fp.jsonl', 'pins.jsonl')]
-            binary.write_bytes(blob)
-            result = subprocess.run([
-                exe or self.exe, '--mem-load', str(binary), '--mem-base', hex(BASE),
-                '--max-instructions', '10000', '--max-cycles', '300000',
-                '--trace-out', str(cpu_path), '--fp-trace-out', str(fp_path),
-                '--pins-out', str(pin_path), *arguments],
-                capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            cpu, fp, pins = [[json.loads(line) for line in path.read_text().splitlines()]
-                             for path in (cpu_path, fp_path, pin_path)]
+        directory = artifact_directory(self._testMethodName)
+        binary, stream, cpu_path, fp_path, pin_path = [directory/name for name in
+            ('program.bin', 'boot.btl', 'cpu.jsonl', 'fp.jsonl', 'pins.jsonl')]
+        binary.write_bytes(blob)
+        program = build_link_image(blob)
+        stream.write_bytes(program.stream)
+        result = run_artifact([
+            exe or self.exe, '--link-stream', str(stream), '--boot-link', '3',
+            '--max-instructions', '10000', '--max-cycles', '300000',
+            '--trace-out', str(cpu_path), '--fp-trace-out', str(fp_path),
+            '--pins-out', str(pin_path), '--eventreq-from-entry', *arguments], directory)
+        self.assertEqual(result.returncode, 0, f'{directory}: {result.stdout}{result.stderr}')
+        cpu, fp, pins = [[json.loads(line) for line in path.read_text().splitlines()]
+                         for path in (cpu_path, fp_path, pin_path)]
+        startup = golden_trace(program, 0, link=3, include_t800_ops=True,
+                               include_t805_fpu=True)
+        self.assertEqual(cpu[:len(startup)], json.loads(json.dumps(startup)))
         self.assertTrue(fp)
         self.assertTrue(all(frame['version'] == 1 for frame in fp))
         self.assertEqual(len(fp), sum(row['fn'] == 15 and row['op'] in {
@@ -137,9 +139,9 @@ class TestFpActivationRtl(BaseCoreRtl):
         delay = 10000
         cpu, fp, pins, labels = self.run_activation(body, '--eventreq-delay', str(delay))
         self.assert_restored(cpu, fp, labels, (0x3f800000, 0, 1))
-        self.assertTrue(any(pin['waiting'] == 1 and pin['ack'] == 0 and pin['cycle'] < delay
+        self.assertTrue(any(pin['waiting'] == 1 and pin['ack'] == 0 and 0 <= pin['body_cycle'] < delay
                             for pin in pins))
-        self.assertTrue(any(pin['waiting'] == 0 and pin['ack'] == 1 and pin['cycle'] >= delay
+        self.assertTrue(any(pin['waiting'] == 0 and pin['ack'] == 1 and pin['body_cycle'] >= delay
                             for pin in pins))
 
     def test_delayed_public_link_input_restores_computing_low_fp_bank(self):

@@ -353,8 +353,8 @@ CPU trace driver also accepts a parallel-link stream for ordinary
 control/branch probes. PR3 covers eight arithmetic suites, ordinary corpus and
 edge cases, ordinary MOVE word-path cases, throughput, coherence and identity
 checks. PR3 is complete. PR4 migrates scheduler, timer, event, debugger and
-Analyse fixtures through the same boot paths and is complete. FP and network
-harness migration remains later work.
+Analyse fixtures through the same boot paths and is complete. FP harness
+migration is in progress in PR5; network harness migration follows.
 
 Scheduler fixtures execute stores, queue-pointer instructions, `gajw` and
 `runp` to establish their measured process state. A high-priority Event waiter
@@ -371,6 +371,14 @@ fixture instead returned to `StFetch`. Reset assertions must follow the selected
 boot mode while retaining cancellation, ownership and write-suppression checks.
 The migration changes test entry and stimulus; it does not change the CPU's
 instruction or reset semantics.
+
+FP integration uses the general CPU driver so asynchronous issue and completion
+observations retain their existing ownership queue. Boot instructions contribute
+to global commit indices while payload limits count only body retirements.
+Integer startup preserves the architectural FP bank; payload software establishes
+known values before numerical comparisons. Reset/START cancels pending work
+without clearing the retained bank. A warm link bootstrap preserves that state
+until the payload explicitly initialises it.
 
 ## Hardware event guards
 

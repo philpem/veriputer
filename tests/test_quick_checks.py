@@ -51,6 +51,25 @@ class QuickSelection(unittest.TestCase):
                                  'tests.test_rom_entry_bytes', 'tests.test_bootfromrom'}
                                 <= set(quick.plan_changes([path])['tests']))
 
+    def test_fp_boot_helpers_select_enabled_core_consumers(self):
+        shared = {'tests.test_fpu_stack_rtl', 'tests.test_fp_numeric_rtl',
+                  'tests.test_fp_predicates', 'tests.test_fp_sequences_rtl',
+                  'tests.test_fp_preemption_rtl', 'tests.test_t805_fpu_rtl',
+                  'tests.test_fp_activation_rtl', 'tests.test_fpu_observation',
+                  'tests.test_fp_boot_harness'}
+        dedicated = {'tests.test_fp_overlap', 'tests.test_fp_lifecycle',
+                     'tests.test_fp_interrupt', 'tests.test_fpu_memory'}
+        for path in ('tb/tb_t425.cpp', 'tb/cpu_trace.h', 'scripts/run_sim.py',
+                     'scripts/run_link.py', 'tools/cpu_boot.py'):
+            with self.subTest(path=path):
+                self.assertTrue(shared | dedicated <= set(quick.plan_changes([path])['tests']))
+        for path in ('tests/test_fpu_stack_rtl.py', 'tests/fp_boot_artifacts.py'):
+            with self.subTest(path=path):
+                self.assertTrue(shared <= set(quick.plan_changes([path])['tests']))
+        for path in ('tb/fp_parallel_boot.vh', 'tests/fp_sv_boot.py'):
+            with self.subTest(path=path):
+                self.assertTrue(dedicated <= set(quick.plan_changes([path])['tests']))
+
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
         step = re.search(

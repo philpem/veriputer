@@ -8,6 +8,7 @@ import unittest
 from scripts.rtl_sources import sources_for
 from scripts.verilator_cache import build_model
 from tpasm import assemble
+from tests.fp_sv_boot import boot_arguments, check_boot_trace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,10 +23,10 @@ class TestFpInterrupt(unittest.TestCase):
         cls.addClassCleanup(cls.build.cleanup)
         cls.exe = build_model([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
-            '-Wno-PINMISSING', '-I'+str(ROOT/'rtl/t425'),
+            '-Wno-PINMISSING', '-I'+str(ROOT/'tb'), '-I'+str(ROOT/'rtl/t425'),
             '--top-module', 'tb_fp_interrupt', '--Mdir', cls.build.name,
             str(ROOT/'tb/tb_fp_interrupt.sv'), *map(str, sources_for('t425_top')),
-        ], timeout=120)
+        ], dependency_scope="explicit", timeout=120)
 
     def check_interrupt(self, precision):
         suffix = 'db' if precision == 64 else 'sn'
@@ -55,17 +56,15 @@ class TestFpInterrupt(unittest.TestCase):
                   if precision == 64 else (0x40000000, 0x3f800000, 0x40400000))
         for index, bits in enumerate(values):
             image[0x400+index*width:0x400+(index+1)*width] = bits.to_bytes(width, 'little')
-        with tempfile.TemporaryDirectory(prefix='fp_interrupt_image_') as directory:
-            path = Path(directory)/'image.hex'
-            path.write_text(''.join(f'{int.from_bytes(image[i:i+4], "little"):08x}\n'
-                                    for i in range(0, len(image), 4)))
-            process = subprocess.run([
-                str(self.exe), f'+image={path}',
-                f'+precision={precision}',
-                *[f'+{label}_pc={BASE+labels[label]:x}' for label in
-                  ('first', 'second', 'high', 'store', 'test')],
-            ], capture_output=True, text=True, timeout=30)
+        boot_args = boot_arguments(image, 'fp_interrupt')
+        process = subprocess.run([
+            str(self.exe), *boot_args,
+            f'+precision={precision}',
+            *[f'+{label}_pc={BASE+labels[label]:x}' for label in
+              ('first', 'second', 'high', 'store', 'test')],
+        ], capture_output=True, text=True, timeout=30)
         self.assertEqual(process.returncode, 0, process.stdout+process.stderr)
+        check_boot_trace(boot_args)
         self.assertIn(f'FP interrupt PASS precision={precision}', process.stdout)
 
     def test_event_during_blocked_second_division_preserves_both_jobs_and_low_bank(self):

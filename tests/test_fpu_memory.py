@@ -8,6 +8,7 @@ import unittest
 from scripts.rtl_sources import sources_for
 from scripts.verilator_cache import build_model
 from tpasm import assemble
+from tests.fp_sv_boot import boot_arguments, check_boot_trace
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,7 @@ class FpuMemory(unittest.TestCase):
     def setUpClass(cls):
         cls.executable = build_model([
             'verilator', '--binary', '--timing', '-j', '2', '-Wno-fatal',
-            '-Wno-PINMISSING', '-I' + str(ROOT / 'rtl/t425'),
+            '-Wno-PINMISSING', '-I'+str(ROOT/'tb'), '-I' + str(ROOT / 'rtl/t425'),
             '--top-module', 'tb_fpu_memory', '--Mdir', 'unused',
             str(ROOT / 'tb/tb_fpu_memory.sv'),
             *map(str, sources_for('t425_top')),
@@ -40,16 +41,14 @@ class FpuMemory(unittest.TestCase):
                               (0x408, 0x80000000),
                               (0x40c, 0x3ff0000000000000)):
             image[offset:offset+8] = value.to_bytes(8, 'little')
-        with tempfile.TemporaryDirectory(prefix='fpu_memory_image_') as directory:
-            path = Path(directory) / 'image.hex'
-            path.write_text(''.join(f'{int.from_bytes(image[i:i+4], "little"):08x}\n'
-                                    for i in range(0, len(image), 4)))
-            result = subprocess.run([
-                str(self.executable),
-                f'+image={path}', f'+mode={mode}',
-                f'+read_pc={read_pc:x}', f'+store_pc={store_pc:x}',
-            ], cwd=directory, capture_output=True, text=True, timeout=20)
+        boot_args = boot_arguments(image, 'fpu_memory')
+        result = subprocess.run([
+            str(self.executable),
+            *boot_args, f'+mode={mode}',
+            f'+read_pc={read_pc:x}', f'+store_pc={store_pc:x}',
+        ], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        check_boot_trace(boot_args)
         self.assertIn('FP native memory boundary PASS', result.stdout)
 
     def test_delayed_double_read_and_store(self):

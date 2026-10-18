@@ -39,6 +39,10 @@ int main(int argc, char **argv) {
 
     const char *mem_load = nullptr;
     const char *link_stream = nullptr;
+    const char *reboot_stream = nullptr;
+    long boot_link = 0, boot_runs = 1;
+    bool bootstrap_failed = false, boot_link_given = false;
+    long runs = 1;
     bool mem_base_given = false;
     const char *trace_out = nullptr;
     const char *fp_trace_out = nullptr;
@@ -64,6 +68,25 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "--link-stream requires an image path\n"); return 2;
             }
             link_stream = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--boot-link")) {
+            if (i + 1 == argc) { fprintf(stderr, "--boot-link requires a value\n"); return 2; }
+            boot_link_given = true;
+            char *end = nullptr; boot_link = strtol(argv[++i], &end, 0);
+            if (!*argv[i] || *end || boot_link < 0 || boot_link > 3) {
+                fprintf(stderr, "boot link must be 0..3\n"); return 2;
+            }
+        }
+        else if (!strcmp(argv[i], "--boot-runs")) {
+            if (i + 1 == argc) { fprintf(stderr, "--boot-runs requires a value\n"); return 2; }
+            char *end = nullptr; boot_runs = strtol(argv[++i], &end, 0);
+            if (!*argv[i] || *end || (boot_runs != 1 && boot_runs != 2)) {
+                fprintf(stderr, "boot runs must be 1 or 2\n"); return 2;
+            }
+        }
+        else if (!strcmp(argv[i], "--reboot-stream")) {
+            if (i + 1 == argc) { fprintf(stderr, "--reboot-stream requires a path\n"); return 2; }
+            reboot_stream = argv[++i];
         }
         else if (!strcmp(argv[i], "--mem-base") && i + 1 < argc) {
             mem_base = strtol(argv[++i], nullptr, 0); mem_base_given = true;
@@ -93,16 +116,21 @@ int main(int argc, char **argv) {
 
     const bool link_boot = link_stream != nullptr;
     if (link_boot && (mem_load || mem_base_given || loopback || analyse || errorin ||
-        bootfromrom || (eventreq && !eventreq_from_entry) || fp_trace_out ||
+        bootfromrom || (eventreq && !eventreq_from_entry) ||
         max_instructions < 1 || max_cycles < 1)) {
         fprintf(stderr, "--link-stream requires positive limits and excludes preload, "
-                "entry overrides, loopback, service pins, event pins without an entry epoch, and FP trace options\n");
+                "entry overrides, loopback, service pins, event pins without an entry epoch, options\n");
         return 2;
     }
     if (eventreq_from_entry && (!link_boot || !eventreq || eventreq_delay < 0 ||
         (eventreq_drop >= 0 && eventreq_drop <= eventreq_delay))) {
         fprintf(stderr, "--eventreq-from-entry requires link boot and ordered event delay/drop\n");
         return 2;
+    }
+    if ((boot_runs != 1 && boot_runs != 2) || (boot_runs == 2 && !link_boot) ||
+        (reboot_stream && boot_runs != 2) ||
+        (boot_link_given && !link_boot)) {
+        fprintf(stderr, "boot controls require a real stream; runs must be 1 or 2\n"); return 2;
     }
     std::vector<uint8_t> stream;
     if (link_boot) {
@@ -120,6 +148,17 @@ int main(int argc, char **argv) {
         }
     }
     size_t sent_bytes = 0;
+    std::vector<uint8_t> warm_stream = stream;
+    if (reboot_stream) {
+        FILE *file = fopen(reboot_stream, "rb");
+        if (!file) { perror(reboot_stream); return 2; }
+        warm_stream.clear();
+        uint8_t buffer[4096]; size_t count;
+        while ((count = fread(buffer, 1, sizeof buffer, file)))
+            warm_stream.insert(warm_stream.end(), buffer, buffer + count);
+        const bool failed = ferror(file); fclose(file);
+        if (failed) { fprintf(stderr, "reboot stream read failed\n"); return 2; }
+    }
     unsigned entry_visits = 0;
     long body_records = 0, body_start_cycle = 0;
     bool entered_body = false;
@@ -249,10 +288,17 @@ int main(int argc, char **argv) {
         }
         bool accepted_byte = false;
         if (link_boot) {
-            m->link0_in_valid_i = sent_bytes < stream.size();
-            m->link0_in_d_i = sent_bytes < stream.size() ? stream[sent_bytes] : 0;
+            const bool valid = sent_bytes < stream.size();
+            const uint8_t data = valid ? stream[sent_bytes] : 0;
+            switch (boot_link) {
+            case 0: m->link0_in_valid_i = valid; m->link0_in_d_i = data; break;
+            case 1: m->link1_in_valid_i = valid; m->link1_in_d_i = data; break;
+            case 2: m->link2_in_valid_i = valid; m->link2_in_d_i = data; break;
+            case 3: m->link3_in_valid_i = valid; m->link3_in_d_i = data; break;
+            }
             m->eval();
-            accepted_byte = m->link0_in_valid_i && m->link0_in_ack_o;
+            accepted_byte = valid && (boot_link == 0 ? m->link0_in_ack_o :
+                boot_link == 1 ? m->link1_in_ack_o : boot_link == 2 ? m->link2_in_ack_o : m->link3_in_ack_o);
         }
         m->clk_i = 1; m->eval();
         if (accepted_byte) ++sent_bytes;
@@ -323,7 +369,7 @@ int main(int argc, char **argv) {
             if (link_boot) {
                 if (!entered_body && m->trace_pc_o == 0x80000070u && ++entry_visits == 2) {
                     entered_body = true;
-                    body_start_cycle = cur_cycle;
+                    if (!body_records) body_start_cycle = cur_cycle;
                 }
                 if (entered_body) ++body_records;
             }
@@ -386,6 +432,9 @@ int main(int argc, char **argv) {
                             (m->fp_trace_double_o & 4) ? 64u : 32u,
                             round_names[m->fp_trace_round_o & 3],
                             m->fp_trace_error_o ? "true" : "false");
+                    if (fflush(fp_tr) || ferror(fp_tr)) {
+                        fprintf(stderr, "FP trace write failed\n"); exit_code = 1;
+                    }
                     fp_pending.pop_front();
                 }
             }
@@ -398,6 +447,15 @@ int main(int argc, char **argv) {
         if (fp_tr && (m->rst_i ||
             (m->trace_valid_o && m->trace_fn_o == 0xF && m->trace_op_o == 0x1FF))) {
             fp_pending.clear();
+        }
+        if (link_boot && m->trace_valid_o && m->trace_fn_o == 15 && m->trace_op_o == 0x1ff) {
+            if (runs >= boot_runs || sent_bytes != stream.size()) {
+                fprintf(stderr, "unexpected START or incomplete preceding stream\n");
+                bootstrap_failed = true; exit_code = 3;
+            } else {
+                ++runs; stream = warm_stream; sent_bytes = 0;
+                entry_visits = 0; entered_body = false;
+            }
         }
         // Phase 7c event pin trace: emit a JSONL record whenever EventWaiting
         // or EventAck changes (for tests/test_event_pins.py).
@@ -427,7 +485,11 @@ int main(int argc, char **argv) {
         }
         m->eventreq_i = ev_level;
         tick();
-        if (exit_code == 1) break;
+        if (exit_code == 1 || bootstrap_failed) break;
+        if (link_boot && boot_runs == 2 && body_records >= max_instructions && !entered_body) {
+            fprintf(stderr, "body limit reached at START before repeated bootstrap completed\n");
+            exit_code = 3; break;
+        }
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
         const bool stop_cpu = link_boot ? entered_body &&
             (m->halted_o || body_records >= max_instructions) :
@@ -437,6 +499,9 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "link program stopped with unread stream bytes\n");
                 exit_code = 3;
                 break;
+            }
+            if (runs != boot_runs || (boot_runs == 2 && !m->halted_o)) {
+                fprintf(stderr, "repeated bootstrap must complete and halt\n"); exit_code = 3; break;
             }
             if (!fp_tr || fp_pending.empty()) { exit_code = 0; break; }
             // Hold CPU execution without resetting or freezing the FPU. This

@@ -1,14 +1,15 @@
 """T805 error controls and removed instructions at the committed RTL interface."""
 import json
-from pathlib import Path
-import subprocess
-import tempfile
 
 from tpasm import assemble
+from tests.fp_boot_artifacts import artifact_directory, run_artifact
 from tests.core_edge_utils import BaseCoreRtl, run_sim
 
 
 class TestT805FpuRtl(BaseCoreRtl):
+    BOOT_LINK = True
+    BOOT_LINK_GENERAL = True
+    FPU_ENABLED = True
     @classmethod
     def setUpClass(cls):
         cls.exe = run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'],
@@ -64,7 +65,9 @@ class TestT805FpuRtl(BaseCoreRtl):
             fpentry
             start
             j 0
-        ''', 15)
+        ''', 16, boot_runs=2)
+        self.assertEqual(self.last_boot_body_records, 15)
+        self.assertEqual((records[-1]['fn'], records[-1]['op']), (15, 0x15))
         self.assertEqual(records[-3]['A'], 0)
         self.assertEqual(records[-2]['A'], 1)
         self.assertEqual(sum(record['op'] == 0x1ff and record['fn'] == 0xf
@@ -75,17 +78,25 @@ class TestT805FpuRtl(BaseCoreRtl):
         # register changes. Unknown selectors cannot silently consume A.
         for opcode in ('unpacksn', 'postnormsn', 'roundsn', 'ldinf', 'cflerr',
                        'fpentry'):
-            with self.subTest(opcode=opcode), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
+            with self.subTest(opcode=opcode):
+                root = artifact_directory(self.id() + '/' + opcode)
                 binary = root / 'program.bin'
                 trace = root / 'trace.jsonl'
                 binary.write_bytes(assemble(f'ldc 0xffffffff\n{opcode}\nstopp\n')[0])
-                result = subprocess.run(
-                    [self.exe, '--mem-load', str(binary), '--mem-base', '0x80000070',
-                     '--max-instructions', '3', '--max-cycles', '2000',
-                     '--trace-out', str(trace)], capture_output=True, text=True)
+                from cpu_boot import build_link_image
+                from scripts.run_link import golden_trace
+                program = build_link_image(binary.read_bytes())
+                stream = root / 'boot.btl'
+                stream.write_bytes(program.stream)
+                startup = golden_trace(program, 0)
+                result = run_artifact(
+                    [self.exe, '--link-stream', str(stream),
+                     '--max-instructions', '3', '--max-cycles', '200000',
+                     '--trace-out', str(trace)], root)
                 self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
                 records = [json.loads(line) for line in trace.read_text().splitlines()]
+                self.assertEqual(records[:len(startup)], startup)
+                records = records[len(startup):]
                 self.assertEqual(len(records), 1)
                 self.assertEqual(records[0]['A'], 0xffffffff)
                 self.assertTrue(all(not record['writes'] for record in records))

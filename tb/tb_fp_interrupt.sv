@@ -1,10 +1,8 @@
 // ACWG Figure 7.3 (printed p65): an interrupt during a blocked second
 // division must wait for both divisions before high-priority FP activation.
-// Only public load, EventReq/Ack/Waiting, CPU and FP observation ports used.
+// Only public bootstrap, EventReq/Ack/Waiting, CPU and FP observation ports used.
 module tb_fp_interrupt;
-    reg clk = 0, rst = 1, hold_init = 1, load = 0, event_req = 0;
-    reg [10:0] load_index = 0;
-    reg [31:0] load_data = 0;
+    reg clk = 0, rst = 1, hold_init = 1, event_req = 0;
     wire trace, fp_issue, fp_complete, fp_error, error_pin, fatal_error, halted;
     wire event_waiting, event_ack;
     wire [31:0] pc, op, complete_pc, complete_op, cpu_a, owner_wdesc, cpu_wptr;
@@ -14,21 +12,19 @@ module tb_fp_interrupt;
     wire [1:0] rounding;
     wire write_valid;
     wire [31:0] write_addr, write_data;
-    reg [31:0] image [0:2047];
     reg [31:0] first_pc, second_pc, high_pc, store_pc, test_pc;
     reg [63:0] expected_first, expected_second;
     reg [31:0] output_low = 0, output_high = 0;
     reg pending = 0, high_seen = 0, store_seen = 0, test_seen = 0, ack_seen = 0;
     integer precision, i, cycles, request_cycle = -1, issued = 0, completed = 0;
-    string image_path;
 
     t425_top #(.INT_RAM_WORDS(2048), .INCLUDE_T800_OPS(1),
         .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(event_req),
-        .bootfromrom_i(1'b0), .boot_en_i(1'b0),
+        .bootfromrom_i(1'b0), .boot_en_i(1'b1),
         .boot_iptr_i(32'h80000070), .memory_init_hold_i(hold_init),
-        .load_en_i(load), .load_widx_i(load_index), .load_data_i(load_data),
+        .load_en_i(1'b0), .load_widx_i(0), .load_data_i(32'd0),
         .ext_mem_ready_i(1'b0), .ext_mem_rdata_i(32'd0),
         .trace_valid_o(trace), .trace_pc_o(pc), .trace_fn_o(fn),
         .trace_op_o(op), .trace_a_o(cpu_a), .trace_wptr_o(cpu_wptr),
@@ -40,18 +36,15 @@ module tb_fp_interrupt;
         .error_o(fatal_error), .halted_o(halted),
         .eventwaiting_o(event_waiting), .eventack_o(event_ack),
         .wr_valid_o(write_valid), .wr_addr_o(write_addr), .wr_data_o(write_data),
-        .link0_in_d_i(8'd0), .link0_in_valid_i(1'b0), .link0_out_ack_i(1'b0),
+        .link0_in_d_i(boot_data), .link0_in_valid_i(boot_offer), .link0_in_ack_o(boot_ack), .link0_out_ack_i(1'b0),
         .link1_in_d_i(8'd0), .link1_in_valid_i(1'b0), .link1_out_ack_i(1'b0),
         .link2_in_d_i(8'd0), .link2_in_valid_i(1'b0), .link2_out_ack_i(1'b0),
         .link3_in_d_i(8'd0), .link3_in_valid_i(1'b0), .link3_out_ack_i(1'b0));
 
-    task tick;
-        begin #1; clk = 1; #1; clk = 0; #1; end
-    endtask
+    `include "fp_parallel_boot.vh"
 
     initial begin
-        if (!$value$plusargs("image=%s", image_path) ||
-            !$value$plusargs("precision=%d", precision) ||
+        if (!$value$plusargs("precision=%d", precision) ||
             !$value$plusargs("first_pc=%h", first_pc) ||
             !$value$plusargs("second_pc=%h", second_pc) ||
             !$value$plusargs("high_pc=%h", high_pc) ||
@@ -60,12 +53,7 @@ module tb_fp_interrupt;
             $fatal(1, "missing interrupt fixture argument");
         expected_first = precision == 64 ? 64'h3fd5555555555555 : 64'h3eaaaaab;
         expected_second = precision == 64 ? 64'h4018000000000000 : 64'h40c00000;
-        $readmemh(image_path, image);
-        tick(); tick();
-        for (i = 0; i < 2048; i = i+1) begin
-            load = 1; load_index = 11'(i); load_data = image[i]; tick();
-        end
-        load = 0; rst = 0; hold_init = 0;
+        boot_initialise();
         for (cycles = 0; cycles < 40000; cycles = cycles+1) begin
             tick();
             if (fatal_error || error_pin) $fatal(1, "unexpected CPU error");
