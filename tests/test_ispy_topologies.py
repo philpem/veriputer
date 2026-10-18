@@ -266,7 +266,23 @@ class TestIspyTopologies(unittest.TestCase):
 
     def _finish(self, top, proc, checkproc, tmp):
         """Collect a check's output/rc, then require the harness to exit 0."""
-        out, _ = checkproc.communicate(timeout=180)
+        try:
+            out, _ = checkproc.communicate(timeout=180)
+        except subprocess.TimeoutExpired as error:
+            # Preserve raw evidence before fixture cleanup removes the socket
+            # directory. Keep the original timeout and diagnostic unchanged.
+            artifact_root = os.path.join(ROOT, 'sim', 'build', 'cpu-cleanup', 'ispy-failures')
+            os.makedirs(artifact_root, exist_ok=True)
+            saved = tempfile.mkdtemp(prefix=top+'-', dir=artifact_root)
+            for name in os.listdir(tmp):
+                if name.endswith(('.json', '.jsonl')):
+                    shutil.copyfile(os.path.join(tmp, name), os.path.join(saved, name))
+            output = error.output or ''
+            if isinstance(output, bytes):
+                output = output.decode(errors='replace')
+            with open(os.path.join(saved, 'check-output.txt'), 'w') as stream:
+                stream.write(output)
+            self.fail(f'ispy_net {top} check exceeded 180 seconds; raw artifacts: {saved}\n{output}')
         try:
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:

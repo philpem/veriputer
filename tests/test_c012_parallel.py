@@ -52,8 +52,11 @@ class TestC012Parallel(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
 class TestC012ParallelBoot(unittest.TestCase):
-    def test_host_registers_boot_real_core(self):
-        exe = build('c012_parallel_boot')
+    @classmethod
+    def setUpClass(cls):
+        cls.exe = build('c012_parallel_boot')
+
+    def run_boot(self, warm=False):
         with tempfile.TemporaryDirectory(prefix='c012-boot-') as directory:
             program = Path(directory) / 'boot.bin'
             result = subprocess.run(
@@ -61,6 +64,14 @@ class TestC012ParallelBoot(unittest.TestCase):
                  str(ROOT / 'tests/boot/boot_exec.asm'), '-o', str(program)],
                 capture_output=True, text=True, cwd=ROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([exe, str(program)], capture_output=True, text=True)
+            result = subprocess.run([self.exe, str(program), *(['--warm-retention'] if warm else [])], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('PASS boot poke/peek/count-load', result.stdout)
+            if warm:
+                self.assertIn('PASS warm reset retains protocol-written heads and RAM', result.stdout)
+
+    def test_host_registers_boot_real_core(self):
+        self.run_boot()
+
+    def test_real_warm_reset_preserves_protocol_written_heads_and_ram(self):
+        self.run_boot(warm=True)

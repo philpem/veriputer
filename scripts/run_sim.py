@@ -163,6 +163,13 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy_net.cpp')
         modname = 'ispy_net'
+        nodes = 2  # ispy_net's default; explicit topology builds override it.
+        for parameter in genvars or ():
+            if parameter.startswith('-GNODES='):
+                nodes = int(parameter.split('=', 1)[1], 0)
+        if nodes not in (1, 2, 3):
+            raise ValueError('ISPY network observation requires 1..3 nodes')
+        cflags += f' -DISPY_NODES={nodes}'
     elif top in ('rom_boot', 'cpu_link_boot'):
         # Reusable ROM harness; scripts/run_rom.py owns image construction
         # and startup/body accounting. The CPU loader stays tied off.
@@ -247,6 +254,10 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
            '-I' + os.path.join(ROOT, 'rtl', 't425'),
            '--top-module', modname, '-o', exe_name, '--Mdir', obj,
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
+    if top in ('ispy', 'ispy2', 'ispy_net'):
+        # Observe existing reserved-register writes in simulation without adding
+        # hardware ports or publishing unrelated implementation state.
+        cmd += [os.path.join(ROOT, 'tb', 'ispy_observation.vlt')]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
     # Preserve the named path consumed by transport and command-line callers.
@@ -584,10 +595,22 @@ def main():
                   '--rounds', str(args.steps), '--out0', g0, '--out1', g1]
         gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
         subprocess.run(gtrace, check=True, cwd=ROOT)
-        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
-                 '--mem-load2', args.prog2, '--mem-base2', args.entry2,
+        from cpu_boot import build_link_image_at_entry
+        streams = []
+        for index, (program, entry, workspace) in enumerate((
+                (args.prog, args.entry, args.wptr),
+                (args.prog2, args.entry2, args.wptr2))):
+            image = build_link_image_at_entry(Path(program).read_bytes(),
+                                              int(entry, 0), int(workspace, 0))
+            stream = os.path.join(wd, f'cpu{index}-link.bin')
+            Path(stream).write_bytes(image.stream)
+            streams.append(stream)
+        extra = ['--link-stream', streams[0], '--link-stream2', streams[1],
+                 '--entry0', args.entry, '--wptr0', args.wptr,
+                 '--entry1', args.entry2, '--wptr1', args.wptr2,
                  '--max-instructions', str(args.steps),
-                 '--max-cycles', str(args.steps * 40 + 4000)]
+                 '--max-cycles', str(args.steps * 80 + 200000 +
+                                     sum(os.path.getsize(p) for p in streams) * 80)]
         exe = build_model(args.top)
         r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
         with open(g0) as f:
@@ -606,7 +629,7 @@ def main():
         return
 
     if args.top == 'soc2_boot':
-        # Cross-core link boot: core0 (RAM-loaded) sends core1's bootstrap
+        # Cross-core link boot: link-booted core0 sends core1's bootstrap
         # byte stream over the soc2 Link1<->Link2 cross-wire; core1's engine
         # boot receiver loads and starts it. Per-core traces diff against the
         # two-core golden co-simulation, which also proves the exact byte
@@ -625,9 +648,15 @@ def main():
                   '--stream-out', stream_out]
         gtrace += ['--device-id', str(args.device_id)] + (['--t800'] if args.t800 else []) + (['--t805-fpu'] if args.t805_fpu else [])
         subprocess.run(gtrace, check=True, cwd=ROOT)
-        extra = ['--mem-load', args.prog, '--mem-base', args.entry,
+        from cpu_boot import build_link_image_at_entry
+        image = build_link_image_at_entry(Path(args.prog).read_bytes(),
+                                          int(args.entry, 0), int(args.wptr, 0))
+        stream = os.path.join(wd, 'cpu0-link.bin')
+        Path(stream).write_bytes(image.stream)
+        extra = ['--link-stream', stream,
+                 '--entry0', args.entry, '--wptr0', args.wptr,
                  '--boot-core1', '--max-instructions', str(args.steps),
-                 '--max-cycles', str(args.steps * 40 + 200000)]
+                 '--max-cycles', str(args.steps * 80 + 200000 + len(image.stream) * 80)]
         exe = build_model(args.top)
         r0, _mem0, r1, _mem1 = run_two(exe, wd, extra)
         with open(g0) as f:

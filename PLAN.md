@@ -4349,7 +4349,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 3 | Done | Instruction and arithmetic CPU harness migrations |
 | 4 | Done | Scheduler, timer and debugger CPU harness migrations |
 | 5 | Done | FP CPU harness migrations |
-| 6 | Pending | Network/ISPY boot and software initialisation |
+| 6 | Done | Network/ISPY boot and software initialisation |
 | 7 | Pending | Remove obsolete CPU preload and test-entry plumbing |
 | 8 | Pending | Separate functional retirement/descheduling from trace outputs |
 | 9 | Pending | Isolate observation instrumentation without duplicating commit logic |
@@ -4733,3 +4733,81 @@ authors before cache-managed builds. Qualify original external TVS programs
 without adding bootstrap bytes or changing program hashes. PR7 then removes
 obsolete ports; PR8/PR9 separate functional retirement and observation. Root owns
 staging; preserve user's 664 unstaged plan additions and `.opencode/` files.
+
+
+### CPU harness cleanup PR6: network and diagnostic harnesses — done
+
+Branch `work/cpu-network-harnesses`, based on qualified FP commit `3e0f461`
+([PR #7](https://github.com/philpem/veriputer/pull/7)). Production core RTL and
+golden instruction semantics are unchanged.
+
+- Boot/serial/C012/TVS and the three ISPY drivers no longer preload timer heads
+  or manufacture mirror contents. Genuine reset edges remain; original external
+  programs and byte streams are unchanged. Real protocol POKE/reset/PEEK tests
+  verify reserved heads and ordinary RAM retention.
+- `rtl/simulation/soc2.v` and `tb/tb_soc2.cpp` use host Link0 bootstrap, retaining
+  the Link1/Link2 parallel connection and exact raw 37-byte downstream bootstrap.
+  Full per-core startup/body traces and DMA-before-CPU mirrors remain. Guarded
+  entry #80 and custom workspace work; 16 negative subcases fail closed.
+- Eight soft-channel corpus programs use shared link boot and software data
+  preparation outside loader F00..FFF. Hard ALT and three hard-channel corpus
+  cases use real peer CPUs, preserving literal wake, DISC/RESETCH and payload
+  assertions. No active corpus program uses the legacy CPU preload route.
+- `tb/four_link_pair.v` reuses two ROM-boot wrappers and connects every parallel
+  lane directly. All eight original workers and all 16 readbacks remain.
+  Receivers post before senders0..3; the peer gathers lane3 first, then0/1/2,
+  and consumes readback-complete tokens between echoes. Tests require all eight
+  requests before the first completion, full unfiltered CPU/write parity and
+  exact 17-byte outbound / 16-byte return streams per lane. This causal ordering
+  avoids timing-dependent scheduler queue writes without observation filtering.
+- `tb/ispy_reserved_observer.h` reads actual write edges through const pointers.
+  `tb/ispy_observation.vlt` publishes only required existing signals read-only;
+  the runner derives `ISPY_NODES` from elaborated `NODES`. Missing built-node
+  observations fail. Reset-edge tests distinguish retained POKE/MOVE writes from
+  a cancelled decoded store. Pending logical writes cancel while mirrors retain
+  actual memory. Request-level RAM DMA acceptance at reset remains PR9 work.
+
+Qualification: 368 smoke tests, 977 full regression tests with eight optional
+occam-toolchain skips (2479.528 seconds), all 19 synthesis profiles, strict
+MkDocs/diff and tracked-reference checks pass. The 506 frozen tracked source and
+program inputs are unchanged. Independent SoC and final network reviews found
+no blockers. All five exact ISPY maps pass in the full regression with original
+concurrency/deadlines. Earlier loaded five-way runs hit the existing deadline;
+controlled original ring3 baseline/final runs both pass, at 17,454,484 versus
+17,454,613 clocks and 118.035 versus 109.980 wall seconds. These measurements do
+not establish a speedup. Both full original TVS1 replays pass byte-exact without
+masks: T425A 54 cases / 3,179,360 packets (687.14 seconds), T805G 481 cases /
+4,680,928 packets (1960.381 seconds). External inputs and build outputs remain
+ignored. Generated logs/reports are under `sim/build/cpu-cleanup/pr6-*`.
+
+PR7 next steps:
+
+1. Remove loader ports and priority branches in `t425_top.v`, `t425_core.v`,
+   `core_regs.v`, `mem_core.v`, `mem_bram.v`, hardware/simulation wrappers and
+   all tied-off consumers. Remove public injected `boot_iptr_i` and
+   `ENTRY_WPTR`, plus manifests/control-builder/FPGA-wrapper expectations.
+   Preserve functional engine handoff, boot hold/Wptr/C, START/Analyse retained
+   context and `memory_init_hold_i`. Keep ROM entry FFE/W=MemStart and raw count
+   workspace `align4(MemStart+N)`. Polling context follows qualified decoded-ROM
+   evidence in `docs/investigations/tvs2-qualification.md`, not an unqualified
+   interpretation of Harriman's ROM-only workspace assignment.
+2. `core_link_commands_dut.v` / `tb_core_link_commands.cpp` and
+   `postnormsn_stall_dut.v` / `tb_postnormsn_stall.cpp` still use injected reset
+   entry with INT_RAM_WORDS=0. Execute their unchanged straight-line bodies from
+   genuine immutable ROM after software workspace/guard setup; neither needs
+   PC70. Preserve the same delayed memif, complete startup artifacts, checked
+   body boundary and all exact command/stall/literal-result assertions.
+3. Replace `tb/tb_memory_geometry_top.sv` public loading with real POKE/PEEK,
+   then count-load a trampoline to End-4. Retain depth1537, low/high non-alias,
+   exact last-byte/external decode, execution and warm retention. Check the low
+   sentinel before count-load overwrites MemStart. Standalone memory units
+   should initialise through ordinary CPU/engine ports when loaders disappear.
+4. Delete unused legacy branches in `BaseCoreRtl` and control-record `run_case`;
+   require real CPU boot in general runners. Preserve observer-unit assertions:
+   extract shared FP issue/JSON/START/drain policy if needed so eight authored-pin
+   unit methods still exercise production behavior without fake CPU execution.
+   Keep malformed/orphan/owner/order/cap/hold/timeout coverage and real RTL tests.
+5. Freeze all native authors before managed builds; run focused and required
+   gates, update docs/memory and commit one PR. PR8 then separates authoritative
+   functional retirement; PR9 isolates observation and measures hardware results.
+   Preserve user's 664 unstaged plan additions and `.opencode/` files.

@@ -157,18 +157,12 @@ int main(int argc, char **argv) {
     m.link1_in_d_i = 0; m.link1_in_valid_i = 0; m.link1_out_ack_i = 0;
     m.link2_in_d_i = 0; m.link2_in_valid_i = 0; m.link2_out_ack_i = 0;
     m.link3_in_d_i = 0; m.link3_in_valid_i = 0; m.link3_out_ack_i = 0;
-    for (int i = 0; i < 32; ++i) {
+    // Keep the original 34 held-reset edges, with loading disabled. Programs
+    // arrive byte-for-byte over Link0 and own any timer-queue initialisation.
+    for (int i = 0; i < 34; ++i) {
         m.clk_i = 0; m.eval(); m.clk_i = 1; m.eval();
     }
-    // As in tb_ispy, seed both timer queue heads to NotProcess before boot.
-    for (int i = 0; i < 2; ++i) {
-        m.clk_i = 0; m.eval(); m.load_en_i = 1;
-        m.load_widx_i = (0x80000024u / 4) + i;
-        m.load_data_i = 0x80000000u;
-        m.clk_i = 1; m.eval();
-        trace.mirror[0x80000024u + 4 * i] = 0x80000000u;
-    }
-    m.load_en_i = 0; m.rst_i = 0; m.clk_i = 0; m.eval();
+    m.rst_i = 0; m.clk_i = 0; m.eval();
     uint64_t cycles = 0, sent = 0, received = 0, commits = 0, idle = 0;
     const uint64_t total = boot.size() + payload.size();
     const char *status = "ok";

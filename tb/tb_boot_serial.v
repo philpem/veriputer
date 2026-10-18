@@ -46,10 +46,6 @@ module tb_boot_serial #(
     input  wire [31:0] boot_iptr_i,
     input  wire        boot_en_i,
 
-    input  wire        load_en_i,
-    input  wire [9:0]  load_widx_i,
-    input  wire [31:0] load_data_i,
-
     output wire        trace_valid_o,
     output wire [31:0] trace_pc_o,
     output wire [3:0]  trace_fn_o,
@@ -138,9 +134,9 @@ module tb_boot_serial #(
         .timer_lo_o   (),
         .boot_iptr_i  (boot_iptr_i),
         .boot_en_i    (boot_en_i),
-        .load_en_i    (load_en_i),
-        .load_widx_i  (load_widx_i),
-        .load_data_i  (load_data_i),
+        .load_en_i    (1'b0),
+        .load_widx_i  (32'd0),
+        .load_data_i  (32'd0),
         .trace_valid_o(trace_valid_o),
         .trace_pc_o   (trace_pc_o),
         .trace_fn_o   (trace_fn_o),

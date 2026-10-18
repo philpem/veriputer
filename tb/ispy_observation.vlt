@@ -1,0 +1,7 @@
+`verilator_config
+// Simulation-only read access; no production HDL ports or write permissions.
+public_flat_rd -module "t425_top" -var "eng_reg_*"
+public_flat_rd -module "core_regs" -var "cpu_addr_i"
+public_flat_rd -module "core_regs" -var "cpu_we_i"
+public_flat_rd -module "core_regs" -var "cpu_wbe_i"
+public_flat_rd -module "core_regs" -var "cpu_wdata_i"

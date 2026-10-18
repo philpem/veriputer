@@ -3,6 +3,7 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <stdexcept>
 #include <vector>
@@ -37,12 +38,9 @@ struct Host {
     }
     void reset() {
         m.clk_i = 0; m.rst_i = 1; m.cs_n_i = 1;
-        m.rs_i = 0; m.rnotw_i = 1; m.d_i = 0; m.load_en_i = 1;
-        m.load_data_i = 0x80000000;
-        for (unsigned i = 0; i < 2; ++i) {
-            m.load_widx_i = 9 + i; tick();
-        }
-        m.load_en_i = 0; tick(); m.rst_i = 0; tick();
+        m.rs_i = 0; m.rnotw_i = 1; m.d_i = 0;
+        // Preserve all three reset edges; no RAM or reserved-register writes.
+        tick(); tick(); tick(); m.rst_i = 0; tick();
     }
     unsigned read(unsigned rs) {
         m.rs_i = rs; m.rnotw_i = 1; tick();
@@ -83,7 +81,8 @@ struct Host {
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     try {
-        require(argc == 2, "expected boot program path");
+        require(argc == 2 || (argc == 3 && !std::strcmp(argv[2], "--warm-retention")),
+                "expected boot program path [--warm-retention]");
         FILE *file = std::fopen(argv[1], "rb");
         require(file != nullptr, "cannot open program");
         std::vector<unsigned> program;
@@ -101,6 +100,26 @@ int main(int argc, char **argv) {
         require(h.peek(0x80000f14) == 0, "zero word poke/peek mismatch");
         require(h.peek(0x80000f20) == 0, "untouched word peek mismatch");
         require(!h.m.boot_done_o && h.commits == 0, "peek/poke released CPU");
+        if (argc == 3) {
+            h.phase = "retention setup";
+            // These values arrive through the real C012/boot POKE protocol.
+            // Reset must preserve both reserved words and ordinary RAM.
+            h.poke(0x80000024, 0x80000c00);
+            h.poke(0x80000028, 0x80000d00);
+            h.poke(0x80000f30, 0xa1b2c3d4);
+            require(h.peek(0x80000024) == 0x80000c00, "first timer-head poke failed");
+            require(h.peek(0x80000028) == 0x80000d00, "second timer-head poke failed");
+            require(h.peek(0x80000f30) == 0xa1b2c3d4, "retained RAM poke failed");
+            for (unsigned i = 0; i < 16; ++i) h.tick();
+            require(h.commits == 0, "retention setup released the CPU");
+            h.phase = "warm reset";
+            h.reset();
+            require(h.peek(0x80000024) == 0x80000c00, "Reset changed first timer head");
+            require(h.peek(0x80000028) == 0x80000d00, "Reset changed second timer head");
+            require(h.peek(0x80000f30) == 0xa1b2c3d4, "Reset changed retained RAM");
+            require(!h.m.boot_done_o && h.commits == 0, "warm peek released the CPU");
+            std::printf("PASS warm reset retains protocol-written heads and RAM\n");
+        }
         h.phase = "count-load";
         h.send(program.size());
         for (unsigned byte : program) h.send(byte);

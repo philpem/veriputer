@@ -53,6 +53,23 @@ For START cancellation, an atomic numerical model cannot supply pending-job
 state: use independently derived retained operands until software reinitialises
 the stack, retain every raw frame, and compare golden where its semantics apply.
 
+For network harnesses, retain original diagnostic bytes and actual boot-link
+election. Removing private writes must not remove the synchronous reset edges
+that used to accompany them. RAM and reserved timer heads survive host reset;
+software owns timer-queue initialisation when it needs those queues.
+
+`tb/ispy_reserved_observer.h` reads actual pre-edge engine register writes.
+Build the ISPY models with `tb/ispy_observation.vlt`, which publishes only the
+required signals read-only. The network driver also requires `ISPY_NODES` to
+match the elaborated `NODES` parameter. The central runner supplies both settings. Observe each enabled byte lane, retain mirrors across
+reset, and discard pending logical writes from cancelled instructions. Existing
+RAM DMA observation remains request-based; it cannot establish acceptance of a
+request cancelled by reset. Observation isolation must preserve that distinction.
+Sample the actual reserved-bank write ports on reset edges too. Reset can
+cancel a decoded store before its write edge while allowing an already routed
+MOVE byte or engine POKE to reach the retained bank; the observer must follow
+the physical write, as the real-protocol collision tests demonstrate.
+
 ## Ground rules
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be

@@ -2,7 +2,7 @@
 """golden_trace_soc2_boot.py - two-core golden co-simulation of a cross-core
 link bootstrap (soc2_boot gate).
 
-core0 runs a sender program that hard-outs the bootstrap byte stream
+core0 boots through its external Link0 endpoint, then runs a sender program that hard-outs the bootstrap byte stream
 [N, code0..codeN-1] on its Link1. A custom sink stands in for the wire: it
 consumes each byte, acks it (the per-byte handshake the RTL parallel link lane
 uses), and once 1+N bytes have arrived feeds them to a BootReceiver on core1
@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from device_ids import parse_device_id, DEVICE_ID_T425_A
 from golden import Machine          # noqa: E402
 from boot import BootReceiver      # noqa: E402
+from soc2_boot import canonical_machine
 
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
@@ -120,15 +121,26 @@ def main():
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     mem_start = int(args.mem_start, 0)
 
-    m0 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
-                 include_t805_fpu=args.t805_fpu, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
+    if mem_start != 0x80000070 or args.link != 2:
+        ap.error('soc2 downstream boot uses MemStart and the fixed Link2 receiver')
+    with open(args.bin0, 'rb') as file:
+        payload0 = file.read()
+    try:
+        m0, _, _ = canonical_machine(payload0, e0, w0, device_id=args.device_id,
+                                     t800=args.t800, fpu=args.t805_fpu)
+    except ValueError as error:
+        ap.error(str(error))
     m1 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
-                 include_t805_fpu=args.t805_fpu, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
-
-    with open(args.bin0, 'rb') as f:
-        m0.mem.load(e0, f.read())
-    with open(args.bin1, 'rb') as f:
-        code = f.read()
+                 include_t805_fpu=args.t805_fpu, iptr=0, wptr=0,
+                 ram_range=(0x80000000, 0x80001000))
+    # Match untouched cold RAM. The raw count-loaded program is responsible
+    # for every location it needs; no host timer-head initialisation occurs.
+    m1.mem.w32(0x80000024, 0)
+    m1.mem.w32(0x80000028, 0)
+    with open(args.bin1, 'rb') as file:
+        code = file.read()
+    if not 2 <= len(code) <= 255:
+        ap.error('downstream raw primary must contain 2..255 bytes')
     expected = bytes([len(code)]) + code
 
     sink = BootSink(m0.engine.chans[1], m1, mem_start, args.link, expected)

@@ -70,6 +70,33 @@ class QuickSelection(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(dedicated <= set(quick.plan_changes([path])['tests']))
 
+    def test_network_boot_dependencies_select_migrated_consumers(self):
+        for path in ('tests/network_boot_corpus.py', 'tests/soc2_utils.py',
+                     'tb/four_link_pair.v', 'tb/tb_four_link_pair.cpp',
+                     'tools/cpu_boot.py', 'tb/cpu_boot.v', 'tb/sim_rom.v',
+                     'tb/cpu_trace.h', 'scripts/run_sim.py', 'scripts/run_link.py'):
+            with self.subTest(network_source=path):
+                self.assertTrue({'asm/four_link_concurrent.asm',
+                                 'channels/hard_enbc_disc.asm',
+                                 'channels/hard_loopback.asm', 'channels/hard_resetch.asm'}
+                                <= set(quick.plan_changes([path])['programs']))
+        for path in ('rtl/simulation/soc2.v', 'tb/tb_soc2.cpp',
+                     'tools/golden_trace2.py', 'tools/golden_trace_soc2_boot.py',
+                     'tools/soc2_boot.py', 'tests/soc2_utils.py', 'scripts/run_sim.py', 'scripts/run_link.py', 'tools/cpu_boot.py',
+                     'tb/cpu_trace.h'):
+            with self.subTest(path=path):
+                self.assertTrue({'tests.test_soc2', 'tests.test_soc2_boot',
+                                 'tests.test_hard_alt_wakeup', 'tests.test_cpu_boot_runner'}
+                                <= set(quick.plan_changes([path])['tests']))
+        for path in ('tb/tb_boot.cpp', 'tb/tb_boot_serial.cpp', 'tb/tb_boot_serial.v',
+                     'tools/golden_boot_trace.py'):
+            self.assertTrue({'tests.test_boot', 'tests.test_boot_serial'}
+                            <= set(quick.plan_changes([path])['tests']))
+        for path in ('tb/tb_ispy.cpp', 'tb/tb_ispy2.cpp', 'tb/tb_ispy_net.cpp',
+                     'tb/ispy_reserved_observer.h', 'tb/ispy_observation.vlt',
+                     'tests/fixtures/ispy-reserved-reset/check.cpp'):
+            self.assertIn('tests.test_ispy_trace_observer', quick.plan_changes([path])['tests'])
+
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
         step = re.search(

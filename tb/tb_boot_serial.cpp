@@ -230,22 +230,18 @@ int main(int argc, char **argv) {
     auto *m = new Vtb_boot_serial;
     Trace tr; tr.tr = trace_out ? fopen(trace_out, "w") : nullptr;
 
-    m->clk_i = 0; m->rst_i = 1; m->load_en_i = 0;
+    m->clk_i = 0; m->rst_i = 1;
     m->boot_en_i = 1;
     m->boot_iptr_i = (uint32_t)entry;
     m->host_td_i = 0; m->host_tv_i = 0; m->host_ra_i = 0;
     m->eval();
 
-    // reset convention: timer-queue heads at NotProcess.p, before the load
-    for (int ti = 0; ti < 2; ti++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((0x80000024u / 4) + ti);
-        m->load_data_i = 0x80000000u;
+    // Preserve the serializer/core reset calendar without writing memory.
+    // Timer-queue setup belongs to the program, not to Reset.
+    for (int edge = 0; edge < 2; ++edge) {
         m->clk_i = 1; m->eval();
         m->clk_i = 0; m->eval();
-        tr.mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
     }
-    m->load_en_i = 0;
     m->rst_i = 0;   // release reset; serializers idle low, engine waits
 
     Host host{m, 0, max_cycles};

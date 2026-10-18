@@ -46,6 +46,10 @@ def main():
 
     m = Machine(device_id=args.device_id, include_t800_ops=args.t800,
                  include_t805_fpu=args.t805_fpu, iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
+    # Match core_regs' cold elaboration state. Reset preserves these words;
+    # bootstrap transport must not manufacture empty timer queues.
+    m.mem.w32(0x80000024, 0)
+    m.mem.w32(0x80000028, 0)
     if args.btl:
         with open(args.btl, 'rb') as f:
             btl = f.read()

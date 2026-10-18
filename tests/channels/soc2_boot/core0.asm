@@ -1,5 +1,6 @@
 ; soc2_boot core0 -- sender half of the cross-core link-boot test.
-; Loaded via the RAM load port at MemStart (0x80000070) and run. The test
+; Boots via the real external Link0 endpoint, then runs at MemStart
+; (0x80000070). The test
 ; appends the bootstrap byte stream [N, code0..codeN-1] immediately after
 ; this code (at label `data`). The sender reads N from the first byte of the
 ; stream, computes the transfer count N+1, and hard-outs those bytes to

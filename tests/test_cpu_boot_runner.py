@@ -10,11 +10,68 @@ from unittest import mock
 
 from scripts import run_sim, run_link
 from tests.test_sim_t425 import (LINK_BOOT_CORPUS, LINK_BOOT_SCHEDULER,
-                                 LINK_BOOT_TIMER, LINK_BOOT_CONTROLS, LINK_BOOT_EXTENSIONS, uses_link_boot)
+                                 LINK_BOOT_TIMER, LINK_BOOT_CONTROLS, LINK_BOOT_EXTENSIONS,
+                                 LINK_BOOT_SOFT_CHANNELS, uses_link_boot)
 from cpu_boot import build_link_program
 
 
 class TestCpuBootRunner(unittest.TestCase):
+    def test_network_corpus_routes_are_explicit_and_directory_scoped(self):
+        from tests.network_boot_corpus import (LINK_PAIR_CORPUS, ROM_PAIR_CORPUS,
+                                               uses_network_boot)
+        self.assertEqual(len(LINK_PAIR_CORPUS), 3)
+        self.assertEqual(ROM_PAIR_CORPUS, {'four_link_concurrent.asm'})
+        for directory, names in (('channels', LINK_PAIR_CORPUS), ('asm', ROM_PAIR_CORPUS)):
+            for name in names:
+                self.assertTrue(uses_network_boot(Path('tests') / directory / name))
+                self.assertFalse(uses_network_boot(Path('tests/unreviewed') / name))
+                self.assertFalse(uses_link_boot(Path('tests') / directory / name))
+            self.assertFalse(uses_network_boot(Path('tests') / directory / 'unreviewed.asm'))
+
+    def test_soc_routes_send_real_streams_and_keep_both_trace_comparisons(self):
+        from cpu_boot import build_link_image_at_entry
+        for top in ('soc2', 'soc2_boot'):
+            for mismatch in (False, True):
+                with self.subTest(top=top, mismatch=mismatch), tempfile.TemporaryDirectory() as temporary:
+                    directory = Path(temporary)
+                    payloads = (b'\x40\x21\xf5', b'\x41\x21\xf5')
+                    binaries = [directory / f'body{i}.bin' for i in range(2)]
+                    for binary, payload in zip(binaries, payloads):
+                        binary.write_bytes(payload)
+                    records = [{'pc': 0x80000070, 'fn': 4, 'op': 0, 'A': 0,
+                                'B': 0, 'C': 0, 'Wptr': 0x80001000, 'writes': []}]
+                    for index in range(2):
+                        (directory / f'golden{index}.jsonl').write_text(json.dumps(records[0]) + '\n')
+                    rtl1 = [dict(records[0], A=99)] if mismatch else records
+                    arguments = ['run_sim', '--top', top, '--golden',
+                                 '--prog', str(binaries[0]), '--prog2', str(binaries[1]),
+                                 '--entry', '0x80000070', '--entry2', '0x80000070',
+                                 '--wptr', '0x80001000', '--wptr2', '0x80001000',
+                                 '--steps', '9', '--workdir', temporary]
+                    with mock.patch.object(sys, 'argv', arguments), \
+                            mock.patch.object(run_sim.subprocess, 'run') as golden, \
+                            mock.patch.object(run_sim, 'build', return_value='sim'), \
+                            mock.patch.object(run_sim, 'run_two', return_value=(records, {}, rtl1, {})) as run, \
+                            redirect_stdout(io.StringIO()):
+                        if mismatch:
+                            with self.assertRaises(SystemExit) as error:
+                                run_sim.main()
+                            self.assertEqual(error.exception.code, 1)
+                        else:
+                            run_sim.main()
+                    options = run.call_args.args[2]
+                    self.assertNotIn('--mem-load', options)
+                    self.assertNotIn('--mem-load2', options)
+                    count = 2 if top == 'soc2' else 1
+                    for index in range(count):
+                        flag = '--link-stream' if index == 0 else '--link-stream2'
+                        stream = Path(options[options.index(flag) + 1])
+                        self.assertEqual(stream.read_bytes(), build_link_image_at_entry(payloads[index]).stream)
+                    self.assertEqual('--boot-core1' in options, top == 'soc2_boot')
+                    self.assertEqual('--link-stream2' in options, top == 'soc2')
+                    self.assertIn('--bin0', golden.call_args.args[0])
+                    self.assertIn('--bin1', golden.call_args.args[0])
+
     def test_explicit_corpus_boundary(self):
         self.assertEqual(len(LINK_BOOT_CORPUS), 17)
         for name in LINK_BOOT_CORPUS:
@@ -37,6 +94,15 @@ class TestCpuBootRunner(unittest.TestCase):
             self.assertFalse(uses_link_boot(Path('tests') / group / 'unreviewed.asm'))
         for name in ('four_link_concurrent.asm',):
             self.assertFalse(uses_link_boot(Path('tests/asm') / name))
+
+    def test_soft_channel_selection_is_explicit_and_directory_scoped(self):
+        self.assertEqual(len(LINK_BOOT_SOFT_CHANNELS), 8)
+        for name in LINK_BOOT_SOFT_CHANNELS:
+            self.assertTrue(uses_link_boot(Path('tests/channels') / name))
+            self.assertFalse(uses_link_boot(Path('tests/asm') / name))
+        for name in ('hard_enbc_disc.asm', 'hard_loopback.asm', 'hard_resetch.asm',
+                     'unreviewed.asm'):
+            self.assertFalse(uses_link_boot(Path('tests/channels') / name))
 
     def test_extension_corpus_is_explicit(self):
         self.assertEqual(LINK_BOOT_EXTENSIONS, {'sec_t800_move2d.asm'})

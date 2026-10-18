@@ -21,8 +21,7 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1–PR4 are complete; FP and
-network consumers remain next.
+replacement permits removal of an interface. PR1–PR6 are complete; loader removal is next.
 Later rows describe planned work.
 
 | PR | Status | Work and completion criteria |
@@ -32,7 +31,7 @@ Later rows describe planned work.
 | 3 | Done | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
 | 4 | Done | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
 | 5 | Done | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
-| 6 | Pending | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
+| 6 | Done | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
 | 7 | Pending | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
 | 8 | Pending | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
 | 9 | Pending | Isolate observation-only state and port plumbing in simulation support. Use authoritative retirement events, retain the trace contract and verify execution with instrumentation enabled and disabled. Measure production synthesis results. |
@@ -230,31 +229,47 @@ The parallel boot driver (`tb/tb_boot.cpp`),
 serial boot driver (`tb/tb_boot_serial.cpp`),
 C012 boot driver (`tb/tb_c012_parallel_boot.cpp`) and
 TVS1 driver (`tb/tb_tvs1.cpp`) already transfer program bytes through links,
-but inject timer-head setup through preload ports. Replace that setup without
-weakening their distinct boot/adaptor assertions. The
+and now leave timer-head preparation to the program. Real reset edges remain
+when the old private writes are removed. Their distinct boot/adaptor assertions
+and original byte streams remain. The
 TVS2 driver (`tb/tb_tvs2.cpp`) disables the direct loader; its protocol-level
 loader must not be mistaken for an active RAM preload consumer.
 
 ### Multi-core and ISPY tests
 
-The two-core driver (`tb/tb_soc2.cpp`) directly loads programs and timer
-heads. Its second-core link-boot mode already routes program bytes across the
-parallel connection, but still preloads timer heads. Node zero should boot from
-its host link or ROM, and downstream nodes through their actual network routes.
+PR6 migrates the two-core driver (`tb/tb_soc2.cpp`) to host Link0 bootstrap.
+Its second-core link-boot mode retains the raw count-load across the existing
+parallel connection. Software prepares architectural state; the harness does
+not initialise downstream timer heads.
 
 The single-node (`tb/tb_ispy.cpp`),
 two-node (`tb/tb_ispy2.cpp`) and
-network (`tb/tb_ispy_net.cpp`) ISPY drivers link-boot programs but inject
-timer heads at startup and host reset. Downstream initialisation belongs in the
-bootstrap/runtime reached through the genuine boot route. Preserve compatibility
-with external diagnostics; changing their original code requires an explicit
-compatibility decision.
+network (`tb/tb_ispy_net.cpp`) ISPY drivers now retain timer heads and RAM
+through actual host reset. They send the original diagnostic streams through
+their genuine boot routes. Pending logical trace writes are cancelled on reset;
+mirrors retain memory and account for every enabled byte lane. The existing DMA
+request observation does not prove acceptance immediately before cancellation;
+PR9 must address that observation boundary. PR6 passes all required gates, all five ISPY maps and both full TVS1 replays.
 
 A boot-protocol poke can select the boot link. Do not initialise downstream
 nodes by sending synthetic traffic on an unrelated link. Preserve software
 memory mirrors across CPU writes, DMA writes and reserved-register writes;
 register accesses do not necessarily appear on the RAM DMA write channel.
 Snapshot and mirror expectations must follow the software-established state.
+
+PR6 also migrates the remaining eight soft-channel corpus programs with
+software-initialised buffers outside the link loader. Three hard-channel cases
+use a genuinely booted peer on the SoC connection; quiet-peer DISC/RESETCH cases
+retain a peer that sends nothing.
+
+`tb/four_link_pair.v` uses two shared ROM-boot wrappers and connects all four
+parallel lanes directly. The original four senders and four receivers remain.
+Receivers post first, then senders in lane order; the peer first collects lane
+three, proving all eight local requests are posted before the first completion.
+Readback-complete software tokens order subsequent echoes. This gives the
+atomic co-simulation a defined scheduling order without removing asynchronous
+write records. Tests check full traces, all 16 readback words and exact lane
+bytes including the tokens. No runtime link is borrowed for bootstrap.
 
 ### Memory fixtures and focused core fixtures
 

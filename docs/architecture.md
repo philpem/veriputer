@@ -502,6 +502,12 @@ sticky Error flag with ErrorIn, while `error_o` reports the fatal
 unimplemented-opcode state. Board clock/reset conditioning, serialisers and
 physical memory remain integration work.
 
+The ISPY simulation drivers also observe actual engine writes to the reserved
+register bank before the write edge. Those writes bypass the RAM DMA channel.
+The observer reads existing Verilator signals through const pointers and adds
+no RTL ports. It requires the signals for every elaborated node; a missing
+observation fails rather than manufacturing memory contents.
+
 ## Multi-core
 
 The end goal runs several cores per FPGA. The architecture supports this by

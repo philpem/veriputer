@@ -130,10 +130,11 @@ class TestIspyTransport(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix='ispy_')
         self.sock_path = os.path.join(self.tmp, 'ispy.sock')
         self.trace_path = os.path.join(self.tmp, 'trace.jsonl')
+        self.mem_path = os.path.join(self.tmp, 'memory.json')
         self.client_sock = None
         self.proc = subprocess.Popen(
             [self.exe, '--socket', self.sock_path, '--entry', '0x80000070',
-             '--trace-out', self.trace_path, '--steps', '64',
+             '--trace-out', self.trace_path, '--mem-out', self.mem_path, '--steps', '64',
              '--max-cycles', '3000000', '--timeout-secs', '10'],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -210,6 +211,32 @@ class TestIspyTransport(unittest.TestCase):
         self.assertEqual(self.proc.returncode, 0,
                          f'harness exit {self.proc.returncode}: '
                          f'{self.proc.stderr.read()}')
+
+    def test_reset_retains_real_boot_pokes_and_observed_memory(self):
+        cli = self.connect()
+
+        def peek(address):
+            cli.send(FRAME_D, bytes([1]) + struct.pack('<I', address))
+            return struct.unpack('<I', cli.read_bytes(4))[0]
+
+        # Cold RAM/register values are not privately seeded by the harness.
+        for address in (0x80000024, 0x80000028):
+            self.assertEqual(peek(address), 0)
+        values = {0x80000024: 0x80000b00, 0x80000028: 0x80000b80,
+                  0x80000e40: 0x12345678}
+        for address, value in values.items():
+            cli.send(FRAME_D, bytes([0]) + struct.pack('<II', address, value))
+            self.assertEqual(peek(address), value)
+        cli.send(FRAME_R)
+        for address, value in values.items():
+            self.assertEqual(peek(address), value)
+        cli.send(FRAME_Q)
+        self.proc.wait(timeout=10)
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr.read())
+        with open(self.mem_path) as stream:
+            memory = json.load(stream)
+        for address, value in values.items():
+            self.assertEqual(memory[f'{address:08x}'], value)
 
     def test_boot_rearm_drops_stale_rx_byte(self):
         """FINDINGS F43: a wire byte buffered by link_port's in-channel just
