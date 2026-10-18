@@ -40,7 +40,8 @@ capture, cancellation and comparison.
 
 Start with `t425_hw` for a hardware design. Its link ports carry parallel bytes
 and acknowledgements. Connect a `link_serial` adaptor to each lane when you
-need a serial wire interface.
+need a serial wire interface. For a host in the same clock domain, connect
+[`c012_parallel`](#direct-c012-parallel-host-interface) directly to a lane.
 
 `t425_hw` exposes the native external-memory interface by default. Connect a
 memory backend before executing external code or accessing external data.
@@ -350,6 +351,100 @@ for peripheral operation or `MODE=2`, the default, for bus operation. Choose
 the mode when you elaborate the design. `c012` supplies its own host
 interface. Both expose `CLKS_PER_BIT` and `OVERSAMPLE` with defaults of four,
 using the same serial link rate and sampling constraints described above.
+
+### Direct C012 parallel host interface
+
+Use `rtl/adapters/c012_parallel.v` to connect a C012-compatible host register
+bus directly to one core link lane. It shares the register front end with
+`c011_mode2` and removes both serialisers from the host-to-core path. The
+register map and interrupts follow [SGS-Thomson Microelectronics
+(1995b)](reference.md#sgs-thomson-c012), sections 5.1–5.8.
+
+The following integration excerpt connects all six Link0 signals. Connect the
+remaining `t425_hw` ports for your memory, timer and boot configuration.
+`host_d_i`, `host_d_o` and `host_d_oe` are the split host data bus; implement
+bidirectional pads or an internal bus connection at the enclosing boundary.
+
+```verilog
+wire [7:0] core_to_host_d, host_to_core_d;
+wire core_to_host_valid, core_to_host_ack;
+wire host_to_core_valid, host_to_core_ack;
+
+t425_hw u_cpu (
+    .clk_i(clk_i),
+    .rst_i(rst_i),
+    .link0_out_d_o(core_to_host_d),
+    .link0_out_valid_o(core_to_host_valid),
+    .link0_out_ack_i(core_to_host_ack),
+    .link0_in_d_i(host_to_core_d),
+    .link0_in_valid_i(host_to_core_valid),
+    .link0_in_ack_o(host_to_core_ack)
+    // Connect the remaining processor ports for your design.
+);
+
+c012_parallel u_host_link (
+    .clk_i(clk_i),
+    .rst_i(rst_i),
+    .d_i(host_d_i),
+    .d_o(host_d_o),
+    .d_oe(host_d_oe),
+    .rs_i(host_rs_i),
+    .rnotw_i(host_rnotw_i),
+    .cs_n_i(host_cs_n_i),
+    .input_int_o(host_input_int_o),
+    .output_int_o(host_output_int_o),
+    .lnk_tx_d_o(host_to_core_d),
+    .lnk_tx_valid_o(host_to_core_valid),
+    .lnk_tx_ack_i(host_to_core_ack),
+    .lnk_rx_d_i(core_to_host_d),
+    .lnk_rx_valid_i(core_to_host_valid),
+    .lnk_rx_ack_o(core_to_host_ack)
+);
+```
+
+The adaptor, core and host bus controls must share `clk_i`. Assert their
+synchronous, active-high reset together to discard outstanding traffic. An
+asynchronous host bus requires a separate clock-domain bridge. This module
+does not reproduce the original C012's asynchronous pin timing.
+
+For each host transaction, set `rs_i` and `rnotw_i` before the clock edge that
+samples `cs_n_i` low. Keep chip select low for at least one rising clock edge
+and high for at least one rising clock edge between transactions. Register
+selection is latched at the sampled falling edge of chip select. For writes,
+keep `d_i` valid through the rising clock edge that samples chip select high.
+For reads, sample `d_o` after the edge that selects the register, while chip
+select remains low and `d_oe` is high.
+
+| `rs_i` / byte offset | Read (`rnotw_i=1`) | Write (`rnotw_i=0`) |
+| --- | --- | --- |
+| `0` | Input data | Invalid |
+| `1` | Invalid | Output data |
+| `2` | Input status | Input interrupt enable |
+| `3` | Output status | Output interrupt enable |
+
+The enclosing host bus decoder chooses the base address and maps its byte
+offset to `rs_i`. In each status register, bit 0 is the flag and bit 1 is the
+interrupt enable; bits 7:2 read as zero. Input bit 0 means data present;
+output bit 0 means output ready. Write `0x02` to enable an interrupt or
+`0x00` to disable it, leaving the flag unchanged. Each interrupt is the AND
+of its flag and enable. Reset clears both enables and data-present, and sets
+output-ready. The data bus drives only during a selected valid read.
+
+Poll output-ready before writing output data. The adaptor holds that byte
+and its valid signal until the core consumes it; output-ready remains low
+until the core acknowledges it. Poll data-present before reading input data.
+A read clears data-present once, and the adaptor acknowledges the core only
+after chip select returns high. This keeps the read value stable even when
+the core has its next byte ready immediately. On the edge that samples an
+acknowledgement, the peer must retire the byte: lower valid or advance to the
+next byte. Continuous valid across acknowledged bytes is supported, including
+consecutive identical bytes in boot peek replies.
+
+This path has no serial framing or 5, 10 or 20Mbit/s rate limit. Throughput
+depends on the host bus cycles and core consumption; maximum clock frequency
+requires separate FPGA placement and timing measurements. Board address
+decoding and reset, analyse and error registers for a complete Inmos-style
+host card remain integration work.
 
 ## Select a boot path
 

@@ -216,6 +216,16 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = [os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode2.v')]
         main = os.path.join(ROOT, 'tb', 'tb_c011.cpp')
         cflags += ' -DC011_MODE2'
+    elif top == 'c012_parallel':
+        rtl = [os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode2.v'),
+               os.path.join(ROOT, 'rtl', 'adapters', 'c012_parallel.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_c012_parallel.cpp')
+    elif top == 'c012_parallel_boot':
+        rtl = list(map(str, sources_for('t425_top', ROOT)))
+        rtl += [os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode2.v'),
+                os.path.join(ROOT, 'rtl', 'adapters', 'c012_parallel.v'),
+                os.path.join(ROOT, 'tb', 'c012_parallel_boot.v')]
+        main = os.path.join(ROOT, 'tb', 'tb_c012_parallel_boot.cpp')
     elif top == 'c011_pair':
         rtl = [os.path.join(ROOT, 'rtl', 't425', 'links', 'link_serial.v'),
                os.path.join(ROOT, 'rtl', 'adapters', 'c011_mode1.v'),

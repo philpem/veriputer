@@ -75,6 +75,30 @@ change instruction availability, timing or revision behaviour; see
   CPU-to-engine and engine-to-core register ports (Phase 6, stage B1).
 - `t425_core` is the machine. Everything below describes it.
 
+## Direct parallel host link
+
+`rtl/adapters/c012_parallel.v` connects a C012-compatible host register bus
+to a processor's existing parallel byte lane. It reuses `c011_mode2` for
+register selection, data/status registers and interrupts, following
+[SGS-Thomson Microelectronics (1995b)](reference.md#sgs-thomson-c012),
+sections 5.1–5.8. The core's link engine and boot receiver need no changes.
+
+The bridge converts the register front end's transmit pulse into data and
+valid held until core acknowledgement. Output-ready therefore records remote
+consumption. In the opposite direction, reading input data clears the
+front-end flag, but the bridge delays acknowledgement until host chip select
+returns high. The next core byte cannot overwrite the current host read.
+Both directions retain one outstanding byte and independent backpressure.
+The receive bridge also gives the edge-triggered register front end a fresh
+offer after each acknowledgement when the boot receiver streams replies
+without lowering valid between bytes.
+
+All ports share one clock and the adaptor and core reset together. The path
+omits serial framing and rate dividers; an asynchronous host bus or a complete
+host card needs its own bus bridge and board controls. See the
+[parallel host integration example](hdl-user-guide.md#direct-c012-parallel-host-interface)
+for wiring and the sampled bus contract.
+
 ## The instruction stream
 
 The transputer instruction stream is a sequence of *bytes*, each holding a
