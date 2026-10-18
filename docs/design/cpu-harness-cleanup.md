@@ -21,8 +21,8 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1–PR8 are complete; observation isolation is next.
-Later rows describe planned work.
+replacement permits removal of an interface. All nine implementation phases
+are complete and qualified as separate PRs.
 
 | PR | Status | Work and completion criteria |
 | --- | --- | --- |
@@ -34,11 +34,11 @@ Later rows describe planned work.
 | 6 | Done | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
 | 7 | Done | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
 | 8 | Done | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
-| 9 | Pending | Isolate observation-only state and port plumbing in simulation support. Use authoritative retirement events, retain the trace contract and verify execution with instrumentation enabled and disabled. Measure production synthesis results. |
+| 9 | Done | Isolate observation-only state and port plumbing in simulation support. Use authoritative retirement events, retain the trace contract and verify execution with instrumentation enabled and disabled. Measure production synthesis results. |
 
-Harness consolidation, retirement of the pre-core demonstration DUT and changes
-to the legacy zero-read external-memory backend remain follow-up candidates.
-Each needs a coverage or behaviour inventory before removal.
+The pre-core demonstration DUT is retired in PR9 after coverage review. Further
+harness consolidation and replacement of the legacy zero-read external-memory
+backend remain follow-up candidates; each needs a coverage or behaviour inventory.
 
 ## PR3 migration scope
 
@@ -398,7 +398,7 @@ entry boundary before comparing the test body with a preinitialised model.
 
 Record simulation runtime and production-wrapper synthesis baselines. Attribute
 resource savings to measured production changes, because disconnected observation
-outputs and disabled preload paths may already be removed by synthesis.
+outputs may already be removed by synthesis.
 
 ## PR1 validation
 

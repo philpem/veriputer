@@ -36,6 +36,7 @@
 #endif
 static_assert(ISPY_NODES >= 1 && ISPY_NODES <= 3, "invalid ISPY node count");
 #include "ispy_reserved_observer.h"
+#include "ispy_ram_observer.h"
 #include "Vispy_net.h"
 #include "verilated.h"
 #include "ispy_read_protocol.h"
@@ -86,9 +87,8 @@ struct Trace {
             wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
         }
     }
-    // e_we is the existing request-level observation: repeated held writes
-    // are idempotent, but it does not prove acceptance before reset cancels
-    // a request. Do not reconstruct unobserved setup in this mirror.
+    // The pre-edge RAM observer records accepted physical engine writes.
+    // Apply each capture once; do not reconstruct unobserved setup here.
     // Engine DMA writes (boot load / hard-channel in) never reach the CPU
     // write channel, but the mirror must track them so a later CPU store over
     // a DMA-received address reports the right old value.
@@ -278,6 +278,7 @@ struct Ispy {
 
     // Physical reset retains RAM and its observed mirror.
     IspyReservedObserver reserved0, reserved1, reserved2;
+    IspyRamObserver ram0, ram1, ram2;
 
     void do_reset() {
         m->rst_i = 1;
@@ -288,11 +289,17 @@ struct Ispy {
             m->tick_i = (cycles % tick_period) == 0;
             m->clk_i = 0; m->eval();
             reserved0.capture(true);
+            ram0.capture(m->rst_i);
             reserved1.capture(true);
+            ram1.capture(m->rst_i);
             reserved2.capture(true);
+            ram2.capture(m->rst_i);
             m->clk_i = 1; m->eval();
+            ram0.apply(tr0);
             reserved0.apply(tr0);
+            ram1.apply(tr1);
             reserved1.apply(tr1);
+            ram2.apply(tr2);
             reserved2.apply(tr2);
 
             cycles++; read_cycles++;
@@ -343,13 +350,17 @@ struct Ispy {
         }
 
         reserved0.capture();
+
+        ram0.capture(m->rst_i);
         reserved1.capture();
+        ram1.capture(m->rst_i);
         reserved2.capture();
+        ram2.capture(m->rst_i);
         m->clk_i = 1; m->eval();
 
         // ---- node0 trace / mirror ----
         if (tr0) {
-            if (m->e0_we_o) tr0->note_engine(m->e0_waddr_o, m->e0_wbe_o, m->e0_wdata_o);
+            ram0.apply(tr0);
             if (m->wr0_valid_o) {
                 if (m->wr0_copy_word_o) {
                     for (int lane = 0; lane < 4; lane++) tr0->note_byte(m->wr0_addr_o, 1u << lane, m->wr0_data_o);
@@ -365,7 +376,7 @@ struct Ispy {
         }
         // ---- node1 trace / mirror ----
         if (tr1) {
-            if (m->e1_we_o) tr1->note_engine(m->e1_waddr_o, m->e1_wbe_o, m->e1_wdata_o);
+            ram1.apply(tr1);
             if (m->wr1_valid_o) {
                 if (m->wr1_copy_word_o) {
                     for (int lane = 0; lane < 4; lane++) tr1->note_byte(m->wr1_addr_o, 1u << lane, m->wr1_data_o);
@@ -381,7 +392,7 @@ struct Ispy {
         }
         // ---- node2 trace / mirror ----
         if (tr2) {
-            if (m->e2_we_o) tr2->note_engine(m->e2_waddr_o, m->e2_wbe_o, m->e2_wdata_o);
+            ram2.apply(tr2);
             if (m->wr2_valid_o) {
                 if (m->wr2_copy_word_o) {
                     for (int lane = 0; lane < 4; lane++) tr2->note_byte(m->wr2_addr_o, 1u << lane, m->wr2_data_o);
@@ -526,8 +537,11 @@ int main(int argc, char **argv) {
     m->host_in_d_i = 0; m->host_in_valid_i = 0; m->host_out_ack_i = 0;
     m->eval();
     h.reserved0.resolve("TOP.ispy_net.u_node0");
+    h.ram0.resolve("TOP.ispy_net.u_node0");
     if (ISPY_NODES > 1) h.reserved1.resolve("TOP.ispy_net.g_node1.u_node1");
+    if (ISPY_NODES > 1) h.ram1.resolve("TOP.ispy_net.g_node1.u_node1");
     if (ISPY_NODES > 2) h.reserved2.resolve("TOP.ispy_net.g_node2.u_node2");
+    if (ISPY_NODES > 2) h.ram2.resolve("TOP.ispy_net.g_node2.u_node2");
     h.do_reset();
 
     // ---- create / bind / listen the Unix socket -------------------------

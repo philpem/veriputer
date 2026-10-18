@@ -1,0 +1,73 @@
+`default_nettype none
+module ispy_ram_observer_dut (
+    input  wire        clk_i,
+    input  wire        rst_i,  // synchronous control reset; RAM contents survive
+
+    // Port A: coupled CPU port
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [31:0] cpu_ram_addr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
+    input  wire        cpu_ram_re_i,     // routed read strobe (ready next cycle)
+    input  wire        cpu_ram_fre_i,    // fast read strobe (S3/F52): latch the
+                                         // word like re, but fire-and-forget -
+                                         // it does NOT occupy the ready/pending
+                                         // state, so port A is free the next
+                                         // cycle for a prefetch or another fast
+                                         // access (the direct ldl/ldnl issue
+                                         // their read in decode).
+    input  wire        cpu_ram_we_i,     // routed write strobe (ready next cycle)
+    input  wire        cpu_ram_fwe_i,    // fast write strobe (fire-and-forget)
+    input  wire [3:0]  cpu_ram_be_i,
+    input  wire [31:0] cpu_ram_wdata_i,
+    output wire        cpu_ram_ready_o,
+    output wire [31:0] cpu_ram_rdata_o,
+
+    // Port B: engine memif (2-cycle handshake, identical to mem_bram)
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [31:0] eng_mem_addr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
+    input  wire        eng_mem_req_i,
+    input  wire        eng_mem_wr_i,
+    input  wire [3:0]  eng_mem_wbe_i,
+    input  wire [31:0] eng_mem_wdata_i,
+    output wire        eng_mem_ready_o,
+    output wire [31:0] eng_mem_rdata_o,
+
+    // Port B2: dedicated instruction-fetch read (F54/S5). Shares the second
+    // physical RAM port with the engine memif: the core is frozen during engine
+    // activity (StEngPump / boot) so the two never assert in the same cycle;
+    // the engine wins if they ever do. Read-only; same 1-cycle shape as the
+    // routed CPU read (strobe in T, ready/rdata in T+1).
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [31:0] fetch_addr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
+    input  wire        fetch_re_i,
+    output wire        fetch_ready_o,
+    output wire [31:0] fetch_rdata_o
+);
+mem_core #(.INT_RAM_WORDS(16)) bram (
+ .clk_i(clk_i),
+ .rst_i(rst_i),
+ .cpu_ram_addr_i(cpu_ram_addr_i),
+ .cpu_ram_re_i(cpu_ram_re_i),
+ .cpu_ram_fre_i(cpu_ram_fre_i),
+ .cpu_ram_we_i(cpu_ram_we_i),
+ .cpu_ram_fwe_i(cpu_ram_fwe_i),
+ .cpu_ram_be_i(cpu_ram_be_i),
+ .cpu_ram_wdata_i(cpu_ram_wdata_i),
+ .cpu_ram_ready_o(cpu_ram_ready_o),
+ .cpu_ram_rdata_o(cpu_ram_rdata_o),
+ .eng_mem_addr_i(eng_mem_addr_i),
+ .eng_mem_req_i(eng_mem_req_i),
+ .eng_mem_wr_i(eng_mem_wr_i),
+ .eng_mem_wbe_i(eng_mem_wbe_i),
+ .eng_mem_wdata_i(eng_mem_wdata_i),
+ .eng_mem_ready_o(eng_mem_ready_o),
+ .eng_mem_rdata_o(eng_mem_rdata_o),
+ .fetch_addr_i(fetch_addr_i),
+ .fetch_re_i(fetch_re_i),
+ .fetch_ready_o(fetch_ready_o),
+ .fetch_rdata_o(fetch_rdata_o)
+);
+endmodule
+`default_nettype wire

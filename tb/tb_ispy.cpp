@@ -31,6 +31,7 @@
 //             4 = accept timeout, 5 = core fatal error.
 
 #include "ispy_reserved_observer.h"
+#include "ispy_ram_observer.h"
 #include "Vt425_top.h"
 #include "verilated.h"
 #include "ispy_read_protocol.h"
@@ -81,9 +82,8 @@ struct Trace {
             wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
         }
     }
-    // e_we is the existing request-level observation: repeated held writes
-    // are idempotent, but it does not prove acceptance before reset cancels
-    // a request. Do not reconstruct unobserved setup in this mirror.
+    // The pre-edge RAM observer records accepted physical engine writes.
+    // Apply each capture once; do not reconstruct unobserved setup here.
     // Engine DMA writes (boot load / hard-channel in) never reach the CPU
     // write channel, but the mirror must track them so a later CPU store over
     // a DMA-received address reports the right old value.
@@ -265,6 +265,7 @@ struct Ispy {
 
     // ---- reset (same convention as tb_boot/tb_t425) ---------------------
     IspyReservedObserver reserved;
+    IspyRamObserver ram;
 
     void do_reset() {
         m->rst_i = 1;
@@ -274,7 +275,9 @@ struct Ispy {
             m->tick_i = clk_mhz > 0 ? ((cycles % clk_mhz) == 0) : 0;
             m->clk_i = 0; m->eval();
             reserved.capture(true);
+            ram.capture(m->rst_i);
             m->clk_i = 1; m->eval();
+            ram.apply(tr);
             reserved.apply(tr);
 
             cycles++; read_cycles++; last_tmr = m->tmr_step_o != 0;
@@ -320,11 +323,12 @@ struct Ispy {
         bool ack = m->link0_in_ack_o != 0;
 
         reserved.capture();
+        ram.capture(m->rst_i);
         m->clk_i = 1; m->eval();
         last_tmr = (m->tmr_step_o != 0);  // for the fast-mode feedback tick
 
         if (tr) {
-            if (m->e_we_o) tr->note_engine(m->e_waddr_o, m->e_wbe_o, m->e_wdata_o);
+            ram.apply(tr);
             if (m->wr_valid_o) {
                 if (m->wr_copy_word_o) {
                     for (int lane = 0; lane < 4; lane++) tr->note_byte(m->wr_addr_o, 1u << lane, m->wr_data_o);
@@ -429,6 +433,7 @@ int main(int argc, char **argv) {
     m->link3_in_d_i = 0; m->link3_in_valid_i = 0; m->link3_out_ack_i = 0;
     m->eval();
     h.reserved.resolve("TOP.t425_top");
+    h.ram.resolve("TOP.t425_top");
     h.do_reset();
 
     // ---- create / bind / listen the Unix socket -------------------------

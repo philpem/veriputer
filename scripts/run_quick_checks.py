@@ -191,6 +191,19 @@ def plan_changes(paths):
                     'tests/test_ispy_trace_observer.py'):
             tests.update(('tests.test_ispy_trace_observer',
                           'tests.test_ispy_transport.TestIspyTransport.test_reset_retains_real_boot_pokes_and_observed_memory'))
+        if path in ('tb/ispy_ram_observer.h', 'tb/ispy_observation.vlt',
+                    'tb/tb_ispy.cpp', 'tb/tb_ispy2.cpp', 'tb/tb_ispy_net.cpp') or \
+                path.startswith(('tests/fixtures/ispy-ram-observer/',
+                                 'tests/fixtures/ispy-ram-boot/')):
+            tests.add('tests.test_ispy_ram_observer')
+        if path in ('tb/observation_pair.v', 'tb/tb_observation_pair.cpp',
+                    'tests/observation_programs.py', 'tools/cpu_boot.py',
+                    'tb/cpu_boot.v', 'tb/sim_rom.v',
+                    'rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v',
+                    'tests/test_fp_preemption_rtl.py', 'tests/test_fpu_stack_rtl.py'):
+            tests.add('tests.test_observation_equivalence')
+        if path == 'scripts/measure_observation.py':
+            tests.add('tests.test_measure_observation')
         if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
             tests.update(('tests.test_cpu_boot_runner', 'tests.test_cpu_boot_controls'))
         if path in ('tb/tb_t425.cpp', 'tb/cpu_trace.h', 'scripts/run_sim.py',
@@ -334,6 +347,12 @@ def plan_changes(paths):
             tests.add('tests.test_fp_convert')
         elif path.startswith('tests/fixtures/ispy-pacing/'):
             tests.add('tests.test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay')
+        elif path == 'tests/test_sim_stub.py':
+            # The retired demonstration test has no importable module. Its
+            # runner/comparator contracts live in the genuine CPU checks.
+            tests.update(RUNNER_TESTS)
+            tests.update(('tests.test_arithmetic_cli', 'tests.test_fpu_observation'))
+            reasons.append(f'{path}: retired demo; validate retained runner contracts')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':

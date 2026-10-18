@@ -6,7 +6,9 @@
 // No PLL, fabric clock generation, loader, trace ports or backend0 activation.
 `default_nettype none
 module t425_memory_top #(
-
+    // Production builds omit observation. Integration fixtures may enable
+    // internal observation for assertions without adding public trace ports.
+    parameter integer ENABLE_OBSERVATION = 0,
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer INT_RAM_WORDS = 1024,
@@ -174,6 +176,7 @@ module t425_memory_top #(
     );
     /* verilator lint_off PINCONNECTEMPTY */
     t425_top #(
+        .ENABLE_OBSERVATION(ENABLE_OBSERVATION),
         .MEMORY_BACKEND(MEMORY_NATIVE),
 
         .INT_RAM_WORDS(INT_RAM_WORDS),

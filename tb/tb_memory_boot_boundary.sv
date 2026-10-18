@@ -30,7 +30,7 @@ module tb_memory_boot_boundary;
     wire [31:0] effects = byte_effects[0] + byte_effects[1] + byte_effects[2] + byte_effects[3];
     integer scan_reads = 0, next_scan_address = 0, bit_index, index;
 
-    t425_memory_top #(.INT_RAM_WORDS(30), .MEMORY_CONFIG_SOURCE(0)) dut (
+    t425_memory_top #(.ENABLE_OBSERVATION(1),.INT_RAM_WORDS(30), .MEMORY_CONFIG_SOURCE(0)) dut (
         .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
         .clk_i(cpu_clk), .tm_clk_i(tm_clk), .clockin_ce_i(clockin_ce),
         .rst_i(rst), .power_rst_i(power_rst), .tick_i(1'b0),

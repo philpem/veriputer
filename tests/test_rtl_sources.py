@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class SourceInventory(unittest.TestCase):
     def test_inventory_covers_each_hdl_file_once(self):
         actual = set(ROOT.glob('rtl/**/*.v'))
-        inventory = sources.all_sources() + sources.sources_for('tb_stub')
+        inventory = sources.all_sources()
         self.assertEqual(set(inventory), actual)
         self.assertEqual(len(inventory), len(actual))
         self.assertEqual(set(ROOT.glob('rtl/**/*.vh')),

@@ -36,6 +36,7 @@ nav:
       - Serial BITREV area: investigations/bitrev-serial-area.md
       - T425 release qualification: investigations/t425-release-qualification.md
       - TVS2 memory qualification: investigations/tvs2-qualification.md
+      - Event and FP boundary: investigations/cpu-observation-event-boundary.md
       - Test harness performance: investigations/test-harness-performance.md
       - Harness improvement progression: investigations/test-harness-progression.md
   - Design notes:

@@ -20,8 +20,17 @@ operation or a placed and routed clock frequency.
 | `t425_core` | Custom integration where you supply the register, RAM and native memory interfaces yourself |
 | `soc2`, `ispy2`, `ispy_net` | Simulation arrangements for multiple processors and network tests |
 
-`t425_core` and `t425_top` expose optional FP observation ports. With the FPU
-gate enabled, `fp_trace_valid_o` marks an FP instruction's CPU commit (issue).
+`t425_core` and `t425_top` default to `ENABLE_OBSERVATION=1` for simulation.
+With `ENABLE_OBSERVATION=0`, CPU, logical-write and FP observation outputs are
+zero after reset; execution, timers and FP context remain active. `t425_top` also
+gates its engine-write observation outputs. `t425_hw` fixes observation to zero.
+`t425_memory_top` defaults its `ENABLE_OBSERVATION` parameter to zero; integration
+fixtures explicitly set it to one for internal CPU trace checks. Custom hardware
+integrations of `t425_core` or `t425_top` should also select zero when observations
+are unused.
+
+`t425_core` and `t425_top` expose optional FP observation ports. With observation
+enabled and the FPU included, `fp_trace_valid_o` marks an FP instruction's CPU commit (issue).
 `fp_complete_valid_o` marks its completed result, which may arrive later during
 independent integer execution. `fp_complete_pc_o` and `fp_complete_op_o`
 identify that instruction; `fp_trace_wdesc_o` identifies its owning process at
@@ -33,8 +42,8 @@ values and `fp_trace_double_o[2:0]` describe the resulting stack. Tag bits 0,
 1 and 2 correspond to FA, FB and FC; a set bit selects binary64, otherwise the
 value uses its low 32 bits. Hidden NOROUND precision is retained internally.
 `fp_trace_round_o[1:0]` encodes nearest (0), zero (1), positive infinity (2)
-and negative infinity (3). `fp_trace_error_o` is FP_Error. Gate-off outputs are
-zero. The hardware wrappers leave these observer outputs unconnected. See
+and negative infinity (3). `fp_trace_error_o` is FP_Error. With observation
+disabled, the outputs are zero after reset. The hardware wrappers leave these observer outputs unconnected. See
 [FP verification](verification.md#t805-fpu-stack-and-data-movement) for JSONL
 capture, cancellation and comparison.
 

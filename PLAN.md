@@ -25,7 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
-| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. Retire the superseded synthetic tb_stub in PR9; retain mem_ext until its active zero-read compatibility consumers migrate. |
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -4352,7 +4352,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 6 | Done | Network/ISPY boot and software initialisation |
 | 7 | Done | Remove obsolete CPU preload and test-entry plumbing |
 | 8 | Done | Separate functional retirement/descheduling from trace outputs |
-| 9 | Pending | Isolate observation instrumentation without duplicating commit logic |
+| 9 | Done | Isolate observation instrumentation without duplicating commit logic |
 
 Initiative memory: `kp-5bbb7b156fe24dd2be40ef80011f1845`.
 Detailed scope, acceptance and tracked consumer inventory:
@@ -4923,3 +4923,74 @@ its redundant synthetic gate while preserving runner/FP/memory mismatch tests.
 Retain mem_ext compatibility until its ISPY discovery and native-endpoint
 consumers receive a separate migration. Record disabled-observation execution
 parity and synthesis comparisons only after actually qualifying them.
+
+### CPU harness cleanup PR9: optional observation and accepted DMA — done
+
+Phase eight is committed as `1a9c167` on `work/cpu-retirement-events`.
+Phase nine adds constant `ENABLE_OBSERVATION` (core/top simulation defaults
+enabled). `t425_hw` fixes it to zero; `t425_memory_top` defaults it to zero and
+forwards the parameter so integration fixtures can enable observation. Capture
+one authoritative registered descheduling class beside each existing metadata producer; retain
+registered retirement, scheduler pending state, functional write masks and all
+FP execution/job/auxiliary-context ownership. Gate only CPU/write/FP observation
+metadata and output fanout. Preserve zero reset/default producers and NBA order.
+
+Add paired, independent ROM/parallel-link CPUs with observations enabled/off.
+Use public memory/link/Event/timer/error/halt outputs and software literal
+transcripts for scheduling and termination; assert disabled observations zero
+and the enabled class invariant, including reset and valid-low cycles. Cover
+MOVE, all CPU byte lanes, scheduler/timers, Reset retention, START FP cancellation,
+Event FP context and raw link/ROM Analyse snapshots. Keep existing independent
+semantic, latency and ownership oracles unchanged.
+
+Replace ISPY request-level RAM mirror writes with selective read-only pre-edge
+`!rst && bram.b_acc_wr` capture and post-edge application. Retain reserved-bank
+reset writes and physical CPU/engine precedence; external stub acknowledgements
+are not internal RAM writes. Add actual-port acceptance/collision/reset/lane
+and genuine POKE/PEEK integration witnesses. Retire `tb_stub` and its synthetic
+native demo after preserving runner and FP/memory mismatch contracts. Keep
+`mem_ext` compatibility consumers.
+
+Production `t425_hw` measurements use identical Yosys0.52 profiles and options:
+integer generic cells 263615 to 255328, sequential bits 38969 to 38709;
+T800/FPU cells 314481 to 304893, sequential bits 42416 to 42058. Inferred
+memory geometry is unchanged. Baseline/provenance and separate simulation-top
+on/off results are tracked under `docs/investigations/cpu-observation-*.json`;
+these are generic resources, not FPGA LUT counts or timing measurements.
+
+The new low-OUT/Event/FP boundary reproducer fails identically on phase-eight
+RTL, including byte-identical public calendar and stderr. Preserve its source
+and evidence in `docs/investigations/cpu-observation-event-boundary.md` for a
+separate investigation. The qualified Event witness uses a software announcer
+and preserves the literal restoration result; existing preemption timing
+oracles remain unchanged.
+
+PR9 qualified: `make smoke` passes 370 tests in 3.653 seconds; `make test`
+passes 1000 tests in 2442.256 seconds (eight optional toolchain skips). All
+19 synthesis profiles, strict MkDocs and diff checks pass. All five original
+ISPY maps retain their original limits. The ten paired public executions pass
+across three timer/FPU/ROM-latency profiles. Independent reviews reconstruct the
+original producer ordering/class predicates and recount all measured resources;
+all measured source and helper hashes match the published provenance.
+
+The diagnostic full run exposed three attached-memory fixtures depending on
+internal trace observations and two CLI dependency-error ordering assertions.
+The attached wrapper now defaults observation off but allows those fixtures to
+select one; no assertion or deadline changed. Validate the FPU/T800 dependency
+before implicit CPU entry-route validation. The final full gate above includes
+both corrections; preserve failed diagnostic logs separately from passing gates.
+
+Next steps: publish PR9 stacked on `work/cpu-retirement-events`, monitor hosted
+checks, and leave all nine PRs unmerged for user review. Further work on the
+recorded low-OUT/Event/FP boundary or replacement of `mem_ext` is separate from
+this completed cleanup. Keep `HANDOVER.md` and local proposal assets untracked.
+
+Hosted phase-nine correction: the first cold selection included the removed
+`tests.test_sim_stub` through generic changed-test routing. Its execution tests
+and corpus passed, but importing that deleted module failed. Map its historical
+path explicitly to the retained runner/arithmetic/FP observation contracts;
+retain every replacement target. A regression and independent loader audit
+verify all 49 selected targets (325 cases) load without missing imports.
+The corrected full gate passes 1001 tests in 549.452 seconds with eight optional
+toolchain skips; smoke passes 370 tests. All 19 synthesis profiles, strict
+MkDocs and diff checks pass after the selector correction.

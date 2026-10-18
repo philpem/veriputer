@@ -128,6 +128,34 @@ class QuickSelection(unittest.TestCase):
                      'tests/fixtures/ispy-reserved-reset/check.cpp'):
             self.assertIn('tests.test_ispy_trace_observer', quick.plan_changes([path])['tests'])
 
+    def test_retired_stub_selects_importable_runner_replacements(self):
+        plan = quick.plan_changes(['tests/test_sim_stub.py'])
+        self.assertNotIn('tests.test_sim_stub', plan['tests'])
+        self.assertTrue(set(quick.RUNNER_TESTS) <= set(plan['tests']))
+        self.assertTrue({'tests.test_arithmetic_cli', 'tests.test_fpu_observation'}
+                        <= set(plan['tests']))
+        self.assertTrue(any('retired demo' in reason for reason in plan['reasons']))
+
+    def test_observation_dependencies_select_execution_and_acceptance_checks(self):
+        for path in ('tb/observation_pair.v', 'tb/tb_observation_pair.cpp',
+                     'tests/observation_programs.py', 'tools/cpu_boot.py',
+                     'tb/cpu_boot.v', 'tb/sim_rom.v', 'rtl/t425/core/t425_core.v',
+                     'rtl/t425/wrappers/t425_top.v', 'tests/test_fp_preemption_rtl.py',
+                     'tests/test_fpu_stack_rtl.py'):
+            with self.subTest(path=path):
+                self.assertIn('tests.test_observation_equivalence',
+                              quick.plan_changes([path])['tests'])
+        for path in ('tb/ispy_ram_observer.h', 'tb/ispy_observation.vlt',
+                     'tb/tb_ispy.cpp', 'tb/tb_ispy2.cpp', 'tb/tb_ispy_net.cpp',
+                     'tests/fixtures/ispy-ram-observer/dut.v',
+                     'tests/fixtures/ispy-ram-observer/check.cpp',
+                     'tests/fixtures/ispy-ram-boot/check.cpp'):
+            with self.subTest(path=path):
+                self.assertIn('tests.test_ispy_ram_observer',
+                              quick.plan_changes([path])['tests'])
+        self.assertIn('tests.test_measure_observation',
+                      quick.plan_changes(['scripts/measure_observation.py'])['tests'])
+
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
         step = re.search(

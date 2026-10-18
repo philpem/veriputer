@@ -24,7 +24,7 @@ module dma_boot_case #(parameter integer MODE=0)(output reg done=0);
     reg [31:0] word_addr=0;
     integer scan_reads=0,scan_addresses=0,refresh_finishes=0,commits=0;
     reg initial_dma=(MODE==0);
-    t425_memory_top #(.MEMORY_CONFIG_SOURCE(MODE==0?0:1),.MEMORY_PRESET(8),
+    t425_memory_top #(.ENABLE_OBSERVATION(1),.MEMORY_CONFIG_SOURCE(MODE==0?0:1),.MEMORY_PRESET(8),
                       .INT_RAM_WORDS(1024)) dut (
         .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(clockin_ce),
         .rst_i(rst),.power_rst_i(power_rst),.tick_i(1'b0),

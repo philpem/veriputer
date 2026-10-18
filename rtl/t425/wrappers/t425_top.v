@@ -8,6 +8,7 @@
 `default_nettype none
 
 module t425_top #(
+    parameter integer ENABLE_OBSERVATION = 1,
 
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
@@ -313,12 +314,13 @@ module t425_top #(
     // the internal (port B) and external paths, so a DMA write the CPU port
     // cannot see is still tracked. The engine holds its payload until ready,
     // so re-sampling across the request/ready cycles is idempotent.
-    assign e_we_o     = eng_mem_req & eng_mem_wr;
-    assign e_waddr_o  = eng_mem_addr;
-    assign e_wbe_o    = eng_mem_wbe;
-    assign e_wdata_o  = eng_mem_wdata;
+    assign e_we_o     = (ENABLE_OBSERVATION != 0) ? (eng_mem_req & eng_mem_wr) : 1'd0;
+    assign e_waddr_o  = (ENABLE_OBSERVATION != 0) ? (eng_mem_addr) : 32'd0;
+    assign e_wbe_o    = (ENABLE_OBSERVATION != 0) ? (eng_mem_wbe) : 4'd0;
+    assign e_wdata_o  = (ENABLE_OBSERVATION != 0) ? (eng_mem_wdata) : 32'd0;
 
     t425_core #(
+        .ENABLE_OBSERVATION(ENABLE_OBSERVATION),
 
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
