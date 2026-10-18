@@ -486,12 +486,20 @@ The top level exposes two observation channels that the C++ harness records:
   Ordinary word stores remain word tuples. Engine DMA writes do not appear
   on this channel.
 
-The core stores the authoritative retirement event in `retire_valid_r`,
-`retire_fn_r` and `retire_op_r`; the public valid/function/opcode outputs are
-wire aliases. Virtual timer quanta and Analyse admission read that internal
-registered event. Scheduler deferral uses `sched_retire_pending_r` to retain
-outgoing-process metadata until the existing retirement edge. This separation
-changes naming and fanout without adding a pipeline or a second commit detector.
+The core's `retire_valid_r` and `retire_deschedules_r` retain the functional
+retirement event and its Analyse classification. The class is captured from the
+original instruction operands on the same edge as metadata. Virtual timer quanta
+and Analyse admission read these internal registers. Scheduler deferral uses
+`sched_retire_pending_r` to retain outgoing-process classification until the
+existing retirement edge; it does not add a pipeline or a second commit detector.
+
+`ENABLE_OBSERVATION=1` retains CPU/write/FP metadata and public outputs for
+simulation. Zero makes those observations constant zero while functional
+retirement, write byte enables, FP jobs and saved FP contexts remain active.
+`t425_hw` fixes observation to zero. `t425_memory_top` defaults its
+`ENABLE_OBSERVATION` parameter to zero; integration fixtures explicitly set it
+to one when checking internal CPU traces. The simulation tops and boot harness
+default to enabled observation.
 
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the
@@ -507,11 +515,14 @@ sticky Error flag with ErrorIn, while `error_o` reports the fatal
 unimplemented-opcode state. Board clock/reset conditioning, serialisers and
 physical memory remain integration work.
 
-The ISPY simulation drivers also observe actual engine writes to the reserved
-register bank before the write edge. Those writes bypass the RAM DMA channel.
-The observer reads existing Verilator signals through const pointers and adds
-no RTL ports. It requires the signals for every elaborated node; a missing
-observation fails rather than manufacturing memory contents.
+The ISPY simulation drivers observe physical fast-RAM engine-write acceptance
+before the rising edge (`!rst_i && bram.b_acc_wr`), snapshot its payload and apply
+it to the memory mirror once after that edge. A held request, a canceled request
+or an external stub acknowledgement is insufficient. Reserved-bank writes use
+a separate observer because those ports are not gated by reset; their CPU/engine
+lane precedence remains intact. Both observers read selective Verilator signals
+through const pointers and add no RTL ports. Missing observations for elaborated
+nodes fail instead of manufacturing memory contents.
 
 ## Multi-core
 

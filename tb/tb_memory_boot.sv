@@ -15,7 +15,7 @@ module tb_memory_boot;
  wire [3:0] oe,wrb;
  wire [4:0] strobes;
  wire rd,rf;
- t425_memory_top #(.MEMORY_CONFIG_SOURCE(1),.MEMORY_PRESET(8),.INT_RAM_WORDS(1024),
+ t425_memory_top #(.ENABLE_OBSERVATION(1),.MEMORY_CONFIG_SOURCE(1),.MEMORY_PRESET(8),.INT_RAM_WORDS(1024),
  .POST_CONFIG_CLOCKIN_PERIODS(20)) dut(
  .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
         .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(ce),.rst_i(rst),.power_rst_i(power_rst),

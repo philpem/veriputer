@@ -139,17 +139,43 @@ class TestFpuObservation(unittest.TestCase):
                                 run_sim.main()
                             self.assertEqual(failure.exception.code, 1)
 
-    def test_cpu_expect_path_does_not_require_unrequested_fp_files(self):
+    def test_integer_link_run_does_not_request_fp_files(self):
         with tempfile.TemporaryDirectory() as directory:
-            expected = Path(directory) / 'expected.jsonl'
-            expected.write_text('')
-            argv = ['run_sim.py', '--top', 'tb_stub', '--expect', str(expected),
-                    '--t800', '--t805-fpu', '--workdir', directory]
+            payload = Path(directory) / 'program.bin'
+            payload.write_bytes(assemble('stopp\n')[0])
+            argv = ['run_sim.py', '--top', 't425_top', '--prog', str(payload),
+                    '--golden', '--workdir', directory]
             with mock.patch.object(sys, 'argv', argv), \
                     mock.patch.object(run_sim, 'build', return_value='sim'), \
-                    mock.patch.object(run_sim, 'run', return_value=([], {})), \
+                    mock.patch.object(run_sim, 'run', return_value=([], {})) as run, \
+                    mock.patch('scripts.run_link.golden_trace', return_value=[]), \
+                    mock.patch.object(run_sim, 'compare_fp_files') as compare, \
                     mock.patch('builtins.print'):
                 run_sim.main()
+            compare.assert_not_called()
+            self.assertNotIn('--fp-trace-out', run.call_args.args[3])
+            self.assertFalse((Path(directory) / 'golden_fp.jsonl').exists())
+
+    def test_integer_link_memory_mismatch_fails_with_matching_cpu_trace(self):
+        for mismatch in (False, True):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as directory:
+                payload = Path(directory) / 'program.bin'
+                payload.write_bytes(assemble('stopp\n')[0])
+                argv = ['run_sim.py', '--top', 't425_top', '--prog', str(payload),
+                        '--golden', '--workdir', directory,
+                        '--mem-expect', '{"80000fe0":42}']
+                memory = {'80000fe0': 43 if mismatch else 42}
+                with mock.patch.object(sys, 'argv', argv), \
+                        mock.patch.object(run_sim, 'build', return_value='sim'), \
+                        mock.patch.object(run_sim, 'run', return_value=([], memory)), \
+                        mock.patch('scripts.run_link.golden_trace', return_value=[]), \
+                        mock.patch('builtins.print'):
+                    if mismatch:
+                        with self.assertRaises(SystemExit) as failure:
+                            run_sim.main()
+                        self.assertEqual(failure.exception.code, 1)
+                    else:
+                        run_sim.main()
 
     def test_golden_cli_writes_separate_stream_without_changing_cpu_keys(self):
         with tempfile.TemporaryDirectory() as workdir:

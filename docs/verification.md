@@ -291,7 +291,6 @@ make test          # syntax + lint + full unit/corpus regression   (depends on c
 make check         # syntax + lint + yosys synthesis (merge gate)  (~3 min)
 make synth-check   # yosys synthesis only (minimal covering set)
 make ci            # everything: test + synth-check
-make sim-stub      # Phase 1 stub regression (kept as a harness sanity check)
 ```
 
 Before committing code, tests or build changes, run `make smoke`, `make test`
@@ -966,8 +965,8 @@ python3 scripts/run_sim.py --top boot_serial --workdir "$PWD/sim/build/btl" \
     --entry 0x80000070 --steps 20000
 ```
 
-The stub and the core have separate Verilator object directories (`obj/tb_stub`, `obj/t425_top`);
-builds are incremental.
+Simulation ROM boot and the general CPU driver have separate Verilator object
+directories (`obj/rom_boot`, `obj/t425_top`); builds reuse immutable cached models.
 
 ## Hardware event channel (Phase 7c)
 
@@ -1949,8 +1948,8 @@ from this independent defined-behaviour matrix; the existing fallback is
 preserved. External fixtures use the top's zero-read stub and do not establish
 timing for an arbitrary external-memory interface.
 
-The internal retirement event and public trace aliases have the same cycle
-relationship. Control/branch, Analyse, timer, scheduler-resume, interrupted MOVE
+With observation enabled, the internal retirement event and public trace aliases
+have the same cycle relationship. Control/branch, Analyse, timer, scheduler-resume, interrupted MOVE
 and FP issue/completion tests retain their existing full traces and independent
 timing assertions when retirement storage is renamed. Scheduler switches remain
 invisible as standalone trace records.
@@ -1968,6 +1967,72 @@ pin-frame unit driver `tb/tb_fp_observer.cpp`. Authored unit frames exercise
 malformed, missing and out-of-order observations without emulating CPU execution.
 The general CPU driver requires a real `--link-stream`; the public Python runner
 defaults CPU execution to that route and retains explicit `--cpu-boot link`.
+
+## Execution with observation disabled
+
+`tests/test_observation_equivalence.py` runs paired CPUs with separate immutable
+ROM responders and identical public inputs. The three profiles cover external
+and virtual timer policies, accurate instruction timing, memory response latency
+and an enabled T805 FPU. Host stimulus and completion use parallel-link byte
+handshakes, Event pins, halt and independently literal software transcripts.
+Trace and FP observation signals are assertions only, never host controls.
+
+The witnesses exercise ROM/link MOVE and all four CPU byte-store lanes,
+scheduler/TIN wakeup, Reset memory retention, START cancellation and retained FP
+operands, Event FP context restoration, and raw link/ROM Analyse snapshots.
+The Event witness checks restoration after low-priority computation; the existing
+activation tests retain their separate computing-process preemption assertions.
+A separate [baseline Event/OUT boundary issue](investigations/cpu-observation-event-boundary.md)
+remains explicitly deferred; its original reproducer and unchanged literal
+expectation are preserved.
+The independent external-tick calendar uses host-known reset epochs; START and
+virtual-clock cases compare public timer behavior continuously and retain their
+existing independent timing tests. Artifacts include source assembly, input
+images/streams, literal bytes, profile/build identity and public cycle logs.
+
+`tests/test_ispy_ram_observer.py` checks actual coupled-RAM acceptance through
+the same selective read-only observer used by ISPY. Functional-port stimuli
+cover held requests, collision retries, canceled/retained reset writes, partial
+and zero lanes and identical consecutive transactions. Real boot POKE/PEEK checks
+internal RAM and excludes acknowledged external-stub writes. Existing reserved-
+bank reset and transport-retention checks remain separate.
+
+The synthetic `tb_stub` demo and `make sim-stub` target have been retired.
+Genuine booted CPU trace/memory tests provide their coverage; runner and FP/memory
+mismatch contracts remain tested. The active `mem_ext` compatibility backend is
+retained for its existing discovery and address-boundary consumers.
+
+### Measuring observation resources
+
+Use a fresh output directory for each run:
+
+```sh
+python3 scripts/measure_observation.py --source-root . \
+    --top t425_hw --observation off --profile integer \
+    --output sim/build/observation-hw-integer
+```
+
+Select `--profile fpu` for the matching T800/FPU hardware profile. The helper
+snapshots sources and records exact Yosys commands, hashes, generic leaf cells,
+sequential bits and pre-map memory geometry. `--top t425_top --observation on`
+and `off` measure simulation-interface fanout separately from production.
+The [phase-eight baseline](investigations/cpu-observation-baseline.json) records
+immutable source commit `1a9c167` and its verified source hashes. Generic synthesis
+counts do not establish FPGA LUT counts or placed-and-routed clock frequency.
+
+With Yosys 0.52 and identical generic synthesis options, the production wrapper
+measurements are:
+
+| Profile | Baseline cells | Observation disabled | Sequential bits before → after | Inferred memory bits |
+| --- | ---: | ---: | ---: | ---: |
+| Integer | 263,615 | 255,328 | 38,969 → 38,709 | 33,696 |
+| T800 + FPU | 314,481 | 304,893 | 42,416 → 42,058 | 33,760 |
+
+Memory geometries are unchanged. The [complete measurements and provenance](investigations/cpu-observation-results.json)
+include source/tool hashes and the separate simulation-interface on/off results.
+These reductions include hierarchy-retained observation state; simulation-top
+counts are a separate comparison.
+
 
 ## Arbitrary coupled RAM geometry
 

@@ -85,6 +85,7 @@ module t425_hw #(
     `include "t425_device_ids.vh"
 
     t425_top #(
+        .ENABLE_OBSERVATION(0),
         .MEMORY_BACKEND(MEMORY_BACKEND),
 
         .INT_RAM_WORDS(INT_RAM_WORDS),

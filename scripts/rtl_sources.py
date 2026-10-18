@@ -12,7 +12,7 @@ GROUPS = {
     'links': ('link_boot', 'link_port', 'link_engine', 'link_serial'),
     'wrappers': ('t425_top', 't425_hw', 't425_memory_top'),
     'adapters': ('c011_mode1', 'c011_mode2', 'c011_serial', 'c012', 'c012_parallel'),
-    'simulation': ('tb_stub', 'soc2', 'ispy2', 'ispy_net'),
+    'simulation': ('soc2', 'ispy2', 'ispy_net'),
 }
 PATHS = {name + '.v': ('rtl/t805/fpu' if group == 'fpu' else
                       'rtl/' + group if group in ('adapters', 'simulation')
@@ -32,8 +32,8 @@ def source_path(name, root=ROOT):
 
 
 def all_sources(root=ROOT, headers=False):
-    """Preserve the complete former t425 source set, excluding the stub."""
-    paths = [Path(root) / path for name, path in PATHS.items() if name != 'tb_stub.v']
+    """Return the complete current HDL source inventory."""
+    paths = [Path(root) / path for path in PATHS.values()]
     if headers:
         paths.extend(Path(root) / path for path in HEADERS)
     return sorted(paths)
@@ -68,7 +68,7 @@ def sources_for(top, root=ROOT):
     elif top in (*GROUPS['arithmetic'], *GROUPS['fpu'], 'core_regs', 'mem_arb', 'mem_bram',
                  'mem_core', 'mem_ext', 'mem_t425bus', 'mem_t425_bridge',
                  'link_boot', 'link_port', 'link_serial', 'c011_mode1',
-                 'c011_mode2', 'tb_stub'):
+                 'c011_mode2'):
         names = (top,)
     else:
         raise ValueError(f'unknown HDL top: {top}')

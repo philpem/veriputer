@@ -58,7 +58,7 @@ rtl/
     links/       link_boot.v, link_port.v, link_engine.v, link_serial.v
     wrappers/    t425_top.v, t425_hw.v, t425_memory_top.v
   adapters/      c011_mode1.v, c011_mode2.v, c011_serial.v, c012.v
-  simulation/    tb_stub.v, soc2.v, ispy2.v, ispy_net.v
+  simulation/    soc2.v, ispy2.v, ispy_net.v
   t805/          create when implementation starts
     fpu/
 ```

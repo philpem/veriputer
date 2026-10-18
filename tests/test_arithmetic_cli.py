@@ -92,8 +92,8 @@ class ArithmeticCli(unittest.TestCase):
             with mock.patch.object(sim, 'ROOT', str(root)), \
                  mock.patch.object(sim.verilator_cache, 'build_model', side_effect=compile_fixture), \
                  contextlib.redirect_stdout(io.StringIO()):
-                executable = Path(sim.build('tb_stub'))
-            self.assertEqual(executable, root / 'obj' / 'tb_stub' / 'tb_stub_sim')
+                executable = Path(sim.build('t425_top'))
+            self.assertEqual(executable, root / 'obj' / 't425_top' / 't425_top_sim')
             self.assertTrue(executable.is_symlink())
             self.assertFalse(Path(sim.os.readlink(executable)).is_absolute())
             self.assertEqual(executable.read_text(), 'cached executable')
@@ -101,7 +101,7 @@ class ArithmeticCli(unittest.TestCase):
             relocated.mkdir()
             for name in ('cached', 'obj'):
                 (root / name).rename(relocated / name)
-            self.assertEqual((relocated / 'obj/tb_stub/tb_stub_sim').read_text(),
+            self.assertEqual((relocated / 'obj/t425_top/t425_top_sim').read_text(),
                              'cached executable')
 
     def test_cached_replacement_preserves_named_path_and_running_image(self):
@@ -151,12 +151,27 @@ class ArithmeticCli(unittest.TestCase):
             sim.main()
         self.assertEqual(build.call_args.kwargs['mul_algorithm'], 'dsp')
 
+    def test_default_build_only_selects_real_cpu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            argv = ['run_sim.py', '--build-only', '--workdir', directory]
+            with mock.patch.object(sys, 'argv', argv), \
+                    mock.patch.object(sim, 'build', return_value='/fixture/simulator') as build, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                sim.main()
+            self.assertEqual(build.call_args.args[0], 't425_top')
+
+    def test_retired_stub_top_is_rejected_before_compilation(self):
+        with capture_sim_build() as compile_call:
+            with self.assertRaises(SystemExit):
+                sim.build('tb_stub')
+            compile_call.assert_not_called()
+
     def test_invalid_selectors_fail_before_compilation(self):
         with capture_sim_build() as compile_call:
             with self.assertRaises(ValueError):
                 sim.build('t425_top', mul_algorithm='unknown')
             with self.assertRaises(SystemExit):
-                sim.build('tb_stub', mul_algorithm='booth')
+                sim.build('c011_mode1', mul_algorithm='booth')
             compile_call.assert_not_called()
         for module, argv in ((sim, ['run_sim.py', '--mul-algorithm', 'unknown']),
                              (tvs, ['run_tvs1.py', '--mul-algorithm', 'unknown'])):
@@ -295,7 +310,7 @@ class ArithmeticCli(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sim.build('t425_top', div_algorithm='unknown')
             with self.assertRaises(SystemExit):
-                sim.build('tb_stub', div_algorithm='two-bit')
+                sim.build('c011_mode1', div_algorithm='two-bit')
             compile_call.assert_not_called()
 
     def test_divide_cli_selects_four_bit(self):
@@ -404,7 +419,7 @@ class NormCli(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sim.build('t425_top', norm_algorithm='unknown')
             with self.assertRaises(SystemExit):
-                sim.build('tb_stub', norm_algorithm='parallel')
+                sim.build('c011_mode1', norm_algorithm='parallel')
             compile_call.assert_not_called()
         for module, argv in ((sim, ['run_sim.py', '--norm-algorithm', 'unknown']),
                              (tvs, ['run_tvs1.py', '--norm-algorithm', 'unknown'])):
@@ -441,7 +456,7 @@ class BitcntCli(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sim.build('t425_top', bitcnt_algorithm='unknown')
             with self.assertRaises(SystemExit):
-                sim.build('tb_stub', bitcnt_algorithm='parallel')
+                sim.build('c011_mode1', bitcnt_algorithm='parallel')
             compile_call.assert_not_called()
         for module, argv in ((sim, ['run_sim.py', '--bitcnt-algorithm', 'unknown']),
                              (tvs, ['run_tvs1.py', '--bitcnt-algorithm', 'unknown'])):
@@ -478,7 +493,7 @@ class Move2dCli(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sim.build('t425_top', move2d_algorithm='unknown')
             with self.assertRaises(SystemExit):
-                sim.build('tb_stub', move2d_algorithm='fast')
+                sim.build('c011_mode1', move2d_algorithm='fast')
             compile_call.assert_not_called()
         for module, argv in ((sim, ['run_sim.py', '--move2d-algorithm', 'unknown']),
                              (tvs, ['run_tvs1.py', '--move2d-algorithm', 'unknown'])):

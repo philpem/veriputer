@@ -13,6 +13,13 @@ drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup
 records the migration and remaining simulation-observer work. CPU preload
 ports and injected entry overrides have been removed.
 
+`ENABLE_OBSERVATION` gates metadata, never instruction execution. Keep
+`retire_valid_r`, `retire_deschedules_r`, deferred scheduler control, functional
+`wr_be_r` and FP job/auxiliary-context ownership unconditional. Capture the
+Analyse class from original operands before masking optional fn/op metadata.
+Public execution equivalence and literal software results complement the enabled
+trace/timing oracles; they do not replace them.
+
 Functional control reads the core's internal retirement registers rather than
 public trace outputs. Preserve their prior-edge nonblocking assignment semantics:
 Analyse can latch a descheduling point after its instruction retires, and virtual
@@ -222,10 +229,10 @@ architectural stop in both RTL integration and the golden model.
 - The Python tools live in `tools/`, share `tp_isa.py`, and run on the
   standard library alone. Tests run with `PYTHONPATH=tools`.
 - Harness C++ lives in `tb/`, one `main` per DUT (`tb_t425.cpp` for the
-  core, `tb_main.cpp` for the Phase 1 stub). Verilator object directories
+  core, `tb_cpu_boot.cpp` for ROM/parallel-link boot). Verilator object directories
   live under the ignored top-level `obj/` directory. Built-in `run_sim.py`
   models keep named executable aliases per top and parameter profile (for
-  example, `obj/t425_top` and `obj/tb_stub`), pointing to immutable shared
+  example, `obj/t425_top` and `obj/rom_boot`), pointing to immutable shared
   executables in `obj/test-cache/`. Traces, reports and temporary fixtures remain in
   `sim/build/`. `make clean` removes both output trees and any legacy
   root-level `obj_dir*` directories.

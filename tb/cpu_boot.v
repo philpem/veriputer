@@ -3,6 +3,7 @@
 // both host-driven boot and fast on-chip core-to-core connections.
 `default_nettype none
 module cpu_boot #(
+    parameter integer ENABLE_OBSERVATION = 1,
     parameter integer READ_LATENCY = 2,
     parameter integer BOOT_FROM_ROM = 1,
     parameter integer SELF_TICK = 1,
@@ -104,6 +105,7 @@ module cpu_boot #(
         .mem_ready_o(mem_ready), .mem_rdata_o(mem_rdata)
     );
     t425_top #(
+        .ENABLE_OBSERVATION(ENABLE_OBSERVATION),
         .SELF_TICK(SELF_TICK),
         .SYNC_TICK(SYNC_TICK),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),

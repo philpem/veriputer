@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""run_sim.py - build a Verilator model, run it, diff its trace against an
-expectation file (stub mode) or a golden-model run (t425 mode).
+"""Build a Verilator model and compare its trace and memory with expectations.
 
-Stub mode (Phase 1 gate):
-  run_sim.py --top tb_stub --expect tests/expected_stub.jsonl
-             [--mem-expect tests/expected_stub_mem.json]
+CPU programs enter through genuine parallel-link boot:
+  run_sim.py --prog prog.bin --steps 80 --golden
 
-t425 mode (Phase 2a gate; golden model is the oracle):
-  run_sim.py --top t425_top --prog prog.bin --steps 80 --golden
+Standalone module fixtures can supply --expect with their expected trace.
 """
 
 import argparse
@@ -131,10 +128,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
     exe_name = f'{top}_sim'
     cflags = '-O2 -std=c++17'
     modname = top
-    if top == 'tb_stub':
-        rtl = [os.path.join(ROOT, 'rtl', 'simulation', 'tb_stub.v')]
-        main = os.path.join(ROOT, 'tb', 'tb_main.cpp')
-    elif top == 'ispy':
+    if top == 'ispy':
         # Phase 7f: the Unix-socket host-link transport. Same RTL as t425_top
         # (the core's Link0 parallel lane), harness tb/tb_ispy.cpp. Fixed
         # object dir/executable name so the transport test can spawn it.
@@ -407,8 +401,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--device-id', type=parse_device_id, default=DEVICE_ID_T425_A,
                     help='LDDEVID identity name or unsigned 32-bit value')
-    ap.add_argument('--top', default='tb_stub')
-    ap.add_argument('--expect')                       # stub mode
+    ap.add_argument('--top', default='t425_top')
+    ap.add_argument('--expect')                       # standalone module fixtures
     ap.add_argument('--mem-expect')
     # t425 mode
     ap.add_argument('--cpu-boot', choices=('link',), default=None,
@@ -482,6 +476,8 @@ def main():
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
+    if args.t805_fpu and not args.t800:
+        ap.error("--t805-fpu requires --t800")
     if args.top == 't425_top' and not args.build_only:
         args.cpu_boot = 'link'
     if args.cpu_boot == 'link':
@@ -519,8 +515,6 @@ def main():
         ap.error('--boot-runs requires --cpu-boot link')
     if args.relocatable_payload and args.cpu_boot != 'link':
         ap.error('--relocatable-payload requires --cpu-boot link --analyse')
-    if args.t805_fpu and not args.t800:
-        ap.error("--t805-fpu requires --t800")
     if args.ispy_timer is not None and args.top != 'ispy_net':
         ap.error('--ispy-timer is available for --top ispy_net')
     if args.top == 'ispy_net' and args.tick_period <= 0:

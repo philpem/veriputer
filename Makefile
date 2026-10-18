@@ -27,7 +27,7 @@ C011_RTL = rtl/t425/links/link_serial.v rtl/adapters/c011_mode1.v rtl/adapters/c
 #   make check       syntax + Verilog lint + synthesis (merge gate) (~3 min)
 #   make synth-check Yosys synthesis only (minimal covering set)    (~2.5 min)
 #   make ci          everything: test + synth-check                 (full regression plus synthesis)
-.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 tvs2 release-check quick-check sim-stub docs docs-serve clean
+.PHONY: test test-one smoke check ci lint synth-check synth-fpga hdl-check tvs1 tvs2 release-check quick-check docs docs-serve clean
 
 # Full regression suite: Python syntax + lint, then every test.
 test: lint
@@ -193,10 +193,6 @@ check: lint synth-check
 
 # CI: the full regression suite plus synthesis.
 ci: test synth-check
-
-sim-stub:
-	PYTHONPATH=tools $(PYTHON) scripts/run_sim.py --top tb_stub \
-	    --expect tests/expected_stub.jsonl --mem-expect tests/expected_stub_mem.json
 
 docs:
 	python3 -m mkdocs build
