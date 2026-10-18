@@ -5,6 +5,13 @@ conventions, regression checks and behaviour that existing repairs protect. The
 [HDL user guide](hdl-user-guide.md) describes module interfaces and integration
 settings.
 
+New CPU harnesses should use [ROM boot](verification.md#booting-a-cpu-test-from-simulation-rom)
+or the existing parallel-link bootstrap. Initialise CPU workspace and test data
+with executed setup code. Keep the complete startup trace and validate the
+entry state before applying test-body assertions. Module unit tests can still
+drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup.md)
+tracks existing CPU preload consumers; avoid adding new ones during migration.
+
 ## Ground rules
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be

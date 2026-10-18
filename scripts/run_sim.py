@@ -87,7 +87,7 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
     if accurate_instruction_timing not in (0, 1):
         raise ValueError('accurate instruction timing must be 0 or 1')
     algorithm_tops = ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
-                      'timer', 'soc2', 'soc2_boot', 'boot_serial')
+                      'timer', 'soc2', 'soc2_boot', 'boot_serial', 'rom_boot')
     if top in algorithm_tops:
         genvars = list(genvars or []) + [f'-GDEVICE_ID={device_id}',
             f'-GINCLUDE_T805_FPU={int(include_t805_fpu)}',
@@ -163,6 +163,12 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_ispy_net.cpp')
         modname = 'ispy_net'
+    elif top == 'rom_boot':
+        # Reusable ROM harness; scripts/run_rom.py owns image construction
+        # and startup/body accounting. The CPU loader stays tied off.
+        rtl = list(map(str, sources_for(top, ROOT)))
+        main = os.path.join(ROOT, 'tb', 'tb_rom_boot.cpp')
+        modname = 'cpu_boot'
     elif top == 't425_top':
         rtl = list(map(str, sources_for(top, ROOT)))
         main = os.path.join(ROOT, 'tb', 'tb_t425.cpp')

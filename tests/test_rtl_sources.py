@@ -32,7 +32,7 @@ class SourceInventory(unittest.TestCase):
         self.assertTrue(all(path.is_file() for path in exported))
 
     def test_processor_runners_compile_their_complete_top_inventory(self):
-        for top in (*sources.ALIASES, 't425_top', 'ispy2', 'ispy_net', 'soc2'):
+        for top in (*sources.ALIASES, 't425_top', 'ispy2', 'ispy_net', 'soc2', 'rom_boot'):
             with self.subTest(top=top), mock.patch.object(run_sim.verilator_cache, 'build_model', return_value=ROOT / 'obj/fixture/sim') as build, \
                  mock.patch.object(run_sim, 'publish_executable'), contextlib.redirect_stdout(io.StringIO()):
                 run_sim.build(top)

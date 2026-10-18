@@ -39,6 +39,7 @@ nav:
       - Test harness performance: investigations/test-harness-performance.md
       - Harness improvement progression: investigations/test-harness-progression.md
   - Design notes:
+      - CPU harness cleanup: design/cpu-harness-cleanup.md
       - Device identity and diagnostic scope: design/device-identity.md
       - Source and debug tasks: design/t425-structure-debug-todo.md
       - T425 and T805 gap analysis: design/t425-t805-gap-analysis.md
