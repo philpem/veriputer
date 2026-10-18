@@ -11,7 +11,9 @@ import tempfile
 import unittest
 
 from tpasm import assemble
-from tests.test_event_alt import build_harness
+from cpu_boot import build_link_image
+from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 BASE = 0x80000070
 HIGH_MARK = 0x80000f20
@@ -66,22 +68,31 @@ low:
 class TestDebugTimerRtl(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.executables = {
-            accurate: build_harness('debug_timers',
-                                   ('-GSELF_TICK=0',
-                                    '-GACCURATE_INSTRUCTION_TIMING='+str(accurate)),
-                                   tag='_accurate'+str(accurate))
-            for accurate in (0, 1)
-        }
+        root = Path(__file__).resolve().parents[1]
+        cls.executables = {}
+        for accurate in (0, 1):
+            for sync in (0, 1):
+                cls.executables[accurate, sync] = build_model([
+                    'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
+                    '-I'+str(root/'rtl/t425'), '--top-module', 't425_top',
+                    '-GSELF_TICK=0', f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
+                    f'-GSYNC_TICK={sync}',
+                    '--Mdir', str(root/'obj'/f'debug_timers_boot_{accurate}_{sync}'),
+                    '-o', 'debug_timers', '-CFLAGS', '-std=c++17',
+                    *map(str, all_sources(root)), str(root/'tb/tb_debug_timers.cpp')])
 
     def check_queue(self, queue):
-        for accurate, exe in self.executables.items():
-            with self.subTest(queue=queue, accurate=accurate):
+        for (accurate, sync), exe in self.executables.items():
+            with self.subTest(queue=queue, accurate=accurate, sync=sync):
                 source = SOURCE.format(enable='timerenable'+('h' if queue == 0 else 'l'))
                 with tempfile.TemporaryDirectory() as directory:
                     image = Path(directory)/'timer.bin'
                     image.write_bytes(assemble(source)[0])
-                    run = subprocess.run([exe, str(image), str(queue)],
+                    image.with_name(image.name + ".boot").write_bytes(
+                        build_link_image(image.read_bytes()).stream)
+                    # SYNC_TICK synchronises pulse edges; provide low gaps
+                    # so every asynchronous-source pulse remains distinguishable.
+                    run = subprocess.run([exe, str(image), str(queue), '4' if sync else '1'],
                                          capture_output=True, text=True)
                 self.assertEqual(run.returncode, 0, run.stdout+run.stderr)
                 rows = [line.split() for line in run.stdout.splitlines()]

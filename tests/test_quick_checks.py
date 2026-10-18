@@ -32,6 +32,25 @@ class QuickSelection(unittest.TestCase):
                                  'tests.test_link_boot_harness'}
                                 <= set(plan['tests']))
 
+    def test_control_boot_helpers_select_all_consumers(self):
+        for path in ('tb/scheduler_boot.h', 'tb/scheduler_image.h'):
+            with self.subTest(path=path):
+                tests = set(quick.plan_changes([path])['tests'])
+                self.assertTrue(set(quick.CONTROL_BOOT_TESTS[:6]) <= tests)
+                self.assertIn('tests.test_scheduler_boot_image', tests)
+                self.assertIn('tests.test_transport_fairness', tests)
+                self.assertIn('tests.test_move2d_word', tests)
+        self.assertTrue({'tests.test_control_records', 'tests.test_branch_timing'}
+                        <= set(quick.plan_changes(['tests/control_boot_setup.py'])['tests']))
+        canonical = set(quick.plan_changes(['tools/cpu_boot.py'])['tests'])
+        self.assertTrue(set(quick.CONTROL_BOOT_TESTS) <= canonical)
+        self.assertIn('tests.test_scheduler_boot_image', canonical)
+        for path in ('tb/cpu_setup_rom.vh', 'tb/sim_rom.v'):
+            with self.subTest(path=path):
+                self.assertTrue({'tests.test_timer_resume', 'tests.test_scheduler_resume_timing',
+                                 'tests.test_rom_entry_bytes', 'tests.test_bootfromrom'}
+                                <= set(quick.plan_changes([path])['tests']))
+
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
         step = re.search(
@@ -217,6 +236,15 @@ class QuickSelection(unittest.TestCase):
         selection = quick.plan_changes(['tests/core_edge_utils.py'])
         self.assertTrue(set(quick.CORE_EDGE_TESTS).issubset(selection['tests']))
         self.assertIn('tests.test_cpu_boot_image', selection['tests'])
+
+    def test_core_edge_helper_keeps_scheduler_timer_and_register_consumers(self):
+        selection = quick.plan_changes(['tests/core_edge_utils.py'])
+        expected = {'tests.test_taltwt_ready', 'tests.test_timer_delete_deadline',
+                    'tests.test_timer_rollover', 'tests.test_soft_channel_alt',
+                    'tests.test_link_register_bytes'}
+        self.assertTrue(expected.issubset(selection['tests']))
+        for name in expected:
+            self.assertIn(name, quick.plan_changes([name.replace('.', '/') + '.py'])['tests'])
 
     def test_shared_parallel_boot_and_trace_headers_keep_all_arithmetic_consumers(self):
         expected = {'tests.test_cpu_boot_image', 'tests.test_mul_core',

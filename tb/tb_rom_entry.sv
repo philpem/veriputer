@@ -1,37 +1,21 @@
-// Functional external ROM behind the ordinary memif, not a Phase 8 bus model.
-module mem_ext (
-    input wire clk_i, rst_i, mem_req_i, mem_wr_i,
-    input wire [31:0] mem_addr_i, mem_wdata_i,
-    input wire [3:0] mem_wbe_i,
-    output wire mem_ready_o,
-    output reg [31:0] mem_rdata_o
-);
-    reg pending = 0;
-    reg start_program = 0;
-    always @(posedge clk_i) begin
-        if (rst_i) pending <= 0;
-        else if (mem_req_i && !pending) begin
-            pending <= 1;
-            case (mem_addr_i)
-                // Bottom bytes deliberately contain different LDCs. Starting
-                // there must fail before the intended NFIX15/J0 at FE/FF.
-                32'h7ffffffc: mem_rdata_o <= 32'h006f4e4d;
-                32'h7fffff00: mem_rdata_o <= start_program ? 32'h00ff2f21
-                                                          : 32'h0e604a22;
-                default: mem_rdata_o <= 0;
-            endcase
-        end else if (pending) pending <= 0;
-    end
-    assign mem_ready_o = pending;
-endmodule
-
+// Native ROM entry, START and reset qualification using immutable simulation ROM.
 module rom_entry_case #(
     parameter integer Fast = 0,
     parameter integer Accurate = 0
 )(output reg done = 0);
-    reg clk = 0, rst = 1, rom = 0, analyse = 0, boot = 0, load = 0;
-    reg [9:0] load_index = 28;
-    reg [31:0] load_data = 32'h0e604a22;
+    reg clk = 0, rst = 1, rom = 0, analyse = 0, boot = 1;
+    reg rom_load = 0;
+    reg [13:0] rom_index = 0;
+    reg [31:0] rom_data = 0;
+    wire mem_req, mem_wr, mem_ready, cpu_write;
+    wire [31:0] mem_addr, mem_wdata, mem_rdata;
+    wire [3:0] mem_be;
+    integer trace_file;
+    sim_rom memory(.clk_i(clk),.rst_i(rst),
+        .rom_load_en_i(rom_load),.rom_load_widx_i(rom_index),.rom_load_data_i(rom_data),
+        .mem_req_i(mem_req),.mem_wr_i(mem_wr),.mem_addr_i(mem_addr),
+        .mem_wdata_i(mem_wdata),.mem_wbe_i(mem_be),
+        .mem_ready_o(mem_ready),.mem_rdata_o(mem_rdata));
     reg [7:0] rx_data = 0;
     reg rx_valid = 0;
     wire rx_ack;
@@ -42,17 +26,21 @@ module rom_entry_case #(
     integer n;
 
     t425_top #(
-        .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(0), .SELF_TICK(0),
+        .MEMORY_BACKEND(1), .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(0), .SELF_TICK(0),
         .ACCURATE_INSTRUCTION_TIMING(Accurate),
         .MUL_ALGORITHM(Fast ? 2 : 0), .DIV_ALGORITHM(Fast ? 2 : 0),
         .SHIFT_ALGORITHM(Fast), .NORM_ALGORITHM(Fast),
         .BITCNT_ALGORITHM(Fast), .MOVE2D_ALGORITHM(Fast)
     ) dut (
         .memory_init_hold_i(1'b0),
+        .ext_mem_req_o(mem_req),.ext_mem_wr_o(mem_wr),.ext_mem_addr_o(mem_addr),
+        .ext_mem_wdata_o(mem_wdata),.ext_mem_wbe_o(mem_be),
+        .ext_mem_ready_i(mem_ready),.ext_mem_rdata_i(mem_rdata),
+        .wr_valid_o(cpu_write),
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(analyse),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
-        .boot_iptr_i(32'h80000070), .boot_en_i(boot),
-        .load_en_i(load), .load_widx_i(load_index), .load_data_i(load_data),
+        .boot_iptr_i(32'b0), .boot_en_i(boot),
+        .load_en_i(1'b0), .load_widx_i(10'b0), .load_data_i(32'b0),
         .trace_valid_o(trace_valid), .trace_pc_o(pc), .trace_fn_o(fn),
         .trace_op_o(op), .trace_a_o(a), .trace_b_o(b), .trace_c_o(c), .trace_wptr_o(wptr),
         .link0_in_d_i(rx_data), .link0_in_valid_i(rx_valid), .link0_in_ack_o(rx_ack),
@@ -67,6 +55,11 @@ module rom_entry_case #(
             #1; clk = 1;
             #1; clk = 0;
             #1;
+            if (!rst && cpu_write) $fatal(1,"unexpected CPU write in register-only entry fixture");
+            if (!rst && trace_valid) begin
+                $fdisplay(trace_file,"{\"pc\":%0d,\"fn\":%0d,\"op\":%0d,\"A\":%0d,\"B\":%0d,\"C\":%0d,\"Wptr\":%0d,\"writes\":[]}",pc,fn,op,a,b,c,wptr);
+                $fflush(trace_file);
+            end
             if (!rst && dut.bus_req && dut.bus_addr == 32'h7ffffffc)
                 saw_fetch_word = 1;
         end
@@ -126,13 +119,28 @@ module rom_entry_case #(
         end
     endtask
 
+    task load_rom_word(input [13:0] index, input [31:0] value);
+        begin
+            if (!rst) $fatal(1,"ROM image loading requires reset");
+            rom_load=1;rom_index=index;rom_data=value;tick();rom_load=0;
+        end
+    endtask
+
     initial begin
-        // Ordinary entry still starts at MemStart and retains ENTRY_WPTR.
-        load = 1;
-        tick();
-        load = 0;
+        trace_file=$fopen($sformatf("trace_fast%0d_accurate%0d.jsonl",Fast,Accurate),"w");
+        if(!trace_file)$fatal(1,"cannot open entry trace");
+        // Distinct FC/FD LDCs must not execute before the entry at FE/FF.
+        load_rom_word(14'd16383,32'h006f4e4d);
+        load_rom_word(14'd16320,32'h0e604a22);
         reset_cpu();
-        next_trace(32'h80000070, 42, 42, 32'h80001000, 4);
+        // Ordinary CPU entry now uses the genuine count-load boot path.
+        send_byte(5);
+        send_byte(8'hf0);send_byte(8'h22);send_byte(8'h4a);
+        send_byte(8'h60);send_byte(8'h0e);
+        next_trace(32'h80000070,0,0,32'h80000078,4'hf);
+        if(c!==32'h80000010)$fatal(1,"cold link boot lost channel descriptor");
+        next_trace(32'h80000071,42,42,32'h80000078,4);
+        boot = 0;
 
         rom = 1;
         reset_cpu();
@@ -140,18 +148,20 @@ module rom_entry_case #(
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 
         // START must re-enter byte FE, as must a subsequent external reset.
-        dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 1;
+        rst=1;
+        load_rom_word(14'd16320,32'h00ff2f21);
         reset_cpu();
         rom_jump(0);
         next_trace(32'h7fffff00, 32'h1ff, 0, 32'h80000070, 4'hf);
-        dut.gen_non_native_memory.gen_legacy_stub.ext.start_program = 0;
         // START hands caller Iptr/Wdesc to A/B; the backward ROM-entry
         // jump preserves those registers (Harriman appendix, section 6).
         rom_jump(32'h7fffff03);
         if (b !== 32'h80000071 || c !== 0)
             $fatal(1, "ROM START caller Wdesc/C handoff changed");
-        next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
-
+        // Restore the next scenario's ROM image only while held in reset.
+        // START re-entry above executed against the unchanged START image.
+        rst=1;
+        load_rom_word(14'd16320,32'h0e604a22);
         reset_cpu();
         rom_jump(0);
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
@@ -185,6 +195,7 @@ module rom_entry_case #(
         if (c !== 32'h80000010) $fatal(1, "link bootstrap C changed");
         next_trace(32'h80000071, 42, 42, 32'h80000078, 4);
         $display("ROM entry fast%0d accurate%0d reset/start/Analyse/link PASS", Fast, Accurate);
+        $fclose(trace_file);
         done = 1;
     end
 endmodule

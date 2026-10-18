@@ -1,6 +1,7 @@
 from tests.core_edge_utils import BaseCoreRtl
 
 class TestRtl(BaseCoreRtl):
+    BOOT_LINK = True
     def test_link_word_byte_merge(self):
         for lane in range(4):
             with self.subTest(lane=lane):

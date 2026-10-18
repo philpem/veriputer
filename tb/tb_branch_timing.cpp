@@ -19,8 +19,8 @@
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   CHECK(argc == 4 || (argc == 5 && std::string(argv[4]) == "--link-boot"));
-  const bool link_mode = argc == 5;
-  ParallelBoot boot;
+  const bool link_mode = true;
+  ParallelBoot boot(3);
   int kind = atoi(argv[2]), left = atoi(argv[3]);
   std::ifstream f(argv[1], std::ios::binary);
   std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
@@ -42,7 +42,13 @@ int main(int argc, char **argv) {
     CHECK(!m.trace_valid_o && !m.wr_valid_o && !m.e_we_o);
     m.rst_i = 0;
     m.eval();
-    boot.run(m, edge, 0x80000800u);
+    boot.run(m, edge, 0x80000800u, kind == 4 ? 0x80000400u : 0x80000000u,
+             (kind == 3 || kind == 4 || kind == 7) ? 0x80000b00u : 0,
+             (kind == 3 || kind == 4 || kind == 7) ? 0x80000b40u : 0);
+    if (kind == 4) {
+      CHECK(m.rootp->t425_top->core__DOT__ten0_r);
+      CHECK(m.rootp->t425_top->core__DOT__tnext0_r == 1);
+    }
     if (kind == 10) {
       // The loader's final jump already has a fetch in flight. Hold the
       // CPU through its response, then discard that speculative buffer.
@@ -58,29 +64,16 @@ int main(int argc, char **argv) {
       m.memory_init_hold_i = 0;
       m.eval();
     }
-  } else {
-  m.rst_i = 1;
-  m.boot_iptr_i = 0x80000070;
-  m.eval();
-  edge();
-  for (unsigned i = 0; i < b.size(); i += 4) {
-    uint32_t w = 0;
-    for (unsigned j = 0; j < 4 && i + j < b.size(); j++)
-      w |= uint32_t(b[i + j]) << (8 * j);
-    m.load_en_i = 1;
-    m.load_widx_i = (0x80000070 + i) / 4;
-    m.load_data_i = w;
-    edge();
-  }
-  m.load_en_i = 0;
-  m.rst_i = 0;
-  m.eval();
   }
   bool injected = false;
   unsigned branch = 0, other = 0;
   int ready_hold = 0;
+  unsigned offered_ticks = 0;
+  if (kind == 2 || kind == 9 || kind == 10 || kind == 11)
+    puts("MICROFAULT frontend: deliberate stale marker/backend response or mid-instruction engine request");
   std::vector<int> branch_cycles;
-  for (int t = 0; t < 5000; t++) {
+  for (int t = 0; t < 50000; t++) {
+    m.tick_i = kind == 6;
     m.eval();
     auto *r = m.rootp->t425_top;
     bool dec = r->core__DOT__state == 1 && r->core__DOT__body_en &&
@@ -133,7 +126,7 @@ int main(int argc, char **argv) {
     }
     bool pad = r->core__DOT__state == 127 &&
                (left == 0 || r->core__DOT__control_pad_r == left);
-    if (!injected && kind < 9 && ((kind <= 2 || kind >= 7) ? pad : dec)) {
+    if (!injected && kind < 9 && ((kind <= 2 || kind >= 7) ? pad : (dec && (kind != 6 || r->core__DOT__dfn == 0)))) {
       injected = true;
       other = 0;
       if (kind == 0) {
@@ -153,19 +146,18 @@ int main(int argc, char **argv) {
       if (kind == 1)
         m.analyse_i = 1;
       if (kind == 3 || kind == 7) {
-        r->core__DOT__event_waiting_r = 1;
-        r->core__DOT__event_pri_r = 0;
+        CHECK(r->core__DOT__event_waiting_r && !r->core__DOT__event_pri_r);
         m.eventreq_i = 1;
       }
       if (kind == 4) {
-        r->core__DOT__ten0_r = 1;
-        r->core__DOT__tint_en0_r = 1;
-        r->core__DOT__tnext0_r = r->core__DOT__clk0_r;
+        CHECK(offered_ticks == 0 && m.timer_hi_o == 0);
+        m.tick_i = 1; // One external pulse makes the genuine TIN(0) due now.
       }
-      if (kind == 5)
-        r->core__DOT__j0break_r = 1;
-      if (kind == 6)
-        r->core__DOT__slice_count_r = 2;
+      if (kind == 5) CHECK(r->core__DOT__j0break_r);
+      if (kind == 6) {
+        CHECK(offered_ticks >= 2048 && m.timer_hi_o == offered_ticks);
+        CHECK(r->core__DOT__slice_count_r >= 2);
+      }
       if (kind == 2) {
         r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_req = 1;
         r->engine__DOT__g_link__BRA__0__KET____DOT__u_port__DOT__o_rdy = 0;
@@ -176,6 +168,7 @@ int main(int argc, char **argv) {
         CHECK(!r->core__DOT__pf_issue);
         edge();
         CHECK(!m.trace_valid_o);
+        if (kind == 4) CHECK(m.timer_hi_o == 1);
         CHECK(r->core__DOT__state == (kind == 3   ? 69
                                       : kind == 4 ? 19
                                       : kind == 5 ? 85
@@ -185,6 +178,7 @@ int main(int argc, char **argv) {
       }
     }
     edge();
+    if (m.tick_i) ++offered_ticks;
     if (m.trace_valid_o) {
       if (m.trace_fn_o == 0 || m.trace_fn_o == 10 ||
           (m.trace_fn_o == 15 && m.trace_op_o == 6)) {

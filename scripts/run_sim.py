@@ -402,6 +402,10 @@ def main():
     # t425 mode
     ap.add_argument('--cpu-boot', choices=('legacy', 'link'), default='legacy',
                     help='CPU image entry path; link boots through the parallel lane')
+    ap.add_argument('--boot-runs', type=int, choices=(1, 2), default=1,
+                    help='repeat the real link stream once after START (requires final halt)')
+    ap.add_argument('--relocatable-payload', action='store_true',
+                    help='acknowledge raw cold-Analyse body may be relocated after software setup')
     ap.add_argument('--prog')
     ap.add_argument('--raw-prog')
     ap.add_argument('--steps', type=int, default=80)
@@ -472,7 +476,8 @@ def main():
                    '--entry', '--wptr', '--workdir', '--mem-expect', '--device-id',
                    '--t800', '--link', '--shift-algorithm', '--norm-algorithm',
                    '--bitcnt-algorithm', '--move2d-algorithm', '--crc-algorithm',
-                   '--mul-algorithm', '--div-algorithm', '--accurate-instruction-timing'}
+                   '--mul-algorithm', '--div-algorithm', '--accurate-instruction-timing',
+                   '--analyse', '--errorin', '--eventreq', '--relocatable-payload', '--boot-runs'}
         unsupported = sorted({token.split('=', 1)[0] for token in sys.argv[1:]
                               if token.startswith('--') and token.split('=', 1)[0] not in allowed})
         if unsupported:
@@ -480,15 +485,25 @@ def main():
         if args.top != 't425_top' or not (args.prog and args.golden):
             ap.error('--cpu-boot link requires --top t425_top, --prog and --golden')
         try:
-            valid_entry = int(args.entry, 0) == 0x80000070
+            valid_entry = int(args.entry, 0) in (0x80000070, 0x80000080)
             valid_link = int(args.link, 0) in range(4)
             valid_workspace = int(args.wptr, 0)
         except ValueError:
             ap.error('link boot entry, workspace and link must be integers')
         if not valid_entry or not valid_link or args.steps < 1:
-            ap.error('link boot needs entry 0x80000070, link 0..3 and positive steps')
+            ap.error('link boot needs entry 0x80000070 or 0x80000080, link 0..3 and positive steps')
+        if args.boot_runs == 2 and (args.analyse or args.errorin or args.eventreq or int(args.entry, 0) != 0x80000070):
+            ap.error('repeated boot requires MemStart and inactive service pins')
+        if args.analyse and not args.relocatable_payload:
+            ap.error('--cpu-boot link --analyse requires --relocatable-payload')
+        if args.relocatable_payload and not args.analyse:
+            ap.error('--relocatable-payload is only valid for cold Analyse link boot')
         if os.environ.get('SIM_WAVES'):
             ap.error('--cpu-boot link does not support SIM_WAVES')
+    if args.boot_runs != 1 and args.cpu_boot != 'link':
+        ap.error('--boot-runs requires --cpu-boot link')
+    if args.relocatable_payload and args.cpu_boot != 'link':
+        ap.error('--relocatable-payload requires --cpu-boot link --analyse')
     if args.t805_fpu and not args.t800:
         ap.error("--t805-fpu requires --t800")
     if args.ispy_timer is not None and args.top != 'ispy_net':
@@ -728,19 +743,37 @@ def main():
         # Preserve already assembled bytes and code addresses. Startup records
         # remain part of both streams; common trace/memory checks run below.
         from scripts.run_link import golden_trace
-        from cpu_boot import build_link_image
-        program = build_link_image(Path(args.prog).read_bytes(), workspace=int(args.wptr, 0))
+        from cpu_boot import (build_link_image_at_entry, build_analyse_link_image,
+                              link_loader_exit_pc)
+        if args.analyse:
+            if int(args.entry, 0) != 0x80000070 or args.errorin or args.eventreq:
+                ap.error('cold Analyse link mode requires MemStart and no other service pins')
+            program = build_analyse_link_image(Path(args.prog).read_bytes(), int(args.wptr, 0),
+                                               relocatable=args.relocatable_payload)
+        else:
+            program = build_link_image_at_entry(Path(args.prog).read_bytes(),
+                                                int(args.entry, 0), int(args.wptr, 0))
         stream_path = os.path.abspath(os.path.join(wd, 'boot.btl'))
         Path(stream_path).write_bytes(program.stream)
         expect_path = os.path.join(wd, 'golden.jsonl')
         expected = golden_trace(program, args.steps, int(args.link, 0),
-                                device_id=args.device_id, include_t800_ops=args.t800)
+                                device_id=args.device_id, include_t800_ops=args.t800,
+                                analyse=args.analyse, error_in=args.errorin, event_req=args.eventreq,
+                                analyse_from_reset=args.analyse, **({'boot_runs': args.boot_runs} if args.boot_runs != 1 else {}))
         Path(expect_path).write_text(''.join(json.dumps(record) + '\n' for record in expected))
         exe = build_model('cpu_link_boot')
         extra = ['--link-stream', stream_path, '--link', str(int(args.link, 0)),
-                 '--entry-visits', str(program.entry_visits), '--test-entry', hex(program.entry_pc),
+                 '--entry-visits', '1', '--test-entry', hex(program.entry_pc),
+                 '--analyse', str(int(args.analyse)), '--errorin', str(int(args.errorin)),
+                 '--eventreq', str(int(args.eventreq)),
                  '--steps', str(args.steps),
                  '--max-cycles', str(max(200000, len(program.stream) * 100 + args.steps * 1000))]
+        if args.boot_runs != 1:
+            extra += ['--boot-runs', str(args.boot_runs)]
+        if args.analyse:
+            extra += ['--analyse-at-reset', '1']
+        else:
+            extra += ['--boot-exit-pc', hex(link_loader_exit_pc(program))]
         records, mem = run('cpu_link_boot', exe, wd, extra)
     elif args.top == 't425_top':
         if not (args.prog and args.golden):

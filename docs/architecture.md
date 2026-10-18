@@ -352,9 +352,25 @@ cases repeat that boot sequence on the existing processor instance. The general
 CPU trace driver also accepts a parallel-link stream for ordinary
 control/branch probes. PR3 covers eight arithmetic suites, ordinary corpus and
 edge cases, ordinary MOVE word-path cases, throughput, coherence and identity
-checks. This migration is in
-progress; timer, scheduler, pin, FP and network fixtures retain
-their existing setup until their own migration phases.
+checks. PR3 is complete. PR4 migrates scheduler, timer, event, debugger and
+Analyse fixtures through the same boot paths and is complete. FP and network
+harness migration remains later work.
+
+Scheduler fixtures execute stores, queue-pointer instructions, `gajw` and
+`runp` to establish their measured process state. A high-priority Event waiter
+is prepared by running a real `in` before returning to the low-priority setup.
+The fixture then checks registers, status, queues and the exact accepted-decode
+entry before starting its original instruction scoreboard. Reserved-bank
+workspaces, including `0x80000060`, use the same architectural operations.
+Synthetic NotProcess subcases remain labelled explicitly; software installs
+that descriptor with `gajw` to exercise the dispatcher helper branches.
+
+With link boot enabled, reset during execution returns the core to `StStart`
+(the link-bootstrap waiting state, encoded as 110). A legacy injected-entry
+fixture instead returned to `StFetch`. Reset assertions must follow the selected
+boot mode while retaining cancellation, ownership and write-suppression checks.
+The migration changes test entry and stimulus; it does not change the CPU's
+instruction or reset semantics.
 
 ## Hardware event guards
 

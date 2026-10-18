@@ -1,5 +1,5 @@
 // Real-clock timer walk interruption using t425_top's ordinary mem_core.
-// Memory and process descriptors are seeded while reset is asserted. The
+// Immutable native ROM software establishes memory and process descriptors. The
 // running low process and preempting high handler then execute normal code.
 module timer_resume_e2e;
     reg clk = 0;
@@ -24,19 +24,22 @@ module timer_resume_e2e;
     always #5 clk = ~clk;
 
     t425_top #(
-        .SELF_TICK(0),
-        .ENTRY_WPTR(32'h80000f00)
+        .MEMORY_BACKEND(1),
+        .SELF_TICK(0)
     ) dut (
         .memory_init_hold_i(1'b0),
+        .ext_mem_req_o(setup_req),.ext_mem_addr_o(setup_addr),.ext_mem_wr_o(setup_wr),
+        .ext_mem_wbe_o(setup_be),.ext_mem_wdata_o(setup_wdata),
+        .ext_mem_ready_i(setup_ready),.ext_mem_rdata_i(setup_rdata),
         .clk_i(clk),
         .rst_i(rst),
         .tick_i(tick),
         .analyse_i(1'b0),
         .errorin_i(1'b0),
         .eventreq_i(eventreq),
-        .boot_iptr_i(32'h80000070),
+        .boot_iptr_i(32'b0),
         .boot_en_i(1'b0),
-        .bootfromrom_i(1'b0),
+        .bootfromrom_i(1'b1),
         .load_en_i(1'b0),
         .load_widx_i(10'b0),
         .load_data_i(32'b0),
@@ -58,14 +61,11 @@ module timer_resume_e2e;
         begin
             @(posedge clk);
             #1;
+            setup_observe;
         end
     endtask
 
-    task put(input [31:0] addr, input [31:0] value);
-        begin
-            dut.bram.mem[(addr & 32'hfff) >> 2] = value;
-        end
-    endtask
+    `include "cpu_setup_rom.vh"
 
     function [31:0] get(input [31:0] addr);
         get = dut.bram.mem[(addr & 32'hfff) >> 2];
@@ -159,6 +159,7 @@ module timer_resume_e2e;
         step;
         @(negedge clk);
 
+        setup_begin;
         // Assembled with tools/tpasm.py. Both low programs end ldc 77; stopp.
         if (deleting) begin
             // ldc 0; ldc 1; ldc 1; dist (nonzero original guard A)
@@ -206,9 +207,9 @@ module timer_resume_e2e;
         end
 
         // Sixteen low nodes; deletion also links the running low process.
-        dut.core.core_bank.r[2] = 32'h80000700; // TimerBase[1] (#28)
-        dut.core.core_bank.r[1] = event_mode ? 32'h80000d00 : 32'h80000e00;
-        dut.core.core_bank.r[0] = 32'h80000e00; // high event process descriptor
+        put(32'h80000028,32'h80000700); // TimerBase[1] (#28)
+        put(32'h80000024,event_mode ? 32'h80000d00 : 32'h80000e00);
+        // Real Event IN below establishes the high event process descriptor.
         for (n = 0; n < 16; n = n + 1) begin
             put(32'h80000700 + n * 32, 100 + n);
             put(32'h80000700 + n * 32 - 20, 1000 + n);
@@ -226,29 +227,18 @@ module timer_resume_e2e;
         put(32'h80000d00 - 16, 32'h80000e00);
         put(32'h80000d00 - 20, 1500);
         put(32'h80000d00 - 12, 32'h80000003);
-        rst = 0;
+        setup_finish(event_mode,1'b0);
 
-        // Only setup changes timer controls. Execution and every memory
-        // response below use the ordinary core sequencer and mem_core.
-        dut.core.ten1_r = 1;
-        dut.core.tnext1_r = 1000;
-        dut.core.ten0_r = 0;
         for (cycles = 0; cycles < 20000 && !done; cycles = cycles + 1) begin
-            tick = 1;
+            // No elapsed-time stimulus until the selected walk checkpoint.
+            tick = injected;
             if (dut.core.state == 123 && dut.core.wdesc == 32'h80000f01) begin
                 checkpoints = checkpoints + 1;
                 if (checkpoints == 3 && !injected) begin
                     low_pc = dut.core.insn_pc;
                     low_next = dut.core.exe_next;
-                    if (event_mode) begin
-                        dut.core.event_waiting_r = 1;
-                        dut.core.event_pri_r = 0;
-                        dut.core.event_arm_r = 1;
-                        eventreq = 1;
-                    end else begin
-                        dut.core.ten0_r = 1;
-                        dut.core.tnext0_r = dut.core.clk0_r + 1;
-                    end
+                    if (event_mode) eventreq = 1;
+                    tick = 1;
                     injected = 1;
                 end
             end
@@ -279,8 +269,8 @@ module timer_resume_e2e;
                         // Reboot through a simple normal program. A stale
                         // continuation must not resume the interrupted timer.
                         @(negedge clk);
-                        put(32'h80000070, 32'h21f54a24); // ldc 74; stopp
                         rst = 0;
+                        setup_warm_check;
                         repeat (20) begin
                             step;
                             if (dut.core.state == 123 || dut.core.state == 124 ||

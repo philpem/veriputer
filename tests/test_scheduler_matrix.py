@@ -137,7 +137,7 @@ class TestSchedulerMatrix(unittest.TestCase):
                                  compiled.stdout + compiled.stderr)
                 result = subprocess.run([str(obj / 'scheduler-matrix'), str(accurate)],
                                         cwd=ROOT, capture_output=True, text=True,
-                                        timeout=30)
+                                        timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 cases = [json.loads(line) for line in result.stdout.splitlines()]
                 (build / f'results{accurate}.jsonl').write_text(result.stdout)

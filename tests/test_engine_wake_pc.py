@@ -15,6 +15,8 @@ import tempfile
 import unittest
 
 from tpasm import assemble
+from cpu_boot import build_link_image
+from tests.test_event_alt import event_software_setup
 from golden import Machine, SAVE_BASE, IPTR_INT_SAVE, STATE_S, WAITING_P, READY_REQUEST, RUN_REQUEST
 from tests.core_edge_utils import ROOT
 
@@ -110,10 +112,14 @@ class TestEngineWakePcRtl(unittest.TestCase):
                     with self.subTest(ready=ready, conditional=conditional, alignment=alignment):
                         blob, labels = program(ready, conditional, alignment)
                         expected = BASE + labels['branch']
-                        with tempfile.TemporaryDirectory() as d:
-                            image = Path(d) / 'image.bin'; image.write_bytes(blob)
-                            r = subprocess.run([self.exe, str(image), hex(expected)],
-                                               capture_output=True, text=True)
+                        artifacts = ROOT / 'sim/build/engine-wake-pc'
+                        artifacts.mkdir(parents=True, exist_ok=True)
+                        image = Path(tempfile.mkdtemp(prefix='case-', dir=artifacts)) / 'image.bin'
+                        image.write_bytes(blob)
+                        image.with_name(image.name + '.boot').write_bytes(build_link_image(
+                            blob, software_setup=event_software_setup(source_data=False)).stream)
+                        r = subprocess.run([self.exe, str(image), hex(expected)],
+                                           capture_output=True, text=True)
                         self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr)
                         rows = [line.split() for line in r.stdout.splitlines()]
                         fired = rows.index(['FIRE'])

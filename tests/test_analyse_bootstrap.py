@@ -7,7 +7,9 @@ import shutil
 from golden import (Machine, ERROR_FLAG, HALT_ON_ERROR_BIT, MOVE_BIT,
                     GOTO_SNP_BIT, TIMER_BASE, NOT_PROCESS_P, ROM_ENTRY)
 from tpasm import assemble
-from tests.test_event_alt import build_harness
+from cpu_boot import build_link_image
+from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 INITIAL='''
  ajw -16
@@ -105,12 +107,22 @@ class TestAnalyseGolden(unittest.TestCase):
 @unittest.skipUnless(shutil.which('verilator'),'verilator not installed')
 class TestAnalyseRtl(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):cls.exe=build_harness('analyse_bootstrap')
+    def setUpClass(cls):
+        root=Path(__file__).resolve().parents[1]
+        cls.exe=build_model([
+            'verilator','--cc','--exe','--build','-j','2','-Wno-fatal',
+            '-I'+str(root/'rtl/t425'),'--top-module','analyse_bootstrap_dut',
+            '--Mdir',str(root/'obj/analyse_bootstrap_boot'),'-o','analyse_bootstrap',
+            '-CFLAGS','-std=c++17',*map(str,all_sources(root)),
+            str(root/'tb/analyse_bootstrap_dut.v'),str(root/'tb/tb_analyse_bootstrap.cpp')])
 
     def run_sequence(self,rom,boot=BOOT,initial=INITIAL,mode=None):
         with tempfile.TemporaryDirectory() as d:
             a=Path(d)/'halt.bin';b=Path(d)/'boot.bin'
             a.write_bytes(assemble(initial)[0]);b.write_bytes(assemble(boot)[0])
+            setup='ldc 0x80000b00\nldc 0x80000024\nstnl 0\nldc 0x80000b80\nldc 0x80000028\nstnl 0\n'
+            a.with_name(a.name+'.boot').write_bytes(
+                build_link_image(a.read_bytes(),software_setup=setup).stream)
             r=subprocess.run([self.exe,str(a),str(b),str(int(rom)), *([mode] if mode else [])],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             return [s.split() for s in r.stdout.splitlines()]

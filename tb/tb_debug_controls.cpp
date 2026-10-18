@@ -11,20 +11,25 @@ int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   CHECK(argc == 3 || argc == 4);
   Sim sim;
-  sim.load(argv[1]);
-  // A high-priority STOPP resumes the saved low context. Mark that
-  // context NotProcess so both fixtures terminate through the idle path.
-  sim.d.rst_i = 1;
-  sim.d.load_en_i = 1;
-  sim.d.load_widx_i = 0x2C / 4;
-  sim.d.load_data_i = 0x80000001;
-  sim.edge();
-  sim.d.load_en_i = 0;
-  sim.d.rst_i = 0;
-  sim.d.eval();
+  sim.load(argv[1], true);
   auto *core = sim.d.rootp->t425_top;
-  core->core__DOT__wdesc = (core->core__DOT__wdesc & ~1u) | unsigned(atoi(argv[2]));
-  sim.d.eval();
+  bool ready = false;
+  for (unsigned guard = 0; guard < 10000; ++guard) {
+    core = sim.d.rootp->t425_top;
+    if (core->core__DOT__state == 1 && core->core__DOT__body_en &&
+        core->core__DOT__dec_op_ok && core->core__DOT__pc_now == 0x80000080u) {
+      ready = true;
+      break;
+    }
+    sim.d.tick_i = (sim.cycle % 20) == 0;
+    sim.d.eval();
+    sim.edge();
+    ++sim.cycle;
+    CHECK(!sim.d.error_o);
+  }
+  CHECK(ready);
+  CHECK(core->core__DOT__wdesc == (0x80000800u | unsigned(atoi(argv[2]))));
+  CHECK(sim.boot.observer.memory[0x8000002cu] == 0x80000001u);
   sim.run();
   if (argc == 4) {
     CHECK(!core->core__DOT__tint_en0_r);

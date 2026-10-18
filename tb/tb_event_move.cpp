@@ -1,6 +1,7 @@
 // Dynamic event/link driver. Stimuli are trace-indexed or copy-write-indexed.
 #include "Vt425_top.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -21,23 +22,20 @@ int main(int argc, char **argv) {
     int cycle_rise = argc > 8 ? atoi(argv[8]) : -1;
     int zero_mask = argc > 9 ? atoi(argv[9]) : -1;
     Vt425_top m;
-    m.memory_init_hold_i = 0;
-    m.boot_iptr_i=0x80000070; m.boot_en_i=0; m.bootfromrom_i=0;
-    m.analyse_i=0; m.errorin_i=0; m.eventreq_i=0; m.tick_i=0;
-    m.link0_in_valid_i=0; m.link1_in_valid_i=0; m.link2_in_valid_i=0; m.link3_in_valid_i=0;
-    m.link0_out_ack_i=0; m.link1_out_ack_i=0; m.link2_out_ack_i=0; m.link3_out_ack_i=0;
-    auto cycle=[&](){m.clk_i=0;m.eval();m.clk_i=1;m.eval();m.clk_i=0;m.eval();};
-    m.rst_i=1; m.load_en_i=0; cycle();
-    auto load=[&](uint32_t a,uint32_t d){m.load_en_i=1;m.load_widx_i=(a/4)&1023;m.load_data_i=d;cycle();};
-    for(uint32_t a=0x80000000;a<0x80000070;a+=4)load(a,0x80000000);
-    for(size_t i=0;i<b.size();i+=4){uint32_t d=0;for(size_t j=0;j<4&&i+j<b.size();j++)d|=uint32_t(b[i+j])<<(8*j);load(0x80000070+i,d);}
-    for(uint32_t i=0;i<128;i+=4) {
-        uint32_t word=0;
-        for(unsigned lane=0;lane<4;lane++)
-            if(zero_mask<0 || !(zero_mask & (1<<lane))) word|=(i+lane)<<(8*lane);
-        load(0x80000500+i,word);
-    }
-    m.load_en_i=0;m.rst_i=0;
+    ParallelBoot boot(3); // Link0 remains the channel under test.
+    boot.load(argv[1]);
+    m.clk_i = 0;
+    m.rst_i = 1;
+    boot.reset_inputs(m);
+    auto cycle = [&]() {
+        m.clk_i = 0; m.eval(); m.clk_i = 1; m.eval(); m.clk_i = 0; m.eval();
+        if (!m.rst_i) boot.observe(m);
+    };
+    cycle();
+    m.rst_i = 0;
+    boot.run(m, cycle);
+    // Counters below start at the verified software-setup/body boundary.
+    // Hardware clocks are left running throughout boot and body execution.
     int commits=0,copies=0; bool fired=false,link_done=false;
     for(int c=0;c<30000;c++){
         bool req=(trigger>=0 && commits>=trigger);
@@ -49,8 +47,10 @@ int main(int argc, char **argv) {
         if(cycle_rise>=0 && c>=cycle_rise)req=true;
         m.eventreq_i=link?0:req;
         m.link0_in_d_i=0x5a; m.link0_in_valid_i=link && req && !link_done;
+        m.eval();
+        const bool accepted = m.link0_in_valid_i && m.link0_in_ack_o;
         cycle();
-        if(m.link0_in_ack_o)link_done=true;
+        if(accepted)link_done=true;
         if(m.wr_valid_o){
             // A copied word represents ordered byte writes, matching the
             // trace contract and byte-indexed wake stimulus.

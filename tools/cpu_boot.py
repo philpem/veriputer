@@ -9,13 +9,13 @@ a CPU or RAM preload interface.
 """
 
 import argparse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 from pathlib import Path
 
 from tpasm import assemble, parse_lines
-from tp_isa import F, encode_rel
+from tp_isa import F, encode_rel, decode_next
 
 ROM_BASE = 0x7FFF0000
 ROM_SIZE = 65536
@@ -118,7 +118,7 @@ def _signed_address(address):
     return address - (1 << 32)
 
 
-def build_link_image(payload, workspace=DEFAULT_WORKSPACE):
+def build_link_image(payload, workspace=DEFAULT_WORKSPACE, *, software_setup=""):
     """Build a count-load bootstrap followed by a loader and RAM payload.
 
     The running primary receives the second stage at 0x80000f00. That stage
@@ -126,6 +126,9 @@ def build_link_image(payload, workspace=DEFAULT_WORKSPACE):
     primary at MemStart. The top 256 bytes are reserved during bootstrap for
     stage two, saved process context and its temporary workspace.
     """
+    if any(kind == "directive" and mnemonic == "org"
+           for _, kind, mnemonic, _, _ in parse_lines(software_setup)):
+        raise ValueError(".org is unavailable in link software setup")
     payload = bytes(payload)
     if not 1 <= len(payload) <= LINK_PAYLOAD_MAX:
         raise ValueError(f'link payload must contain 1..{LINK_PAYLOAD_MAX} bytes')
@@ -140,6 +143,7 @@ def build_link_image(payload, workspace=DEFAULT_WORKSPACE):
         ldl 0
         ldc {len(payload)}
         in
+        {software_setup}
         ldc {workspace}
         gajw
         ldc 0
@@ -175,6 +179,54 @@ def build_link_image(payload, workspace=DEFAULT_WORKSPACE):
         raise ValueError('primary bootstrap exceeds count-load limit')
     stream = bytes((len(primary),)) + primary + loader + payload
     return LinkProgram(stream, primary, loader, payload, MEM_START, workspace)
+
+
+def build_analyse_link_image(payload, workspace=DEFAULT_WORKSPACE, *, relocatable=False):
+    """Count-load straight-line setup and a small relocatable Analyse body.
+
+    Analyse is held through real Reset. Setup contains no descheduling opcode,
+    so the first descheduling point remains the body's intended halt boundary.
+    """
+    if not relocatable:
+        raise ValueError('cold Analyse payload requires explicit relocatable=True acknowledgement')
+    payload = bytes(payload)
+    if not payload:
+        raise ValueError('Analyse payload must not be empty')
+    setup = _startup(workspace)
+    primary = setup + payload
+    if not 2 <= len(primary) <= 255:
+        raise ValueError('cold Analyse setup/body must fit one count-load')
+    return LinkProgram(bytes((len(primary),)) + primary, primary, b'', payload,
+                       MEM_START + len(setup), workspace, loader_pc=MEM_START,
+                       entry_visits=1)
+
+
+def build_link_image_at_entry(payload, entry_pc=MEM_START, workspace=DEFAULT_WORKSPACE):
+    """Preserve raw bytes at MemStart or the debugger's MemStart+16 entry."""
+    if entry_pc not in (MEM_START, MEM_START + 16):
+        raise ValueError('link entry must be MemStart or MemStart+16')
+    if entry_pc == MEM_START:
+        return build_link_image(payload, workspace)
+    payload = bytes(payload)
+    if not payload:
+        raise ValueError('link payload must not be empty')
+    vector = encode_rel(F['j'], _signed_address(MEM_START), _signed_address(entry_pc))
+    prefix = vector + bytes(entry_pc - MEM_START - len(vector))
+    program = build_link_image(prefix + payload, workspace)
+    return replace(program, entry_pc=entry_pc, entry_visits=1)
+
+
+def link_loader_exit_pc(program):
+    """Return the authoritative final loader jump's first-prefix address."""
+    if not program.loader:
+        raise ValueError("cold count-load has no second-stage loader exit")
+    offset = 0
+    while offset < len(program.loader):
+        start = offset
+        offset, fn, operand = decode_next(program.loader, offset)
+    if fn != F['j'] or (program.loader_pc + offset + operand) & 0xffffffff != MEM_START:
+        raise ValueError('link loader must end with a jump to MemStart')
+    return program.loader_pc + start
 
 
 def build_link_program(source, workspace=DEFAULT_WORKSPACE):

@@ -8,6 +8,7 @@ Existing move-resume corpus tests cover the complete resumed memory copy.
 """
 from scripts.rtl_sources import all_sources
 
+import json
 from pathlib import Path
 import re
 import shutil
@@ -48,6 +49,17 @@ class TestSchedulerTiming(unittest.TestCase):
                                         cwd=ROOT, capture_output=True, text=True,
                                         timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                artifacts = re.findall(r'CPU boot artifacts: (.+)', result.stderr)
+                self.assertEqual(len(artifacts), 18, result.stdout + result.stderr)
+                for artifact in artifacts:
+                    directory = Path(artifact)
+                    for filename in ('payload.bin', 'boot.btl', 'source.txt', 'trace.jsonl'):
+                        self.assertTrue((directory / filename).is_file(), directory / filename)
+                    records = [json.loads(line) for line in (directory / 'trace.jsonl').read_text().splitlines()]
+                    self.assertTrue(records)
+                    self.assertEqual(records[0]['pc'], 0x80000070)
+                    self.assertTrue(any(row['pc'] == 0x80000f00 for row in records))
+                    self.assertTrue(any(row['pc'] == 0x80000c00 for row in records))
                 cases = EVENT_RE.findall(result.stdout)
                 self.assertEqual(len(cases), 12, result.stdout)
                 self.assertEqual({(name, int(q)) for name, q, *_ in cases},

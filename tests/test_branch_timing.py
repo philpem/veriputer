@@ -14,6 +14,7 @@ import unittest
 import tests.test_control_records as control_records
 from tpasm import assemble
 from cpu_boot import build_link_image
+from tests.control_boot_setup import write_boot, high_wait_setup, slice_preamble
 
 BUILD = control_records.BUILD
 ROOT = control_records.ROOT
@@ -241,8 +242,20 @@ class BranchTimingTest(unittest.TestCase):
             (7, 0, gcall),
         ]
         for kind, left, binary in commands:
+            image = binary
+            setup = ''
+            if kind in (3, 7):
+                setup = high_wait_setup('event')
+            elif kind == 4:
+                setup = high_wait_setup('timer')
+            elif kind == 5:
+                setup = 'setj0break\n'
+            elif kind == 6:
+                image = BUILD / 'guard_slice_j.bin'
+                image.write_bytes(slice_preamble() + binary.read_bytes())
+            write_boot(image, setup)
             result = subprocess.run(
-                [str(self.exe[1]["branch_probe"]), str(binary), str(kind), str(left)],
+                [str(self.exe[1]["branch_probe"]), str(image), str(kind), str(left)],
                 capture_output=True,
                 text=True,
             )
@@ -256,7 +269,11 @@ class BranchTimingTest(unittest.TestCase):
             "ldtimer\nstl 4\nldc 0\ncj target\nldc 999\ntarget:ldtimer\nstl 5\nstopp\n"
         )
         control_records.ControlRecordsTest.run_case(
-            self, "branch_clock", assemble(source)[0], 2, timing=False, link_boot=False
+            self, "branch_clock", assemble(source)[0], 2, timing=False, virtual_rom=True
+        )
+        control_records.ControlRecordsTest.run_case(
+            self, "branch_clock_rollover", bytes([0x40]) * 50 + assemble(source)[0],
+            2, timing=False, virtual_rom=True
         )
 
 

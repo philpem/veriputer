@@ -112,11 +112,27 @@ class MoveWordsTest(unittest.TestCase):
             with self.subTest(case=row['case'], mode=row['mode']):
                 self.assertTrue(row['pass'], row)
 
+    def _source_setup(self):
+        # Match the former seed bank and copy source through CPU instructions.
+        # This executes before either waiter/process is started.
+        source = ''.join(f'ldc 0x80000000\nldc {address}\nstnl 0\n'
+                         for address in range(0x80000000, 0x80000070, 4))
+        for offset in range(0, 128, 4):
+            value = sum((offset + lane) << (8 * lane) for lane in range(4))
+            source += f'ldc {value}\nldc {0x80000500 + offset}\nstnl 0\n'
+        return source
+
+    def _boot_sidecar(self, binary):
+        program = build_link_image(binary.read_bytes())
+        binary.with_name(binary.name + '.boot').write_bytes(program.stream)
+
     def _wake(self, name, wait, link=False, midword=False):
         source = 'ajw -16\nldc high - here\nldpi\nhere: ldc 0x80000cfc\nstnl 0\nldc 0x80000d00\nrunp\nldc 0x80000500\nldc 0x80000600\nldc 128\nmove\nldc 123\nloop: j loop\nhigh: ' + wait + '\nldc 77\nstopp\n'
+        source = self._source_setup() + source
         blob, _ = assemble(source)
         binary = BUILD / (name + '.bin')
         binary.write_bytes(blob)
+        self._boot_sidecar(binary)
         timer = wait.startswith('ldtimer')
         cmd = [str(BUILD / 'wake_probe'), str(binary), '-1', '-1', '-1', '-1' if timer else '8', str(int(link)), '-1', '-1', str(int(midword))]
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -155,9 +171,11 @@ class MoveWordsTest(unittest.TestCase):
                 self._wake(f'timer-{deadline}', f'ldtimer\nadc {deadline}\ntin')
 
     def test_reset_cancels_word_strobes(self):
-        blob, _ = assemble('ajw -16\nldc 0x80000500\nldc 0x80000600\nldc 128\nmove\nstopp\n')
+        blob, _ = assemble(self._source_setup() +
+                           'ajw -16\nldc 0x80000500\nldc 0x80000600\nldc 128\nmove\nstopp\n')
         binary = BUILD / 'reset.bin'
         binary.write_bytes(blob)
+        self._boot_sidecar(binary)
         for phase in [113, 114, 115, 116]:
             with self.subTest(phase=phase):
                 r = subprocess.run([str(BUILD / 'reset_probe'), str(binary), str(phase)], capture_output=True, text=True)

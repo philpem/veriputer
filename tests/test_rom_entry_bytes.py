@@ -60,18 +60,21 @@ class TestRomEntryGolden(unittest.TestCase):
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class TestRomEntryRtl(unittest.TestCase):
     def test_reset_start_analyse_link_and_algorithm_profiles(self):
-        sources = [p for p in sorted(all_sources(ROOT))
-                   if p.name != "mem_ext.v"]
+        sources = sorted(all_sources(ROOT))
         executable = build_model([
             "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
             "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
             "--top-module", "tb_rom_entry", "--Mdir", "unused",
-            str(ROOT / "tb/tb_rom_entry.sv"), *map(str, sources),
+            str(ROOT / "tb/tb_rom_entry.sv"), str(ROOT / "tb/sim_rom.v"), *map(str, sources),
         ], dependency_scope="explicit")
-        with tempfile.TemporaryDirectory(prefix="rom_entry_bytes_run_") as directory:
-            result = subprocess.run([str(executable)],
-                                    cwd=directory, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        artifact_base=ROOT/'sim/build/cpu-boot-traces'
+        artifact_base.mkdir(parents=True,exist_ok=True)
+        directory=tempfile.mkdtemp(prefix='rom-entry-',dir=artifact_base)
+        result = subprocess.run([str(executable)],
+                                cwd=directory, capture_output=True, text=True)
+        Path(directory,'run.log').write_text(result.stdout+result.stderr)
+        self.assertEqual(result.returncode, 0,
+                         result.stdout + result.stderr + '\nArtifacts: '+directory)
         for fast in (0, 1):
             for accurate in (0, 1):
                 self.assertIn(f"ROM entry fast{fast} accurate{accurate}", result.stdout)

@@ -110,6 +110,7 @@ class TestGolden(unittest.TestCase):
 
 
 class TestRtl(BaseCoreRtl):
+    BOOT_LINK = True
     def test_distinct_sender_releases_later_waiter(self):
         for timed in (False, True):
             with self.subTest(timed=timed):

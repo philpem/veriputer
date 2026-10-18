@@ -12,6 +12,40 @@ entry state before applying test-body assertions. Module unit tests can still
 drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup.md)
 tracks existing CPU preload consumers; avoid adding new ones during migration.
 
+## Maintaining booted control fixtures
+
+Keep software setup outside the measured instruction interval. Check the exact
+accepted-decode entry and the required registers, flags and queues before
+applying the original scoreboard. Preserve complete setup/body traces and
+transmitted images in the ignored artifact directories. The scheduler image
+emitter and Python builder must continue producing identical bootstrap bytes;
+run their focused comparison when either changes.
+
+Count offered timer ticks through startup. Derive slice expectations from the
+external stimulus calendar and public process/context events, then check timer
+outputs independently. Do not reset elapsed clocks at payload entry or use an
+observed timer value as the expected value. A fixture that withholds ticks must
+state that stimulus policy explicitly.
+
+Use the native external-memory response interface for controllable memory
+waits. Align its word index before applying byte enables, require a stable
+request until completion and prevent a held request from completing twice. Keep exact
+bank read/write and pending-response assertions when migrating debugger tests.
+
+Reset-state assertions depend on the selected entry mode: genuine link boot
+returns to `StStart` (110); legacy direct entry used `StFetch`. Keep write
+suppression, cancellation and retained-state assertions when changing that
+expected state. Analyse warm-bootstrap tests must preserve their raw count-load
+and avoid reinitialising the captured context or stale queue heads first.
+
+Explicit micro-operation fault injections remain useful for inaccessible reset
+collisions and memory stalls. Label them as module fault stimuli and prepare
+normal CPU state through software. Do not present those injections as an
+architectural boot path. TESTPRANAL's live-pin/reset-latch interpretation remains
+qualified; changing its golden semantics requires separate reference evidence.
+Cold-Analyse raw-body relocation requires explicit acknowledgement from the
+caller, because absolute addresses may need a different image.
+
 ## Ground rules
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be

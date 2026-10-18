@@ -1,6 +1,7 @@
 // Real TIN waiters and a trace-independent external tick/event stimulus.
 #include "Vt425_top.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -10,41 +11,29 @@
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
-    if (argc != 3) return 2;
-    std::ifstream input(argv[1], std::ios::binary);
-    std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), {});
-    if (bytes.empty()) return 2;
+    if (argc != 3 && argc != 4) return 2;
     const unsigned queue = std::strtoul(argv[2], nullptr, 0);
+    const unsigned tick_period = argc == 4 ? std::strtoul(argv[3], nullptr, 0) : 1;
+    if (queue > 1 || tick_period == 0) return 2;
     Vt425_top dut;
-    dut.clk_i=0; dut.rst_i=1; dut.tick_i=0; dut.load_en_i=0;
-    dut.boot_iptr_i=0x80000070; dut.boot_en_i=0; dut.bootfromrom_i=0;
-    dut.memory_init_hold_i=0; dut.analyse_i=0; dut.errorin_i=0;
-    dut.eventreq_i=0; dut.ext_mem_ready_i=0; dut.ext_mem_rdata_i=0;
-    dut.link0_in_d_i=0; dut.link1_in_d_i=0;
-    dut.link2_in_d_i=0; dut.link3_in_d_i=0;
-    dut.link0_in_valid_i=0; dut.link1_in_valid_i=0;
-    dut.link2_in_valid_i=0; dut.link3_in_valid_i=0;
-    dut.link0_out_ack_i=0; dut.link1_out_ack_i=0;
-    dut.link2_out_ack_i=0; dut.link3_out_ack_i=0;
-    auto cycle=[&](){dut.clk_i=0;dut.eval();dut.clk_i=1;dut.eval();dut.clk_i=0;dut.eval();};
-    cycle();
-    auto load=[&](uint32_t address,uint32_t value){
-        dut.load_en_i=1;dut.load_widx_i=(address/4)&1023;
-        dut.load_data_i=value;cycle();
+    ParallelBoot boot;
+    boot.load(argv[1]);
+    dut.clk_i = 0; dut.rst_i = 1;
+    boot.reset_inputs(dut);
+    auto cycle = [&]() {
+        dut.clk_i = 0; dut.eval(); dut.clk_i = 1; dut.eval();
+        dut.clk_i = 0; dut.eval();
+        if (!dut.rst_i) boot.observe(dut);
     };
-    for(uint32_t address=0x80000000;address<0x80000070;address+=4)
-        load(address,0x80000000);
-    for(size_t offset=0;offset<bytes.size();offset+=4){
-        uint32_t value=0;
-        for(size_t lane=0;lane<4 && offset+lane<bytes.size();++lane)
-            value|=uint32_t(bytes[offset+lane])<<(8*lane);
-        load(0x80000070+offset,value);
-    }
-    dut.load_en_i=0;dut.rst_i=0;
+    cycle();
+    dut.rst_i = 0;
+    // The existing physical stimulus supplies no ticks before both TIN
+    // waiters are armed. Bootstrap obeys that same policy, with no clock reset.
+    boot.run(dut, [&]() { dut.tick_i = 0; cycle(); });
     bool armed[2]={false,false}, enabled=false, woke=false, completed=false;
     unsigned ticks=0, tail=0;
     for(unsigned clock=0;clock<30000;++clock){
-        dut.tick_i=armed[0] && armed[1];
+        dut.tick_i=armed[0] && armed[1] && clock % tick_period == 0;
         if(dut.tick_i && ticks==1024 && !woke){
             // No waiter has run in the entire independently timed overdue
             // interval. Wake the controller through the real Event channel.
@@ -77,7 +66,7 @@ int main(int argc, char **argv) {
         }
         if(dut.error_o) return 6;
         // Keep the disabled peer overdue for another 512 physical ticks.
-        if(completed && ++tail==512) return 0;
+        if(completed && dut.tick_i && ++tail==512) return 0;
     }
     std::fprintf(stderr,"timeout armed=%d/%d ticks=%u enabled=%d completed=%d\n",
                  armed[0],armed[1],ticks,enabled,completed);

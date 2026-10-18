@@ -57,6 +57,7 @@ class TestGolden(unittest.TestCase):
 
 
 class TestRtl(BaseCoreRtl):
+    BOOT_LINK = True
     def test_skip_ready_survives_unrelated_workspace_read(self):
         assert_ready(self, self.run_source(SOURCE, 100))
 

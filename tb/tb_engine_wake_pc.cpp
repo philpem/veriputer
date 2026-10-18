@@ -1,6 +1,7 @@
 // Real parallel-link arrival after a selected low-priority branch commits.
 #include "Vt425_top.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,35 +16,28 @@ int main(int argc, char **argv) {
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(image)), {});
     uint32_t trigger = strtoul(argv[2], nullptr, 0);
     Vt425_top m;
-    m.memory_init_hold_i = 0;
-    m.boot_iptr_i = 0x80000070; m.boot_en_i = 0; m.bootfromrom_i = 0;
-    m.analyse_i = 0; m.errorin_i = 0; m.eventreq_i = 0; m.tick_i = 0;
-    m.link0_in_valid_i = 0; m.link1_in_valid_i = 0;
-    m.link2_in_valid_i = 0; m.link3_in_valid_i = 0;
-    m.link0_out_ack_i = 0; m.link1_out_ack_i = 0;
-    m.link2_out_ack_i = 0; m.link3_out_ack_i = 0;
+    ParallelBoot boot(3); // Link0 remains the channel under test.
+    boot.load(argv[1]);
+    m.clk_i = 0;
+    m.rst_i = 1;
+    boot.reset_inputs(m);
     auto cycle = [&]() {
         m.clk_i = 0; m.eval(); m.clk_i = 1; m.eval(); m.clk_i = 0; m.eval();
+        if (!m.rst_i) boot.observe(m);
     };
-    m.rst_i = 1; m.load_en_i = 0; cycle();
-    auto load = [&](uint32_t address, uint32_t data) {
-        m.load_en_i = 1; m.load_widx_i = (address / 4) & 1023;
-        m.load_data_i = data; cycle();
-    };
-    for (uint32_t a = 0x80000000; a < 0x80000070; a += 4) load(a, 0x80000000);
-    for (size_t i = 0; i < bytes.size(); i += 4) {
-        uint32_t data = 0;
-        for (size_t j = 0; j < 4 && i + j < bytes.size(); ++j)
-            data |= uint32_t(bytes[i + j]) << (8 * j);
-        load(0x80000070 + i, data);
-    }
-    m.load_en_i = 0; m.rst_i = 0;
+    cycle();
+    m.rst_i = 0;
+    boot.run(m, cycle);
+    // Counters below start at the verified software-setup/body boundary.
+    // Hardware clocks are left running throughout boot and body execution.
     bool fired = false, acknowledged = false;
     for (int c = 0; c < 3000; ++c) {
         m.link0_in_d_i = 0x5a;
         m.link0_in_valid_i = fired && !acknowledged;
+        m.eval();
+        const bool accepted = m.link0_in_valid_i && m.link0_in_ack_o;
         cycle();
-        if (m.link0_in_ack_o && !acknowledged) {
+        if (accepted && !acknowledged) {
             acknowledged = true; printf("ACK\n");
         }
         if (m.wr_valid_o)
