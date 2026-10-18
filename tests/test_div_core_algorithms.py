@@ -18,6 +18,7 @@ import unittest
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'tools/tpasm.py').is_file())
 sys.path.insert(0, str(ROOT / 'tools'))
 from tpasm import assemble
+from cpu_boot import build_link_image
 
 MASK = (1 << 32) - 1
 
@@ -137,6 +138,8 @@ class TestDivCoreAlgorithms(unittest.TestCase):
         path = self.work / f'{self._testMethodName} case {self.case_count}.bin'
         self.case_count += 1
         path.write_bytes(prefix + bytes([0x20] * padding) + code + assemble('stopp\n')[0])
+        path.with_name(path.name + '.boot').write_bytes(
+            build_link_image(path.read_bytes()).stream)
         pc = 0x80000070 + len(prefix) + padding + len(code) - 1
         opcode = 0
         for byte in code:
@@ -163,6 +166,8 @@ class TestDivCoreAlgorithms(unittest.TestCase):
                 original = Path(command[0])
                 unusual = original.with_name(f'case {index} tab\tline\nreturn\rquote"slash\\"終.bin')
                 unusual.write_bytes(original.read_bytes())
+                unusual.with_name(unusual.name + '.boot').write_bytes(
+                    build_link_image(unusual.read_bytes()).stream)
                 command[0] = str(unusual)
                 result = subprocess.run([str(exe), *command], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

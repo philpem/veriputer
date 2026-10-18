@@ -13,17 +13,20 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from cpu_boot import build_link_program
 from boot import boot_btl
 from golden import Machine
+from device_ids import DEVICE_ID_T425_A
 from scripts import verilator_cache
 from scripts.run_sim import CACHE_MISS_PREFIX, build, diff_traces, project
 
 
-def golden_trace(program, steps, link=0):
+def golden_trace(program, steps, link=0, *, device_id=DEVICE_ID_T425_A,
+                 include_t800_ops=False):
     """Run full startup with the instruction-level model's atomic byte pump.
 
     Host byte delays and idle hardware timer ticks are not modelled. Exact
     comparisons of time-sensitive payloads need a timer-aware oracle.
     """
-    cpu = Machine(ram_range=(0x80000000, 0x80001000))
+    cpu = Machine(ram_range=(0x80000000, 0x80001000), device_id=device_id,
+                  include_t800_ops=include_t800_ops)
     # Match elaboration-time register state; startup must initialise queues.
     cpu.mem.w32(0x80000024, 0)
     cpu.mem.w32(0x80000028, 0)

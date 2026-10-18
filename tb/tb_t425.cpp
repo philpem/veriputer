@@ -4,7 +4,12 @@
 //                  --max-instructions N --max-cycles M
 //                  --trace-out rtl.jsonl --mem-out mem.json [--fst waves.fst]
 //
-// Loads the program image into on-chip RAM via the load port, runs the core,
+// Optional --link-stream boot.btl selects real parallel Link0 boot. In that
+// mode there is no RAM/register preload; the stream establishes workspace
+// and state. Full bootstrap trace is retained, and instruction limits apply
+// from the second MemStart retirement (the two-stage loader payload).
+//
+// Legacy mode loads the image into on-chip RAM via the load port, runs the core,
 // and records the commit trace. Write-channel pulses are collected between
 // commits; old values come from a software mirror of the RAM (kept in lockstep
 // with every write the core issues).
@@ -33,6 +38,8 @@ int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
 
     const char *mem_load = nullptr;
+    const char *link_stream = nullptr;
+    bool mem_base_given = false;
     const char *trace_out = nullptr;
     const char *fp_trace_out = nullptr;
     const char *mem_out = nullptr;
@@ -51,7 +58,15 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--mem-load") && i + 1 < argc) mem_load = argv[++i];
-        else if (!strcmp(argv[i], "--mem-base") && i + 1 < argc) mem_base = strtol(argv[++i], nullptr, 0);
+        else if (!strcmp(argv[i], "--link-stream")) {
+            if (i + 1 == argc) {
+                fprintf(stderr, "--link-stream requires an image path\n"); return 2;
+            }
+            link_stream = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--mem-base") && i + 1 < argc) {
+            mem_base = strtol(argv[++i], nullptr, 0); mem_base_given = true;
+        }
         else if (!strcmp(argv[i], "--max-instructions") && i + 1 < argc) max_instructions = atol(argv[++i]);
         else if (!strcmp(argv[i], "--max-cycles") && i + 1 < argc) max_cycles = atol(argv[++i]);
         else if (!strcmp(argv[i], "--trace-out") && i + 1 < argc) trace_out = argv[++i];
@@ -74,6 +89,34 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--pins-out") && i + 1 < argc) pins_out = argv[++i];
     }
 
+    const bool link_boot = link_stream != nullptr;
+    if (link_boot && (mem_load || mem_base_given || loopback || analyse || errorin ||
+        bootfromrom || eventreq || pins_out || fp_trace_out ||
+        max_instructions < 1 || max_cycles < 1)) {
+        fprintf(stderr, "--link-stream requires positive limits and excludes preload, "
+                "entry overrides, loopback, service/event pins and FP trace options\n");
+        return 2;
+    }
+    std::vector<uint8_t> stream;
+    if (link_boot) {
+        FILE *file = fopen(link_stream, "rb");
+        if (!file) { perror(link_stream); return 2; }
+        uint8_t buffer[4096];
+        size_t count;
+        while ((count = fread(buffer, 1, sizeof buffer, file)))
+            stream.insert(stream.end(), buffer, buffer + count);
+        const bool failed = ferror(file);
+        fclose(file);
+        if (failed || stream.empty() || stream[0] < 2 || stream.size() < 1u + stream[0]) {
+            fprintf(stderr, "link stream requires a complete primary count-load\n");
+            return 2;
+        }
+    }
+    size_t sent_bytes = 0;
+    unsigned entry_visits = 0;
+    long body_records = 0, body_start_cycle = 0;
+    bool entered_body = false;
+
     auto *m = new Vt425_top;
     m->memory_init_hold_i = 0;
 #ifdef TRACE_FST
@@ -89,7 +132,18 @@ int main(int argc, char **argv) {
     std::map<uint32_t, uint32_t> mirror;
 
     // boot PC = image load base (--entry); drive before reset release
-    m->boot_iptr_i = (uint32_t)mem_base;
+    m->boot_iptr_i = link_boot ? 0 : (uint32_t)mem_base;
+    m->boot_en_i = link_boot;
+    if (link_boot) {
+        m->tick_i = 0;
+        m->link0_in_valid_i = m->link1_in_valid_i = 0;
+        m->link2_in_valid_i = m->link3_in_valid_i = 0;
+        m->link0_in_d_i = m->link1_in_d_i = 0;
+        m->link2_in_d_i = m->link3_in_d_i = 0;
+        m->link0_out_ack_i = m->link1_out_ack_i = 0;
+        m->link2_out_ack_i = m->link3_out_ack_i = 0;
+        m->ext_mem_ready_i = 0; m->ext_mem_rdata_i = 0;
+    }
     // Phase 7 service pins: held high for the whole run when requested.
     m->analyse_i = analyse ? 1 : 0;
     m->errorin_i = errorin ? 1 : 0;
@@ -120,7 +174,7 @@ int main(int argc, char **argv) {
     // Timer queue heads (0x80000024/0x80000028) start at NotProcess.p -
     // the reset-hardware convention. Written BEFORE the image so a program
     // that occupies those words wins, matching the golden model's loader.
-    for (int ti = 0; ti < 2; ti++) {
+    for (int ti = 0; !link_boot && ti < 2; ti++) {
         m->load_en_i = 1;
         m->load_widx_i = (int)((0x80000024u / 4) + ti);
         m->load_data_i = 0x80000000u;
@@ -138,10 +192,15 @@ int main(int argc, char **argv) {
         mirror[(uint32_t)(mem_base + 4 * i)] = image[i];
     }
     m->load_en_i = 0;
-    m->rst_i = 0;   // release reset; core fetches from ENTRY next cycle
+    if (link_boot) {
+        m->clk_i = 1; m->eval();
+        m->clk_i = 0; m->eval();
+    }
+    m->rst_i = 0;   // release reset; link mode now waits for host count-load
 
     // ---- run ----
     FILE *tr = trace_out ? fopen(trace_out, "w") : nullptr;
+    if (link_boot && trace_out && !tr) { perror(trace_out); return 2; }
     FILE *fp_tr = fp_trace_out ? fopen(fp_trace_out, "w") : nullptr;
     if (fp_trace_out && !fp_tr) {
         perror(fp_trace_out);
@@ -181,7 +240,15 @@ int main(int argc, char **argv) {
             m->link3_out_ack_i  = m->link3_in_ack_o;
             m->eval();
         }
+        bool accepted_byte = false;
+        if (link_boot) {
+            m->link0_in_valid_i = sent_bytes < stream.size();
+            m->link0_in_d_i = sent_bytes < stream.size() ? stream[sent_bytes] : 0;
+            m->eval();
+            accepted_byte = m->link0_in_valid_i && m->link0_in_ack_o;
+        }
         m->clk_i = 1; m->eval();
+        if (accepted_byte) ++sent_bytes;
 #ifdef TRACE_FST
         if (tfst) tfst->dump(records + 1);
 #endif
@@ -245,7 +312,14 @@ int main(int argc, char **argv) {
             fprintf(stderr, "CPU commit while draining FP completion\n");
             exit_code = 1;
         }
-        if (m->trace_valid_o && (tr || fp_tr) && !fp_draining) {
+        if (m->trace_valid_o && (tr || fp_tr || link_boot) && !fp_draining) {
+            if (link_boot) {
+                if (!entered_body && m->trace_pc_o == 0x80000070u && ++entry_visits == 2) {
+                    entered_body = true;
+                    body_start_cycle = cur_cycle;
+                }
+                if (entered_body) ++body_records;
+            }
             if (fp_tr && m->fp_trace_valid_o) {
                 fp_pending.push_back({records, m->trace_pc_o, m->trace_op_o,
                                       m->fp_trace_wdesc_o});
@@ -264,6 +338,9 @@ int main(int argc, char **argv) {
                     m->trace_pc_o, (unsigned)m->trace_fn_o, m->trace_op_o,
                     m->trace_a_o, m->trace_b_o, m->trace_c_o, m->trace_wptr_o,
                     writes.c_str());
+            if (link_boot && tr && (fflush(tr) || ferror(tr))) {
+                fprintf(stderr, "link trace write failed\n"); exit_code = 1;
+            }
             wr_addr_q.clear(); wr_old_q.clear(); wr_new_q.clear();
             ++records;
         }
@@ -342,7 +419,15 @@ int main(int argc, char **argv) {
         tick();
         if (exit_code == 1) break;
         if (m->error_o) { fprintf(stderr, "CORE ERROR (fatal halt)\n"); exit_code = 5; break; }
-        if (m->halted_o || records >= max_instructions) {
+        const bool stop_cpu = link_boot ? entered_body &&
+            (m->halted_o || body_records >= max_instructions) :
+            (m->halted_o || records >= max_instructions);
+        if (stop_cpu) {
+            if (link_boot && sent_bytes != stream.size()) {
+                fprintf(stderr, "link program stopped with unread stream bytes\n");
+                exit_code = 3;
+                break;
+            }
             if (!fp_tr || fp_pending.empty()) { exit_code = 0; break; }
             // Hold CPU execution without resetting or freezing the FPU. This
             // preserves the requested CPU record cap while a final issued
@@ -366,8 +451,15 @@ int main(int argc, char **argv) {
     // instruction, excluding any trailing idle.
     if (getenv("TB_TIMING")) {
         fprintf(stderr, "COMMITS %ld cycles %ld (%.2f cycles/commit)\n",
-                records, cyc, records ? (double)cyc / records : 0.0);
+                link_boot ? body_records : records,
+                link_boot ? cyc - body_start_cycle + 1 : cyc,
+                link_boot ? (body_records ? double(cyc - body_start_cycle + 1) / body_records : 0.0) :
+                    (records ? (double)cyc / records : 0.0));
     }
+
+    if (link_boot && exit_code == 3)
+        fprintf(stderr, "link execution timeout or unconsumed stream: sent=%zu/%zu body=%ld\n",
+                sent_bytes, stream.size(), body_records);
 
     if (mem_out) {
         FILE *mf = fopen(mem_out, "w");

@@ -4346,7 +4346,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | --- | --- | --- |
 | 1 | Done | Shared ROM boot and preload-consumer inventory |
 | 2 | Done | Shared parallel-link boot, software setup and larger-image loader |
-| 3 | Pending | Instruction and arithmetic CPU harness migrations |
+| 3 | Done | Instruction and arithmetic CPU harness migrations |
 | 4 | Pending | Scheduler, timer and debugger CPU harness migrations |
 | 5 | Pending | FP CPU harness migrations |
 | 6 | Pending | Network/ISPY boot and software initialisation |
@@ -4434,3 +4434,75 @@ bytes, within loader bounds. Sources using old relative label conventions should
 retain assembled bytes; new source API uses signed MemStart origins consistently.
 Timer/Analyse/event-sensitive corpus entries require their later scoped migration,
 not silent bootstrap/timer-phase adjustment. Independent module tests stay direct.
+
+### CPU harness cleanup PR3: ordinary instructions and arithmetic — done
+
+Scope: migrate the explicit 17-file ordinary `tests/asm/` selection in
+`tests/test_sim_t425.py` and eight arithmetic CPU suites
+(`test_bitcnt_core`, `test_norm_core`, `test_div_core_algorithms`,
+`test_mul_core`, `test_crc_core`, `test_instruction_timing`, `test_shift_core`,
+`test_longshift_algorithms`): 29 CPU configurations; standalone units stay direct.
+Keep raw payload bytes and MemStart addresses. `run_sim.py
+--cpu-boot link` preserves device/T800/datapath configuration, full startup
+traces and final memory assertions; unsupported pin/FP/loopback options fail
+explicitly. Quick preflight must warm the selected boot route and T800 variant.
+
+Also migrate 16 ordinary BaseCoreRtl edge classes (explicit opt-in including
+T425 compatibility operations, fetch coherence and RTL TVS2 register tails),
+ordinary CALL/RET/LEND and branch/prefetch control-bundle cases, throughput,
+current-word coherence and the unsigned device-ID CPU test. The ordinary
+MOVE word matrix also migrates: 28 cases across both timer profiles, retaining
+full traces, accepted-decode latency, physical word strobes and word-path
+eligibility/suppression assertions. Its wake/preemption/reset drivers remain PR4. Preserve the mixed
+control suites' timer/Analyse/reset/engine subcases for PR4. General
+`tb_t425.cpp --link-stream` uses real parallel Link0 with the loader disabled;
+fixed executable bundles keep their existing model/probes.
+
+`tb_cpu_boot.cpp` reports `test_cycles` over first through last payload
+retirement, inclusively. Preserve throughput's two-window delta assertions;
+do not compare full boot duration as instruction throughput. Full startup
+streams remain on disk; explicit checked body views retain original assertions.
+
+Arithmetic scoreboards retain independent accepted-decode latency, pending
+state, retirement, error/halt and cancellation assertions. Common parallel
+transport reads generated `.boot` sidecars and verifies entry state before
+measurement. Count external ticks through startup and retain reset history.
+
+PR3 qualified: `make smoke` passes 356 tests; `make test` passes 938 tests
+(8 optional D7205A toolchain skips); all 19 `make synth-check` profiles pass.
+Strict MkDocs, the documented relative-workdir command, diff checks and retained
+artifact checks pass. The first full run found two test-infrastructure issues:
+`cycles=` also matched new `test_cycles=`, and the throughput build-failure mock
+still targeted its old subprocess build path. Focused checks and the complete
+rerun pass after correcting those two Python tests; hardware inputs are unchanged.
+Full logs are ignored outputs under `sim/build/cpu-cleanup/pr3-*`.
+
+Next is PR4, scheduler/timer/event/debug/Analyse migration:
+
+- Replace ordinary setup in the six `tb/tb_scheduler_*.cpp` drivers with executed
+  stores, queue-pointer controls, GAJW/RUNP and genuine Event IN preparation.
+  Preserve literal timing, alias, saved-context and write-order assertions.
+  Distinguish deliberate internal fault injection from ordinary setup.
+- Migrate `tb/tb_timer.cpp` and `tb/tb_debug_timers.cpp` with continuous external
+  tick accounting. Derive timeslice windows from the offered tick calendar and
+  public instruction/context events, without resetting clocks or copying
+  observed timer values into an oracle.
+- Migrate `tb/tb_event_move.cpp`, `tb/tb_engine_wake_pc.cpp` and
+  `tb/tb_analyse_bootstrap.cpp`. Use Link3 where Link0 is under test. Preserve
+  raw warm-reset boot for Analyse snapshots, retained heads and pending DMA.
+- Use shared simulation ROM for `tb/tb_rom_entry.sv`; remove runtime ROM mutation.
+  `tb_memory_startup_hold`, `tb_native_memory`, `tb_native_store_order`,
+  `tb_start_reset` and `tb_start_buffer` already use genuine boot with preload off.
+- Replace initial hierarchical memory/register setup in `tb/tb_timer_resume.sv`
+  and `tb/tb_scheduler_resume.sv` with software ROM setup. Keep exact checkpoint,
+  restore, reset and lost-write assertions; prepare timers/Event waiters normally.
+- Migrate scheduler/timer corpora and remaining timer/ALT/register-byte edge
+  classes. `sched_ldpri.asm` needs explicit termination: real boot leaves a
+  nonzero primary tail. Default-delivery timer probes match; delayed delivery
+  still requires an explicit time-aware oracle. Do not filter trace mismatches.
+- Review sensitive asm cases individually. TESTPRANAL's live-pin OR in current
+  RTL is not established by the latched-reset reading in `t414b.occ` 1921–1931;
+  do not change the golden model simply to make delayed pin assertion match.
+
+FP and network setup, global loader removal and observation cleanup remain
+phases 5–9. Keep on-chip transport parallel throughout.

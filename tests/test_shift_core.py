@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from tpasm import assemble
+from cpu_boot import build_link_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,11 +50,15 @@ class TestShiftCore(unittest.TestCase):
     def run_image(self, count, value, right, alignment, error, reset=False):
         binary = self.work / 'program.bin'
         binary.write_bytes(image(count, value, right, alignment, error))
+        binary.with_name(binary.name + '.boot').write_bytes(
+            build_link_image(binary.read_bytes()).stream)
         command = [str(self.exe), str(binary), str(count), str(value),
                    str(int(right)), str(alignment), str(int(error))]
         if reset:
             restart = self.work / 'restart.bin'
             restart.write_bytes(image(1, 0x2468ace1))
+            restart.with_name(restart.name + '.boot').write_bytes(
+                build_link_image(restart.read_bytes()).stream)
             command.append(str(restart))
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from tpasm import assemble
+from cpu_boot import build_link_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,11 +52,15 @@ class TestCrcCore(unittest.TestCase):
     def run_image(self, algorithm, seed, data, generator, byte, alignment, error, reset=False):
         binary = self.work / 'program.bin'
         binary.write_bytes(image(seed, data, generator, byte, alignment, error))
+        binary.with_name(binary.name + '.boot').write_bytes(
+            build_link_image(binary.read_bytes()).stream)
         command = [str(self.executables[algorithm]), str(binary), str(seed), str(data),
                    str(generator), str(int(byte)), str(alignment), str(int(error))]
         if reset:
             restart = self.work / 'restart.bin'
             restart.write_bytes(image(0, 0x81000000, 0, True, 2, False))
+            restart.with_name(restart.name + '.boot').write_bytes(
+                build_link_image(restart.read_bytes()).stream)
             command.append(str(restart))
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

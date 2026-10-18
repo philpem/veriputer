@@ -2,6 +2,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,7 +18,9 @@
   } while (0)
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
-  CHECK(argc == 4);
+  CHECK(argc == 4 || (argc == 5 && std::string(argv[4]) == "--link-boot"));
+  const bool link_mode = argc == 5;
+  ParallelBoot boot;
   int kind = atoi(argv[2]), left = atoi(argv[3]);
   std::ifstream f(argv[1], std::ios::binary);
   std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
@@ -28,7 +31,34 @@ int main(int argc, char **argv) {
     m.eval();
     m.clk_i = 0;
     m.eval();
+    if (link_mode && !m.rst_i) boot.observe(m);
   };
+  if (link_mode) {
+    boot.load(argv[1]);
+    m.rst_i = 1;
+    boot.reset_inputs(m);
+    m.eval();
+    edge();
+    CHECK(!m.trace_valid_o && !m.wr_valid_o && !m.e_we_o);
+    m.rst_i = 0;
+    m.eval();
+    boot.run(m, edge, 0x80000800u);
+    if (kind == 10) {
+      // The loader's final jump already has a fetch in flight. Hold the
+      // CPU through its response, then discard that speculative buffer.
+      // The loop below injects the same stale sequential marker into an
+      // idle FETCH as the original pipeline fault fixture.
+      m.memory_init_hold_i = 1;
+      m.eval();
+      for (unsigned guard = 0; m.rootp->t425_top->core__DOT__mem_busy && guard < 16; ++guard)
+        edge();
+      CHECK(m.rootp->t425_top->core__DOT__state == 0);
+      CHECK(!m.rootp->t425_top->core__DOT__mem_busy);
+      m.rootp->t425_top->core__DOT__pf_valid = 0;
+      m.memory_init_hold_i = 0;
+      m.eval();
+    }
+  } else {
   m.rst_i = 1;
   m.boot_iptr_i = 0x80000070;
   m.eval();
@@ -45,6 +75,7 @@ int main(int argc, char **argv) {
   m.load_en_i = 0;
   m.rst_i = 0;
   m.eval();
+  }
   bool injected = false;
   unsigned branch = 0, other = 0;
   int ready_hold = 0;

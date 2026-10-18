@@ -120,12 +120,16 @@ class TestDeviceIds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'original.bin'
             binary.write_bytes(assemble('ldc 34\nldc 17\nlddevid\nstopp\n')[0])
+            artifact_root = ROOT / 'sim/build/device-id-link'
+            artifact_root.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(prefix='unsigned-', dir=artifact_root))
             result = subprocess.run([sys.executable, str(ROOT / 'scripts/run_sim.py'),
-                                     '--top', 't425_top', '--prog', str(binary), '--entry', '0x80000070',
+                                     '--top', 't425_top', '--cpu-boot', 'link',
+                                     '--prog', str(binary), '--entry', '0x80000070',
                                      '--golden', '--steps', '40', '--device-id', '0xfedcba98',
-                                     '--workdir', tmp], capture_output=True, text=True)
+                                     '--workdir', str(work)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            records = [json.loads(line) for line in (Path(tmp) / 'golden.jsonl').read_text().splitlines()]
+            records = [json.loads(line) for line in (work / 'golden.jsonl').read_text().splitlines()]
             record = next(row for row in records if row['op'] == 0x17c)
             self.assertEqual((record['A'], record['B'], record['C']), (0xfedcba98, 17, 34))
 

@@ -400,6 +400,8 @@ def main():
     ap.add_argument('--expect')                       # stub mode
     ap.add_argument('--mem-expect')
     # t425 mode
+    ap.add_argument('--cpu-boot', choices=('legacy', 'link'), default='legacy',
+                    help='CPU image entry path; link boots through the parallel lane')
     ap.add_argument('--prog')
     ap.add_argument('--raw-prog')
     ap.add_argument('--steps', type=int, default=80)
@@ -465,6 +467,28 @@ def main():
     ap.add_argument('--accurate-instruction-timing', type=int, choices=(0, 1),
                     default=0, help='select instruction timing mode; default 0')
     args = ap.parse_args()
+    if args.cpu_boot == 'link':
+        allowed = {'--cpu-boot', '--top', '--prog', '--steps', '--golden',
+                   '--entry', '--wptr', '--workdir', '--mem-expect', '--device-id',
+                   '--t800', '--link', '--shift-algorithm', '--norm-algorithm',
+                   '--bitcnt-algorithm', '--move2d-algorithm', '--crc-algorithm',
+                   '--mul-algorithm', '--div-algorithm', '--accurate-instruction-timing'}
+        unsupported = sorted({token.split('=', 1)[0] for token in sys.argv[1:]
+                              if token.startswith('--') and token.split('=', 1)[0] not in allowed})
+        if unsupported:
+            ap.error('--cpu-boot link does not support ' + ', '.join(unsupported))
+        if args.top != 't425_top' or not (args.prog and args.golden):
+            ap.error('--cpu-boot link requires --top t425_top, --prog and --golden')
+        try:
+            valid_entry = int(args.entry, 0) == 0x80000070
+            valid_link = int(args.link, 0) in range(4)
+            valid_workspace = int(args.wptr, 0)
+        except ValueError:
+            ap.error('link boot entry, workspace and link must be integers')
+        if not valid_entry or not valid_link or args.steps < 1:
+            ap.error('link boot needs entry 0x80000070, link 0..3 and positive steps')
+        if os.environ.get('SIM_WAVES'):
+            ap.error('--cpu-boot link does not support SIM_WAVES')
     if args.t805_fpu and not args.t800:
         ap.error("--t805-fpu requires --t800")
     if args.ispy_timer is not None and args.top != 'ispy_net':
@@ -489,6 +513,8 @@ def main():
                      device_id=args.device_id)
 
     wd = args.workdir or os.path.join(ROOT, 'sim', 'build')
+    if args.cpu_boot == 'link':
+        wd = os.path.abspath(wd)
     os.makedirs(wd, exist_ok=True)
 
     if args.top == 'ispy_net':
@@ -698,7 +724,25 @@ def main():
         print(f'PASS: boot trace {len(records)} records')
         return
 
-    if args.top == 't425_top':
+    if args.top == 't425_top' and args.cpu_boot == 'link':
+        # Preserve already assembled bytes and code addresses. Startup records
+        # remain part of both streams; common trace/memory checks run below.
+        from scripts.run_link import golden_trace
+        from cpu_boot import build_link_image
+        program = build_link_image(Path(args.prog).read_bytes(), workspace=int(args.wptr, 0))
+        stream_path = os.path.abspath(os.path.join(wd, 'boot.btl'))
+        Path(stream_path).write_bytes(program.stream)
+        expect_path = os.path.join(wd, 'golden.jsonl')
+        expected = golden_trace(program, args.steps, int(args.link, 0),
+                                device_id=args.device_id, include_t800_ops=args.t800)
+        Path(expect_path).write_text(''.join(json.dumps(record) + '\n' for record in expected))
+        exe = build_model('cpu_link_boot')
+        extra = ['--link-stream', stream_path, '--link', str(int(args.link, 0)),
+                 '--entry-visits', str(program.entry_visits), '--test-entry', hex(program.entry_pc),
+                 '--steps', str(args.steps),
+                 '--max-cycles', str(max(200000, len(program.stream) * 100 + args.steps * 1000))]
+        records, mem = run('cpu_link_boot', exe, wd, extra)
+    elif args.top == 't425_top':
         if not (args.prog and args.golden):
             raise SystemExit('t425 mode needs --prog and --golden')
         expect_path = os.path.join(wd, 'golden.jsonl')

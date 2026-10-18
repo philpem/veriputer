@@ -342,6 +342,20 @@ stage loads the payload at MemStart before jumping to it. The model's temporary
 loader reservation and timing limits are documented in the
 [verification guide](verification.md#booting-a-cpu-test-from-simulation-rom).
 
+The ordinary instruction-corpus and edge-test migration uses the same
+parallel-link path
+while preserving assembled payload bytes and absolute addresses at MemStart.
+Arithmetic integration scoreboards retain their accepted-decode probes and
+external tick accounting; their transport helper boots the processor before
+measurement and verifies the architectural state at payload entry. Reset/reload
+cases repeat that boot sequence on the existing processor instance. The general
+CPU trace driver also accepts a parallel-link stream for ordinary
+control/branch probes. PR3 covers eight arithmetic suites, ordinary corpus and
+edge cases, ordinary MOVE word-path cases, throughput, coherence and identity
+checks. This migration is in
+progress; timer, scheduler, pin, FP and network fixtures retain
+their existing setup until their own migration phases.
+
 ## Hardware event guards
 
 The event channel at `0x80000020` has a dedicated handshake. `enbc` arms an

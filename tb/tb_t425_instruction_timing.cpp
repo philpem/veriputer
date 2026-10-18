@@ -5,6 +5,7 @@
 #include "Vt425_top_t425_top.h"
 #include "verilated.h"
 #include "batch_args.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -27,48 +28,39 @@ static uint64_t number(const char *text) {
 
 struct Sim {
     Vt425_top d;
-    Sim() { d.memory_init_hold_i = 0; }
-    std::vector<uint8_t> image;
+    ParallelBoot boot;
+    uint64_t cycle = 0, ticks = 0;
 
     void edge() {
-        d.clk_i = 1;
-        d.eval();
-        d.clk_i = 0;
-        d.eval();
+        d.clk_i = 1; d.eval();
+        d.clk_i = 0; d.eval();
+        if (!d.rst_i) boot.observe(d);
     }
 
     void reload() {
         d.rst_i = 1;
-        d.tick_i = 0;
-        d.load_en_i = 0;
-        d.boot_en_i = 0;
-        d.boot_iptr_i = 0x80000070;
+        boot.reset_inputs(d);
         d.eval();
         edge();
         CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
-        for (unsigned i = 0; i < image.size(); i += 4) {
-            d.load_en_i = 1;
-            d.load_widx_i = (0x80000070 + i) / 4;
-            d.load_data_i = uint32_t(image[i]) | (uint32_t(image[i+1]) << 8) |
-                (uint32_t(image[i+2]) << 16) | (uint32_t(image[i+3]) << 24);
-            edge();
-            CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
-        }
-        d.load_en_i = 0;
+        cycle = ticks = 0;
         d.rst_i = 0;
         d.eval();
+        boot.run(d, [&]() {
+            d.tick_i = cycle % 20 == 0;
+            d.eval();
+            if (d.tick_i) ++ticks;
+            edge();
+            CHECK(d.rootp->t425_top->core__DOT__clk0_r == ticks);
+            ++cycle;
+        });
     }
 
     void load(const char *path) {
-        FILE *file = std::fopen(path, "rb");
-        CHECK(file);
-        int byte;
-        while ((byte = std::fgetc(file)) != EOF) image.push_back(byte);
-        CHECK(!std::ferror(file));
-        std::fclose(file);
-        image.resize((image.size()+3) & ~size_t(3), 0);
+        boot.load(path);
         reload();
     }
+
 };
 
 static int run_case(int argc, char **argv) {
@@ -90,9 +82,11 @@ static int run_case(int argc, char **argv) {
     sim.load(argv[1]);
     auto &d = sim.d;
     bool accepted = false, committed = false;
-    uint64_t begin = 0, ticks = 0;
+    uint64_t begin = 0;
+    auto &ticks = sim.ticks;
+    auto &cycle = sim.cycle;
 
-    for (uint64_t cycle = 0; cycle < 5000; ++cycle) {
+    for (unsigned guard = 0; guard < 5000; ++guard, ++cycle) {
         d.tick_i = cycle % 20 == 0;
         d.eval();
         auto *r = d.rootp->t425_top;
@@ -141,8 +135,10 @@ static int run_case(int argc, char **argv) {
                 reset_pending = false;
                 sim.reload();
                 accepted = committed = false;
-                ticks = 0;
-                cycle = uint64_t(-1);
+                // reload() leaves cycle at the next unexecuted edge; the
+                // loop increment must not skip that external timer phase.
+                --cycle;
+                continue;
             }
         }
         CHECK(!d.error_o);

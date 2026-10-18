@@ -9,6 +9,7 @@ import tempfile
 import unittest
 ROOT = Path(__file__).resolve().parents[1]
 from tpasm import assemble
+from cpu_boot import build_link_image
 M = (1 << 32) - 1
 S = lambda v: v - (1 << 32) if v >> 31 else v
 cases = []
@@ -125,6 +126,8 @@ class TestInstructionTiming(unittest.TestCase):
                     program = prefix + bytes([32] * padding) + code + assemble('stopp\n')[0]
                     path = self.work / 'program.bin'
                     path.write_bytes(program)
+                    path.with_name(path.name + '.boot').write_bytes(
+                        build_link_image(path.read_bytes()).stream)
                     final = 2147483760 + len(prefix) + padding + len(code) - 1
                     fn = code[-1] >> 4
                     op = 4 if fn == 12 else 0

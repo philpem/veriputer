@@ -113,6 +113,7 @@ int main(int argc, char **argv) {
         FILE *output = std::fopen(trace_path.c_str(), "w");
         if (!output) throw std::runtime_error("cannot open trace output");
         uint64_t total = 0, body = 0, cycles = 0, visits = 0, delay_left = 0;
+        uint64_t first_body_cycle = 0, last_body_cycle = 0;
         size_t sent = 0;
         bool entered = false;
         int result = 3;
@@ -132,7 +133,11 @@ int main(int argc, char **argv) {
                     entered = true;
                 trace.emit(output, cpu);
                 ++total;
-                if (entered) ++body;
+                if (entered) {
+                    if (!body) first_body_cycle = cycles;
+                    last_body_cycle = cycles;
+                    ++body;
+                }
             }
             if (cpu.error_o) { result = 5; break; }
             if (body >= steps || (entered && cpu.halted_o)) {
@@ -152,6 +157,7 @@ int main(int argc, char **argv) {
         std::cout << (link_boot ? "LINK_BOOT" : "ROM_BOOT")
                   << " startup_records=" << total - body
                   << " test_records=" << body
+                  << " test_cycles=" << (body ? last_body_cycle - first_body_cycle + 1 : 0)
                   << " cycles=" << (cycles < max_cycles ? cycles + 1 : cycles);
         if (link_boot) std::cout << " sent_bytes=" << sent;
         std::cout << '\n';

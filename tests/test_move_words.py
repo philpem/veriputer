@@ -14,6 +14,10 @@ BUILD = ROOT / 'sim/build/test_move_words'
 sys.path.insert(0, str(ROOT / 'tools'))
 from tpasm import assemble
 from golden import Machine
+from boot import boot_btl
+from cpu_boot import build_link_image
+from scripts.run_sim import diff_traces, project
+from scripts.run_link import golden_trace
 
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
 class MoveWordsTest(unittest.TestCase):
@@ -58,8 +62,25 @@ class MoveWordsTest(unittest.TestCase):
             binary = case / 'program.bin'
             binary.write_bytes(blob)
             (case / 'program.asm').write_text(source)
-            m = Machine(iptr=2147483760, wptr=2147487744, ram_range=(2147483648, 2147487744))
-            m.mem.load(2147483760, blob)
+            program = build_link_image(blob)
+            stream = case / 'boot.btl'
+            stream.write_bytes(program.stream)
+            m = Machine(ram_range=(2147483648, 2147487744))
+            m.mem.w32(0x80000024, 0)
+            m.mem.w32(0x80000028, 0)
+            host = boot_btl(m, program.stream)
+            loader_seen = False
+            for _ in range(100000):
+                loader_seen |= m.Iptr == program.loader_pc
+                if loader_seen and m.Iptr == program.entry_pc:
+                    break
+                m.step()
+            else:
+                self.fail('MOVE golden bootstrap did not reach payload')
+            self.assertEqual(host.remaining(), 0)
+            self.assertEqual((m.A, m.B, m.C, m.Wptr), (0, 0, 0, program.workspace))
+            startup_count = len(m.trace)
+            self.assertEqual(diff_traces(project(m.trace), golden_trace(program, 0)), [])
             if name in ['cross_end_src', 'cross_end_dst', 'external_src', 'external_dst', 'wrap_source']:
                 m.mem.ram_range = None
             m.run(500)
@@ -67,10 +88,14 @@ class MoveWordsTest(unittest.TestCase):
             (case / 'golden.json').write_text(json.dumps(gold, indent=2) + '\n')
             for mode in ['real', 'virtual']:
                 trace = case / (mode + '.jsonl')
-                cmd = [str(D / ('obj_' + mode) / 'probe_sim'), '--mem-load', str(binary), '--mem-base', '0x80000070', '--max-instructions', str(len(gold)), '--max-cycles', '200000', '--trace-out', str(trace)]
+                cmd = [str(D / ('obj_' + mode) / 'probe_sim'), '--link-stream', str(stream), '--max-instructions', str(len(gold) - startup_count), '--max-cycles', '200000', '--trace-out', str(trace)]
                 r = subprocess.run(cmd, capture_output=True, text=True)
                 (case / (mode + '.log')).write_text(r.stdout + r.stderr)
+                self.assertTrue(trace.is_file(), r.stdout + r.stderr)
                 actual = [json.loads(x) for x in trace.read_text().splitlines()]
+                self.assertEqual(diff_traces(project(actual[:startup_count]), project(gold[:startup_count])), [])
+                self.assertGreater(len(actual), startup_count)
+                self.assertEqual(actual[startup_count]['pc'], program.entry_pc)
                 metric = re.search('MOVE_EDGE begin=(\\d+) end=(\\d+) latency=(\\d+) words=(\\d+)', r.stderr)
                 latency = int(metric[3]) if metric else None
                 words = int(metric[4]) if metric else None
