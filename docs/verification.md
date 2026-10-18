@@ -608,7 +608,10 @@ discovery never picks one up on its own:
 
 `rtl/simulation/soc2.v` joins the two cores port-to-port (core0 Link1 to core1 Link2) with no glue,
 and `tb/tb_soc2.cpp` records one trace per core. Assemble both images, then run the
-pair on a shared clock and compare each trace against `tools/golden_trace2.py`:
+pair on a shared clock and compare each trace against `tools/golden_trace2.py`.
+The runner builds a canonical stream for each core and sends it through the
+unused host Link0 endpoints. The direct Link1/Link2 connection stays parallel;
+complete startup records remain in both trace comparisons:
 
 ```sh
 mkdir -p sim/build
@@ -629,7 +632,7 @@ reads the payload back into its workspace to make the transfer visible in its
 trace.
 
 The same cross-wire also bootstraps a core. `tests/channels/soc2_boot/` holds a sender (`core0.asm`) and a tiny
-payload (`core1.asm`): core0 is loaded normally and sends `[N, code...]` through its hard output
+payload (`core1.asm`): core0 boots through its host link and sends `[N, code...]` through its hard output
 channel on Link1. Core1 starts in link-boot mode with no RAM image, so its
 engine boot receiver count-loads the stream to MemStart and runs it there. The
 harness option `--boot-core1` enables core1's boot receiver; `tests/test_soc2_boot.py` drives it:
@@ -648,6 +651,23 @@ acknowledges each byte, and feeds the completed stream to a `BootReceiver` on co
 the two per-core traces diff as before. The sink also checks that the bytes
 which actually crossed the link equal core1's intended image, so a passing run
 proves the transfer rather than two unrelated programs both running.
+
+Boot, serial-adaptor, C012, TVS and ISPY drivers do not privately initialise
+timer heads. Programs arrive unchanged through their original boot routes.
+`tests/test_c012_parallel.py` and `tests/test_ispy_transport.py` additionally
+write heads and RAM through the real POKE protocol, perform a real reset, then
+PEEK the retained values. ISPY checks its final memory dump against those actual
+writes; reserved-register writes are observed separately from RAM DMA without
+adding hardware ports.
+
+The hard-channel corpus dispatch in `tests/network_boot_corpus.py` uses real
+peer CPUs. Its four-link case uses `tb/four_link_pair.v`: two genuine ROM boots,
+all four lanes directly connected, and all eight original local workers.
+Software posting order and completion tokens establish the communication
+sequence. The test compares every CPU/write record and checks all 16 readback
+words, 16 payload bytes per lane in each direction and one additional outgoing
+completion byte per lane. ROMs, both full traces, memory dumps and accepted-byte
+logs remain under `sim/build/cpu-boot-traces/soc2/`.
 
 ## CPU/engine memory arbitration
 

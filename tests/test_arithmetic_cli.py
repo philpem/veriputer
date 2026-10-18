@@ -33,6 +33,17 @@ def capture_sim_build():
 
 
 class ArithmeticCli(unittest.TestCase):
+    def test_ispy_observer_node_count_matches_elaborated_topology(self):
+        for nodes in (1, 2, 3):
+            with self.subTest(nodes=nodes), capture_sim_build() as request, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                sim.build('ispy_net', genvars=[f'-GNODES={nodes}'])
+            command = request.call_args.args[0]
+            self.assertIn(f'-GNODES={nodes}', command)
+            self.assertIn(f'-DISPY_NODES={nodes}', command[command.index('-CFLAGS') + 1])
+            self.assertIn(str(ROOT / 'tb/ispy_observation.vlt'), command)
+            self.assertNotIn('--public-flat-rw', command)
+
     def test_cli_reports_only_typed_cache_misses_with_reserved_status(self):
         missing = sim.verilator_cache.CacheMiss('a' * 64, ROOT)
         output = io.StringIO()
@@ -61,6 +72,8 @@ class ArithmeticCli(unittest.TestCase):
                     self.assertEqual(Path(paths[-1]).parent.parent, ROOT / 'obj')
                     self.assertIn(f'-GMUL_ALGORITHM={value}',
                                   compile_call.call_args.args[0])
+                    self.assertEqual(str(ROOT / 'tb/ispy_observation.vlt') in compile_call.call_args.args[0],
+                                     top in ('ispy', 'ispy2', 'ispy_net'))
             self.assertNotIn('_booth', paths[0])
             self.assertIn('_booth', paths[1])
             self.assertIn('_dsp', paths[2])

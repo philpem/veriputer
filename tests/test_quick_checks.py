@@ -22,6 +22,27 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_paired_channel_fixtures_select_their_protocol_suites(self):
+        for fixture, suite in (('soc2_boot', 'tests.test_soc2_boot'),
+                               ('soc2_exchange', 'tests.test_soc2')):
+            for source in ('core0.asm', 'core1.asm', 'removed.asm'):
+                path = f'tests/channels/{fixture}/{source}'
+                with self.subTest(path=path):
+                    plan = quick.plan_changes([path])
+                    self.assertIn(suite, plan['tests'])
+                    self.assertEqual(set(plan['programs']), set(quick.SMOKE))
+                    self.assertFalse(plan['broad_trace'])
+
+    def test_unknown_nested_fixture_is_never_a_standalone_program(self):
+        # Even an existing assembly file needs an owning integration suite.
+        path = 'tests/channels/unclassified/core0.asm'
+        with mock.patch.object(Path, 'is_file', return_value=True):
+            plan = quick.plan_changes([path])
+        self.assertTrue(plan['broad_trace'])
+        self.assertNotIn(path.removeprefix('tests/'), plan['programs'])
+        self.assertTrue(all(len(Path(name).parts) == 2
+                            for name in plan['programs']))
+
     def test_rom_boot_sources_select_full_startup_and_memory_checks(self):
         for path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
                      'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp', 'tb/tb_cpu_boot.cpp',
@@ -69,6 +90,33 @@ class QuickSelection(unittest.TestCase):
         for path in ('tb/fp_parallel_boot.vh', 'tests/fp_sv_boot.py'):
             with self.subTest(path=path):
                 self.assertTrue(dedicated <= set(quick.plan_changes([path])['tests']))
+
+    def test_network_boot_dependencies_select_migrated_consumers(self):
+        for path in ('tests/network_boot_corpus.py', 'tests/soc2_utils.py',
+                     'tb/four_link_pair.v', 'tb/tb_four_link_pair.cpp',
+                     'tools/cpu_boot.py', 'tb/cpu_boot.v', 'tb/sim_rom.v',
+                     'tb/cpu_trace.h', 'scripts/run_sim.py', 'scripts/run_link.py'):
+            with self.subTest(network_source=path):
+                self.assertTrue({'asm/four_link_concurrent.asm',
+                                 'channels/hard_enbc_disc.asm',
+                                 'channels/hard_loopback.asm', 'channels/hard_resetch.asm'}
+                                <= set(quick.plan_changes([path])['programs']))
+        for path in ('rtl/simulation/soc2.v', 'tb/tb_soc2.cpp',
+                     'tools/golden_trace2.py', 'tools/golden_trace_soc2_boot.py',
+                     'tools/soc2_boot.py', 'tests/soc2_utils.py', 'scripts/run_sim.py', 'scripts/run_link.py', 'tools/cpu_boot.py',
+                     'tb/cpu_trace.h'):
+            with self.subTest(path=path):
+                self.assertTrue({'tests.test_soc2', 'tests.test_soc2_boot',
+                                 'tests.test_hard_alt_wakeup', 'tests.test_cpu_boot_runner'}
+                                <= set(quick.plan_changes([path])['tests']))
+        for path in ('tb/tb_boot.cpp', 'tb/tb_boot_serial.cpp', 'tb/tb_boot_serial.v',
+                     'tools/golden_boot_trace.py'):
+            self.assertTrue({'tests.test_boot', 'tests.test_boot_serial'}
+                            <= set(quick.plan_changes([path])['tests']))
+        for path in ('tb/tb_ispy.cpp', 'tb/tb_ispy2.cpp', 'tb/tb_ispy_net.cpp',
+                     'tb/ispy_reserved_observer.h', 'tb/ispy_observation.vlt',
+                     'tests/fixtures/ispy-reserved-reset/check.cpp'):
+            self.assertIn('tests.test_ispy_trace_observer', quick.plan_changes([path])['tests'])
 
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()

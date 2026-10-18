@@ -16,7 +16,7 @@
 // Protocol (AF_UNIX SOCK_STREAM, multi-byte fields little-endian):
 //   'D' 0x44 host->DUT  u16 length + payload: bytes fed to Link0's input lane
 //   'd' 0x64 DUT->host  u16 length + payload: bytes read from Link0's output
-//   'R' 0x52 host->DUT  reset (rst high 32 cycles, timer heads re-init)
+//   'R' 0x52 host->DUT  reset (rst high 32 cycles, RAM retained)
 //   'A' 0x41 host->DUT  pulse Analyse for one cycle
 //   'E' 0x45 host->DUT  query Error pin -> 'e' 0x65 u16 1 + byte
 //   'Q' 0x51 host->DUT  quit; harness exits 0
@@ -30,6 +30,7 @@
 // Exit codes: 0 = 'Q'/client close, 2 = usage error, 3 = max-cycles,
 //             4 = accept timeout, 5 = core fatal error.
 
+#include "ispy_reserved_observer.h"
 #include "Vt425_top.h"
 #include "verilated.h"
 #include "ispy_read_protocol.h"
@@ -58,28 +59,36 @@ struct Trace {
     long records = 0;
     long steps = 400;
 
+    void cancel_pending() { wa.clear(); wo.clear(); wn.clear(); }
+
     void note_word(uint32_t a, uint32_t nv) {
         uint32_t ov = 0;
-        auto it = mirror.find(a);
+        const uint32_t base = a & ~3u;
+        auto it = mirror.find(base);
         if (it != mirror.end()) ov = it->second;
-        mirror[a] = nv;
+        mirror[base] = nv;
         wa.push_back(a); wo.push_back(ov); wn.push_back(nv);
     }
     void note_byte(uint32_t a, uint32_t be, uint32_t data) {
-        uint32_t base = a & ~3u, lane = (uint32_t)__builtin_ctz(be);
-        uint32_t shift = 8 * lane, oldw = 0;
-        auto it = mirror.find(base);
-        if (it != mirror.end()) oldw = it->second;
-        uint32_t oldb = (oldw >> shift) & 0xFF;
-        uint32_t newb = (data >> shift) & 0xFF;
-        mirror[base] = (oldw & ~(0xFFu << shift)) | (newb << shift);
-        wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
+        const uint32_t base = a & ~3u;
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            if (!(be & (1u << lane))) continue;
+            const unsigned shift = 8 * lane;
+            const uint32_t oldw = mirror[base];
+            const uint32_t oldb = (oldw >> shift) & 255;
+            const uint32_t newb = (data >> shift) & 255;
+            mirror[base] = (oldw & ~(255u << shift)) | (newb << shift);
+            wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
+        }
     }
-    // engine DMA writes (boot load / hard-channel in) never reach the CPU
+    // e_we is the existing request-level observation: repeated held writes
+    // are idempotent, but it does not prove acceptance before reset cancels
+    // a request. Do not reconstruct unobserved setup in this mirror.
+    // Engine DMA writes (boot load / hard-channel in) never reach the CPU
     // write channel, but the mirror must track them so a later CPU store over
     // a DMA-received address reports the right old value.
     void note_engine(uint32_t addr, uint32_t be, uint32_t data) {
-        if (be == 0xF) { mirror[addr] = data; return; }
+        if (be == 0xF) { mirror[addr & ~3u] = data; return; }
         uint32_t base = addr & ~3u, oldw = 0;
         auto it = mirror.find(base);
         if (it != mirror.end()) oldw = it->second;
@@ -255,6 +264,8 @@ struct Ispy {
     }
 
     // ---- reset (same convention as tb_boot/tb_t425) ---------------------
+    IspyReservedObserver reserved;
+
     void do_reset() {
         m->rst_i = 1;
         m->boot_en_i = 1;
@@ -263,23 +274,16 @@ struct Ispy {
         m->link0_in_valid_i = 0;
         m->link0_out_ack_i = 0;
         for (int c = 0; c < 32; c++) {
+            m->tick_i = clk_mhz > 0 ? ((cycles % clk_mhz) == 0) : 0;
             m->clk_i = 0; m->eval();
-            if (!m->clk_i) read_cycles++;
+            reserved.capture(true);
             m->clk_i = 1; m->eval();
+            reserved.apply(tr);
+
+            cycles++; read_cycles++; last_tmr = m->tmr_step_o != 0;
             progress_reads();
         }
-        // timer-queue heads at NotProcess.p, written before the load
-        for (int ti = 0; ti < 2; ti++) {
-            m->load_en_i = 1;
-            m->load_widx_i = (int)((0x80000024u / 4) + ti);
-            m->load_data_i = 0x80000000u;
-            if (!m->clk_i) read_cycles++;
-            m->clk_i = 1; m->eval();
-            progress_reads();
-            m->clk_i = 0; m->eval();
-            if (tr) tr->mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
-        }
-        m->load_en_i = 0;
+        if (tr) tr->cancel_pending();
         m->rst_i = 0;
         in_present = false;
         in_byte = 0;
@@ -318,6 +322,7 @@ struct Ispy {
         // upcoming posedge when it is high
         bool ack = m->link0_in_ack_o != 0;
 
+        reserved.capture();
         m->clk_i = 1; m->eval();
         last_tmr = (m->tmr_step_o != 0);  // for the fast-mode feedback tick
 
@@ -329,6 +334,7 @@ struct Ispy {
                 } else if (m->wr_be_o == 0xF) tr->note_word(m->wr_addr_o, m->wr_data_o);
                 else                   tr->note_byte(m->wr_addr_o, m->wr_be_o, m->wr_data_o);
             }
+            reserved.apply(tr);
             if (m->trace_valid_o && tr->records < tr->steps) {
                 tr->emit(m->trace_pc_o, m->trace_fn_o, m->trace_op_o,
                          m->trace_a_o, m->trace_b_o, m->trace_c_o, m->trace_wptr_o);
@@ -407,7 +413,7 @@ int main(int argc, char **argv) {
     tr.steps = steps;
     h.tr = &tr;
 
-    // ---- bring the core up held in reset, timer heads initialised -------
+    // ---- bring the core up held in reset, no private RAM setup -------
     m->clk_i = 0;
     m->rst_i = 1;
     m->load_en_i = 0;
@@ -424,18 +430,8 @@ int main(int argc, char **argv) {
     m->link2_in_d_i = 0; m->link2_in_valid_i = 0; m->link2_out_ack_i = 0;
     m->link3_in_d_i = 0; m->link3_in_valid_i = 0; m->link3_out_ack_i = 0;
     m->eval();
-
-    for (int ti = 0; ti < 2; ti++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((0x80000024u / 4) + ti);
-        m->load_data_i = 0x80000000u;
-        m->clk_i = 1; m->eval();
-        m->clk_i = 0; m->eval();
-        tr.mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
-    }
-    m->load_en_i = 0;
-    m->rst_i = 0;   // release; CPU held until the boot count-load completes
-    m->clk_i = 0; m->eval();
+    h.reserved.resolve("TOP.t425_top");
+    h.do_reset();
 
     // ---- create / bind / listen the Unix socket -------------------------
     unlink(sock_path);

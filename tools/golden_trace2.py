@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """golden_trace2.py - two-core golden co-simulation (Phase 4b gate).
 
-Runs two golden Machines that exchange data over a cross-wired parallel link
+Link-boots two golden Machines before they exchange data over a parallel link
 and emits one JSONL trace per core in the exact format the two-core RTL
 harness (tb/tb_soc2.cpp) produces.
 
@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from device_ids import parse_device_id, DEVICE_ID_T425_A
-from golden import Machine  # noqa: E402
+from soc2_boot import canonical_machine  # noqa: E402
 
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
 
@@ -79,18 +79,20 @@ def main():
 
     e0, w0 = int(args.entry0, 0), int(args.wptr0, 0)
     e1, w1 = int(args.entry1, 0), int(args.wptr1, 0)
-    m0 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
-                 include_t805_fpu=args.t805_fpu, iptr=e0, wptr=w0, ram_range=(0x80000000, 0x80001000))
-    m1 = Machine(device_id=args.device_id, include_t800_ops=args.t800,
-                 include_t805_fpu=args.t805_fpu, iptr=e1, wptr=w1, ram_range=(0x80000000, 0x80001000))
-
-    # zero-glue cross-wire: core0 Link1 TX <-> core1 Link2 RX
+    with open(args.bin0, 'rb') as file:
+        payload0 = file.read()
+    with open(args.bin1, 'rb') as file:
+        payload1 = file.read()
+    try:
+        m0, _, _ = canonical_machine(payload0, e0, w0, device_id=args.device_id,
+                                     t800=args.t800, fpu=args.t805_fpu)
+        m1, _, _ = canonical_machine(payload1, e1, w1, device_id=args.device_id,
+                                     t800=args.t800, fpu=args.t805_fpu)
+    except ValueError as error:
+        ap.error(str(error))
+    # Bootstrap uses the independent external Link0 endpoints. The only
+    # inter-core route remains the original direct Link1/Link2 connection.
     m0.engine.connect(m1.engine, [1], [2])
-
-    with open(args.bin0, 'rb') as f:
-        m0.mem.load(e0, f.read())
-    with open(args.bin1, 'rb') as f:
-        m1.mem.load(e1, f.read())
 
     used = run_pair(m0, m1, args.rounds)
     write_trace(m0, args.out0)

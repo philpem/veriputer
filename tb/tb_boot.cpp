@@ -9,9 +9,9 @@
 // Acts as the iserver-like host peer on the parallel link interface: it
 // drives the RX lane (data + valid, waiting for the engine's in_ack), the
 // peek reply TX lane (waiting for out_valid, asserting out_ack), and
-// performs the t425.pdf 3.5/3.6 control-byte protocol. No image is loaded
-// via the RAM load port (only the reset-convention timer-queue heads);
-// after the count-load the engine releases the CPU hold and the core runs
+// performs the t425.pdf 3.5/3.6 control-byte protocol. No image or timer
+// state is written through the RAM load port. After the count-load the engine
+// releases the CPU hold and the core runs
 // from MemStart. Commit records + CPU writes are collected exactly as in
 // tb_t425.
 //
@@ -219,17 +219,12 @@ int main(int argc, char **argv) {
     for (int n = 0; n < 4; n++) { set_in(m, n, 0, false); set_out_ack(m, n, false); }
     m->eval();
 
-    // reset convention: timer-queue heads at NotProcess.p (written BEFORE
-    // the link load; not visible to the commit trace), matching golden.
-    for (int ti = 0; ti < 2; ti++) {
-        m->load_en_i = 1;
-        m->load_widx_i = (int)((0x80000024u / 4) + ti);
-        m->load_data_i = 0x80000000u;
+    // Keep the original two reset edges. Timer heads are retained memory,
+    // not reset state; a program that uses timer queues must initialise them.
+    for (int edge = 0; edge < 2; ++edge) {
         m->clk_i = 1; m->eval();
         m->clk_i = 0; m->eval();
-        tr.mirror[(uint32_t)(0x80000024u + 4 * ti)] = 0x80000000u;
     }
-    m->load_en_i = 0;
     m->rst_i = 0;   // release reset; CPU held, engine ready for boot bytes
 
     int exit_code = 0;

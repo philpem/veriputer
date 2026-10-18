@@ -14,8 +14,8 @@
 //   core1.Link2 out (d+valid) -> core0.Link1 in
 //   core1.Link2 out_ack       <- core0.Link1 in_ack
 //
-// Every other link lane on both cores is tied off, proving the cross-connect
-// is the only path. The per-core trace / write / load / error ports are
+// Link0 on each core is an external host bootstrap endpoint. All remaining
+// unused lanes are tied off; the only inter-core path is the cross-connect. The per-core trace / write / load / error ports are
 // brought out so the two-core harness can record and diff each core.
 
 `default_nettype none
@@ -39,6 +39,9 @@ module soc2 #(
     input  wire        rst_i,   // synchronous, active-high
 
     // -------- core 0 --------
+    input  wire [7:0]  host0_in_d_i,
+    input  wire        host0_in_valid_i,
+    output wire        host0_in_ack_o,
     input  wire [31:0] boot0_iptr_i,
     input  wire        boot0_en_i,   // link-boot mode (Phase 4d)
     input  wire        load0_en_i,
@@ -70,6 +73,9 @@ module soc2 #(
     output wire        halted0_o,
 
     // -------- core 1 --------
+    input  wire [7:0]  host1_in_d_i,
+    input  wire        host1_in_valid_i,
+    output wire        host1_in_ack_o,
     input  wire [31:0] boot1_iptr_i,
     input  wire        boot1_en_i,   // link-boot mode (Phase 4d)
     input  wire        load1_en_i,
@@ -184,9 +190,9 @@ module soc2 #(
         .link0_out_d_o    (),            // unused
         .link0_out_valid_o(),
         .link0_out_ack_i  (1'b0),
-        .link0_in_d_i     (8'h00),
-        .link0_in_valid_i (1'b0),
-        .link0_in_ack_o   (),
+        .link0_in_d_i     (host0_in_d_i),
+        .link0_in_valid_i (host0_in_valid_i),
+        .link0_in_ack_o   (host0_in_ack_o),
 
         .link1_out_d_o    (c0_l1_out_d),
         .link1_out_valid_o(c0_l1_out_valid),
@@ -211,7 +217,7 @@ module soc2 #(
     );
 
     // ---------------------------------------------------------------
-    // core 1: mirror wiring on Link2; links 0/1/3 tied off.
+    // Core 1: network on Link2, host bootstrap on Link0; links 1/3 idle.
     // ---------------------------------------------------------------
     t425_top #(
         .DEVICE_ID(DEVICE_ID),
@@ -277,9 +283,9 @@ module soc2 #(
         .link0_out_d_o    (),
         .link0_out_valid_o(),
         .link0_out_ack_i  (1'b0),
-        .link0_in_d_i     (8'h00),
-        .link0_in_valid_i (1'b0),
-        .link0_in_ack_o   (),
+        .link0_in_d_i     (host1_in_d_i),
+        .link0_in_valid_i (host1_in_valid_i),
+        .link0_in_ack_o   (host1_in_ack_o),
 
         .link1_out_d_o    (),
         .link1_out_valid_o(),

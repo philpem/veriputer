@@ -1,12 +1,11 @@
-; four_link_concurrent -- exercise all four link engines at once over the
-; single-core loopback wiring (tb_t425.cpp loops each link's out lane back
-; into its own in lane; the golden model's Machine.engine.loopback() does
-; the same for all four lanes).
+; four_link_concurrent -- exercise all four parallel link engines with a
+; real peer CPU. Both CPUs boot from immutable simulation ROM, leaving every
+; link dedicated to the directly wired inter-core network. The remote CPU
+; gathers lane 3 first, then lanes 0..2, before echoing each payload.
 ;
-; A link's out lane feeds its OWN in lane, so one process can never both
-; send and receive on the same link: it would park on `out` waiting for a
-; receiver that never runs. The program therefore uses EIGHT child
-; processes, all parked together on the low-priority scheduler queue:
+; Sending and receiving are separate blocking operations, so local receivers
+; must remain runnable while local senders wait for the remote CPU. The
+; program uses eight child processes on the low-priority scheduler queue:
 ;
 ;   4 senders   snd0..snd3   `out` 16 bytes on Link0Out..Link3Out
 ;   4 receivers rcv0..rcv3   `in`  16 bytes on Link0In..Link3In, then
@@ -14,7 +13,11 @@
 ;                            page (the engine's DMA is invisible to the
 ;                            commit trace, like timer firings).
 ;
-; main spawns all eight and stops. The engine then drives the four
+; Receivers are queued first, then senders 0..3. The peer accepts lane 3
+; first, so all eight requests are posted before any completion. Each
+; receiver sends a one-byte token after its readback; the peer waits for
+; that token before echoing the next lane. Main stops after spawning all
+; eight. The engine drives the four
 ; independent transports; each link carries its own recognisable data
 ; (link N word k = (N+1)<<28 | k), so the readback writes in the trace
 ; show exactly which lane delivered what.
@@ -27,8 +30,8 @@
 ;   child workspaces 0x80000E00,0x80000E20,0x80000E40,0x80000E60 (senders)
 ;                    0x80000E80,0x80000EA0,0x80000EC0,0x80000EE0 (receivers)
 ;   hard channels    Link0Out=0x80000000..Link3In=0x8000001C
-; entry=0x80000070
-; loopback=1
+; body executes from ROM; RAM data/workspace addresses remain unchanged
+; network=rom-pair
 ; steps=400
 
         ajw -4
@@ -113,43 +116,40 @@
         ldc 0x80000C3C
         stnl 0
 
-        ; --- spawn the four senders, then the four receivers ---------------
-        ; startp takes A = child workspace, B = code offset from the
-        ; instruction after startp; the label immediately after startp
-        ; (spN) is that point, so `sndN - spN` is the correct offset.
-        ldc snd0 - sp0
-        ldc 0x80000E00
-        startp
-sp0:
-        ldc snd1 - sp1
-        ldc 0x80000E20
-        startp
-sp1:
-        ldc snd2 - sp2
-        ldc 0x80000E40
-        startp
-sp2:
-        ldc snd3 - sp3
-        ldc 0x80000E60
-        startp
-sp3:
-        ldc rcv0 - sp4
+        ; Receivers park before senders; the peer first accepts lane 3.
+        ldc rcv0 - sp0
         ldc 0x80000E80
         startp
-sp4:
-        ldc rcv1 - sp5
+sp0:
+        ldc rcv1 - sp1
         ldc 0x80000EA0
         startp
-sp5:
-        ldc rcv2 - sp6
+sp1:
+        ldc rcv2 - sp2
         ldc 0x80000EC0
         startp
-sp6:
-        ldc rcv3 - sp7
+sp2:
+        ldc rcv3 - sp3
         ldc 0x80000EE0
         startp
+sp3:
+        ldc snd0 - sp4
+        ldc 0x80000E00
+        startp
+sp4:
+        ldc snd1 - sp5
+        ldc 0x80000E20
+        startp
+sp5:
+        ldc snd2 - sp6
+        ldc 0x80000E40
+        startp
+sp6:
+        ldc snd3 - sp7
+        ldc 0x80000E60
+        startp
 sp7:
-        stopp                    ; main parks; the eight children proceed
+        stopp                    ; all eight children run through real channels
 
         ; --- senders: park on `out` with C=source, B=LinkNOut, A=16 --------
 snd0:
@@ -201,6 +201,10 @@ rcv0:
         ldnl 0
         ldc 0x80000D0C
         stnl 0
+        ldc 0x80000D00
+        ldc 0x80000000
+        ldc 1
+        out                     ; readback-complete token to the peer
         stopp
 rcv1:
         ldc 0x80000C90
@@ -223,6 +227,10 @@ rcv1:
         ldnl 0
         ldc 0x80000D1C
         stnl 0
+        ldc 0x80000D10
+        ldc 0x80000004
+        ldc 1
+        out                     ; readback-complete token to the peer
         stopp
 rcv2:
         ldc 0x80000CA0
@@ -245,6 +253,10 @@ rcv2:
         ldnl 0
         ldc 0x80000D2C
         stnl 0
+        ldc 0x80000D20
+        ldc 0x80000008
+        ldc 1
+        out                     ; readback-complete token to the peer
         stopp
 rcv3:
         ldc 0x80000CB0
@@ -267,4 +279,8 @@ rcv3:
         ldnl 0
         ldc 0x80000D3C
         stnl 0
+        ldc 0x80000D30
+        ldc 0x8000000C
+        ldc 1
+        out                     ; readback-complete token to the peer
         stopp

@@ -56,10 +56,22 @@ LINK_BOOT_CONTROLS = frozenset({
 
 LINK_BOOT_EXTENSIONS = frozenset({'sec_t800_move2d.asm'})
 
+LINK_BOOT_SOFT_CHANNELS = frozenset({
+    'chan_alt.asm',
+    'chan_in_mainfirst.asm',
+    'chan_in_peerfirst.asm',
+    'chan_out_mainfirst.asm',
+    'chan_out_peerfirst.asm',
+    'chan_outbyte.asm',
+    'chan_outword.asm',
+    'chan_resetch.asm',
+})
+
 LINK_BOOT_BY_DIRECTORY = {
     'asm': LINK_BOOT_CORPUS | LINK_BOOT_CONTROLS | LINK_BOOT_EXTENSIONS,
     'sched': LINK_BOOT_SCHEDULER,
     'timer': LINK_BOOT_TIMER,
+    'channels': LINK_BOOT_SOFT_CHANNELS,
 }
 
 
@@ -76,6 +88,10 @@ def verilator_available():
 @unittest.skipUnless(verilator_available(), 'verilator not installed')
 class TestT425Golden(unittest.TestCase):
     def check(self, asm_path):
+        from tests.network_boot_corpus import uses_network_boot, check_network_corpus
+        if uses_network_boot(asm_path):
+            check_network_corpus(self, asm_path)
+            return
         stem = os.path.splitext(os.path.basename(asm_path))[0]
         with open(asm_path) as f:
             src = f.read()

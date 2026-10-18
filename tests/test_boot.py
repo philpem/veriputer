@@ -38,6 +38,32 @@ class TestBootGolden(unittest.TestCase):
     def make(self):
         return Machine(iptr=0, wptr=0, ram_range=(0x80000000, 0x80001000))
 
+    def test_cold_golden_boot_matches_elaboration_heads_without_reset_initialisation(self):
+        from tpasm import assemble
+        code, _ = assemble('ldc 0x80000024\nldnl 0\nldc 0x80000028\nldnl 0\nstopp\n')
+        with tempfile.TemporaryDirectory(prefix='golden-boot-heads-') as directory:
+            image = os.path.join(directory, 'program.bin')
+            trace = os.path.join(directory, 'trace.jsonl')
+            with open(image, 'wb') as output:
+                output.write(code)
+            result = subprocess.run([
+                sys.executable, os.path.join(ROOT, 'tools/golden_boot_trace.py'),
+                '--bin', image, '--steps', '20', '--out', trace],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with open(trace) as source:
+                records = [json.loads(line) for line in source]
+        self.assertEqual([row['A'] for row in records if row['fn'] == 3], [0, 0])
+        self.assertTrue(all(row['Wptr'] == _align4(MEM_START + len(code)) for row in records))
+        # BootReceiver itself preserves existing memory; these cold zeros are
+        # the current module's elaboration policy, never an effect of Reset.
+        machine = self.make()
+        machine.mem.w32(0x80000024, 0x80000c00)
+        machine.mem.w32(0x80000028, 0x80000d00)
+        boot_program(machine, code)
+        self.assertEqual(machine.mem.r32(0x80000024), 0x80000c00)
+        self.assertEqual(machine.mem.r32(0x80000028), 0x80000d00)
+
     def test_count_load_writes_and_starts(self):
         m = self.make()
         program = bytes([0x45, 0x90, 0x21, 0xF5])   # arbitrary bytes

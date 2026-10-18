@@ -1,6 +1,6 @@
 """Cross-core link-boot gate: core0 bootstraps core1 over the soc2 link.
 
-core0 is loaded through the RAM load port and runs a sender that hard-outs the
+core0 boots through its external Link0 endpoint and runs a sender that hard-outs the
 bootstrap byte stream [N, code...] on its Link1. soc2.v cross-wires
 core0.Link1 <-> core1.Link2 with no glue; core1 (boot_en high, no RAM image)
 has its engine boot receiver consume the stream, count-load it to MemStart and
@@ -20,6 +20,8 @@ import re
 import subprocess
 import sys
 import unittest
+
+from tests.soc2_utils import artifact_directory
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORPUS = os.path.join(ROOT, 'tests', 'channels', 'soc2_boot')
@@ -45,7 +47,7 @@ class TestSoc2Boot(unittest.TestCase):
             return out, f.read()
 
     def test_cross_core_link_boot(self):
-        bindir = os.path.join(ROOT, 'sim', 'build')
+        bindir = str(artifact_directory(self.id()))
         os.makedirs(bindir, exist_ok=True)
 
         # core1's program is the source of truth; core0's image carries the
@@ -68,6 +70,8 @@ class TestSoc2Boot(unittest.TestCase):
              '--entry', '0x80000070', '--wptr', '0x80001000',
              '--steps', '400', '--golden', '--workdir', wd],
             capture_output=True, text=True, cwd=ROOT)
+        with open(os.path.join(wd, 'runner.log'), 'w') as log:
+            log.write(r.stdout + r.stderr)
         self.assertEqual(r.returncode, 0,
                          f'soc2_boot: {r.stdout}\n{r.stderr}')
         m = REC_RE.search(r.stdout)

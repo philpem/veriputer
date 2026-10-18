@@ -10,7 +10,7 @@
 //
 // The socket protocol, reset/hold convention, lane handshake, trace / RAM
 // mirror and exit codes mirror tb/tb_ispy.cpp and tb/tb_ispy2.cpp exactly.
-// All cores are reset together (timer heads initialised in each); nodes 1/2
+// All cores are reset together (RAM retained in each); nodes 1/2
 // have no RAM image. Per-core commit traces / mirrors are written to distinct
 // files (--trace-out{,2,3} / --mem-out{,2,3}); ports for a node not built into
 // the current TOPOLOGY read as zero and simply produce no records.
@@ -31,6 +31,11 @@
 // Exit codes: 0 = 'Q'/client close, 2 = usage error, 3 = max-cycles,
 //             4 = accept timeout, 5 = core fatal error.
 
+#ifndef ISPY_NODES
+#error "ISPY_NODES must match the elaborated NODES parameter"
+#endif
+static_assert(ISPY_NODES >= 1 && ISPY_NODES <= 3, "invalid ISPY node count");
+#include "ispy_reserved_observer.h"
 #include "Vispy_net.h"
 #include "verilated.h"
 #include "ispy_read_protocol.h"
@@ -59,28 +64,36 @@ struct Trace {
     long records = 0;
     long steps = 400;
 
+    void cancel_pending() { wa.clear(); wo.clear(); wn.clear(); }
+
     void note_word(uint32_t a, uint32_t nv) {
         uint32_t ov = 0;
-        auto it = mirror.find(a);
+        const uint32_t base = a & ~3u;
+        auto it = mirror.find(base);
         if (it != mirror.end()) ov = it->second;
-        mirror[a] = nv;
+        mirror[base] = nv;
         wa.push_back(a); wo.push_back(ov); wn.push_back(nv);
     }
     void note_byte(uint32_t a, uint32_t be, uint32_t data) {
-        uint32_t base = a & ~3u, lane = (uint32_t)__builtin_ctz(be);
-        uint32_t shift = 8 * lane, oldw = 0;
-        auto it = mirror.find(base);
-        if (it != mirror.end()) oldw = it->second;
-        uint32_t oldb = (oldw >> shift) & 0xFF;
-        uint32_t newb = (data >> shift) & 0xFF;
-        mirror[base] = (oldw & ~(0xFFu << shift)) | (newb << shift);
-        wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
+        const uint32_t base = a & ~3u;
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            if (!(be & (1u << lane))) continue;
+            const unsigned shift = 8 * lane;
+            const uint32_t oldw = mirror[base];
+            const uint32_t oldb = (oldw >> shift) & 255;
+            const uint32_t newb = (data >> shift) & 255;
+            mirror[base] = (oldw & ~(255u << shift)) | (newb << shift);
+            wa.push_back(base + lane); wo.push_back(oldb); wn.push_back(newb);
+        }
     }
-    // engine DMA writes (boot load / hard-channel in) never reach the CPU
+    // e_we is the existing request-level observation: repeated held writes
+    // are idempotent, but it does not prove acceptance before reset cancels
+    // a request. Do not reconstruct unobserved setup in this mirror.
+    // Engine DMA writes (boot load / hard-channel in) never reach the CPU
     // write channel, but the mirror must track them so a later CPU store over
     // a DMA-received address reports the right old value.
     void note_engine(uint32_t addr, uint32_t be, uint32_t data) {
-        if (be == 0xF) { mirror[addr] = data; return; }
+        if (be == 0xF) { mirror[addr & ~3u] = data; return; }
         uint32_t base = addr & ~3u, oldw = 0;
         auto it = mirror.find(base);
         if (it != mirror.end()) oldw = it->second;
@@ -263,33 +276,9 @@ struct Ispy {
         rxbuf.erase(rxbuf.begin(), rxbuf.begin() + i);
     }
 
-    // load timer-queue heads (NotProcess.p) into one node's RAM image.
-    void load_timer_heads(Vispy_net *m, int node, Trace *tr) {
-        for (int ti = 0; ti < 2; ti++) {
-            uint32_t a = 0x80000024u + 4u * (uint32_t)ti;
-            int widx = (int)(a / 4);
-            if (node == 0) {
-                m->load0_en_i = 1; m->load0_widx_i = widx;
-                m->load0_data_i = 0x80000000u;
-            } else if (node == 1) {
-                m->load1_en_i = 1; m->load1_widx_i = widx;
-                m->load1_data_i = 0x80000000u;
-            } else {
-                m->load2_en_i = 1; m->load2_widx_i = widx;
-                m->load2_data_i = 0x80000000u;
-            }
-            if (!m->clk_i) read_cycles++;
-            m->clk_i = 1; m->eval();
-            progress_reads();
-            m->clk_i = 0; m->eval();
-            if (tr) tr->mirror[a] = 0x80000000u;
-        }
-        if (node == 0) m->load0_en_i = 0;
-        else if (node == 1) m->load1_en_i = 0;
-        else m->load2_en_i = 0;
-    }
+    // Physical reset retains RAM and its observed mirror.
+    IspyReservedObserver reserved0, reserved1, reserved2;
 
-    // reset all built cores (timer-queue heads re-initialised in each)
     void do_reset() {
         m->rst_i = 1;
         m->boot0_en_i = 1; m->boot0_iptr_i = (uint32_t)entry;
@@ -299,14 +288,22 @@ struct Ispy {
         m->host_in_valid_i = 0;
         m->host_out_ack_i = 0;
         for (int c = 0; c < 32; c++) {
+            m->tick_i = (cycles % tick_period) == 0;
             m->clk_i = 0; m->eval();
-            if (!m->clk_i) read_cycles++;
+            reserved0.capture(true);
+            reserved1.capture(true);
+            reserved2.capture(true);
             m->clk_i = 1; m->eval();
+            reserved0.apply(tr0);
+            reserved1.apply(tr1);
+            reserved2.apply(tr2);
+
+            cycles++; read_cycles++;
             progress_reads();
         }
-        load_timer_heads(m, 0, tr0);
-        load_timer_heads(m, 1, tr1);
-        load_timer_heads(m, 2, tr2);
+        if (tr0) tr0->cancel_pending();
+        if (tr1) tr1->cancel_pending();
+        if (tr2) tr2->cancel_pending();
         m->rst_i = 0;
         in_present = false;
         in_byte = 0;
@@ -348,6 +345,9 @@ struct Ispy {
             }
         }
 
+        reserved0.capture();
+        reserved1.capture();
+        reserved2.capture();
         m->clk_i = 1; m->eval();
 
         // ---- node0 trace / mirror ----
@@ -359,6 +359,7 @@ struct Ispy {
                 } else if (m->wr0_be_o == 0xF) tr0->note_word(m->wr0_addr_o, m->wr0_data_o);
                 else                    tr0->note_byte(m->wr0_addr_o, m->wr0_be_o, m->wr0_data_o);
             }
+            reserved0.apply(tr0);
             if (m->trace0_valid_o && tr0->records < tr0->steps) {
                 tr0->emit(m->trace0_pc_o, m->trace0_fn_o, m->trace0_op_o,
                           m->trace0_a_o, m->trace0_b_o, m->trace0_c_o, m->trace0_wptr_o);
@@ -374,6 +375,7 @@ struct Ispy {
                 } else if (m->wr1_be_o == 0xF) tr1->note_word(m->wr1_addr_o, m->wr1_data_o);
                 else                    tr1->note_byte(m->wr1_addr_o, m->wr1_be_o, m->wr1_data_o);
             }
+            reserved1.apply(tr1);
             if (m->trace1_valid_o && tr1->records < tr1->steps) {
                 tr1->emit(m->trace1_pc_o, m->trace1_fn_o, m->trace1_op_o,
                           m->trace1_a_o, m->trace1_b_o, m->trace1_c_o, m->trace1_wptr_o);
@@ -389,6 +391,7 @@ struct Ispy {
                 } else if (m->wr2_be_o == 0xF) tr2->note_word(m->wr2_addr_o, m->wr2_data_o);
                 else                    tr2->note_byte(m->wr2_addr_o, m->wr2_be_o, m->wr2_data_o);
             }
+            reserved2.apply(tr2);
             if (m->trace2_valid_o && tr2->records < tr2->steps) {
                 tr2->emit(m->trace2_pc_o, m->trace2_fn_o, m->trace2_op_o,
                           m->trace2_a_o, m->trace2_b_o, m->trace2_c_o, m->trace2_wptr_o);
@@ -512,7 +515,7 @@ int main(int argc, char **argv) {
     h.tr1 = &tr1;
     h.tr2 = &tr2;
 
-    // ---- bring all cores up held in reset, timer heads initialised ------
+    // ---- bring all cores up held in reset, no private RAM setup ------
     m->link_delay_i = (uint32_t)link_delay;
     m->tick_i = 0;
     m->clk_i = 0;
@@ -524,12 +527,10 @@ int main(int argc, char **argv) {
     m->analyse0_i = 0;
     m->host_in_d_i = 0; m->host_in_valid_i = 0; m->host_out_ack_i = 0;
     m->eval();
-
-    h.load_timer_heads(m, 0, &tr0);
-    h.load_timer_heads(m, 1, &tr1);
-    h.load_timer_heads(m, 2, &tr2);
-    m->rst_i = 0;   // release; cores wait for their link boot
-    m->clk_i = 0; m->eval();
+    h.reserved0.resolve("TOP.ispy_net.u_node0");
+    if (ISPY_NODES > 1) h.reserved1.resolve("TOP.ispy_net.g_node1.u_node1");
+    if (ISPY_NODES > 2) h.reserved2.resolve("TOP.ispy_net.g_node2.u_node2");
+    h.do_reset();
 
     // ---- create / bind / listen the Unix socket -------------------------
     unlink(sock_path);

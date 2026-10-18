@@ -167,6 +167,30 @@ def plan_changes(paths):
         if path == 'rtl/t425/' + name and name in PATHS:
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
+        if path in ('tests/network_boot_corpus.py', 'tests/soc2_utils.py',
+                    'tb/four_link_pair.v', 'tb/tb_four_link_pair.cpp',
+                    'tools/cpu_boot.py', 'tb/cpu_boot.v', 'tb/sim_rom.v',
+                    'tb/cpu_trace.h', 'scripts/run_sim.py', 'scripts/run_link.py'):
+            programs.update(('asm/four_link_concurrent.asm',
+                             'channels/hard_enbc_disc.asm',
+                             'channels/hard_loopback.asm', 'channels/hard_resetch.asm'))
+        if path in ('rtl/simulation/soc2.v', 'tb/tb_soc2.cpp',
+                    'tools/golden_trace2.py', 'tools/golden_trace_soc2_boot.py',
+                    'tools/soc2_boot.py', 'tests/soc2_utils.py', 'scripts/run_sim.py', 'scripts/run_link.py', 'tools/cpu_boot.py',
+                    'tb/cpu_trace.h'):
+            tests.update(('tests.test_soc2', 'tests.test_soc2_boot',
+                          'tests.test_hard_alt_wakeup', 'tests.test_cpu_boot_runner'))
+        if path in ('tb/tb_boot.cpp', 'tb/tb_boot_serial.cpp', 'tb/tb_boot_serial.v',
+                    'tools/golden_boot_trace.py'):
+            tests.update(('tests.test_boot', 'tests.test_boot_serial'))
+        if path in ('tb/tb_c012_parallel_boot.cpp', 'tb/c012_parallel_boot.v'):
+            tests.add('tests.test_c012_parallel')
+        if path in ('tb/tb_ispy.cpp', 'tb/tb_ispy2.cpp', 'tb/tb_ispy_net.cpp',
+                    'tb/ispy_reserved_observer.h', 'tb/ispy_observation.vlt',
+                    'tests/fixtures/ispy-reserved-reset/check.cpp',
+                    'tests/test_ispy_trace_observer.py'):
+            tests.update(('tests.test_ispy_trace_observer',
+                          'tests.test_ispy_transport.TestIspyTransport.test_reset_retains_real_boot_pokes_and_observed_memory'))
         if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
             tests.update(('tests.test_cpu_boot_runner', 'tests.test_cpu_boot_controls'))
         if path in ('tb/tb_t425.cpp', 'tb/cpu_trace.h', 'scripts/run_sim.py',
@@ -310,8 +334,17 @@ def plan_changes(paths):
                 reasons.append(f'{path}: full ISPY topology qualification remains a release gate')
             else:
                 tests.add(path[:-3].replace('/', '.'))
+        elif path.startswith('tests/channels/soc2_boot/'):
+            tests.add('tests.test_soc2_boot')
+            reasons.append(f'{path}: paired cross-core bootstrap fixture')
+        elif path.startswith('tests/channels/soc2_exchange/'):
+            tests.add('tests.test_soc2')
+            reasons.append(f'{path}: paired cross-core exchange fixture')
         elif path.startswith(('tests/asm/', 'tests/sched/', 'tests/timer/', 'tests/channels/')):
-            if (ROOT / path).is_file():
+            if len(Path(path).parts) != 3:
+                broad = True
+                reasons.append(f'{path}: unclassified nested fixture; broaden trace corpus')
+            elif (ROOT / path).is_file():
                 programs.add(path.removeprefix('tests/'))
             else:
                 broad = True
