@@ -136,6 +136,9 @@ module rom_entry_case #(
         send_byte(5);
         send_byte(8'hf0);send_byte(8'h22);send_byte(8'h4a);
         send_byte(8'h60);send_byte(8'h0e);
+        // Section3.5 permits raising the pin immediately after the last byte.
+        // The selected link mode must survive until its W/C/PC handoff.
+        rom = 1;
         next_trace(32'h80000070,0,0,32'h80000078,4'hf);
         if(c!==32'h80000010)$fatal(1,"cold link boot lost channel descriptor");
         next_trace(32'h80000071,42,42,32'h80000078,4);
@@ -144,9 +147,12 @@ module rom_entry_case #(
         rom = 1;
         reset_cpu();
         rom_jump(0);
+        // ROM selection remains latched after its first access, even low pin.
+        rom = 0;
         next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
 
         // START must re-enter byte FE, as must a subsequent external reset.
+        rom=1;
         rst=1;
         load_rom_word(14'd16320,32'h00ff2f21);
         reset_cpu();
@@ -186,6 +192,7 @@ module rom_entry_case #(
         send_byte(5);
         send_byte(8'hf0); send_byte(8'h22); send_byte(8'h4a);
         send_byte(8'h60); send_byte(8'h0e);
+        rom = 1;
         // REV leaves C untouched, exposing the boot channel before LDC pops it.
         // This is a warm hardware reset into link boot. Reset invokes START
         // with the previous ROM I/W; REV exposes the retained Wdesc in A.
@@ -193,6 +200,24 @@ module rom_entry_case #(
         if (b !== 32'h7fffff00) $fatal(1, "ROM-to-link reset lost live Iptr");
         if (c !== 32'h80000010) $fatal(1, "link bootstrap C changed");
         next_trace(32'h80000071, 42, 42, 32'h80000078, 4);
+        // A new physical reset samples low again. After receiving START,
+        // raise the pin: link entry must finish, then START must sample high.
+        rom = 0;
+        reset_cpu();
+        send_byte(3);
+        send_byte(8'h21); send_byte(8'h2f); send_byte(8'hff);
+        rom = 1;
+        n = 0;
+        tick();
+        while (!trace_valid && n < 300) begin tick(); n = n + 1; end
+        if (!trace_valid || pc !== 32'h80000070 || fn !== 4'hf ||
+            op !== 32'h1ff || wptr !== 32'h80000074 || c !== 32'h80000010)
+            $fatal(1,"link START did not retain count-load entry before resampling");
+        rom_jump(32'h80000073);
+        if (b !== 32'h80000075 || c !== 32'h80000010)
+            $fatal(1,"link-to-ROM START lost caller workspace/channel handoff");
+        next_trace(32'h7fffff00, 42, 42, 32'h80000070, 4);
+        $display("BootFromROM sampled pins fast%0d accurate%0d PASS", Fast, Accurate);
         $display("ROM entry fast%0d accurate%0d reset/start/Analyse/link PASS", Fast, Accurate);
         $fclose(trace_file);
         done = 1;

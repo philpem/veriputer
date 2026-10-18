@@ -251,16 +251,23 @@ module t425_top #(
     // word: 0x80000000 + 4*(4 + link) = 0x80000010 + 4*link (FINDINGS F12;
     // Link0In = 0x80000010). A = B = 0.
     wire [31:0] eng_boot_c = 32'h80000010 + {28'b0, eng_boot_link, 2'b00};
-    // BootFromROM is the physical mode select. Low always runs the genuine
-    // link receiver lifecycle; there is no direct simulation-entry bypass.
-    wire        link_boot_mode = !bootfromrom_i;
-    wire        core_boot_hold = link_boot_mode & ~eng_boot_done;
-    assign boot_done_o = eng_boot_done;
-
+    // START resamples BootFromROM just as physical reset does. The datasheet
+    // permits the pin to change after the first ROM access or last boot byte;
+    // retain the selected route throughout execution and count-load handoff.
     // start (0x1FF) soft reset: the core pulses this for one cycle while it
     // re-runs its reset sequence; the engine forwards it to the boot receiver
     // so a fresh bootstrap can load after the reset.
     wire        core_start_rst;
+    reg         bootfromrom_r;
+    always @(posedge clk_i) begin
+        if (rst_i || core_start_rst) bootfromrom_r <= bootfromrom_i;
+    end
+    // Use the live pin on the reset edge, before the latch's NBA update.
+    wire selected_bootfromrom = (rst_i || core_start_rst) ?
+                               bootfromrom_i : bootfromrom_r;
+    wire        link_boot_mode = !selected_bootfromrom;
+    wire        core_boot_hold = link_boot_mode & ~eng_boot_done;
+    assign boot_done_o = eng_boot_done;
 
     // The core and count-load receiver use architectural MemStart (#80000070).
 
@@ -355,7 +362,7 @@ module t425_top #(
 
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
-        .bootfromrom_i (bootfromrom_i),
+        .bootfromrom_i (selected_bootfromrom),
         .memory_init_hold_i(memory_init_hold_i),
         .mem_req_o   (cpu_mem_req),
         .mem_addr_o  (cpu_mem_addr),

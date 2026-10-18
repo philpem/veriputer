@@ -78,8 +78,10 @@ Build the ISPY models with `tb/ispy_observation.vlt`, which publishes only the
 required signals read-only. The network driver also requires `ISPY_NODES` to
 match the elaborated `NODES` parameter. The central runner supplies both settings. Observe each enabled byte lane, retain mirrors across
 reset, and discard pending logical writes from cancelled instructions. Existing
-RAM DMA observation remains request-based; it cannot establish acceptance of a
-request cancelled by reset. Observation isolation must preserve that distinction.
+`tb/ispy_ram_observer.h` captures actual pre-edge fast-RAM DMA acceptance
+(`!rst_i && bram.b_acc_wr`) and applies its payload to the mirror once after
+that edge. Request-level `e_*` outputs remain a separate observation interface;
+they cannot establish acceptance of a request cancelled by reset.
 Sample the actual reserved-bank write ports on reset edges too. Reset can
 cancel a decoded store before its write edge while allowing an already routed
 MOVE byte or engine POKE to reach the retained bank; the observer must follow

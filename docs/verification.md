@@ -2021,7 +2021,10 @@ immutable source commit `1a9c167` and its verified source hashes. Generic synthe
 counts do not establish FPGA LUT counts or placed-and-routed clock frequency.
 
 With Yosys 0.52 and identical generic synthesis options, the production wrapper
-measurements are:
+measurements at observation-cleanup snapshot `715af63` are shown below. The
+source manifests identify the exact measured inputs. The later BootFromROM
+mode-latching correction adds functional state and is outside this measurement
+snapshot.
 
 | Profile | Baseline cells | Observation disabled | Sequential bits before → after | Inferred memory bits |
 | --- | ---: | ---: | ---: | ---: |
