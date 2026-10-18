@@ -4984,3 +4984,13 @@ Next steps: publish PR9 stacked on `work/cpu-retirement-events`, monitor hosted
 checks, and leave all nine PRs unmerged for user review. Further work on the
 recorded low-OUT/Event/FP boundary or replacement of `mem_ext` is separate from
 this completed cleanup. Keep `HANDOVER.md` and local proposal assets untracked.
+
+Hosted phase-nine correction: the first cold selection included the removed
+`tests.test_sim_stub` through generic changed-test routing. Its execution tests
+and corpus passed, but importing that deleted module failed. Map its historical
+path explicitly to the retained runner/arithmetic/FP observation contracts;
+retain every replacement target. A regression and independent loader audit
+verify all 49 selected targets (325 cases) load without missing imports.
+The corrected full gate passes 1001 tests in 549.452 seconds with eight optional
+toolchain skips; smoke passes 370 tests. All 19 synthesis profiles, strict
+MkDocs and diff checks pass after the selector correction.

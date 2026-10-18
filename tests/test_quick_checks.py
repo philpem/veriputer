@@ -128,6 +128,14 @@ class QuickSelection(unittest.TestCase):
                      'tests/fixtures/ispy-reserved-reset/check.cpp'):
             self.assertIn('tests.test_ispy_trace_observer', quick.plan_changes([path])['tests'])
 
+    def test_retired_stub_selects_importable_runner_replacements(self):
+        plan = quick.plan_changes(['tests/test_sim_stub.py'])
+        self.assertNotIn('tests.test_sim_stub', plan['tests'])
+        self.assertTrue(set(quick.RUNNER_TESTS) <= set(plan['tests']))
+        self.assertTrue({'tests.test_arithmetic_cli', 'tests.test_fpu_observation'}
+                        <= set(plan['tests']))
+        self.assertTrue(any('retired demo' in reason for reason in plan['reasons']))
+
     def test_observation_dependencies_select_execution_and_acceptance_checks(self):
         for path in ('tb/observation_pair.v', 'tb/tb_observation_pair.cpp',
                      'tests/observation_programs.py', 'tools/cpu_boot.py',

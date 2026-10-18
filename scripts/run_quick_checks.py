@@ -347,6 +347,12 @@ def plan_changes(paths):
             tests.add('tests.test_fp_convert')
         elif path.startswith('tests/fixtures/ispy-pacing/'):
             tests.add('tests.test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay')
+        elif path == 'tests/test_sim_stub.py':
+            # The retired demonstration test has no importable module. Its
+            # runner/comparator contracts live in the genuine CPU checks.
+            tests.update(RUNNER_TESTS)
+            tests.update(('tests.test_arithmetic_cli', 'tests.test_fpu_observation'))
+            reasons.append(f'{path}: retired demo; validate retained runner contracts')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':
