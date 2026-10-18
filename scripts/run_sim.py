@@ -477,7 +477,7 @@ def main():
                    '--t800', '--link', '--shift-algorithm', '--norm-algorithm',
                    '--bitcnt-algorithm', '--move2d-algorithm', '--crc-algorithm',
                    '--mul-algorithm', '--div-algorithm', '--accurate-instruction-timing',
-                   '--analyse', '--errorin', '--eventreq', '--relocatable-payload', '--boot-runs'}
+                   '--analyse', '--errorin', '--eventreq', '--relocatable-payload', '--boot-runs', '--t805-fpu'}
         unsupported = sorted({token.split('=', 1)[0] for token in sys.argv[1:]
                               if token.startswith('--') and token.split('=', 1)[0] not in allowed})
         if unsupported:
@@ -494,6 +494,8 @@ def main():
             ap.error('link boot needs entry 0x80000070 or 0x80000080, link 0..3 and positive steps')
         if args.boot_runs == 2 and (args.analyse or args.errorin or args.eventreq or int(args.entry, 0) != 0x80000070):
             ap.error('repeated boot requires MemStart and inactive service pins')
+        if args.t805_fpu and (args.analyse or args.errorin or args.eventreq or int(args.entry, 0) != 0x80000070 or valid_workspace != 0x80001000):
+            ap.error('FP link boot requires MemStart, workspace 0x80001000 and inactive service pins')
         if args.analyse and not args.relocatable_payload:
             ap.error('--cpu-boot link --analyse requires --relocatable-payload')
         if args.relocatable_payload and not args.analyse:
@@ -756,25 +758,43 @@ def main():
         stream_path = os.path.abspath(os.path.join(wd, 'boot.btl'))
         Path(stream_path).write_bytes(program.stream)
         expect_path = os.path.join(wd, 'golden.jsonl')
-        expected = golden_trace(program, args.steps, int(args.link, 0),
+        if args.t805_fpu:
+            from scripts.run_link import golden_machine
+            machine = golden_machine(program, args.steps, int(args.link, 0),
+                                     device_id=args.device_id, include_t800_ops=True,
+                                     include_t805_fpu=True, boot_runs=args.boot_runs)
+            expected = project(machine.trace)
+            Path(os.path.join(wd, 'golden_fp.jsonl')).write_text(
+                ''.join(json.dumps(row) + '\n' for row in machine.fp_trace))
+        else:
+            expected = golden_trace(program, args.steps, int(args.link, 0),
                                 device_id=args.device_id, include_t800_ops=args.t800,
                                 analyse=args.analyse, error_in=args.errorin, event_req=args.eventreq,
                                 analyse_from_reset=args.analyse, **({'boot_runs': args.boot_runs} if args.boot_runs != 1 else {}))
         Path(expect_path).write_text(''.join(json.dumps(record) + '\n' for record in expected))
-        exe = build_model('cpu_link_boot')
-        extra = ['--link-stream', stream_path, '--link', str(int(args.link, 0)),
-                 '--entry-visits', '1', '--test-entry', hex(program.entry_pc),
-                 '--analyse', str(int(args.analyse)), '--errorin', str(int(args.errorin)),
-                 '--eventreq', str(int(args.eventreq)),
-                 '--steps', str(args.steps),
-                 '--max-cycles', str(max(200000, len(program.stream) * 100 + args.steps * 1000))]
-        if args.boot_runs != 1:
-            extra += ['--boot-runs', str(args.boot_runs)]
-        if args.analyse:
-            extra += ['--analyse-at-reset', '1']
+        if args.t805_fpu:
+            fp_path = os.path.join(wd, 'rtl_fp.jsonl')
+            Path(fp_path).unlink(missing_ok=True)
+            extra = ['--link-stream', stream_path, '--boot-link', str(int(args.link, 0)),
+                     '--max-instructions', str(args.steps), '--max-cycles', '200000',
+                     '--fp-trace-out', fp_path, '--boot-runs', str(args.boot_runs)]
+            exe = build_model('t425_top')
+            records, mem = run('t425_top', exe, wd, extra)
         else:
-            extra += ['--boot-exit-pc', hex(link_loader_exit_pc(program))]
-        records, mem = run('cpu_link_boot', exe, wd, extra)
+            exe = build_model('cpu_link_boot')
+            extra = ['--link-stream', stream_path, '--link', str(int(args.link, 0)),
+                     '--entry-visits', '1', '--test-entry', hex(program.entry_pc),
+                     '--analyse', str(int(args.analyse)), '--errorin', str(int(args.errorin)),
+                     '--eventreq', str(int(args.eventreq)),
+                     '--steps', str(args.steps),
+                     '--max-cycles', str(max(200000, len(program.stream) * 100 + args.steps * 1000))]
+            if args.boot_runs != 1:
+                extra += ['--boot-runs', str(args.boot_runs)]
+            if args.analyse:
+                extra += ['--analyse-at-reset', '1']
+            else:
+                extra += ['--boot-exit-pc', hex(link_loader_exit_pc(program))]
+            records, mem = run('cpu_link_boot', exe, wd, extra)
     elif args.top == 't425_top':
         if not (args.prog and args.golden):
             raise SystemExit('t425 mode needs --prog and --golden')

@@ -25,7 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
-| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. |
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -4348,7 +4348,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 2 | Done | Shared parallel-link boot, software setup and larger-image loader |
 | 3 | Done | Instruction and arithmetic CPU harness migrations |
 | 4 | Done | Scheduler, timer and debugger CPU harness migrations |
-| 5 | Pending | FP CPU harness migrations |
+| 5 | Done | FP CPU harness migrations |
 | 6 | Pending | Network/ISPY boot and software initialisation |
 | 7 | Pending | Remove obsolete CPU preload and test-entry plumbing |
 | 8 | Pending | Separate functional retirement/descheduling from trace outputs |
@@ -4645,3 +4645,91 @@ PR5 preparation (read-only inventory; implementation has not started):
   conversion and special-function module tests remain unit coverage. Extend
   build/CLI contract tests for the new FP boot route. Network TVS transports
   remain PR6 work, with existing FP flags and replay identity preserved.
+
+
+### CPU harness cleanup PR5: FP CPU integration — done
+
+Phase branch: `work/cpu-fp-harnesses`, based on qualified PR4 commit `81eb6c7`
+([PR #6](https://github.com/philpem/veriputer/pull/6)). Preserve the production
+FPU implementation and version 1 observation schema; this phase changes CPU
+entry, test setup and observation accounting.
+
+Implementation tasks:
+
+1. Extend the general `tb/tb_t425.cpp` real-link path to preserve its existing
+   FP issue queue, asynchronous completion drain and START cancellation. Keep
+   global commit indices across startup while instruction caps count payload
+   commits. Support explicit boot-lane selection so runtime peers can use Link0.
+   A booted golden-machine helper in `scripts/run_link.py` must retain complete
+   integer/FP traces and support genuine warm handoff without clearing FP state.
+2. Migrate the shared stack/numeric/predicate/sequence/preemption suites and
+   `test_t805_fpu_rtl.py`, retaining ready-state qualification, literal results,
+   disabled-op fatal behavior and CPU-trace-absent FP output. Add focused boot
+   harness contracts; do not route FP tests through the integer-only observer.
+3. Migrate the four dedicated SV fixtures (`tb_fp_overlap.sv`,
+   `tb_fp_lifecycle.sv`, `tb_fp_interrupt.sv`, `tb_fpu_memory.sv`) and their
+   Python consumers. Prepare sparse data through software, retain body PCs and
+   all transfer, timing, exception, ownership and reset assertions. Use real
+   link boot to keep native-memory FP transaction counts independent of ROM
+   traffic. Do not send padded 4/8 KiB images through the bounded payload API.
+4. Migrate `test_fp_activation_rtl.py` and `TestAsyncFpObservationRtl` in
+   `test_fpu_observation.py`. Keep the runtime peer distinct from the boot lane;
+   preserve full pin/CPU/FP artifacts, cap-drain and cancellation semantics.
+   The RAM #700 START flag must survive the actual second bootstrap.
+5. Review complete assertion/consumer coverage and quick selection. Freeze all
+   native/HDL inputs before managed builds, whose conservative dependency scope
+   includes the whole `tb/` tree. Run focused checks and the required full gates,
+   update docs and initiative memory, then commit and open one phase PR based
+   on `work/cpu-control-harnesses`.
+
+The existing unit observer stubs and standalone arithmetic/conversion/special
+FPU module tests remain independent unit coverage. FP-bank constructor values
+are model conventions, not reset guarantees: software initialisation establishes
+the comparison boundary, while complete raw startup streams remain available.
+Do not change `tools/golden.py` semantics or reset timer/FP state to align tests.
+
+
+PR5 implementation and cumulative qualification are complete:
+
+- All six shared/simple FP families, activation and asynchronous observation
+  checks pass in a combined 86-test focused run (4.563 seconds final warm run).
+  Four dedicated SV suites pass eight methods / 11 scenarios in 49.823 seconds.
+  Their canonical startup traces match the booted golden machine; DMA mirrors
+  verify every payload byte, and warm bootstrap must preserve the FP bank.
+- START cancellation checks known retained [3.0, 1.0, 0.0] single operands and
+  each zero-load transition before exact golden comparison resumes. The atomic
+  numerical model has already completed the cancelled division and cannot be
+  the pre-initialisation bank oracle. All six warm FP frames remain captured
+  and checked for ownership, controls and indices; no model or RTL state is
+  seeded to conceal this timing distinction.
+- The general driver rejects missing/malformed new boot options and a payload
+  cap reached on START before any extra warm-body retirement. FP capture and
+  completion draining work on all four boot lanes without a CPU trace file.
+  The original mandatory `--golden` public CLI contract remains; an injected FP
+  mismatch fails even when integer traces agree.
+- Root quick-selection checks cover shared FP aliases, SV image/transport
+  helpers and parameter-enabled CPU consumers. The documented FP command passes
+  with 37 CPU records and checked FP observations. No production RTL or golden
+  instruction semantics have changed.
+
+Qualification: 365 smoke tests pass; full regression passes 964 tests with eight
+optional toolchain skips in 1482.214 seconds. All 19 synthesis profiles and strict
+MkDocs/diff checks pass. The 497 frozen tracked source/program inputs remain
+unchanged. Independent review found no blockers. Logs are generated under
+`sim/build/cpu-cleanup/pr5-{smoke,test,synth,docs}.log`.
+
+Next is PR6, on a new branch based on this phase: remove private timer-head
+preloads from `tb_boot.cpp`, `tb_boot_serial.cpp`, `tb_c012_parallel_boot.cpp`,
+`tb_tvs1.cpp` and the three ISPY drivers. Preserve the real reset edges currently
+supplied by preload loops, original diagnostic bytes, count-load workspace and
+boot election. Verify reserved-head and RAM retention through real warm reset.
+Migrate `rtl/simulation/soc2.v`, `tb/tb_soc2.cpp`, its golden tools and runner to
+host Link0 boot while retaining the existing Link1/Link2 parallel network and
+raw downstream count-load. Replace `test_hard_alt_wakeup.py` loopback with a real
+peer core; relocate its F10/F20 buffers outside loader F00..FFF and initialise
+them in software. Preserve complete per-core traces, DMA-before-CPU mirrors,
+exact topology maps and all existing cycle/handshake assertions. Freeze native
+authors before cache-managed builds. Qualify original external TVS programs
+without adding bootstrap bytes or changing program hashes. PR7 then removes
+obsolete ports; PR8/PR9 separate functional retirement and observation. Root owns
+staging; preserve user's 664 unstaged plan additions and `.opencode/` files.

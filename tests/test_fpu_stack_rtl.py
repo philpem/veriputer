@@ -7,11 +7,10 @@ constructor values and retained undefined stack tails are implementation
 policies, not silicon reset guarantees. Numerical arithmetic is out of scope.
 """
 import json
-from pathlib import Path
-import subprocess
-import tempfile
 
-from golden import Machine
+from cpu_boot import build_link_image
+from scripts.run_link import boot_machine
+from tests.fp_boot_artifacts import artifact_directory, run_artifact
 from tpasm import assemble
 from tests.core_edge_utils import BaseCoreRtl, run_sim
 
@@ -47,31 +46,35 @@ class TestFpuStackRtl(BaseCoreRtl):
     def run_fp(self, body, initial=INITIALISE):
         source = initial + body + '\nstopp\n'
         blob, labels = assemble(source)
-        machine = Machine(iptr=BASE, wptr=0x80001000,
-                          ram_range=(0x80000000, 0x80001000),
-                          include_t800_ops=True, include_t805_fpu=True)
-        machine.mem.load(BASE, blob)
+        program = build_link_image(blob)
+        machine, startup = boot_machine(program, include_t800_ops=True, include_t805_fpu=True)
         machine.run(1000)
         self.assertTrue(machine.halted, 'original fixture must terminate')
-        with tempfile.TemporaryDirectory(prefix='t805-fp-stack-') as tmp:
-            directory = Path(tmp)
-            binary, trace, fp_trace = [directory/name for name in
-                                       ('program.bin', 'cpu.jsonl', 'fp.jsonl')]
-            binary.write_bytes(blob)
-            process = subprocess.run(
-                [self.exe, '--mem-load', str(binary), '--mem-base', hex(BASE),
-                 '--max-instructions', str(len(machine.trace)),
-                 '--max-cycles', '200000', '--trace-out', str(trace),
-                 '--fp-trace-out', str(fp_trace)],
-                capture_output=True, text=True, timeout=30)
-            self.assertEqual(process.returncode, 0, process.stdout+process.stderr)
-            self.assertTrue(fp_trace.is_file(), 'FP observation stream was not produced')
-            cpu = [json.loads(line) for line in trace.read_text().splitlines()]
-            fp = [json.loads(line) for line in fp_trace.read_text().splitlines()]
+        directory = artifact_directory(self.id())
+        binary, stream, trace, fp_trace = [directory/name for name in
+                                          ('program.bin', 'boot.btl', 'cpu.jsonl', 'fp.jsonl')]
+        binary.write_bytes(blob)
+        stream.write_bytes(program.stream)
+        process = run_artifact([
+            self.exe, '--link-stream', str(stream),
+            '--max-instructions', str(len(machine.trace) - startup),
+            '--max-cycles', '200000', '--trace-out', str(trace),
+            '--fp-trace-out', str(fp_trace)], directory)
+        self.assertEqual(process.returncode, 0, str(directory) + process.stdout + process.stderr)
+        self.assertTrue(fp_trace.is_file(), 'FP observation stream was not produced')
+        cpu = [json.loads(line) for line in trace.read_text().splitlines()]
+        fp = [json.loads(line) for line in fp_trace.read_text().splitlines()]
         # JSON normalisation converts the model's write tuples into wire lists.
         expected_cpu = json.loads(json.dumps([
             {key: record[key] for key in CANON} for record in machine.trace]))
-        self.assertEqual(cpu, expected_cpu)
+        (directory / 'golden_cpu.jsonl').write_text(
+            ''.join(json.dumps(row) + '\n' for row in expected_cpu))
+        (directory / 'golden_fp.jsonl').write_text(
+            ''.join(json.dumps(row) + '\n' for row in machine.fp_trace))
+        self.assertEqual(cpu, expected_cpu, str(directory))
+        self.assertEqual(cpu[startup]['pc'], BASE)
+        self.assertEqual(tuple(cpu[startup - 1][key] for key in ('A', 'B', 'C', 'Wptr')),
+                         (0, 0, 0, program.workspace))
         self.assertEqual(len(fp), len(machine.fp_trace))
         ready_pc = BASE + labels['ready']
         ready_commit = next(i for i, record in enumerate(machine.trace)
@@ -82,24 +85,23 @@ class TestFpuStackRtl(BaseCoreRtl):
         self.assertTrue(expected_fp, 'fixture must observe an initialised FP operation')
         self.assertEqual(actual_fp, expected_fp)
         self.assertTrue(all(record['version'] == 1 for record in fp))
-        return cpu, actual_fp, labels
+        return cpu[startup:], actual_fp, labels
 
     def test_fp_stream_without_cpu_trace_file(self):
         blob, _ = assemble('ldc 5\nfpentry\nfpldzerodb\nstopp\n')
-        with tempfile.TemporaryDirectory(prefix='fp-only-') as directory:
-            binary = Path(directory) / 'program.bin'
-            output = Path(directory) / 'fp.jsonl'
-            binary.write_bytes(blob)
-            result = subprocess.run([
-                self.exe, '--mem-load', str(binary), '--mem-base', hex(BASE),
-                '--max-instructions', '3', '--max-cycles', '2000',
-                '--fp-trace-out', str(output)], capture_output=True, text=True,
-                timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            states = [json.loads(line) for line in output.read_text().splitlines()]
-            self.assertEqual([state['commit'] for state in states], [1, 2])
-            self.assertEqual([state['rounding'] for state in states],
-                             ['negative', 'nearest'])
+        program = build_link_image(blob)
+        machine, startup = boot_machine(program, include_t800_ops=True, include_t805_fpu=True)
+        directory = artifact_directory(self.id())
+        stream, output = directory / 'boot.btl', directory / 'fp.jsonl'
+        stream.write_bytes(program.stream)
+        result = run_artifact([
+            self.exe, '--link-stream', str(stream), '--max-instructions', '3',
+            '--max-cycles', '200000', '--fp-trace-out', str(output)], directory)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        states = [json.loads(line) for line in output.read_text().splitlines()]
+        self.assertEqual([state['commit'] for state in states], [startup + 1, startup + 2])
+        self.assertEqual([state['rounding'] for state in states], ['negative', 'nearest'])
+        self.assertFalse((directory / 'cpu.jsonl').exists(), 'CPU trace must remain optional')
 
     def assert_readback(self, cpu, labels, expected):
         by_pc = {record['pc']: record for record in cpu}

@@ -46,6 +46,13 @@ qualified; changing its golden semantics requires separate reference evidence.
 Cold-Analyse raw-body relocation requires explicit acknowledgement from the
 caller, because absolute addresses may need a different image.
 
+FP harnesses must preserve global issue indices across startup and completion
+draining after a payload cap. Keep the existing owner/PC/opcode checks and
+CPU-trace-absent coverage. Integer bootstrap must not initialise the FP bank.
+For START cancellation, an atomic numerical model cannot supply pending-job
+state: use independently derived retained operands until software reinitialises
+the stack, retain every raw frame, and compare golden where its semantics apply.
+
 ## Ground rules
 
 - Keep the RTL in **Verilog-2001**. ISE 14.7 and Quartus II 13.0sp1 must be

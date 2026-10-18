@@ -1,9 +1,7 @@
-// Original transaction fixture using only public load, native memory and trace
+// Original transaction fixture using public bootstrap, native memory and trace
 // ports. No hierarchy probes: FP observations remain meaningful between commits.
 module tb_fpu_memory;
-    reg clk = 0, rst = 1, hold_init = 1, load = 0;
-    reg [9:0] load_index = 0;
-    reg [31:0] load_data = 0;
+    reg clk = 0, rst = 1, hold_init = 1;
     wire req, wr, trace, fp_error;
     wire [31:0] addr, wdata, pc;
     wire [3:0] be;
@@ -20,19 +18,17 @@ module tb_fpu_memory;
     reg [2:0] saved_tags;
     reg [1:0] saved_round;
     reg saved_error;
-    reg [31:0] image [0:1023];
     reg [31:0] output_low = 0, output_high = 0;
     integer mode, i, n;
     reg [31:0] read_pc, store_pc;
-    string image_path;
 
     t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(1024),
         .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),
-        .bootfromrom_i(1'b0), .boot_en_i(1'b0),
+        .bootfromrom_i(1'b0), .boot_en_i(1'b1),
         .boot_iptr_i(32'h80000070), .memory_init_hold_i(hold_init),
-        .load_en_i(load), .load_widx_i(load_index), .load_data_i(load_data),
+        .load_en_i(1'b0), .load_widx_i(0), .load_data_i(32'd0),
         .ext_mem_req_o(req), .ext_mem_addr_o(addr), .ext_mem_wr_o(wr),
         .ext_mem_wbe_o(be), .ext_mem_wdata_o(wdata),
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),
@@ -40,14 +36,12 @@ module tb_fpu_memory;
         .fp_trace_fa_o(fa), .fp_trace_fb_o(fb), .fp_trace_fc_o(fc),
         .fp_trace_double_o(tags), .fp_trace_round_o(rounding),
         .fp_trace_error_o(fp_error),
-        .link0_in_d_i(8'b0), .link0_in_valid_i(1'b0), .link0_out_ack_i(1'b0),
+        .link0_in_d_i(boot_data), .link0_in_valid_i(boot_offer), .link0_in_ack_o(boot_ack), .link0_out_ack_i(1'b0),
         .link1_in_d_i(8'b0), .link1_in_valid_i(1'b0), .link1_out_ack_i(1'b0),
         .link2_in_d_i(8'b0), .link2_in_valid_i(1'b0), .link2_out_ack_i(1'b0),
         .link3_in_d_i(8'b0), .link3_in_valid_i(1'b0), .link3_out_ack_i(1'b0));
 
-    task tick;
-        begin #1; clk = 1; #1; clk = 0; #1; end
-    endtask
+    `include "fp_parallel_boot.vh"
     task save_state;
         begin
             saved_fa = fa; saved_fb = fb; saved_fc = fc;
@@ -106,17 +100,10 @@ module tb_fpu_memory;
     end
 
     initial begin
-        if (!$value$plusargs("image=%s", image_path) ||
-            !$value$plusargs("mode=%d", mode) ||
+        if (!$value$plusargs("mode=%d", mode) ||
             !$value$plusargs("read_pc=%h", read_pc) ||
             !$value$plusargs("store_pc=%h", store_pc)) $fatal(1, "missing fixture args");
-        $readmemh(image_path, image);
-        tick(); tick();
-        // Initialise code/data with the top-level RAM load interface.
-        for (i = 28; i < 264; i = i + 1) begin
-            load = 1; load_index = 10'(i); load_data = image[i]; tick();
-        end
-        load = 0; rst = 0; hold_init = 0;
+        boot_initialise();
         n = 0;
         while (n < 10000) begin
             tick(); n = n + 1;

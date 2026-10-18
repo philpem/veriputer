@@ -33,6 +33,14 @@ CONTROL_BOOT_TESTS = (
     'tests.test_scheduler_overhead', 'tests.test_scheduler_resume_timing',
     'tests.test_timer_rate', 'tests.test_debug_timers', 'tests.test_debug_break_rtl',
     'tests.test_event_alt', 'tests.test_engine_wake_pc', 'tests.test_analyse_bootstrap')
+FP_SHARED_BOOT_TESTS = tuple('tests.test_' + name for name in (
+    'fpu_stack_rtl', 'fp_numeric_rtl', 'fp_predicates', 'fp_sequences_rtl',
+    'fp_preemption_rtl', 't805_fpu_rtl'))
+FP_SV_BOOT_TESTS = tuple('tests.test_' + name for name in (
+    'fp_overlap', 'fp_lifecycle', 'fp_interrupt', 'fpu_memory'))
+FP_BOOT_TESTS = FP_SHARED_BOOT_TESTS + FP_SV_BOOT_TESTS + (
+    'tests.test_fp_activation_rtl', 'tests.test_fpu_observation',
+    'tests.test_fp_boot_harness')
 BLOCKS = {
     't425_mul.v': (('tests.test_mul_block',), ('asm/sec_alu.asm', 'asm/sec_long.asm')),
     't425_div.v': (('tests.test_div_block',), ('asm/sec_div.asm',)),
@@ -161,6 +169,15 @@ def plan_changes(paths):
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
         if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
             tests.update(('tests.test_cpu_boot_runner', 'tests.test_cpu_boot_controls'))
+        if path in ('tb/tb_t425.cpp', 'tb/cpu_trace.h', 'scripts/run_sim.py',
+                    'scripts/run_link.py', 'tools/cpu_boot.py'):
+            tests.update(FP_BOOT_TESTS)
+        if path in ('tests/test_fpu_stack_rtl.py', 'tests/fp_boot_artifacts.py'):
+            tests.update(FP_SHARED_BOOT_TESTS)
+            tests.update(('tests.test_fp_activation_rtl', 'tests.test_fpu_observation',
+                          'tests.test_fp_boot_harness'))
+        if path in ('tb/fp_parallel_boot.vh', 'tests/fp_sv_boot.py'):
+            tests.update(FP_SV_BOOT_TESTS)
         if path == 'tools/cpu_boot.py':
             tests.update(CONTROL_BOOT_TESTS)
             tests.add('tests.test_scheduler_boot_image')
@@ -170,6 +187,7 @@ def plan_changes(paths):
             tests.update(('tests.test_control_records', 'tests.test_branch_timing'))
         if path == 'tests/core_edge_utils.py':
             tests.update(CORE_EDGE_TESTS)
+            tests.update(('tests.test_t805_fpu_rtl', 'tests.test_fp_boot_harness'))
             tests.add('tests.test_cpu_boot_image')
         if path in ('tb/scheduler_boot.h', 'tb/scheduler_image.h'):
             tests.update(CONTROL_BOOT_TESTS[:6])
