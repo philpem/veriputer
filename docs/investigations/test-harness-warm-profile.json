@@ -1,0 +1,792 @@
+{
+  "date": "2026-10-15",
+  "revision": "dfe88adf64a33e03ad90f59d257a56b9c8759096",
+  "scope": "Same unittest discovery as make test, warm caches, excludes preceding lint. subprocess.run timings are inclusive; direct Popen work is captured only in fixture/test wall time. Test durations include setUp/tearDown.",
+  "environment": {
+    "image": "t425-codex",
+    "verilator": "5.032 (Debian 5.032-1+b2)",
+    "yosys": "0.52",
+    "python": "3.13.5",
+    "compiler_jobs": 2,
+    "simulator_concurrency": 1,
+    "MAKEFLAGS": "",
+    "cpu_limit": 10,
+    "other_validation_containers": 0
+  },
+  "methodology": "Unchanged serial unittest discovery, with setUpClass/tearDownClass wrappers, TextTestResult start/stop timing, and subprocess.run wall timing. Simulator launches through direct Popen remain in test wall time only. Output logging adds profiling overhead.",
+  "result": {
+    "seconds": 994.6082943869988,
+    "tests_run": 768,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": true
+  },
+  "comparison": {
+    "previous_unittest_seconds": 1375.322,
+    "previous_cache_state": "New 32-executable fixture cache cold; legacy object directories already present; synthesis and a later focused warm benchmark ran concurrently.",
+    "current_cache_state": "Supported persistent caches warm; temporary fixtures rebuild as usual.",
+    "observed_seconds_less": 380.71370561300114,
+    "caveat": "One sample pair with different concurrent workload and profiling overhead, not an isolated causal speedup ratio. Both exclude preceding lint."
+  },
+  "migrated_cache": {
+    "requests": 36,
+    "unique_executables": 32,
+    "hits": 36,
+    "builds": 0,
+    "mock_cache_tests_excluded": true
+  },
+  "static_sv_builds": {
+    "module_count": 20,
+    "build_requests": 34,
+    "build_seconds": 515.7092198469909,
+    "classification": "Matched audited fresh temporary --binary --timing build contexts and top modules; incremental --build checks excluded.",
+    "per_module": [
+      {
+        "file": "tests/test_mem_t425_wait.py",
+        "builds": 1,
+        "build_seconds": 104.88344706199132
+      },
+      {
+        "file": "tests/test_mem_t425_zero.py",
+        "builds": 1,
+        "build_seconds": 52.80774403398391
+      },
+      {
+        "file": "tests/test_mem_t425_dma.py",
+        "builds": 1,
+        "build_seconds": 44.50555451901164
+      },
+      {
+        "file": "tests/test_mem_t425_bridge.py",
+        "builds": 8,
+        "build_seconds": 43.681709814001806
+      },
+      {
+        "file": "tests/test_native_store_order.py",
+        "builds": 3,
+        "build_seconds": 35.49869483488146
+      },
+      {
+        "file": "tests/test_rom_entry_bytes.py",
+        "builds": 1,
+        "build_seconds": 33.05289885099046
+      },
+      {
+        "file": "tests/test_native_memory.py",
+        "builds": 2,
+        "build_seconds": 22.678585724090226
+      },
+      {
+        "file": "tests/test_mem_t425_presets.py",
+        "builds": 1,
+        "build_seconds": 18.981002748012543
+      },
+      {
+        "file": "tests/test_t425_memory_integration.py",
+        "builds": 1,
+        "build_seconds": 18.27823620091658
+      },
+      {
+        "file": "tests/test_fpu_memory.py",
+        "builds": 1,
+        "build_seconds": 16.97861486498732
+      },
+      {
+        "file": "tests/test_analyse_startup_slice.py",
+        "builds": 1,
+        "build_seconds": 16.684283379931003
+      },
+      {
+        "file": "tests/test_memory_geometry.py",
+        "builds": 2,
+        "build_seconds": 16.4088912360603
+      },
+      {
+        "file": "tests/test_t425_memory_dma.py",
+        "builds": 1,
+        "build_seconds": 16.02534968103282
+      },
+      {
+        "file": "tests/test_t425_config_scan.py",
+        "builds": 3,
+        "build_seconds": 14.249957511085086
+      },
+      {
+        "file": "tests/test_memory_startup_hold.py",
+        "builds": 1,
+        "build_seconds": 12.529944711946882
+      },
+      {
+        "file": "tests/test_t425_memory_boot_boundary.py",
+        "builds": 1,
+        "build_seconds": 11.72999256302137
+      },
+      {
+        "file": "tests/test_mem_t425bus.py",
+        "builds": 1,
+        "build_seconds": 11.567207903019153
+      },
+      {
+        "file": "tests/test_t425_memory_boot.py",
+        "builds": 1,
+        "build_seconds": 11.443641788093373
+      },
+      {
+        "file": "tests/test_mem_t425_programmable.py",
+        "builds": 2,
+        "build_seconds": 8.328277452965267
+      },
+      {
+        "file": "tests/test_mem_t425_refresh.py",
+        "builds": 1,
+        "build_seconds": 5.3951849669683725
+      }
+    ],
+    "configurations": [
+      {
+        "module": "tests.test_analyse_startup_slice",
+        "file": "tests/test_analyse_startup_slice.py",
+        "class": "AnalyseRomStartupSlice",
+        "test": "test_held_rom_boot_matches_immediate_release",
+        "context": "tests.test_analyse_startup_slice.AnalyseRomStartupSlice.test_held_rom_boot_matches_immediate_release",
+        "top_module": "tb_analyse_startup_slice",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 15
+      },
+      {
+        "module": "tests.test_fpu_memory",
+        "file": "tests/test_fpu_memory.py",
+        "class": "FpuMemory",
+        "test": "setUpClass",
+        "context": "tests.test_fpu_memory.FpuMemory.setUpClass",
+        "top_module": "tb_fpu_memory",
+        "parameters": {},
+        "build_phase": "class_setup",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 17,
+        "covers_tests": [
+          "test_delayed_double_read_and_store",
+          "test_reset_cancels_second_read",
+          "test_reset_cancels_second_write"
+        ]
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_fast_controller_latency",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "top_module": "tb_mem_t425_bridge_latency",
+        "parameters": {
+          "PHASE": 0
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 40
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_fast_controller_latency",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "top_module": "tb_mem_t425_bridge_latency",
+        "parameters": {
+          "PHASE": 1
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 40
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_fast_controller_latency",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_fast_controller_latency",
+        "top_module": "tb_mem_t425_bridge_latency",
+        "parameters": {
+          "PHASE": 2
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 40
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_phase_and_rate_handshake",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "top_module": "tb_mem_t425_bridge",
+        "parameters": {
+          "PHASE": 1,
+          "CTRL_HALF": 2
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 30
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_phase_and_rate_handshake",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "top_module": "tb_mem_t425_bridge",
+        "parameters": {
+          "PHASE": 0,
+          "CTRL_HALF": 2.5
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 30
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_phase_and_rate_handshake",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "top_module": "tb_mem_t425_bridge",
+        "parameters": {
+          "PHASE": 1,
+          "CTRL_HALF": 2.5
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 30
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_phase_and_rate_handshake",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "top_module": "tb_mem_t425_bridge",
+        "parameters": {
+          "PHASE": 2,
+          "CTRL_HALF": 2.5
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 30
+      },
+      {
+        "module": "tests.test_mem_t425_bridge",
+        "file": "tests/test_mem_t425_bridge.py",
+        "class": "MemoryClockBridge",
+        "test": "test_phase_and_rate_handshake",
+        "context": "tests.test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+        "top_module": "tb_mem_t425_bridge",
+        "parameters": {
+          "PHASE": 2,
+          "CTRL_HALF": 3.5
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 30
+      },
+      {
+        "module": "tests.test_mem_t425_dma",
+        "file": "tests/test_mem_t425_dma.py",
+        "class": "ExternalDma",
+        "test": "test_falling_apertures_and_ownership",
+        "context": "tests.test_mem_t425_dma.ExternalDma.test_falling_apertures_and_ownership",
+        "top_module": "tb_mem_t425_dma",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_mem_t425_presets",
+        "file": "tests/test_mem_t425_presets.py",
+        "class": "TestMemT425Presets",
+        "test": "test_all17_presets_read_and_write_masks",
+        "context": "tests.test_mem_t425_presets.TestMemT425Presets.test_all17_presets_read_and_write_masks",
+        "top_module": "tb_mem_t425_presets",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_mem_t425_programmable",
+        "file": "tests/test_mem_t425_programmable.py",
+        "class": "ProgrammableMemory",
+        "test": "test_atomic_fields_manual_cycles_and_periodic_cadence",
+        "context": "tests.test_mem_t425_programmable.ProgrammableMemory.test_atomic_fields_manual_cycles_and_periodic_cadence",
+        "top_module": "tb_programmable",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 28
+      },
+      {
+        "module": "tests.test_mem_t425_programmable",
+        "file": "tests/test_mem_t425_programmable.py",
+        "class": "ProgrammableMemory",
+        "test": "test_consecutive_physical_and_dummy_initialization",
+        "context": "tests.test_mem_t425_programmable.ProgrammableMemory.test_consecutive_physical_and_dummy_initialization",
+        "top_module": "tb_burst",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 32
+      },
+      {
+        "module": "tests.test_mem_t425_refresh",
+        "file": "tests/test_mem_t425_refresh.py",
+        "class": "PeriodicMemoryRefresh",
+        "test": "test_periodic_pin_timeline",
+        "context": "tests.test_mem_t425_refresh.PeriodicMemoryRefresh.test_periodic_pin_timeline",
+        "top_module": "tb_mem_t425_refresh",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_mem_t425_wait",
+        "file": "tests/test_mem_t425_wait.py",
+        "class": "MemoryWait",
+        "test": "test_wait_waveforms_and_ownership",
+        "context": "tests.test_mem_t425_wait.MemoryWait.test_wait_waveforms_and_ownership",
+        "top_module": "tb_mem_t425_wait",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_mem_t425_zero",
+        "file": "tests/test_mem_t425_zero.py",
+        "class": "TestMemT425Zero",
+        "test": "test_zero_strobes_t6_e_waits_and_write_masks",
+        "context": "tests.test_mem_t425_zero.TestMemT425Zero.test_zero_strobes_t6_e_waits_and_write_masks",
+        "top_module": "tb_mem_t425_zero",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_mem_t425bus",
+        "file": "tests/test_mem_t425bus.py",
+        "class": "TestMemT425Bus",
+        "test": "test_pin_timeline",
+        "context": "tests.test_mem_t425bus.TestMemT425Bus.test_pin_timeline",
+        "top_module": "tb_mem_t425bus",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_memory_geometry",
+        "file": "tests/test_memory_geometry.py",
+        "class": "MemoryGeometry",
+        "test": "test_arbitrary_depth_ports_and_reset",
+        "context": "tests.test_memory_geometry.MemoryGeometry.test_arbitrary_depth_ports_and_reset",
+        "top_module": "tb_memory_geometry",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 15
+      },
+      {
+        "module": "tests.test_memory_geometry",
+        "file": "tests/test_memory_geometry.py",
+        "class": "TopMemoryGeometry",
+        "test": "test_public_loader_and_exact_boundary",
+        "context": "tests.test_memory_geometry.TopMemoryGeometry.test_public_loader_and_exact_boundary",
+        "top_module": "tb_memory_geometry_top",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 58
+      },
+      {
+        "module": "tests.test_memory_startup_hold",
+        "file": "tests/test_memory_startup_hold.py",
+        "class": "StartupHold",
+        "test": "test_rom_link_and_engine_registers",
+        "context": "tests.test_memory_startup_hold.StartupHold.test_rom_link_and_engine_registers",
+        "top_module": "tb_memory_startup_hold",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 15
+      },
+      {
+        "module": "tests.test_native_memory",
+        "file": "tests/test_native_memory.py",
+        "class": "NativeMemory",
+        "test": "test_bootstrap_crosses_internal_boundary",
+        "context": "tests.test_native_memory.NativeMemory.test_bootstrap_crosses_internal_boundary",
+        "top_module": "tb_native_memory",
+        "parameters": {
+          "RAM_WORDS": 30
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 35
+      },
+      {
+        "module": "tests.test_native_memory",
+        "file": "tests/test_native_memory.py",
+        "class": "NativeMemory",
+        "test": "test_rom_bootstrap_and_sram",
+        "context": "tests.test_native_memory.NativeMemory.test_rom_bootstrap_and_sram",
+        "top_module": "tb_native_memory",
+        "parameters": {
+          "RAM_WORDS": 0
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 32
+      },
+      {
+        "module": "tests.test_native_store_order",
+        "file": "tests/test_native_store_order.py",
+        "class": "NativeStoreOrdering",
+        "test": "test_byte_store_waits_for_prefetch",
+        "context": "tests.test_native_store_order.NativeStoreOrdering.test_byte_store_waits_for_prefetch",
+        "top_module": "tb_native_store_order",
+        "parameters": {
+          "STORE_CASE": 1
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 35
+      },
+      {
+        "module": "tests.test_native_store_order",
+        "file": "tests/test_native_store_order.py",
+        "class": "NativeStoreOrdering",
+        "test": "test_multistate_talt_writes_wait_for_prefetch",
+        "context": "tests.test_native_store_order.NativeStoreOrdering.test_multistate_talt_writes_wait_for_prefetch",
+        "top_module": "tb_native_store_order",
+        "parameters": {
+          "STORE_CASE": 2
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 38
+      },
+      {
+        "module": "tests.test_native_store_order",
+        "file": "tests/test_native_store_order.py",
+        "class": "NativeStoreOrdering",
+        "test": "test_word_store_waits_for_prefetch",
+        "context": "tests.test_native_store_order.NativeStoreOrdering.test_word_store_waits_for_prefetch",
+        "top_module": "tb_native_store_order",
+        "parameters": {
+          "STORE_CASE": 0
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 32
+      },
+      {
+        "module": "tests.test_rom_entry_bytes",
+        "file": "tests/test_rom_entry_bytes.py",
+        "class": "TestRomEntryRtl",
+        "test": "test_reset_start_analyse_link_and_algorithm_profiles",
+        "context": "tests.test_rom_entry_bytes.TestRomEntryRtl.test_reset_start_analyse_link_and_algorithm_profiles",
+        "top_module": "tb_rom_entry",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 60
+      },
+      {
+        "module": "tests.test_t425_config_scan",
+        "file": "tests/test_t425_config_scan.py",
+        "class": "ConfigScan",
+        "test": "test_pin_scan_initialization_and_analyse",
+        "context": "tests.test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "top_module": "tb_t425_config_scan",
+        "parameters": {
+          "CLOCKIN_RATIO": 10,
+          "POST_DELAY": 0,
+          "ALL_CASES": 0,
+          "DECISION_TICK": 1
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_t425_config_scan",
+        "file": "tests/test_t425_config_scan.py",
+        "class": "ConfigScan",
+        "test": "test_pin_scan_initialization_and_analyse",
+        "context": "tests.test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "top_module": "tb_t425_config_scan",
+        "parameters": {
+          "CLOCKIN_RATIO": 6,
+          "POST_DELAY": 3,
+          "ALL_CASES": 0,
+          "DECISION_TICK": 0
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_t425_config_scan",
+        "file": "tests/test_t425_config_scan.py",
+        "class": "ConfigScan",
+        "test": "test_pin_scan_initialization_and_analyse",
+        "context": "tests.test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+        "top_module": "tb_t425_config_scan",
+        "parameters": {
+          "CLOCKIN_RATIO": 8,
+          "POST_DELAY": 0,
+          "ALL_CASES": 1,
+          "DECISION_TICK": 0
+        },
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      },
+      {
+        "module": "tests.test_t425_memory_boot",
+        "file": "tests/test_t425_memory_boot.py",
+        "class": "TestAttachedMemoryBoot",
+        "test": "test_pad_rom_and_early_internal_link_load",
+        "context": "tests.test_t425_memory_boot.TestAttachedMemoryBoot.test_pad_rom_and_early_internal_link_load",
+        "top_module": "tb_memory_boot",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 16
+      },
+      {
+        "module": "tests.test_t425_memory_boot_boundary",
+        "file": "tests/test_t425_memory_boot_boundary.py",
+        "class": "BootBoundary",
+        "test": "test_internal_to_pin_sram_bootstrap",
+        "context": "tests.test_t425_memory_boot_boundary.BootBoundary.test_internal_to_pin_sram_bootstrap",
+        "top_module": "tb_memory_boot_boundary",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 15
+      },
+      {
+        "module": "tests.test_t425_memory_dma",
+        "file": "tests/test_t425_memory_dma.py",
+        "class": "AttachedDma",
+        "test": "test_boot_and_internal_execution",
+        "context": "tests.test_t425_memory_dma.AttachedDma.test_boot_and_internal_execution",
+        "top_module": "tb_memory_dma_boot",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 15
+      },
+      {
+        "module": "tests.test_t425_memory_integration",
+        "file": "tests/test_t425_memory_integration.py",
+        "class": "ControllerIntegration",
+        "test": "test_rom_public_top_to_pins",
+        "context": "tests.test_t425_memory_integration.ControllerIntegration.test_rom_public_top_to_pins",
+        "top_module": "tb_t425_memory_integration",
+        "parameters": {},
+        "build_phase": "test",
+        "build_kind": "fresh_temporary_binary_timing",
+        "source_inputs": "tracked_static",
+        "context_line": 13
+      }
+    ]
+  },
+  "batch_candidates": [
+    {
+      "file": "tests/test_longshift_algorithms.py",
+      "processes": 5442,
+      "process_wall_seconds": 16.114442164311185
+    },
+    {
+      "file": "tests/test_norm_core.py",
+      "processes": 2080,
+      "process_wall_seconds": 5.956472198595293
+    },
+    {
+      "file": "tests/test_bitcnt_core.py",
+      "processes": 720,
+      "process_wall_seconds": 2.1796773232053965
+    }
+  ],
+  "ispy_topology_test_bodies": {
+    "seconds": 162.91642359585967,
+    "tests": [
+      {
+        "test": "test_ispy_topologies.TestIspyTopologies.test_multi_link_topologies",
+        "seconds": 99.80545154388528
+      },
+      {
+        "test": "test_ispy_topologies.TestIspyTopologies.test_line",
+        "seconds": 47.65655239694752
+      },
+      {
+        "test": "test_ispy_topologies.TestIspyTopologies.test_single",
+        "seconds": 15.454419655026868
+      }
+    ],
+    "scope": "single/line/multi-link discovery methods, excluding class setup; not summed child-process CPU time."
+  },
+  "longest_test_wall_times": [
+    {
+      "test": "test_mem_t425_wait.MemoryWait.test_wait_waveforms_and_ownership",
+      "seconds": 104.94025725801475
+    },
+    {
+      "test": "test_ispy_topologies.TestIspyTopologies.test_multi_link_topologies",
+      "seconds": 99.80545154388528
+    },
+    {
+      "test": "test_mem_t425_zero.TestMemT425Zero.test_zero_strobes_t6_e_waits_and_write_masks",
+      "seconds": 52.83872832497582
+    },
+    {
+      "test": "test_ispy_topologies.TestIspyTopologies.test_line",
+      "seconds": 47.65655239694752
+    },
+    {
+      "test": "test_mem_t425_dma.ExternalDma.test_falling_apertures_and_ownership",
+      "seconds": 44.54153230204247
+    },
+    {
+      "test": "test_mem_t425_bridge.MemoryClockBridge.test_phase_and_rate_handshake",
+      "seconds": 35.84503117704298
+    },
+    {
+      "test": "test_rom_entry_bytes.TestRomEntryRtl.test_reset_start_analyse_link_and_algorithm_profiles",
+      "seconds": 33.09613503690343
+    },
+    {
+      "test": "test_mem_t425_presets.TestMemT425Presets.test_all17_presets_read_and_write_masks",
+      "seconds": 19.007686646073125
+    },
+    {
+      "test": "test_t425_memory_integration.ControllerIntegration.test_rom_public_top_to_pins",
+      "seconds": 18.31603596592322
+    },
+    {
+      "test": "test_longshift_algorithms.TestLongshiftAlgorithms.test_core_values_timing_alignment_flags_ticks_and_reset",
+      "seconds": 17.58335083699785
+    },
+    {
+      "test": "test_analyse_startup_slice.AnalyseRomStartupSlice.test_held_rom_boot_matches_immediate_release",
+      "seconds": 16.720287204021588
+    },
+    {
+      "test": "test_t425_memory_dma.AttachedDma.test_boot_and_internal_execution",
+      "seconds": 16.076714528957382
+    },
+    {
+      "test": "test_ispy_topologies.TestIspyTopologies.test_single",
+      "seconds": 15.454419655026868
+    },
+    {
+      "test": "test_t425_config_scan.ConfigScan.test_pin_scan_initialization_and_analyse",
+      "seconds": 14.338880594004877
+    },
+    {
+      "test": "test_native_store_order.NativeStoreOrdering.test_multistate_talt_writes_wait_for_prefetch",
+      "seconds": 12.95601339195855
+    }
+  ],
+  "longest_class_fixtures": [
+    {
+      "context": "test_current_word_coherence.TestCurrentWordCoherence.setUpClass",
+      "seconds": 20.63605746300891
+    },
+    {
+      "context": "test_start_buffer.TestStartBufferedInput.setUpClass",
+      "seconds": 18.682250443962403
+    },
+    {
+      "context": "test_fpu_memory.FpuMemory.setUpClass",
+      "seconds": 16.978936286992393
+    },
+    {
+      "context": "test_fp_activation_rtl.TestFpActivationRtl.setUpClass",
+      "seconds": 12.323231026995927
+    },
+    {
+      "context": "test_core_link_commands.TestCoreLinkCommands.setUpClass",
+      "seconds": 12.257909380015917
+    },
+    {
+      "context": "test_postnormsn_edges.TestPostnormsnStall.setUpClass",
+      "seconds": 11.77664754993748
+    },
+    {
+      "context": "test_engine_wake_pc.TestEngineWakePcRtl.setUpClass",
+      "seconds": 10.102581136976369
+    },
+    {
+      "context": "test_debug_break_rtl.DebugBreakRTL.setUpClass",
+      "seconds": 9.281555258086883
+    },
+    {
+      "context": "test_branch_timing.BranchTimingTest.setUpClass",
+      "seconds": 8.588522116071545
+    },
+    {
+      "context": "test_boot_wire_handover.TestBootWireHandover.setUpClass",
+      "seconds": 6.319504985003732
+    }
+  ],
+  "next_steps": [
+    "Scope standalone cache dependencies explicitly so unrelated RTL/testbench edits can retain compatible entries; preserve dependency invalidation checks.",
+    "Migrate remaining static SV fixtures, starting MemWait, zero-strobe, external DMA and bridge; remeasure cold and warm.",
+    "Batch longshift/NORM/BITCNT with distinct images and all reset/flags/alignment/timing checks retained.",
+    "Measure identical selected Actions workloads cold/restored; the eight-minute bound remains unverified.",
+    "Handle generated RTL/wrapper inputs through stable logical identities and content hashes before migrating those fixtures; isolate legacy outputs before workers."
+  ],
+  "memory_wait_split": {
+    "build_seconds": 104.88344706199132,
+    "simulator_seconds": 0.017328126006759703
+  }
+}

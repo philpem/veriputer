@@ -6,6 +6,8 @@ measured silicon register contract is A=low and B=C=high in both directions,
 including all-zero output for unsigned counts above 64.
 """
 from scripts.rtl_sources import all_sources
+from scripts.batch_args import encode_batch_record
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -40,8 +42,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                        str(ROOT / 'tb/tb_t425_longshift.cpp'),
                        '-CFLAGS', f'-std=c++17 -DSHIFT_SERIAL={1-algorithm}',
                        '-o', 'longshift_unit']
-            cls.build(command)
-            cls.executables[('unit', algorithm)] = unit / 'longshift_unit'
+            cls.executables[('unit', algorithm)] = build_model(command)
             for timing in (0, 1):
                 obj = cls.work / f'core{algorithm}_{timing}'
                 command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
@@ -53,14 +54,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                            '-CFLAGS', '-std=c++17',
                            *map(str, sorted(all_sources(ROOT))),
                            str(ROOT / 'tb/tb_t425_instruction_timing.cpp')]
-                cls.build(command)
-                cls.executables[(algorithm, timing)] = obj / 'longshift_core'
-
-    @staticmethod
-    def build(command):
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+                cls.executables[(algorithm, timing)] = build_model(command)
 
     def test_unit_edges_and_cancellation(self):
         for algorithm in (0, 1):
@@ -72,6 +66,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
         for algorithm in (0, 1):
             for timing in (0, 1):
                 exe = self.executables[algorithm, timing]
+                commands = []
                 for name in ('lshl', 'lshr'):
                     for count in COUNTS:
                         for value in VALUES:
@@ -92,7 +87,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                                                   f'ldc {c}\nldc {b}\nldc {count}\n')[0]
                                 opcode = assemble(name + '\n')[0]
                                 padding = (alignment - (len(prefix) + len(opcode) - 1)) % 4
-                                path = self.work / 'program.bin'
+                                path = self.work / f'core{algorithm}_{timing} case {len(commands)}.bin'
                                 path.write_bytes(prefix + bytes([0x20] * padding) +
                                                  opcode + assemble('stopp\n')[0])
                                 pc = 0x80000070 + len(prefix) + padding + len(opcode) - 1
@@ -115,7 +110,13 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                                     command.append('keep')
                                 if halt:
                                     command.append('halt')
-                                result = subprocess.run(command, capture_output=True, text=True)
-                                self.assertEqual(result.returncode, 0,
-                                    f'{algorithm=} {timing=} {name=} {count=} {value=:x} '
-                                    f'{alignment=}\n' + result.stdout + result.stderr)
+                                commands.append(command[1:])
+                # Keep every image intact until the harness has consumed the
+                # batch; each record still constructs and resets a fresh DUT.
+                records = '\n'.join(encode_batch_record(command)
+                                    for command in commands) + '\n'
+                result = subprocess.run([str(exe), '--batch'], input=records,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0,
+                                 f'{algorithm=} {timing=}\n' + result.stdout + result.stderr)
+                self.assertEqual(result.stdout, f'batch-ok {len(commands)}\n')

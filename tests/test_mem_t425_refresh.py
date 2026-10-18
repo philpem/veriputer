@@ -1,4 +1,5 @@
 """Periodic normal-cycle refresh model; no authentic reset/config/DMA claim."""
+from scripts.verilator_cache import build_model
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,15 +16,14 @@ class PeriodicMemoryRefresh(unittest.TestCase):
         build_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='mem_t425_refresh_',
                                          dir=build_root) as directory:
-            result = subprocess.run([
+            executable = build_model([
                 'verilator', '--binary', '--timing', '-j', '2',
                 '--top-module', 'tb_mem_t425_refresh',
                 '-I' + str(ROOT / 'rtl/t425'), '--Mdir', directory,
                 str(ROOT / 'tb/tb_mem_t425_refresh.sv'),
                 str(ROOT / 'rtl/t425/memory/mem_t425bus.v'),
-            ], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / 'Vtb_mem_t425_refresh')],
+            ], dependency_scope="explicit")
+            result = subprocess.run([str(executable)], cwd=directory,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('refresh interval/ownership/wait/rollover PASS', result.stdout)

@@ -5,27 +5,26 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.verilator_cache import build_model
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class TestMemT425Presets(unittest.TestCase):
     def test_all17_presets_read_and_write_masks(self):
-        build_root = ROOT / "sim/build"
-        build_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="mem_t425_presets_", dir=build_root) as directory:
-            command = ["verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
-                       "--top-module", "tb_mem_t425_presets",
-                       "-I" + str(ROOT / "rtl/t425"), "--Mdir", directory,
-                       str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
-                       str(ROOT / "tb/tb_mem_t425_presets.sv"),
-                       str(ROOT / "tb/mem_t425_preset_case.sv")]
-            result = subprocess.run(command, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_mem_t425_presets")],
-                                    capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("all17presets read/write masks PASS", result.stdout)
+        command = ["verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
+                   "--top-module", "tb_mem_t425_presets",
+                   "-I" + str(ROOT / "rtl/t425"), "--Mdir", "unused",
+                   str(ROOT / "rtl/t425/memory/mem_t425bus.v"),
+                   str(ROOT / "tb/tb_mem_t425_presets.sv"),
+                   str(ROOT / "tb/mem_t425_preset_case.sv")]
+        executable = build_model(command, dependency_scope="explicit")
+        with tempfile.TemporaryDirectory(prefix="mem_t425_presets_run_") as directory:
+            result = subprocess.run([str(executable)],
+                                    cwd=directory, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("all17presets read/write masks PASS", result.stdout)
 
     def test_unimplemented_or_invalid_direct_configuration_rejected(self):
         selections = [("MEMORY_CONFIG_SOURCE", 0), ("MEMORY_CONFIG_SOURCE", -1),

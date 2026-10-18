@@ -32,7 +32,8 @@ class SourceInventory(unittest.TestCase):
 
     def test_processor_runners_compile_their_complete_top_inventory(self):
         for top in (*sources.ALIASES, 't425_top', 'ispy2', 'ispy_net', 'soc2'):
-            with self.subTest(top=top), mock.patch.object(run_sim.subprocess, 'run') as build, contextlib.redirect_stdout(io.StringIO()):
+            with self.subTest(top=top), mock.patch.object(run_sim.verilator_cache, 'build_model', return_value=ROOT / 'obj/fixture/sim') as build, \
+                 mock.patch.object(run_sim, 'publish_executable'), contextlib.redirect_stdout(io.StringIO()):
                 run_sim.build(top)
                 command = build.call_args.args[0]
                 actual = [Path(item) for item in command if item.endswith('.v')]

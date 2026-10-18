@@ -55,7 +55,9 @@ class TestDeviceIds(unittest.TestCase):
 
     def test_build_parameter_and_cache_are_shared_by_cli_names_and_numbers(self):
         def build(value):
-            with mock.patch.object(run_sim.subprocess, 'run') as command:
+            with mock.patch.object(run_sim.verilator_cache, 'build_model',
+                                   return_value=ROOT / 'obj/fixture/sim') as command, \
+                 mock.patch.object(run_sim, 'publish_executable'):
                 executable = run_sim.build('ispy_net', device_id=value)
             return executable, command.call_args.args[0]
         baseline, _ = build(0)

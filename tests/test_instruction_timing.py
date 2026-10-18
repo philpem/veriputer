@@ -1,5 +1,6 @@
 """Independent instruction results and audited basic execution costs."""
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -110,10 +111,7 @@ class TestInstructionTiming(unittest.TestCase):
                 *map(str, sorted(all_sources(ROOT))),
                 str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
             ]
-            result = subprocess.run(command, capture_output=True, text=True)
-            if result.returncode:
-                raise RuntimeError(result.stdout + result.stderr)
-            cls.executables[mode] = obj / 'instruction_timing_sim'
+            cls.executables[mode] = build_model(command)
 
     def test_values_latency_alignment_error_timer_reset_and_accelerators(self):
         for mode, exe in self.executables.items():

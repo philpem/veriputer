@@ -5,6 +5,7 @@ accumulator's high bit. Serial basic operation takes 35/11 processor cycles;
 parallel mode commits at decode. Prefix/fetch overhead is excluded.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -45,10 +46,7 @@ class TestCrcCore(unittest.TestCase):
                        '-CFLAGS', f'-std=c++17 -DCRC_TEST_ALGORITHM={algorithm}',
                        *map(str, sorted(all_sources(ROOT))),
                        str(ROOT/'tb/tb_t425_crc_core.cpp')]
-            result = subprocess.run(command, capture_output=True, text=True)
-            if result.returncode:
-                raise RuntimeError(result.stdout + result.stderr)
-            cls.executables[algorithm] = executable
+            cls.executables[algorithm] = build_model(command)
 
     def run_image(self, algorithm, seed, data, generator, byte, alignment, error, reset=False):
         binary = self.work / 'program.bin'

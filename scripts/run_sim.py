@@ -15,14 +15,17 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.rtl_sources import sources_for
+from scripts import verilator_cache
 from tools.device_ids import parse_device_id, DEVICE_ID_T425_A
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = ('pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes')
+CACHE_MISS_PREFIX = 'T425_CACHE_MISS_V1 '
 
 # ispy_net topology name -> (TOPOLOGY code, NODES), matching rtl/simulation/ispy_net.v.
 TOPO_NET = {
@@ -35,6 +38,23 @@ TOPO_NET = {
 
 
 DIV_ALGORITHMS = {'serial': 0, 'two-bit': 1, 'four-bit': 2}
+
+
+def publish_executable(executable, destination):
+    """Keep named harness paths while atomically selecting a validated build.
+
+    Only the immutable executable is shared. Legacy callers still own their
+    named model path and must serialise builds that select that same path.
+    Runtime images, sockets and traces stay in the caller's run directory.
+    """
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.executable-', dir=destination.parent) as directory:
+        link = Path(directory) / 'sim'
+        # Relative links survive the different mount paths used by Docker and
+        # host tools sharing this workspace.
+        link.symlink_to(os.path.relpath(Path(executable).resolve(), destination.parent.resolve()))
+        os.replace(link, destination)
 
 
 def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='serial',
@@ -211,11 +231,14 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
            *(genvars or []), *rtl, main, '-CFLAGS', cflags]
     if os.environ.get('SIM_WAVES'):
         cmd += ['--trace-fst', '-CFLAGS', '-DTRACE_FST']
-    # Verilator creates the per-model directory; its parent must already exist.
+    # Preserve the named path consumed by transport and command-line callers.
+    # The cache owns compilation outputs; generated makefiles are not reused.
     os.makedirs(os.path.dirname(obj), exist_ok=True)
     print('$', ' '.join(cmd))
-    subprocess.run(cmd, check=True, cwd=ROOT)
-    return os.path.join(obj, exe_name)
+    executable = verilator_cache.build_model(cmd, root=Path(ROOT), timeout=None)
+    destination = os.path.join(obj, exe_name)
+    publish_executable(executable, destination)
+    return destination
 
 
 def run(top, exe, wd, extra):
@@ -729,5 +752,15 @@ def main():
           + (f' + mem image ({len(mem)} words)' if args.mem_expect else ''))
 
 
+def cli():
+    """Carry a typed cache miss across the CLI boundary without masking errors."""
+    try:
+        return main()
+    except verilator_cache.CacheMiss as missing:
+        print(CACHE_MISS_PREFIX + json.dumps({'key': missing.key, 'root': missing.root}),
+              file=sys.stderr, flush=True)
+        return 75
+
+
 if __name__ == '__main__':
-    main()
+    sys.exit(cli())

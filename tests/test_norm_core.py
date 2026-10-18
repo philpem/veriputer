@@ -1,5 +1,7 @@
 """NORM selector x timing tests: independent results, retire budgets and flags."""
 from scripts.rtl_sources import all_sources
+from scripts.batch_args import encode_batch_record
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -44,12 +46,10 @@ class TestNormCore(unittest.TestCase):
                     *map(str, sorted(all_sources(ROOT))),
                     str(ROOT / 'tb/tb_t425_instruction_timing.cpp'),
                 ]
-                result = subprocess.run(command, capture_output=True, text=True)
-                if result.returncode:
-                    raise RuntimeError(result.stdout + result.stderr)
-                cls.executables[mode, algorithm] = obj / 'instruction_timing_sim'
+                cls.executables[mode, algorithm] = build_model(command)
     def test_values_latency_alignment_flags_ticks_and_reset(self):
         for (mode, algorithm), exe in self.executables.items():
+            commands = []
             for name, a, b, c, out, target, native in cases:
                 for alignment in range(4):
                     olderr = bool(alignment & 1)
@@ -58,7 +58,7 @@ class TestNormCore(unittest.TestCase):
                     code, _ = assemble(name + '\n')
                     padding = (alignment - (len(prefix) + len(code) - 1)) % 4
                     program = prefix + bytes([32] * padding) + code + assemble('stopp\n')[0]
-                    path = self.work / 'program.bin'
+                    path = self.work / f'core{mode}_{algorithm} case {len(commands)}.bin'
                     path.write_bytes(program)
                     final = 2147483760 + len(prefix) + padding + len(code) - 1
                     fn = code[-1] >> 4
@@ -77,6 +77,13 @@ class TestNormCore(unittest.TestCase):
                         cmd.append('keep')
                     if halt_mode:
                         cmd.append('halt')
-                    r = subprocess.run(cmd, capture_output=True, text=True)
-                    if r.returncode:
-                        self.fail(f'mode={mode!r} name={name!r} a={a:x} alignment={alignment!r} ' + r.stdout + r.stderr)
+                    commands.append(cmd[1:])
+            # Every record owns its image through reset/reload and receives a
+            # fresh DUT from the shared instruction-timing harness.
+            records = '\n'.join(encode_batch_record(command)
+                                for command in commands) + '\n'
+            r = subprocess.run([str(exe), '--batch'], input=records,
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0,
+                             f'{mode=} {algorithm=} ' + r.stdout + r.stderr)
+            self.assertEqual(r.stdout, f'batch-ok {len(commands)}\n')

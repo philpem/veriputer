@@ -6,6 +6,7 @@ through Link3 for an already received byte. Datasheet 3.5 retention applies
 until input; START's own bootstrap input is an eligible consumer.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import build_model
 
 from pathlib import Path
 import shutil
@@ -25,16 +26,13 @@ class TestStartBufferedInput(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory(prefix='start-buffer-')
         cls.addClassCleanup(cls.directory.cleanup)
         cls.work = Path(cls.directory.name)
-        cls.exe = cls.work / 'obj/start_buffer_sim'
         command = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '1',
                    '-Wno-fatal', '--top-module', 't425_top',
                    '--Mdir', str(cls.work / 'obj'), '-o', 'start_buffer_sim',
                    '-CFLAGS', '-std=c++17',
                    *map(str, sorted(all_sources(ROOT))),
                    str(ROOT / 'tb/tb_start_buffer.cpp')]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(result.stdout + result.stderr)
+        cls.exe = build_model(command)
 
     def test_start_consumes_held_boot_control_once(self):
         # The first STL exposes the initial boot C through B; REV then puts
@@ -52,6 +50,7 @@ class TestStartBufferedInput(unittest.TestCase):
         image = self.work / 'second.bin'
         image.write_bytes(program)
         result = subprocess.run([str(self.exe), str(image)],
+                                cwd=self.work,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

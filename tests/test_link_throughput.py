@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.verilator_cache import build_model
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -15,14 +17,16 @@ class TestLinkThroughput(unittest.TestCase):
     def setUpClass(cls):
         cls.build_dir = tempfile.TemporaryDirectory(prefix="link_throughput")
         cls.addClassCleanup(cls.build_dir.cleanup)
-        subprocess.run([
+        executable = build_model([
             "verilator", "--cc", "--exe", "--build", "-j", "2", "-Wno-fatal",
             "-DLINK_DMA_CAPTURE", "-DLINK_BYTE_ENABLE",
             "--top-module", "link_engine_dut", "--Mdir", cls.build_dir.name,
             str(ROOT / "tb/link_engine_dut.v"),
             *map(str, sorted((ROOT / 'rtl').rglob('link*.v'))),
             str(ROOT / "tb/tb_link_throughput.cpp"),
-        ], check=True, capture_output=True, text=True)
+        ], timeout=None)
+        # Runtime commands keep a private fixture path; only the executable is shared.
+        pathlib.Path(cls.build_dir.name, "Vlink_engine_dut").symlink_to(executable.resolve())
 
     def run_mode(self, mode, rx, tx):
         result = subprocess.run([self.build_dir.name + "/Vlink_engine_dut", mode],

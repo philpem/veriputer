@@ -7,27 +7,28 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.verilator_cache import build_model
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @unittest.skipUnless(shutil.which("verilator"), "Verilator required")
 class NativeStoreOrdering(unittest.TestCase):
     def run_case(self, store_case):
-        with tempfile.TemporaryDirectory(prefix="native_store_") as directory:
-            rtl = sorted(all_sources(ROOT))
-            command = [
-                "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
-                "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
-                "--top-module", "tb_native_store_order", f"-GSTORE_CASE={store_case}",
-                "--Mdir", directory, str(ROOT / "tb/tb_native_store_order.sv"),
-                str(ROOT / "tb/native_memory_model.sv"), *map(str, rtl),
-            ]
-            result = subprocess.run(command, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(Path(directory) / "Vtb_native_store_order")],
-                                    capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("native store/prefetch ordering PASS", result.stdout)
+        rtl = sorted(all_sources(ROOT))
+        command = [
+            "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
+            "-Wno-PINMISSING", "-I" + str(ROOT / "rtl/t425"),
+            "--top-module", "tb_native_store_order", f"-GSTORE_CASE={store_case}",
+            "--Mdir", "unused", str(ROOT / "tb/tb_native_store_order.sv"),
+            str(ROOT / "tb/native_memory_model.sv"), *map(str, rtl),
+        ]
+        executable = build_model(command, dependency_scope="explicit")
+        with tempfile.TemporaryDirectory(prefix="native_store_order_run_") as directory:
+            result = subprocess.run([str(executable)],
+                                    cwd=directory, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("native store/prefetch ordering PASS", result.stdout)
 
     def test_word_store_waits_for_prefetch(self):
         self.run_case(0)

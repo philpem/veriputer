@@ -1,0 +1,125 @@
+name: Harness performance measurement
+
+on:
+  workflow_call:
+    inputs:
+      comparison_base:
+        required: true
+        type: string
+      cache_mode:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    # Diagnostic ceiling only. The production quick job remains eight minutes.
+    timeout-minutes: 45
+    env:
+      COMPARISON_BASE: ${{ inputs.comparison_base }}
+      CACHE_MODE: ${{ inputs.cache_mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Set comparison archive key
+        run: echo "COMPARISON_CACHE_KEY=${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}-measurement" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+      - name: Validate comparison inputs and cold checkout
+        shell: bash
+        run: |
+          test "$CACHE_MODE" = cold || test "$CACHE_MODE" = restored
+          [[ "$COMPARISON_BASE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify "$COMPARISON_BASE^{commit}")" = "$COMPARISON_BASE"
+          test ! -d obj/test-cache
+      - name: Install HDL tools
+        uses: ./.github/actions/setup-hdl-tools
+      - name: Record runner and toolchain
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import subprocess
+          import sys
+          directory = Path('sim/build/quick-check')
+          directory.mkdir(parents=True, exist_ok=True)
+          commands = {'verilator': ['verilator', '-V'], 'compiler': ['g++', '--version'],
+                      'make': ['make', '--version'], 'yosys': ['yosys', '-V'],
+                      'libc': ['ldd', '--version']}
+          report = {'platform': platform.platform(), 'python': sys.version,
+                    'environment': {name: os.environ.get(name) for name in
+                                    ('ImageOS', 'ImageVersion', 'RUNNER_OS', 'RUNNER_ARCH',
+                                     'COMPARISON_BASE', 'CACHE_MODE', 'COMPARISON_CACHE_KEY')},
+                    'tools': {name: subprocess.check_output(command, text=True)
+                              for name, command in commands.items()}}
+          (directory / 'environment.json').write_text(json.dumps(report, indent=2) + '\n')
+          PY
+      - name: Restore exact comparison archive
+        if: ${{ inputs.cache_mode == 'restored' }}
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ env.COMPARISON_CACHE_KEY }}
+          fail-on-cache-miss: true
+      - name: Smoke, lint and identical selected checks
+        run: QUICK_ARGS="--base $COMPARISON_BASE --require-base --profile" make quick-check
+      - name: Save cold comparison archive
+        if: ${{ inputs.cache_mode == 'cold' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ env.COMPARISON_CACHE_KEY }}
+      - name: Record archive and executable inventory
+        if: always()
+        env:
+          ARCHIVE_HIT: ${{ steps.restore.outputs.cache-hit }}
+          ARCHIVE_MATCHED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          directory = Path('sim/build/quick-check')
+          directory.mkdir(parents=True, exist_ok=True)
+          report = {'mode': os.environ['CACHE_MODE'], 'key': os.environ['COMPARISON_CACHE_KEY'],
+                    'archive_hit': os.environ.get('ARCHIVE_HIT'),
+                    'matched_key': os.environ.get('ARCHIVE_MATCHED_KEY'),
+                    'executable_keys': sorted(p.parent.name for p in
+                                              Path('obj/test-cache').glob('*/manifest.json')),
+                    'control_bundle_keys': sorted(p.parent.name for p in
+                                                  Path('obj/test-cache/control-bundles').glob('*/manifest.json')),
+                    'move_bundle_keys': sorted(p.parent.name for p in
+                                               Path('obj/test-cache/move-bundles').glob('*/manifest.json'))}
+          (directory / 'archive.json').write_text(json.dumps(report, indent=2) + '\n')
+          PY
+      - name: Publish selected coverage
+        if: always()
+        shell: bash
+        run: |
+          if test -f sim/build/quick-check/results.md; then
+            cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload performance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-performance-${{ inputs.cache_mode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            sim/build/quick-check/*.json
+            sim/build/quick-check/*.jsonl
+            sim/build/quick-check/*.md
+            obj/test-cache/*/manifest.json
+            obj/test-cache/control-bundles/*/manifest.json
+            obj/test-cache/move-bundles/*/manifest.json
+          if-no-files-found: error

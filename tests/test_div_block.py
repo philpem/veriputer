@@ -1,5 +1,6 @@
 """Divider values, exact iteration edges, restart-on-start and reset."""
 from pathlib import Path
+from scripts.verilator_cache import build_model
 import shutil
 import subprocess
 import tempfile
@@ -16,9 +17,8 @@ class TestDivBlock(unittest.TestCase):
                            f'-GDIV_ALGORITHM={algorithm}',
                            str(ROOT / 'rtl/t425/arithmetic/t425_div.v'), str(ROOT / 'tb/tb_t425_div.cpp'),
                            '-CFLAGS', f'-std=c++17 -DDIV_ALGORITHM_TEST={algorithm}', '-o', 'check']
-                build = subprocess.run(command, capture_output=True, text=True, timeout=120)
-                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-                run = subprocess.run([str(Path(tmp) / 'check')], capture_output=True, text=True, timeout=30)
+                executable = build_model(command, timeout=120)
+                run = subprocess.run([str(executable)], cwd=tmp, capture_output=True, text=True, timeout=30)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 print(run.stdout.strip())
 if __name__ == '__main__':

@@ -23,7 +23,7 @@ tvs=load('run_tvs1')
 
 class ReleaseContracts(unittest.TestCase):
     def test_public_simulator_build_caps_compilation_at_two_jobs(self):
-        with mock.patch.object(sim.subprocess,'run') as run, mock.patch('builtins.print'):
+        with mock.patch.object(sim.verilator_cache,'build_model',return_value=REPO/'obj/fixture/sim') as run, mock.patch.object(sim,'publish_executable'), mock.patch('builtins.print'):
             sim.build('t425_top')
         command=run.call_args.args[0]
         self.assertEqual(command[command.index('-j')+1],'2')

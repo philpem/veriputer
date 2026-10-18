@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Select PR instruction checks while keeping full TVS and ISPY as release gates."""
 import argparse
+from contextlib import contextmanager, nullcontext
+import hashlib
 import json
+import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 from tests import test_sim_t425 as corpus
 from scripts.rtl_sources import PATHS
+from scripts import verilator_cache
 
 SMOKE = ('asm/smoke_direct.asm', 'asm/sec_alu.asm', 'asm/read_after_write.asm')
 BLOCKS = {
@@ -108,6 +113,29 @@ def changed_paths(base):
         return None
 
 
+def require_base(base):
+    """Resolve an explicit comparison base, refusing the broad fallback."""
+    if not base or set(base) == {'0'}:
+        raise ValueError('--require-base needs a valid explicit --base commit')
+    try:
+        return subprocess.check_output(
+            ['git', 'rev-parse', '--verify', base + '^{commit}'],
+            cwd=ROOT, text=True, stderr=subprocess.PIPE).strip()
+    except subprocess.CalledProcessError as error:
+        raise ValueError('--base must resolve to a commit') from error
+
+
+def write_selection(directory, plan, base):
+    """Persist the chosen workload before tests can fail or time out."""
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    workload = {key: plan[key] for key in ('tests', 'programs', 'broad_trace')}
+    digest = hashlib.sha256(json.dumps(workload, sort_keys=True).encode()).hexdigest()
+    selection = dict(plan, head=head, base=base, selection_sha256=digest)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'selection.json').write_text(json.dumps(selection, indent=2) + '\n')
+    return selection
+
+
 def plan_changes(paths):
     tests, programs, reasons = set(), set(SMOKE), []
     broad = paths is None
@@ -160,15 +188,50 @@ def plan_changes(paths):
             tests.add('tests.test_memory_geometry')
         elif path == 'scripts/check_fpga.py':
             tests.add('tests.test_memory_geometry.FpgaDepthArguments')
-        elif path == '.github/workflows/ci.yml':
-            tests.update(('tests.test_quick_checks', 'tests.test_memory_geometry'))
+        elif (path in ('.github/workflows/ci.yml', '.github/workflows/harness-performance.yml',
+                       '.github/workflows/toolchain-cache.yml', 'scripts/setup_hdl_tools.py',
+                       'tests/test_setup_hdl_tools.py')
+              or path.startswith('.github/actions/setup-hdl-tools/')):
+            tests.update(('tests.test_quick_checks', 'tests.test_quick_ci',
+                          'tests.test_memory_geometry', 'tests.test_setup_hdl_tools'))
             reasons.append('CI environment change: verify selection and RAM tool prerequisites')
-        elif path in ('scripts/run_quick_checks.py', 'tests/test_quick_checks.py'):
+        elif path in ('scripts/batch_args.py', 'tb/batch_args.h'):
+            tests.update(('tests.test_mul_core', 'tests.test_div_core_algorithms',
+                          'tests.test_longshift_algorithms', 'tests.test_norm_core',
+                          'tests.test_bitcnt_core'))
+            reasons.append(f'{path}: shared batch argument encoding and native readers')
+        elif path in ('scripts/verilator_cache.py', 'tests/test_verilator_cache.py'):
+            tests.update(('tests.test_verilator_cache', 'tests.test_instruction_timing',
+                          'tests.test_norm_core', 'tests.test_fp_overlap',
+                          'tests.test_mem_t425_refresh', 'tests.test_generated_source_cache',
+                          'tests.test_engine_wake_pc', 'tests.test_current_word_coherence',
+                          'tests.test_fp_activation_rtl', 'tests.test_control_build_cache',
+                          'tests.test_control_bundle_integration', 'tests.test_control_records',
+                          'tests.test_branch_timing', 'tests.test_debug_break_rtl'))
+            reasons.append(f'{path}: build provenance, default sharing and cached RTL execution')
+        elif path in ('scripts/move_build_cache.py', 'tests/test_move_build_cache.py'):
+            tests.update(('tests.test_move_build_cache', 'tests.test_move_words'))
+            reasons.append(f'{path}: complete MOVE bundle and native runtime assertions')
+        elif path in ('scripts/control_build_cache.py', 'tests/test_control_build_cache.py'):
+            tests.update(('tests.test_control_build_cache', 'tests.test_control_bundle_integration',
+                          'tests.test_control_records', 'tests.test_branch_timing',
+                          'tests.test_debug_break_rtl'))
+            reasons.append(f'{path}: complete control bundles and native driver execution')
+        elif path in ('scripts/run_quick_checks.py', 'scripts/quick_profile.py', 'tests/test_quick_checks.py'):
             tests.add('tests.test_quick_checks')
+        elif path in ('scripts/quick_ci.py', 'tests/test_quick_ci.py'):
+            tests.add('tests.test_quick_ci')
         elif path in ('scripts/run_sim.py', 'scripts/run_tvs1.py', 'scripts/run_release_qualification.py', 'scripts/rtl_sources.py'):
             tests.update(RUNNER_TESTS)
         elif path in ('tb/verilatorlink.c', 'tb/ispy_read_protocol.h'):
             tests.update(TRANSPORT_TESTS)
+        elif path.startswith('tests/fixtures/ispy-routing/'):
+            tests.add('tests.test_ispy_topologies.TestIspyLinkRouting')
+            reasons.append(f'{path}: routing fixture coverage without network discovery')
+        elif path.startswith('tests/fixtures/fp-convert/'):
+            tests.add('tests.test_fp_convert')
+        elif path.startswith('tests/fixtures/ispy-pacing/'):
+            tests.add('tests.test_ispy_pacing.TestIspyPacing.test_age_reset_backpressure_and_zero_delay')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':
@@ -202,41 +265,208 @@ def plan_changes(paths):
 
 
 class QuickCorpus(corpus.TestT425Golden):
+    @classmethod
+    def setUpClass(cls):
+        # A child run_sim miss becomes an assertion in corpus.check. Resolve
+        # every selected variant here so routing sees the original CacheMiss.
+        if verilator_cache.is_cache_only():
+            from scripts import run_sim
+            variants = set()
+            for name in CASES:
+                marker = corpus.T800_RE.search((ROOT / 'tests' / name).read_text())
+                variants.add(bool(marker and marker.group(1) != '0'))
+            for enabled in sorted(variants):
+                run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'] if enabled else [])
+
     def test_corpus(self):
         for name in CASES:
             with self.subTest(assembly=name):
                 self.check(str(ROOT / 'tests' / name))
 
 
+@contextmanager
+def cache_only(enabled):
+    previous = os.environ.get(verilator_cache.CACHE_ONLY_ENV)
+    if enabled:
+        os.environ[verilator_cache.CACHE_ONLY_ENV] = '1'
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(verilator_cache.CACHE_ONLY_ENV, None)
+        else:
+            os.environ[verilator_cache.CACHE_ONLY_ENV] = previous
+
+
+def is_run_sim_command(command, cwd=None):
+    """Recognise only this interpreter invoking this repository's CLI script."""
+    if not isinstance(command, (list, tuple)) or len(command) < 2:
+        return False
+    try:
+        interpreter, script = map(os.fsdecode, command[:2])
+        interpreter = shutil.which(interpreter) or interpreter
+        directory = Path(cwd) if cwd is not None else Path.cwd()
+        script = Path(script)
+        return (Path(interpreter).resolve() == Path(sys.executable).resolve() and
+                (script if script.is_absolute() else directory / script).resolve() ==
+                verilator_cache.ROOT / 'scripts/run_sim.py')
+    except (TypeError, ValueError, OSError):
+        return False
+
+
+def reported_cache_miss(result, merged_stderr=False):
+    """Require the reserved exit status and one complete, valid stderr record."""
+    if result.returncode != 75:
+        return None
+    from scripts.run_sim import CACHE_MISS_PREFIX
+    output = result.stdout if merged_stderr else result.stderr
+    if isinstance(output, bytes):
+        output = output.decode('utf-8', errors='replace')
+    if not isinstance(output, str):
+        return None
+    records = [line[len(CACHE_MISS_PREFIX):] for line in output.splitlines()
+               if line.startswith(CACHE_MISS_PREFIX)]
+    if len(records) != 1:
+        return None
+    try:
+        record = json.loads(records[0])
+        if not isinstance(record, dict) or set(record) != {'key', 'root'}:
+            return None
+        if not isinstance(record['key'], str) or not re.fullmatch('[0-9a-f]{64}', record['key']):
+            return None
+        root = Path(record['root'])
+        if not root.is_absolute() or root.resolve() != verilator_cache.ROOT.resolve():
+            return None
+    except (ValueError, TypeError, OSError):
+        return None
+    return verilator_cache.CacheMiss(record['key'], root)
+
+
+@contextmanager
+def child_cache_misses(enabled):
+    """Restore typed misses before subprocess callers convert them to failures.
+
+    Stream configuration and child commands are unchanged. Calls that do not
+    capture stderr (or merge it into captured stdout) cannot request deferral.
+    """
+    if not enabled:
+        yield
+        return
+    original = subprocess.run
+
+    def run(*args, **kwargs):
+        command = args[0] if args else kwargs.get('args', [])
+        if not is_run_sim_command(command, kwargs.get('cwd')):
+            return original(*args, **kwargs)
+        try:
+            result = original(*args, **kwargs)
+        except subprocess.CalledProcessError as error:
+            missing = reported_cache_miss(error, kwargs.get('stderr') == subprocess.STDOUT)
+            if missing is not None:
+                raise missing from None
+            raise
+        missing = reported_cache_miss(result, kwargs.get('stderr') == subprocess.STDOUT)
+        if missing is not None:
+            raise missing
+        return result
+
+    subprocess.run = run
+    try:
+        yield
+    finally:
+        subprocess.run = original
+
+
+class DeferredResult(unittest.TextTestResult):
+    """Keep cache deferral distinct from a semantic failure, including subtests."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cache_misses = []
+
+    def addError(self, test, error):
+        if issubclass(error[0], verilator_cache.CacheMiss):
+            miss = error[1]
+            self.cache_misses.append(dict(key=miss.key, root=miss.root, test=str(test)))
+            self.errors.append((test, str(miss)))
+            self.stream.writeln('DEFERRED: ' + str(miss))
+            self.stop()
+        else:
+            super().addError(test, error)
+
+    def addSubTest(self, test, subtest, error):
+        if error and issubclass(error[0], verilator_cache.CacheMiss):
+            self.addError(subtest, error)
+        else:
+            super().addSubTest(test, subtest, error)
+
+    def deferred(self):
+        return bool(self.cache_misses and not self.failures and not self.skipped and
+                    not self.unexpectedSuccesses and
+                    len(self.errors) == len(self.cache_misses))
+
+
 def main():
     global CASES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', help='PR base SHA or push previous SHA; missing base broadens coverage')
+    parser.add_argument('--require-base', action='store_true', help='Fail unless the explicit base resolves to a commit')
+    parser.add_argument('--profile', action='store_true', help='Stream subprocess and cache-request timing diagnostics')
+    parser.add_argument('--defer-cold', action='store_true', help='Run validated hits only; return 75 for an explicit cold-cache deferral')
+    parser.add_argument('--selection', type=Path, help='Require the same saved head/base/workload before executing')
     parser.add_argument('--smoke-only', action='store_true', help='Explicit minimal local execution probe')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'sim/build/quick-check')
     args = parser.parse_args()
+    if args.require_base:
+        if args.smoke_only:
+            parser.error('--require-base cannot be combined with --smoke-only')
+        try:
+            args.base = require_base(args.base)
+        except ValueError as error:
+            parser.error(str(error))
     for tool in ('verilator', 'gcc', 'g++'):
         if shutil.which(tool) is None:
             raise SystemExit(f'Quick checks require {tool}; skipped checks cannot pass CI')
     paths = [] if args.smoke_only else changed_paths(args.base)
     plan = plan_changes(paths)
+    if args.require_base and paths is None:
+        parser.error('Cannot compare the required base with HEAD')
     CASES = plan['programs']
     print(json.dumps(plan, indent=2), flush=True)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    saved = json.loads(args.selection.read_text()) if args.selection else None
+    selection = write_selection(args.output_dir, plan, args.base)
+    if args.selection:
+        for key in ('head', 'base', 'selection_sha256', 'tests', 'programs', 'broad_trace'):
+            if saved[key] != selection[key]:
+                parser.error('Saved selection differs: ' + key)
     start = time.monotonic()
-    loader = unittest.defaultTestLoader
-    suite = loader.loadTestsFromNames(plan['tests'])
-    suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if args.profile:
+        from scripts.quick_profile import record
+        profiling = record(args.output_dir / 'profile.jsonl')
+    else:
+        profiling = nullcontext()
+    with profiling, cache_only(args.defer_cold), child_cache_misses(args.defer_cold):
+        loader = unittest.defaultTestLoader
+        suite = loader.loadTestsFromNames(plan['tests'])
+        suite.addTests(loader.loadTestsFromTestCase(QuickCorpus))
+        runner_args = dict(verbosity=2)
+        if args.defer_cold:
+            runner_args.update(resultclass=DeferredResult, failfast=True)
+        result = unittest.TextTestRunner(**runner_args).run(suite)
+    deferred = args.defer_cold and result.deferred()
     plan.update(seconds=round(time.monotonic() - start, 3), tests_run=result.testsRun,
-                passed=result.wasSuccessful() and not result.skipped, base=args.base)
+                passed=result.wasSuccessful() and not result.skipped, base=args.base,
+                head=selection['head'], selection_sha256=selection['selection_sha256'],
+                deferred=deferred, cache_misses=result.cache_misses if args.defer_cold else [],
+                failures=len(result.failures), errors=len(result.errors), skipped=len(result.skipped))
+    plan['unexpected_successes'] = len(result.unexpectedSuccesses)
     (args.output_dir / 'results.json').write_text(json.dumps(plan, indent=2) + '\n')
     (args.output_dir / 'results.md').write_text(
         '# Targeted CI checks\n\n'
         f"Passed: {plan['passed']}. Trace programs: {len(CASES)}. Broad fallback: {plan['broad_trace']}.\n\n"
+        f"Deferred to cold validation: {deferred}.\n\n"
         f"Focused suites: {', '.join(plan['tests']) or 'none'}.\n\n"
         f"Elapsed check time: {plan['seconds']} s.\n")
-    return int(not plan['passed'])
+    return 75 if deferred else int(not plan['passed'])
 
 
 if __name__ == '__main__':

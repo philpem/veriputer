@@ -9,8 +9,12 @@ on:
       validation:
         description: Select checks to run
         type: choice
-        options: [quick, regression, synthesis, packaging, full]
+        options: [quick, regression, synthesis, packaging, full, performance, toolchain]
         default: quick
+      comparison_base:
+        description: Immutable base commit for manual change selection
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,32 +24,186 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  quick:
+  toolchain-cache:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validation == 'toolchain' }}
+    uses: ./.github/workflows/toolchain-cache.yml
+
+  performance-cold:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validation == 'performance' }}
+    uses: ./.github/workflows/harness-performance.yml
+    with:
+      comparison_base: ${{ inputs.comparison_base }}
+      cache_mode: cold
+
+  performance-restored:
+    needs: performance-cold
+    uses: ./.github/workflows/harness-performance.yml
+    with:
+      comparison_base: ${{ inputs.comparison_base }}
+      cache_mode: restored
+
+  quick-warm:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.validation == 'quick' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    outputs:
+      route: ${{ steps.checks.outputs.route }}
+      selection_artifact_name: ${{ steps.selection-artifact.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
-      - name: Smoke and change-selected instruction checks
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
+      - name: Restore regression executables
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-
+      - run: make smoke lint
+      - name: Run selected checks or explicitly defer a cold cache
+        id: checks
         env:
-          QUICK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: make quick-check QUICK_ARGS="--base $QUICK_BASE"
+          QUICK_BASE: ${{ inputs.comparison_base || github.event.pull_request.base.sha || github.event.before }}
+          MANUAL_COMPARISON_BASE: ${{ inputs.comparison_base }}
+        shell: bash
+        run: |
+          arguments=(--base="$QUICK_BASE" --defer-cold)
+          if test -n "$MANUAL_COMPARISON_BASE"; then
+            arguments+=(--require-base)
+          fi
+          set +e
+          MAKEFLAGS='' PYTHONPATH=tools python3 scripts/run_quick_checks.py "${arguments[@]}"
+          status=$?
+          set -e
+          python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Save completed warm validation cache
+        if: ${{ steps.checks.outputs.route == 'complete' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish selected coverage
         if: always()
-        run: cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+        run: |
+          if test -f sim/build/quick-check/results.md; then
+            cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Record immutable warm selection artifact name
+        id: selection-artifact
+        if: always()
+        run: echo "name=quick-warm-selection-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: quick-check-selection
-          path: sim/build/quick-check/results.*
+          name: ${{ steps.selection-artifact.outputs.name }}
+          path: |
+            sim/build/quick-check/results.*
+            sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
           if-no-files-found: warn
+
+  quick-cold:
+    needs: quick-warm
+    if: ${{ !cancelled() && needs.quick-warm.result == 'success' && needs.quick-warm.outputs.route == 'deferred' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      route: ${{ steps.checks.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
+      - name: Require the warm job's selection artifact
+        env:
+          SELECTION_ARTIFACT_NAME: ${{ needs.quick-warm.outputs.selection_artifact_name }}
+        run: test -n "$SELECTION_ARTIFACT_NAME"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.quick-warm.outputs.selection_artifact_name }}
+          path: sim/build/quick-warm-archive
+          skip-decompress: true
+      - name: Extract the saved selection archive
+        shell: bash
+        run: |
+          set -- sim/build/quick-warm-archive/*
+          test "$#" -eq 1
+          python3 -m zipfile -e "$1" sim/build/quick-warm
+          rm -- "$1"
+          rmdir sim/build/quick-warm-archive
+      - name: Restore regression executables
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-
+      - run: make smoke lint
+      - name: Complete the identical selected workload
+        id: checks
+        env:
+          QUICK_BASE: ${{ inputs.comparison_base || github.event.pull_request.base.sha || github.event.before }}
+          MANUAL_COMPARISON_BASE: ${{ inputs.comparison_base }}
+        shell: bash
+        run: |
+          arguments=(--base="$QUICK_BASE" --selection=sim/build/quick-warm/selection.json)
+          if test -n "$MANUAL_COMPARISON_BASE"; then
+            arguments+=(--require-base)
+          fi
+          set +e
+          MAKEFLAGS='' PYTHONPATH=tools python3 scripts/run_quick_checks.py "${arguments[@]}"
+          status=$?
+          set -e
+          python3 scripts/quick_ci.py route --directory sim/build/quick-check --exit-code="$status" --head="$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Save completed cold validation cache
+        if: ${{ steps.checks.outputs.route == 'complete' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish completed coverage
+        if: always()
+        run: |
+          if test -f sim/build/quick-check/results.md; then
+            cat sim/build/quick-check/results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: quick-cold-selection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            sim/build/quick-check/results.*
+            sim/build/quick-check/selection.json
+            sim/build/quick-check/hdl-tools.json
+          if-no-files-found: warn
+
+  # Keep the required check name stable. Deferral alone never passes coverage.
+  quick:
+    needs: [quick-warm, quick-cold]
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.validation == 'quick') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require completed selected coverage
+        env:
+          WARM_RESULT: ${{ needs.quick-warm.result }}
+          WARM_ROUTE: ${{ needs.quick-warm.outputs.route }}
+          COLD_RESULT: ${{ needs.quick-cold.result }}
+          COLD_ROUTE: ${{ needs.quick-cold.outputs.route }}
+        run: python3 scripts/quick_ci.py finish --warm-result="$WARM_RESULT" --warm-route="$WARM_ROUTE" --cold-result="$COLD_RESULT" --cold-route="$COLD_ROUTE"
 
   # Full regression incl. the Verilator corpus (installs the same tools as dev)
   verilator:
@@ -54,12 +212,20 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'regression' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - run: verilator --version
+      - name: Restore regression executables
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: obj/test-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-verilator-tests-${{ hashFiles('scripts/verilator_cache.py') }}-
       - run: make test
 
   # Synthesizability gate: the RTL must survive yosys generic synth (Phase 2a+)
@@ -67,7 +233,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'synthesis' || inputs.validation == 'full') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
@@ -80,11 +246,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
       - name: Install pinned FPGA synthesis tools
@@ -109,7 +275,7 @@ jobs:
         run: make synth-fpga
       - name: Upload FPGA diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fpga-bram-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -125,14 +291,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y verilator yosys
+      - name: Set up HDL tools
+        uses: ./.github/actions/setup-hdl-tools
       - run: python3 -m pip install 'fusesoc==2.4.7' 'edalize==0.6.8'
       - run: verilator --version && yosys -V && fusesoc --version
       - run: make hdl-check

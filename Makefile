@@ -45,13 +45,13 @@ test-one:
 # enough to run before every commit; the RTL paths are covered by `make test`.
 smoke:
 	PYTHONPATH=tools $(PYTHON) -m unittest -v \
-	    tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_fp_ieee tests.test_fp_ops tests.test_fp_execution tests.test_fp_preemption tests.test_debug_ops \
+	    tests.test_verilator_cache tests.test_control_build_cache tests.test_move_build_cache tests.test_setup_hdl_tools tests.test_quick_ci tests.test_ispy_overlap_lifecycle tests.test_tp_isa tests.test_tpasm_golden tests.test_t805_fpu tests.test_fpu_state tests.test_fp_ieee tests.test_fp_ops tests.test_fp_execution tests.test_fp_preemption tests.test_debug_ops \
 	    tests.test_analyse_golden tests.test_scheduler_golden \
 	    tests.test_timer_golden tests.test_channels_golden \
 	    tests.test_timeslice_golden tests.test_ptrstore_golden tests.test_ldinf_golden tests.test_cflerr_golden tests.test_unpacksn_golden tests.test_roundsn_golden tests.test_longshift_golden tests.test_lmul_tail_golden tests.test_xword_golden
 
 lint:
-	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_tvs2.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/report_actions_runtime.py
+	$(PYTHON) -m py_compile tools/tp_isa.py tools/tpasm.py tools/golden.py tools/golden_trace.py tools/golden_trace2.py tools/golden_trace_soc2_boot.py tools/serial_link.py tools/boot.py tools/golden_boot_trace.py tools/c011.py scripts/rtl_sources.py scripts/verilator_cache.py scripts/control_build_cache.py scripts/move_build_cache.py scripts/run_sim.py scripts/check_arithmetic_fpga.py scripts/check_fpga.py scripts/run_tvs1.py scripts/run_tvs2.py scripts/run_release_qualification.py scripts/run_quick_checks.py scripts/quick_profile.py scripts/quick_ci.py scripts/setup_hdl_tools.py scripts/report_actions_runtime.py
 	@set -e; if command -v verilator >/dev/null 2>&1; then \
 	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wno-fatal --top-module link_serial rtl/t425/links/link_serial.v; \
 	    echo "verilator lint OK (link_serial)"; \

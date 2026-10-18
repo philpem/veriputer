@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestT805Plumbing(unittest.TestCase):
     def test_simulator_cache_and_parameters_distinguish_fpu_gate(self):
         for top in ('t425_top', 'soc2', 'ispy2', 'ispy_net', 'boot_serial'):
-            with self.subTest(top=top), mock.patch.object(run_sim.subprocess, 'run') as compile_run, \
+            with self.subTest(top=top), mock.patch.object(run_sim.verilator_cache, 'build_model', return_value=ROOT / 'obj/fixture/sim') as compile_run, \
+                 mock.patch.object(run_sim, 'publish_executable'), \
                  contextlib.redirect_stdout(io.StringIO()):
                 disabled = run_sim.build(top, genvars=['-GINCLUDE_T800_OPS=1'])
                 self.assertIn('-GINCLUDE_T805_FPU=0', compile_run.call_args.args[0])
@@ -32,7 +33,8 @@ class TestT805Plumbing(unittest.TestCase):
             run_sim.build('t425_top', include_t805_fpu=True)
 
     def test_raw_genvars_cannot_override_canonical_fpu_selection(self):
-        with mock.patch.object(run_sim.subprocess, 'run') as compile_run:
+        with mock.patch.object(run_sim.verilator_cache, 'build_model', return_value=ROOT / 'obj/fixture/sim') as compile_run, \
+                 mock.patch.object(run_sim, 'publish_executable'):
             for enabled in (False, True):
                 for raw in (0, 1):
                     with self.subTest(enabled=enabled, raw=raw), self.assertRaisesRegex(

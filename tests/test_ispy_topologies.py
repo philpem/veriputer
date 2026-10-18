@@ -24,10 +24,17 @@ wake handling and START polling are required for cyclic discovery.
 unequal-index edges without involving ISPY or the core's boot/scheduler paths.
 
 The three multi-link checks are run concurrently. They are fully independent (own socket,
-own object directory, own process).
+own object directory, own process). Full module discovery also overlaps line
+and single through a fixed process coordinator. unittest methods and class
+fixtures remain serial; direct or partial selections keep their original work.
 """
 
+from scripts.verilator_cache import GeneratedSources, build_model
+
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import os
+import threading
 import re
 import shutil
 import subprocess
@@ -105,6 +112,74 @@ def parse_map(out):
     return rows
 
 
+class _TopologyOverlap:
+    """Share only the five independent process runs; unittest stays serial."""
+    OWNERS = {'single': 'test_single', 'line': 'test_line',
+              'ring': 'test_multi_link_topologies',
+              'ring3': 'test_multi_link_topologies',
+              'all': 'test_multi_link_topologies'}
+
+    def __init__(self, cases):
+        self.cases = {case.id().rsplit('.', 1)[1]: case for case in cases}
+        self.start_lock = threading.Lock()
+        self.futures = {}
+        self.executor = None
+        self.closed = False
+        self.cleanups = {top: ExitStack() for top in TOPOLOGIES}
+
+    def _work(self, top):
+        case = self.cases[self.OWNERS[top]]
+        # Each worker owns its cleanup stack. Startup stays serial, while
+        # the independent simulator/client lifetimes and collection overlap.
+        register = self.cleanups[top].callback
+        with self.start_lock:
+            proc, sock, temporary = case._start_server(top, add_cleanup=register)
+            client = case._start_check(sock, add_cleanup=register)
+        out, returncode = case._finish(top, proc, client, temporary)
+        return out, returncode, temporary
+
+    def result(self, top):
+        if not self.futures:
+            type(self.cases[self.OWNERS[top]]).addClassCleanup(self.close)
+            self.executor = ThreadPoolExecutor(max_workers=5)
+            self.futures = {name: self.executor.submit(self._work, name)
+                            for name in TOPOLOGIES}
+        # Only the owning assertion method observes its worker exception.
+        return self.futures[top].result()
+
+    def drain(self):
+        if self.executor is not None:
+            wait(self.futures.values())
+            self.executor.shutdown(wait=True)
+            self.executor = None
+
+    def _close_stacks(self, topologies):
+        errors = []
+        for top in topologies:
+            try:
+                self.cleanups[top].close()
+            except Exception as error:
+                errors.append((top, error))
+        if errors:
+            detail = '; '.join(f'{top}: {error!r}' for top, error in errors)
+            raise RuntimeError('ISPY topology cleanup failed: ' + detail) from errors[0][1]
+
+    def close_case(self, case):
+        # Ordinary case cleanup runs after its assertions and later callbacks.
+        # Preserve other cases' traces until their assertions have run.
+        name = case.id().rsplit('.', 1)[1]
+        self._close_stacks(top for top, owner in self.OWNERS.items() if owner == name)
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.drain()
+        # ExitStack attempts every callback even after an earlier one raises.
+        # Cover owners left unrun by failfast, skips or instance setup errors.
+        self._close_stacks(TOPOLOGIES)
+
+
 @unittest.skipUnless(have('verilator') and have('gcc') and have_ispy(),
                      'verilator/gcc/ispy sources not installed')
 class TestIspyTopologies(unittest.TestCase):
@@ -124,16 +199,26 @@ class TestIspyTopologies(unittest.TestCase):
             assert os.path.exists(exe), f'missing {exe}'
             cls.exe[top] = exe
         cls.bindir = tempfile.mkdtemp(prefix='ispy_net_bin_')
+        cls.addClassCleanup(shutil.rmtree, cls.bindir, ignore_errors=True)
         cls.check = build_ispy_check(cls.bindir)
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.bindir, ignore_errors=True)
 
+    def tearDown(self):
+        overlap = getattr(self, '_topology_overlap', None)
+        if overlap is not None:
+            # Finish every registration/worker before unittest calls any case
+            # cleanup, and before class teardown removes the shared client.
+            overlap.drain()
+
     # ---- process plumbing ------------------------------------------------
-    def _start_server(self, top):
+    def _start_server(self, top, add_cleanup=None):
         """Spawn the topology harness; return (proc, sock, tmp) after LISTEN."""
+        add_cleanup = self.addCleanup if add_cleanup is None else add_cleanup
         tmp = tempfile.mkdtemp(prefix=f'ispy_net_{top}_')
+        add_cleanup(shutil.rmtree, tmp, ignore_errors=True)
         sock = os.path.join(tmp, 'ispy.sock')
         proc = subprocess.Popen(
             [self.exe[top], '--socket', sock, '--entry', '0x80000070',
@@ -151,8 +236,7 @@ class TestIspyTopologies(unittest.TestCase):
             for pipe in (proc.stdout, proc.stderr):
                 if pipe:
                     pipe.close()
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        self.addCleanup(_kill)
+        add_cleanup(_kill)
 
         line = proc.stdout.readline()
         self.assertTrue(line.startswith('LISTEN '),
@@ -160,12 +244,25 @@ class TestIspyTopologies(unittest.TestCase):
         self.assertEqual(line.split()[1], sock)
         return proc, sock, tmp
 
-    def _start_check(self, sock):
+    def _start_check(self, sock, add_cleanup=None):
+        add_cleanup = self.addCleanup if add_cleanup is None else add_cleanup
         env = {**os.environ, 'TRANSPUTER': sock}
-        return subprocess.Popen(
+        client = subprocess.Popen(
             [self.check, '-x', '-i'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, env=env, cwd=ROOT)
+
+        def close_client():
+            try:
+                if client.poll() is None:
+                    client.kill()
+                client.wait(timeout=5)
+            finally:
+                for pipe in (client.stdout, client.stderr):
+                    if pipe:
+                        pipe.close()
+        add_cleanup(close_client)
+        return client
 
     def _finish(self, top, proc, checkproc, tmp):
         """Collect a check's output/rc, then require the harness to exit 0."""
@@ -180,7 +277,11 @@ class TestIspyTopologies(unittest.TestCase):
         return out, checkproc.returncode
 
     def _run(self, top):
-        """Sequential run: spawn, check, collect."""
+        """Collect this case's run, preserving its private trace directory."""
+        overlap = getattr(self, '_topology_overlap', None)
+        if overlap is not None:
+            out, rc, self.tmp = overlap.result(top)
+            return out, rc
         proc, sock, tmp = self._start_server(top)
         checkproc = self._start_check(sock)
         out, rc = self._finish(top, proc, checkproc, tmp)
@@ -224,14 +325,21 @@ class TestIspyTopologies(unittest.TestCase):
             self.assertIn('T425a', rows[node]['part'], f'{top} node {node}:\n{out}')
             self.assertEqual(rows[node]['links'], links, f'{top} node {node}:\n{out}')
 
-    def test_multi_link_topologies(self):
-        # Launch at most three independent harnesses and checks concurrently.
+    def _multi_link_results(self):
+        if getattr(self, '_topology_overlap', None) is not None:
+            for top in ('ring', 'ring3', 'all'):
+                yield top, self._run(top)
+            return
+        # Partial/direct selections retain their existing three-case work.
         started = {}
         for top in ('ring', 'ring3', 'all'):
             proc, sock, tmp = self._start_server(top)
             started[top] = (proc, sock, tmp, self._start_check(sock))
         for top, (proc, sock, tmp, checkproc) in started.items():
-            out, rc = self._finish(top, proc, checkproc, tmp)
+            yield top, self._finish(top, proc, checkproc, tmp)
+
+    def test_multi_link_topologies(self):
+        for top, (out, rc) in self._multi_link_results():
             with self.subTest(topology=top):
                 self._assert_full(top, out, rc)
 
@@ -273,89 +381,53 @@ class TestIspyLinkRouting(unittest.TestCase):
                 '`include "t425_device_ids.vh"\n') + '\n'.join(
             f"assign {port} = {drives.get(port, '0')};" for port in outputs)
         stub += '\nendmodule\n'
-        harness = r'''
-#include "Vispy_net.h"
-#include "verilated.h"
-#include <cstdio>
-#include <cstdlib>
-#include <cstdint>
-#include <initializer_list>
-
-struct Edge { int a, la, b, lb; };
-static void drive(Vispy_net &m, int node, uint32_t value) {
-    if (node == 0) m.load0_data_i = value;
-    else if (node == 1) m.load1_data_i = value;
-    else m.load2_data_i = value;
-}
-static uint32_t data(Vispy_net &m, int node) {
-    return node == 0 ? m.trace0_a_o : node == 1 ? m.trace1_a_o : m.trace2_a_o;
-}
-static uint32_t lanes(Vispy_net &m, int node) {
-    return node == 0 ? m.trace0_b_o : node == 1 ? m.trace1_b_o : m.trace2_b_o;
-}
-int main(int argc, char **argv) {
-    Verilated::commandArgs(argc, argv);
-    Vispy_net m;
-#if NET_TOPOLOGY == 2
-    Edge edges[] = {{0,1,1,2}, {0,2,1,1}};
-#elif NET_TOPOLOGY == 3
-    Edge edges[] = {{0,1,1,2}, {1,1,2,2}, {2,1,0,2}};
-#else
-    Edge edges[] = {{0,1,1,3}, {0,2,1,2}, {0,3,1,1}};
-#endif
-    for (auto edge : edges) for (int reverse = 0; reverse < 2; ++reverse) {
-        int tx = reverse ? edge.b : edge.a, tl = reverse ? edge.lb : edge.la;
-        int rx = reverse ? edge.a : edge.b, rl = reverse ? edge.la : edge.lb;
-        for (uint32_t byte : {0xaau, 0x00u, 0x53u, 0x96u}) {
-            for (int node = 0; node < 3; ++node) drive(m, node, 0);
-            drive(m, tx, (byte << (8 * tl)) | (1u << (tl - 1)));
-            // Withhold ACK, pulse an unrelated RX lane, then ACK the byte.
-            for (int phase = 0; phase < 4; ++phase) {
-                int ack_link = phase == 1 ? rl % 3 + 1 : rl;
-                drive(m, rx, phase == 1 || phase == 2 ? 1u << (ack_link + 2) : 0);
-                m.eval();
-                bool valid = (lanes(m, rx) >> (rl - 1)) & 1;
-                uint32_t received = (data(m, rx) >> (8 * (rl - 1))) & 255;
-                bool ack = (lanes(m, tx) >> (tl + 2)) & 1;
-                if (!valid || received != byte || ack != (phase == 2)) {
-                    fprintf(stderr, "topology=%d n%d.L%d -> n%d.L%d byte=%02x "
-                            "phase=%d received=%02x valid=%d ack=%d expected_ack=%d\n",
-                            NET_TOPOLOGY, tx, tl, rx, rl, byte, phase,
-                            received, valid, ack, phase == 2);
-                    return 1;
-                }
-            }
-        }
-    }
-    puts("bidirectional data/valid/ACK routing passed");
-    return 0;
-}
-'''
         with tempfile.TemporaryDirectory(prefix='ispy_link_routing_') as tmp:
-            stub_path = os.path.join(tmp, 't425_top.v')
-            harness_path = os.path.join(tmp, 'routing.cpp')
+            inputs = os.path.join(tmp, 'inputs')
+            os.mkdir(inputs)
+            stub_path = os.path.join(inputs, 't425_top.v')
             with open(stub_path, 'w') as f:
                 f.write(stub)
-            with open(harness_path, 'w') as f:
-                f.write(harness)
+            snapshot = GeneratedSources.capture(inputs)
             for top in ('ring', 'ring3', 'all'):
                 with self.subTest(topology=top):
                     code, nodes = {'ring': (2, 2), 'ring3': (3, 3),
                                    'all': (4, 2)}[top]
                     obj = os.path.join(tmp, top)
-                    build = subprocess.run(
+                    executable = build_model(
                         ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2',
                          '-Wno-fatal', '--top-module', 'ispy_net', '--Mdir', obj,
                          f'-GTOPOLOGY={code}', f'-GNODES={nodes}',
                          os.path.join(ROOT, 'rtl', 'simulation', 'ispy_net.v'),
-                         stub_path, harness_path, '-CFLAGS',
-                         f'-std=c++17 -DNET_TOPOLOGY={code}'],
-                        capture_output=True, text=True)
-                    self.assertEqual(build.returncode, 0,
-                                     build.stdout + build.stderr)
-                    run = subprocess.run([os.path.join(obj, 'Vispy_net')],
+                         stub_path,
+                         os.path.join(ROOT, 'tests', 'fixtures', 'ispy-routing', f'{top}.cpp'),
+                         '-CFLAGS', '-std=c++17'],
+                        generated_sources=snapshot, timeout=None)
+                    run = subprocess.run([str(executable)],
                                          capture_output=True, text=True)
                     self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+def load_tests(loader, tests, pattern):
+    """Opt in only when the module loader selected each discovery case once."""
+    def flatten(suite):
+        for item in suite:
+            if isinstance(item, unittest.TestSuite):
+                yield from flatten(item)
+            else:
+                yield item
+
+    cases = [case for case in flatten(tests) if type(case) is TestIspyTopologies]
+    names = [case.id().rsplit('.', 1)[1] for case in cases]
+    expected = set(_TopologyOverlap.OWNERS.values())
+    if (len(cases) == len(expected) and set(names) == expected and
+            not getattr(TestIspyTopologies, '__unittest_skip__', False) and
+            not any(getattr(getattr(case, name), '__unittest_skip__', False)
+                    for case, name in zip(cases, names))):
+        overlap = _TopologyOverlap(cases)
+        for case in cases:
+            case._topology_overlap = overlap
+            case.addCleanup(overlap.close_case, case)
+    return tests
 
 
 if __name__ == '__main__':

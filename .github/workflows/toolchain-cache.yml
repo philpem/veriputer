@@ -1,0 +1,89 @@
+name: HDL package cache measurement
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cold:
+    outputs:
+      cache-key: ${{ steps.setup.outputs.cache-key }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install with an empty package archive
+        id: setup
+        uses: ./.github/actions/setup-hdl-tools
+        with:
+          cache-mode: cold
+          cache-generation: run-${{ github.run_id }}-${{ github.run_attempt }}
+          report-path: sim/build/toolchain-cache/cold.json
+      - name: Publish cold setup evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: toolchain-cold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sim/build/toolchain-cache/
+          if-no-files-found: error
+
+  restored:
+    needs: cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toolchain-cold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sim/build/toolchain-cache/cold-archive
+          skip-decompress: true
+      - name: Extract the cold setup evidence
+        shell: bash
+        run: |
+          set -- sim/build/toolchain-cache/cold-archive/*
+          test "$#" -eq 1
+          python3 -m zipfile -e "$1" sim/build/toolchain-cache/cold
+          rm -- "$1"
+          rmdir sim/build/toolchain-cache/cold-archive
+      - name: Install with the exact restored package archive
+        uses: ./.github/actions/setup-hdl-tools
+        with:
+          cache-mode: restored
+          cache-generation: run-${{ github.run_id }}-${{ github.run_attempt }}
+          expected-cache-key: ${{ needs.cold.outputs.cache-key }}
+          report-path: sim/build/toolchain-cache/restored.json
+      - name: Compare installed tool and archive identities
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          directory = Path('sim/build/toolchain-cache')
+          cold = json.loads((directory / 'cold/cold.json').read_text())
+          restored = json.loads((directory / 'restored.json').read_text())
+          assert cold['success'] and restored['success']
+          assert cold['archive_cache']['key'] == restored['archive_cache']['key']
+          assert restored['archive_cache']['matched_key'] == cold['archive_cache']['key']
+          assert restored['archive_cache']['hit'], 'Exact archive was not restored'
+          assert cold['source'] == restored['source'], 'Source revisions differ'
+          assert cold['runner'] == restored['runner'], 'Runner image differs'
+          assert cold['tools'] == restored['tools'], 'Tool binaries differ'
+          assert cold['installed_packages'] == restored['installed_packages'], 'Package versions differ'
+          assert cold['archives_before'] == {}, 'Cold archive was not empty'
+          assert restored['archives_before'] == cold['archives_after'], 'Restore differs'
+          assert restored['removed_archives'] == [], 'Restored archive failed verification'
+          assert cold['toolchain'] == restored['toolchain'], 'Installed tools differ'
+          assert cold['archives_after'] == restored['archives_after'], 'Package archive differs'
+          assert restored['archives_before'], 'No completed archives were restored'
+          PYTHON
+      - name: Publish restored setup evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: toolchain-restored-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sim/build/toolchain-cache/
+          if-no-files-found: error

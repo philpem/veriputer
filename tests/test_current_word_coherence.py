@@ -6,6 +6,7 @@ self-modifying-code interlock. These tests establish project-model parity,
 not an independently measured silicon timing or self-modification guarantee.
 """
 from scripts.rtl_sources import all_sources
+from scripts.verilator_cache import GeneratedSources, build_model
 
 import json
 import os
@@ -72,7 +73,7 @@ class TestCurrentWordCoherence(unittest.TestCase):
         for src in all_sources(ROOT):shutil.copy2(src,rtl/src.name)
         selected=os.environ.get('T425_CURRENT_CORE')
         if selected:shutil.copy2(selected,rtl/'t425_core.v')
-        cls.exes={}
+        # Materialise both wrappers before taking one immutable source snapshot.
         for routed in (False,True):
             variant=wd/('slow.v' if routed else 'fast.v')
             top=(rtl/'t425_top.v').read_text()
@@ -81,14 +82,17 @@ class TestCurrentWordCoherence(unittest.TestCase):
                 if original not in top:raise AssertionError('engine connection changed')
                 top=top.replace(original,".eng_busy_i     (1'b1)")
             variant.write_text(top)
+        snapshot=GeneratedSources.capture(wd)
+        cls.exes={}
+        for routed in (False,True):
+            variant=wd/('slow.v' if routed else 'fast.v')
             obj=wd/('slow' if routed else 'fast')
             sources=[str(p) for p in sorted(rtl.glob('*.v')) if p.name!='t425_top.v']
             cmd=['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc','--exe','--build','-j','2','-Wno-fatal',
                  '--top-module','t425_top','--Mdir',str(obj),'-o','current_word',
                  '-CFLAGS','-std=c++17',*sources,str(variant),str(ROOT/'tb/tb_t425.cpp')]
-            r=subprocess.run(cmd,capture_output=True,text=True)
-            if r.returncode:raise RuntimeError(r.stdout+r.stderr)
-            cls.exes[routed]=str(obj/'current_word')
+            cls.exes[routed]=str(build_model(
+                cmd,root=ROOT,generated_sources=snapshot,timeout=None))
 
     def run_source(self,source,routed=False):
         blob,labels=assemble(source)
