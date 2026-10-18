@@ -4351,7 +4351,7 @@ Approved sequence (one PR per row), starting from origin/main `7a63e44`:
 | 5 | Done | FP CPU harness migrations |
 | 6 | Done | Network/ISPY boot and software initialisation |
 | 7 | Done | Remove obsolete CPU preload and test-entry plumbing |
-| 8 | Pending | Separate functional retirement/descheduling from trace outputs |
+| 8 | Done | Separate functional retirement/descheduling from trace outputs |
 | 9 | Pending | Isolate observation instrumentation without duplicating commit logic |
 
 Initiative memory: `kp-5bbb7b156fe24dd2be40ef80011f1845`.
@@ -4881,3 +4881,45 @@ PR9 while retaining comparator and runner contracts. Keep `mem_ext`: ISPY
 external discovery, explicit backend-selection tests, memory reset and boundary
 fixtures still depend on its zero-read/acknowledge behaviour. Replacing that
 compatibility backend requires a separate native-endpoint migration.
+
+### CPU harness cleanup PR8: functional retirement storage — done
+
+Separate architectural retirement from public observation naming without
+changing execution behavior. In rtl/t425/core/t425_core.v, the existing registered
+valid/function/opcode storage becomes retire_valid_r, retire_fn_r and retire_op_r.
+Public trace_valid_o/trace_fn_o/trace_op_o remain continuous wire aliases with the
+same values and cycle timing. Rename desched_trace to retire_deschedules,
+sched_trace_r to sched_retire_pending_r, and scheduler helper tasks to
+sched_defer_retirement/sched_emit_retirement. Other public metadata and CPU write
+observations retain their original storage and timing.
+
+The rename preserves prior-edge NBA reads used by virtual timer quanta, Analyse
+latching, accepted decode/store guards and fetch inhibition. Scheduler deferral
+still suppresses valid while retaining the original opcode metadata; delayed
+emission does not create a second retirement or lose the original Analyse point.
+MOVE/MOVE2D resume suppression and FP issue/completion metadata remain unchanged.
+A mechanical inverse check reconstructs the pre-change source after removing
+only intentional aliases/declarations/comments; this supplements hardware gates
+and does not replace them.
+
+PR8 qualified: 79 focused control/branch/Analyse/FP/scheduler/resume/MOVE tests
+pass in 617.469 seconds. `make smoke` passes 370 tests; `make test` passes
+982 tests in 2070.575 seconds (eight optional toolchain skips). All 19 synthesis
+profiles, strict MkDocs and diff checks pass. Native builds were fresh for the
+renamed core; this full wall time is not a CPU performance comparison with the
+warm phase-seven run. Executable source hashes remained frozen throughout.
+Independent inverse reconstruction matches phase seven byte for byte, confirming
+no additional flop, predicate, assignment-order or state-transition change.
+All five original ISPY maps pass with their original limits. Phase-seven PR #9
+hosted warm and cold checks also pass.
+
+Next PR9 tasks: implement optional observation storage separately.
+The reviewed candidate captures one authoritative descheduling-class bit beside
+each of 79 existing opcode/function producer pairs, including reset class true
+for fn0/op0 even while valid0. Do not gate or clear this functional bit with
+observation valid. FP observation still consumes fn/op, so metadata removal must
+respect CPU and FP observation configuration together. PR9 may retire tb_stub and
+its redundant synthetic gate while preserving runner/FP/memory mismatch tests.
+Retain mem_ext compatibility until its ISPY discovery and native-endpoint
+consumers receive a separate migration. Record disabled-observation execution
+parity and synthesis comparisons only after actually qualifying them.

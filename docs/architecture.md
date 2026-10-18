@@ -486,13 +486,21 @@ The top level exposes two observation channels that the C++ harness records:
   Ordinary word stores remain word tuples. Engine DMA writes do not appear
   on this channel.
 
+The core stores the authoritative retirement event in `retire_valid_r`,
+`retire_fn_r` and `retire_op_r`; the public valid/function/opcode outputs are
+wire aliases. Virtual timer quanta and Analyse admission read that internal
+registered event. Scheduler deferral uses `sched_retire_pending_r` to retain
+outgoing-process metadata until the existing retirement edge. This separation
+changes naming and fanout without adding a pipeline or a second commit detector.
+
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the
 next emitted instruction record. Scheduler switches emit no records. This
 is the project's interrupted-move trace convention, shared by the RTL and golden model.
 
 `t425_hw` is the hardware integration boundary. It omits trace fanout and
-exposes parallel link lanes, core service and timer signals, and defaults to external timer ticks (`SELF_TICK=0`). Transport
+exposes parallel link lanes, core service and timer signals, and defaults to
+external timer ticks (`SELF_TICK=0`). Transport
 inputs use the processor clock domain; the core synchronises EventReq, and
 `SYNC_TICK=1` synchronises an external tick source. `errorpin_o` combines the
 sticky Error flag with ErrorIn, while `error_o` reports the fatal

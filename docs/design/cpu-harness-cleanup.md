@@ -21,7 +21,7 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1–PR7 are complete; retirement separation is next.
+replacement permits removal of an interface. PR1–PR8 are complete; observation isolation is next.
 Later rows describe planned work.
 
 | PR | Status | Work and completion criteria |
@@ -33,7 +33,7 @@ Later rows describe planned work.
 | 5 | Done | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
 | 6 | Done | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
 | 7 | Done | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
-| 8 | Pending | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
+| 8 | Done | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
 | 9 | Pending | Isolate observation-only state and port plumbing in simulation support. Use authoritative retirement events, retain the trace contract and verify execution with instrumentation enabled and disabled. Measure production synthesis results. |
 
 Harness consolidation, retirement of the pre-core demonstration DUT and changes

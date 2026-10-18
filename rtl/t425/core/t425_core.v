@@ -43,7 +43,7 @@
 //
 // COMMIT-PATH INVARIANT (each path that ends an instruction MUST):
 //   1. clear oreg
-//   2. pulse trace_valid_o with POST-execution values (pc = insn_pc,
+//   2. pulse retire_valid_r with POST-execution values (pc = insn_pc,
 //      which holds the instruction's first byte address)
 //   3. set insn_first (so the next decode re-latches insn_pc)
 //   4. advance ibyte, or set fetch_addr/fetch_ibyte and restart StFetch
@@ -201,10 +201,10 @@ module t425_core #(
     input  wire [31:0] fetch_ram_rdata_i,
 
     // instruction-commit trace (one pulse per committed instruction)
-    output reg         trace_valid_o,
+    output wire        trace_valid_o,
     output reg  [31:0] trace_pc_o,
-    output reg  [3:0]  trace_fn_o,
-    output reg  [31:0] trace_op_o,
+    output wire [3:0]  trace_fn_o,
+    output wire [31:0] trace_op_o,
     output reg  [31:0] trace_a_o,
     output reg  [31:0] trace_b_o,
     output reg  [31:0] trace_c_o,
@@ -320,6 +320,17 @@ module t425_core #(
 
     `include "t425_algorithms.vh"
     `include "t425_device_ids.vh"
+
+    // Architectural retirement drives clocks, Analyse and deferred scheduler
+    // completion. Public trace ports observe the same registers without an
+    // additional pipeline stage. Metadata remains stable while retirement is
+    // deferred; clearing valid must not discard the committed opcode.
+    reg retire_valid_r;
+    reg [3:0] retire_fn_r;
+    reg [31:0] retire_op_r;
+    assign trace_valid_o = retire_valid_r;
+    assign trace_fn_o = retire_fn_r;
+    assign trace_op_o = retire_op_r;
 
     // ------------------------------------------------------------------
     // states
@@ -963,14 +974,14 @@ module t425_core #(
     // Phase 7: was the committed instruction one of the t425.pdf 3.8
     // descheduling points (the Analyse halt lands on the next one)?  `j` is the
     // dfn 0 direct op; the rest are opr secondaries (dfn 0xF).
-    wire desched_trace =
-        (trace_fn_o == 4'h0) ||
-        ((trace_fn_o == 4'hF) &&
-         ((trace_op_o == 32'h03) || (trace_op_o == 32'h07) || (trace_op_o == 32'h0B) ||
-          (trace_op_o == 32'h0E) || (trace_op_o == 32'h0F) ||
-          (trace_op_o == 32'h0D) || (trace_op_o == 32'h21) ||
-          (trace_op_o == 32'h2B) || (trace_op_o == 32'h44) ||
-          (trace_op_o == 32'h51) || (trace_op_o == 32'h55)));
+    wire retire_deschedules =
+        (retire_fn_r == 4'h0) ||
+        ((retire_fn_r == 4'hF) &&
+         ((retire_op_r == 32'h03) || (retire_op_r == 32'h07) || (retire_op_r == 32'h0B) ||
+          (retire_op_r == 32'h0E) || (retire_op_r == 32'h0F) ||
+          (retire_op_r == 32'h0D) || (retire_op_r == 32'h21) ||
+          (retire_op_r == 32'h2B) || (retire_op_r == 32'h44) ||
+          (retire_op_r == 32'h51) || (retire_op_r == 32'h55)));
     wire [31:0] a_local   = wptr + (op_now << 2);        // ldl/stl/ldlp
     wire [31:0] a_nonloc  = areg + (op_now << 2);        // ldnl/stnl
 
@@ -1390,12 +1401,12 @@ module t425_core #(
             assign fp_fc_extended = 64'd0;
         end
     endgenerate
-    assign fp_trace_valid_o = (INCLUDE_T805_FPU != 0) && trace_valid_o &&
-                             (trace_fn_o == 4'hF) && fp_state_op(trace_op_o);
+    assign fp_trace_valid_o = (INCLUDE_T805_FPU != 0) && retire_valid_r &&
+                             (retire_fn_r == 4'hF) && fp_state_op(retire_op_r);
     assign fp_complete_valid_o = (INCLUDE_T805_FPU != 0) &&
         (fp_done_pulse_r || (fp_trace_valid_o && !fp_async_issue_r));
     assign fp_complete_pc_o = fp_done_pulse_r ? fp_owner_pc_r : trace_pc_o;
-    assign fp_complete_op_o = fp_done_pulse_r ? fp_owner_op_r : trace_op_o;
+    assign fp_complete_op_o = fp_done_pulse_r ? fp_owner_op_r : retire_op_r;
     assign fp_trace_fa_o = fp_fa;
     assign fp_trace_fb_o = fp_fb;
     assign fp_trace_fc_o = fp_fc;
@@ -1956,10 +1967,10 @@ module t425_core #(
     reg pad_set_error_r, pad_clear_error_r;
     // Scheduler opcode occupancy uses accepted final byte -> successor BYTE,
     // including refill. Recovered Rev C paths are documented in verification.
-    // Asynchronous Run callers never arm this helper. Architectural trace
-    // metadata stays in the existing output registers until the single delayed
+    // Asynchronous Run callers never arm this helper. Architectural retirement
+    // metadata stays in its registers until the single delayed
     // commit; scheduler switches themselves still produce no trace record.
-    reg sched_live_r, sched_done_r, sched_trace_r, sched_end_r;
+    reg sched_live_r, sched_done_r, sched_retire_pending_r, sched_end_r;
     reg sched_analyse_r, sched_point_r, sched_pri_r;
     reg [31:0] sched_iptr_r, sched_wdesc_r;
     reg [5:0] sched_elapsed_r, sched_target_r;
@@ -1968,7 +1979,7 @@ module t425_core #(
     reg [1:0] sched_resume_r; // 1: MOVE, 2: TimeIns, 3: TimeDel
     reg [7:0] sched_resume_next_r;
     reg sched_move_entry_r;
-    wire sched_hold_decode = sched_live_r && sched_done_r && sched_trace_r;
+    wire sched_hold_decode = sched_live_r && sched_done_r && sched_retire_pending_r;
     function sched_internal(input [31:0] addr);
         sched_internal = (addr >= MEM_START) && (addr < INT_END);
     endfunction
@@ -1995,23 +2006,23 @@ module t425_core #(
         (!(op_now == SEC_STOPP || op_now == SEC_ENDP) ||
          sched_own_front == NOT_PROCESS ||
          (sched_internal(sched_own_front - 32'd4) && sched_internal(sched_own_front - 32'd8)));
-    task sched_defer_trace;
+    task sched_defer_retirement;
         input finished;
         begin
             if (sched_live_r || ((state == StDecode) && sched_arm)) begin
-                trace_valid_o <= 1'b0;
-                sched_trace_r <= 1'b1;
+                retire_valid_r <= 1'b0;
+                sched_retire_pending_r <= 1'b1;
                 sched_done_r <= finished;
             end
         end
     endtask
     // Preserve an Analyse pulse at the original descheduling instruction,
     // even when its commit is deferred until after the dispatcher finishes.
-    task sched_emit_trace;
+    task sched_emit_retirement;
         input emit;
         begin
-            trace_valid_o <= emit;
-            sched_live_r <= 1'b0; sched_trace_r <= 1'b0; sched_done_r <= 1'b0;
+            retire_valid_r <= emit;
+            sched_live_r <= 1'b0; sched_retire_pending_r <= 1'b0; sched_done_r <= 1'b0;
             if (emit && sched_point_r && (sched_analyse_r || analyse_i)) begin
                 analyse_halt_r <= 1'b1;
                 sched_analyse_r <= 1'b1;
@@ -2602,7 +2613,7 @@ module t425_core #(
     wire hi_move_wake = pri && (hi_timer_due_r ||
         (eng_pend0_valid_i && eng_pend0_tok_i != ENG_EVT_FALSE) ||
         (event_pending && !event_pri_r));
-    assign tmr_step_o = trace_valid_o |
+    assign tmr_step_o = retire_valid_r |
                         (body_en && ((state == StMove) || (state == StChCopy)) && (mv_len   != 32'h0) &&
                          !hi_move_wake && !pump_required && !sched_move_entry_r) |
                         (body_en && (state == StM2dCopy) && (m2d_rows != 32'h0) &&
@@ -2625,7 +2636,7 @@ module t425_core #(
     // engine event) never commits the store.
     wire dec_op_ok = ecmd_can_step && (state == StDecode) && !sched_hold_decode &&
         !(error_halt_r || analyse_halt_r ||
-          (trace_valid_o && analyse_i && desched_trace)) &&
+          (retire_valid_r && analyse_i && retire_deschedules)) &&
         !iword_dirty_r && !status_reg[1] && !status_reg[3] &&
         !memory_init_hold_i && !fp_issue_blocked &&
         !(insn_first && (pump_required ||
@@ -2918,8 +2929,8 @@ module t425_core #(
             oreg <= 32'd0;
             insn_first <= 1'b1;
             fp_mem_second_r <= 1'b0;
-            trace_valid_o <= 1'b1;
-            trace_pc_o <= insn_pc; trace_fn_o <= 4'hF; trace_op_o <= fp_numeric_opcode;
+            retire_valid_r <= 1'b1;
+            trace_pc_o <= insn_pc; retire_fn_r <= 4'hF; retire_op_r <= fp_numeric_opcode;
             trace_wptr_o <= wptr;
             trace_a_o <= pop_integer ? breg : areg;
             trace_b_o <= pop_integer ? creg : breg;
@@ -2940,10 +2951,10 @@ module t425_core #(
             insn_first <= 1'b1;
             fp_round_r <= 2'd0;
             fp_mem_second_r <= 1'b0;
-            trace_valid_o <= 1'b1;
+            retire_valid_r <= 1'b1;
             trace_pc_o <= insn_pc;
-            trace_fn_o <= exe_fn;
-            trace_op_o <= exe_op;
+            retire_fn_r <= exe_fn;
+            retire_op_r <= exe_op;
             trace_wptr_o <= wptr;
             trace_a_o <= indexed ? creg : breg;
             trace_b_o <= creg;
@@ -3158,7 +3169,7 @@ module t425_core #(
     // start pulse and adding an extra clock. These guards mirror StDecode's
     // boundary dispatch: a discarded decode must never start the unit.
     wire decode_unit_blocked = fp_issue_blocked || memory_init_hold_i || sched_hold_decode || error_halt_r || analyse_halt_r ||
-        (trace_valid_o && analyse_i && desched_trace) || iword_dirty_r ||
+        (retire_valid_r && analyse_i && retire_deschedules) || iword_dirty_r ||
         status_reg[1] || status_reg[3] ||
         (insn_first && (pump_required ||
          (ten0_r && tint_en0_r && deadline_reached(clk0_eff, tnext0_r)) ||
@@ -3357,7 +3368,7 @@ module t425_core #(
             ins_subsequent <= 32'h0;        ins_head <= 32'h0;
             del_prev    <= 32'h0;           del_sub  <= 32'h0;
             del_head    <= 32'h0;
-            trace_valid_o <= 1'b0;
+            retire_valid_r <= 1'b0;
             wr_valid_o    <= 1'b0;
             wr_copy_word_o <= 1'b0;
             ram_wr_o      <= 1'b0;
@@ -3380,7 +3391,7 @@ module t425_core #(
             pad_a_r <= 32'd0; pad_b_r <= 32'd0; pad_c_r <= 32'd0;
             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
             timing_elapsed_r <= 7'd0; timing_target_r <= 7'd1;
-            sched_live_r <= 1'b0; sched_done_r <= 1'b0; sched_trace_r <= 1'b0;
+            sched_live_r <= 1'b0; sched_done_r <= 1'b0; sched_retire_pending_r <= 1'b0;
             sched_end_r <= 1'b0; sched_elapsed_r <= 6'd0; sched_target_r <= 6'd0;
             sched_analyse_r <= 1'b0; sched_point_r <= 1'b0;
             sched_pri_r <= 1'b0; sched_iptr_r <= 32'd0; sched_wdesc_r <= 32'd0;
@@ -3424,8 +3435,8 @@ module t425_core #(
             mul_b_r      <= 32'h0;
             // committed-trace and CPU write-channel output registers
             trace_pc_o   <= 32'h0;
-            trace_fn_o   <= 4'h0;
-            trace_op_o   <= 32'h0;
+            retire_fn_r   <= 4'h0;
+            retire_op_r   <= 32'h0;
             trace_a_o    <= 32'h0;
             trace_b_o    <= 32'h0;
             trace_c_o    <= 32'h0;
@@ -3514,16 +3525,16 @@ module t425_core #(
             end
             if (eng_cmd_valid_o) ecmd_wait_r <= 1'b1;
             else if (eng_cmd_done_i) ecmd_wait_r <= 1'b0;
-            trace_valid_o <= 1'b0;
+            retire_valid_r <= 1'b0;
             br_pf         <= 1'b0;   // re-armed by the sequencer on a branch issue
             seq_pf_wait   <= 1'b0;   // S4: re-armed on a fast-load prefetch issue
             fast_ld_r     <= 1'b0;   // S3: re-armed by the fast-load decode
             // Phase 7: latch a committed descheduling instruction for the
-            // Analyse halt. trace_valid_o (registered) is high the cycle after
-            // the commit, when trace_fn_o/trace_op_o hold the committed
+            // Analyse halt. retire_valid_r (registered) is high the cycle after
+            // the commit, when retire_fn_r/retire_op_r hold the committed
             // instruction; the StFetch that follows may be delayed by the
             // memory sequencer, so latch here rather than test in StFetch.
-            if (trace_valid_o && analyse_i && desched_trace)
+            if (retire_valid_r && analyse_i && retire_deschedules)
                 analyse_halt_r <= 1'b1;
             wr_valid_o    <= 1'b0;
             wr_copy_word_o <= 1'b0;
@@ -3700,15 +3711,15 @@ module t425_core #(
                 // is discarded; the resumed process reloads fetch state.
                 StFetch: begin
                     if (error_halt_r || analyse_halt_r ||
-                        (trace_valid_o && analyse_i && desched_trace)) begin
+                        (retire_valid_r && analyse_i && retire_deschedules)) begin
                         // Phase 7 halts (t425.pdf 3.8/3.9): HaltOnError (Error
                         // rose 0->1 while HaltOnError set) and the Analyse
                         // descheduling halt. Stop with no further trace; the
                         // committing instruction's record was already emitted.
-                        // The desched_trace term catches the immediate commit;
+                        // The retire_deschedules term catches the immediate commit;
                         // the registered latches catch a memory-sequencer-
                         // delayed StFetch.
-                        if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
+                        if ((analyse_halt_r || (retire_valid_r && analyse_i && retire_deschedules)) &&
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             halt_snapshot_valid_r <= 1'b1;
@@ -3784,12 +3795,12 @@ module t425_core #(
                     if (memory_init_hold_i || fp_issue_blocked) begin
                         state <= StDecode;
                     end else if (error_halt_r || analyse_halt_r ||
-                        (trace_valid_o && analyse_i && desched_trace)) begin
+                        (retire_valid_r && analyse_i && retire_deschedules)) begin
                         // Phase 7 halt (t425.pdf 3.8/3.9): the committed
                         // instruction may loop back through StDecode (not
                         // StFetch) when ibyte != 3, so the halt is checked at
                         // both instruction-boundary states.
-                        if ((analyse_halt_r || (trace_valid_o && analyse_i && desched_trace)) &&
+                        if ((analyse_halt_r || (retire_valid_r && analyse_i && retire_deschedules)) &&
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             halt_snapshot_valid_r <= 1'b1;
@@ -3808,7 +3819,7 @@ module t425_core #(
                         state <= StHalt;
                     end else if (sched_hold_decode) begin
                         if ({1'b0, sched_elapsed_r} + 7'd2 >= {1'b0, sched_target_r})
-                            sched_emit_trace(1'b1);
+                            sched_emit_retirement(1'b1);
                     end else if (iword_dirty_r) begin
                         // Sequential decode must see the completed store.
                         // Preserve oreg/insn_first if the next byte is part
@@ -3884,7 +3895,7 @@ module t425_core #(
                         end
                         if (sched_arm) begin
                             sched_live_r <= 1'b1; sched_done_r <= 1'b0;
-                            sched_trace_r <= 1'b0; sched_elapsed_r <= 6'd0;
+                            sched_retire_pending_r <= 1'b0; sched_elapsed_r <= 6'd0;
                             sched_end_r <= (op_now == SEC_ENDP);
                             sched_point_r <= (op_now == SEC_STARTP || op_now == SEC_ENDP);
                             sched_analyse_r <= analyse_i && (op_now == SEC_STARTP || op_now == SEC_ENDP);
@@ -3958,10 +3969,10 @@ module t425_core #(
                                         control_pad_r <= 2'd1;
                                         state <= StControlPad;
                                     end else begin
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= dfn;
-                                        trace_op_o  <= op_now;
+                                        retire_fn_r  <= dfn;
+                                        retire_op_r  <= op_now;
                                         trace_a_o   <= areg; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                                         oreg        <= 32'h0;
@@ -3977,9 +3988,9 @@ module t425_core #(
                                     creg <= breg; breg <= areg; areg <= op_now;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= op_now; trace_b_o <= areg; trace_c_o <= breg;
                                     trace_wptr_o<= wptr;
                                     ibyte <= ibyte + 2'd1;
@@ -3995,9 +4006,9 @@ module t425_core #(
                                     creg <= breg; breg <= areg; areg <= a_local;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= a_local; trace_b_o <= areg; trace_c_o <= breg;
                                     trace_wptr_o<= wptr;
                                     ibyte <= ibyte + 2'd1;
@@ -4019,9 +4030,9 @@ module t425_core #(
                                         if (!status_reg[31] && status_reg[7])
                                             error_halt_r <= 1'b1;
                                     end
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= adc_sum[31:0]; trace_b_o <= breg; trace_c_o <= creg;
                                     trace_wptr_o<= wptr;
                                     ibyte <= ibyte + 2'd1;
@@ -4037,9 +4048,9 @@ module t425_core #(
                                     areg <= areg + (op_now << 2);
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= areg + (op_now << 2);
                                     trace_b_o   <= breg; trace_c_o <= creg;
                                     trace_wptr_o<= wptr;
@@ -4056,9 +4067,9 @@ module t425_core #(
                                     wdesc <= (wptr + (op_now << 2)) | {31'b0, pri};
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                                     trace_wptr_o<= wptr + (op_now << 2);
                                     ibyte <= ibyte + 2'd1;
@@ -4080,9 +4091,9 @@ module t425_core #(
                                     areg <= (areg == op_now) ? 32'd1 : 32'd0;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
-                                    trace_valid_o <= 1'b1;
+                                    retire_valid_r <= 1'b1;
                                     trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                    trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                    retire_fn_r  <= dfn; retire_op_r <= op_now;
                                     trace_a_o   <= (areg == op_now) ? 32'd1 : 32'd0;
                                     trace_b_o   <= breg; trace_c_o <= creg;
                                     trace_wptr_o<= wptr;
@@ -4103,9 +4114,9 @@ module t425_core #(
                                     end else begin
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= dfn; trace_op_o <= op_now;
+                                        retire_fn_r  <= dfn; retire_op_r <= op_now;
                                         trace_wptr_o<= wptr;
                                         ibyte <= ibyte + 2'd1;
                                         if (areg == 32'h0) begin
@@ -4166,10 +4177,10 @@ module t425_core #(
                                             // in place -> stl = 1.
                                             oreg        <= 32'h0;
                                             insn_first  <= 1'b1;
-                                            trace_valid_o <= 1'b1;
+                                            retire_valid_r <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hD;
-                                            trace_op_o  <= op_now;
+                                            retire_fn_r  <= 4'hD;
+                                            retire_op_r  <= op_now;
                                             trace_wptr_o<= wptr;
                                             areg <= breg; breg <= creg;   // pop
                                             trace_a_o <= breg; trace_b_o <= creg;
@@ -4264,10 +4275,10 @@ module t425_core #(
                                         // in between.
                                         oreg        <= 32'h0;
                                         insn_first  <= 1'b1;
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF;
-                                        trace_op_o  <= op_now;
+                                        retire_fn_r  <= 4'hF;
+                                        retire_op_r  <= op_now;
                                         trace_a_o   <= areg; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                                         start_iptr_r <= pc_now + 32'd1;
@@ -4322,9 +4333,9 @@ module t425_core #(
                                             creg      <= 32'd0;
                                             oreg      <= 32'h0;
                                             insn_first<= 1'b1;
-                                            trace_valid_o <= 1'b1;
+                                            retire_valid_r <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                             trace_a_o   <= creg; trace_b_o <= areg; trace_c_o <= 32'd0;
                                             trace_wptr_o<= wptr;
                                             ibyte <= ibyte + 2'd1;
@@ -4445,9 +4456,9 @@ module t425_core #(
                                         areg <= next_now + areg;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                        retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                         trace_a_o   <= next_now + areg;
                                         trace_b_o   <= breg; trace_c_o <= creg;
                                         trace_wptr_o<= wptr;
@@ -4464,9 +4475,9 @@ module t425_core #(
                                         areg <= wptr;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                        retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                         trace_a_o   <= wptr; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= areg & 32'hFFFFFFFE;
                                         ibyte <= ibyte + 2'd1;
@@ -4486,9 +4497,9 @@ module t425_core #(
                                             areg        <= next_now;
                                             oreg        <= 32'h0;
                                             insn_first  <= 1'b1;
-                                            trace_valid_o <= 1'b1;
+                                            retire_valid_r <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                             trace_a_o   <= next_now; trace_b_o <= breg;
                                             trace_c_o   <= creg; trace_wptr_o <= wptr;
                                             state     <= StFetch;
@@ -4586,10 +4597,10 @@ module t425_core #(
                                             // enqueue paths: commit in this cycle
                                             oreg <= 32'h0;
                                             insn_first <= 1'b1;
-                                            trace_valid_o <= 1'b1;
-                                            sched_defer_trace(1'b1);
+                                            retire_valid_r <= 1'b1;
+                                            sched_defer_retirement(1'b1);
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                             trace_a_o   <= areg; trace_b_o <= breg;
                                             trace_c_o   <= creg; trace_wptr_o <= wptr;
                                             ibyte <= ibyte + 2'd1;
@@ -4616,10 +4627,10 @@ module t425_core #(
                                         end
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        trace_valid_o <= 1'b1;
-                                        if (op_now == SEC_STOPP) sched_defer_trace(1'b0);
+                                        retire_valid_r <= 1'b1;
+                                        if (op_now == SEC_STOPP) sched_defer_retirement(1'b0);
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                        retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                         trace_a_o   <= areg; trace_b_o <= breg;
                                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                                         ibyte <= ibyte + 2'd1;
@@ -4652,9 +4663,9 @@ module t425_core #(
                                             wr_data_o   <= ENABLING_P;
                                             oreg <= 32'h0;
                                             insn_first <= 1'b1;
-                                            trace_valid_o <= 1'b1;
+                                            retire_valid_r <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                             trace_a_o   <= areg; trace_b_o <= breg;
                                             trace_c_o   <= creg; trace_wptr_o <= wptr;
                                             ibyte <= ibyte + 2'd1;
@@ -4705,9 +4716,9 @@ module t425_core #(
                                             end
                                             oreg <= 32'h0;
                                             insn_first <= 1'b1;
-                                            trace_valid_o <= 1'b1;
+                                            retire_valid_r <= 1'b1;
                                             trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                            trace_fn_o  <= 4'hF; trace_op_o <= op_now;
+                                            retire_fn_r  <= 4'hF; retire_op_r <= op_now;
                                             trace_a_o   <= areg; trace_b_o <= breg;
                                             trace_c_o   <= creg; trace_wptr_o <= wptr;
                                             ibyte <= ibyte + 2'd1;
@@ -4967,10 +4978,10 @@ module t425_core #(
                                         if (op_now == SEC_TIMERENABLEL)  tint_en1_r <= 1'b1;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
-                                        trace_valid_o <= 1'b1;
+                                        retire_valid_r <= 1'b1;
                                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                                        trace_fn_o  <= 4'hF;
-                                        trace_op_o  <= op_now;
+                                        retire_fn_r  <= 4'hF;
+                                        retire_op_r  <= op_now;
                                         trace_a_o   <= sec_a; trace_b_o <= sec_b;
                                         trace_c_o   <= sec_c; trace_wptr_o <= wptr;
                                         ibyte <= ibyte + 2'd1;
@@ -5017,16 +5028,16 @@ module t425_core #(
                                 status_reg[1] <= 1'b1;   // GotoSNP
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid_o <= 1'b1;
-                                sched_defer_trace(1'b0);
+                                retire_valid_r <= 1'b1;
+                                sched_defer_retirement(1'b0);
                                 trace_pc_o  <= insn_pc;
-                                trace_fn_o  <= exe_fn;
-                                trace_op_o  <= exe_op;
+                                retire_fn_r  <= exe_fn;
+                                retire_op_r  <= exe_op;
                                 trace_a_o   <= areg; trace_b_o <= breg;
                                 trace_c_o   <= creg; trace_wptr_o <= wptr;
                                 ibyte <= ibyte + 2'd1;
                                 if (sched_live_r && (sched_analyse_r || analyse_i)) begin
-                                    sched_emit_trace(1'b1);
+                                    sched_emit_retirement(1'b1);
                                     state <= StDecode;
                                 end else if (sched_live_r) begin
                                     state <= StSnp;
@@ -5047,23 +5058,23 @@ module t425_core #(
                             fetch_ibyte <= body_rdata[1:0];
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
-                            sched_defer_trace(1'b1);
+                            retire_valid_r <= 1'b1;
+                            sched_defer_retirement(1'b1);
                             if (sched_live_r) begin
                                 sched_target_r <= 6'd7;
                                 sched_iptr_r <= body_rdata;
                                 sched_wdesc_r <= areg | {31'b0, pri};
                                 if (!sched_internal(body_rdata)) begin
-                                    sched_emit_trace(1'b1);
+                                    sched_emit_retirement(1'b1);
                                 end
                             end
                             trace_pc_o  <= insn_pc;
-                            trace_fn_o  <= exe_fn;
-                            trace_op_o  <= exe_op;
+                            retire_fn_r  <= exe_fn;
+                            retire_op_r  <= exe_op;
                             trace_a_o   <= areg; trace_b_o <= breg;
                             trace_c_o   <= creg; trace_wptr_o <= areg & 32'hFFFFFFFE;
                             if (sched_live_r && (sched_analyse_r || analyse_i))
-                                sched_emit_trace(1'b1);
+                                sched_emit_retirement(1'b1);
                             state <= StFetch;
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_LEND)) begin
@@ -5089,10 +5100,10 @@ module t425_core #(
                                 fetch_ibyte <= exe_next[1:0];
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid_o <= 1'b1;
+                                retire_valid_r <= 1'b1;
                                 trace_pc_o  <= insn_pc;
-                                trace_fn_o  <= exe_fn;
-                                trace_op_o  <= exe_op;
+                                retire_fn_r  <= exe_fn;
+                                retire_op_r  <= exe_op;
                                 trace_a_o   <= areg; trace_b_o <= breg;
                                 trace_c_o   <= creg; trace_wptr_o <= wptr;
                                 state <= StFetch;
@@ -5115,10 +5126,10 @@ module t425_core #(
                                 fetch_ibyte <= lend_target[1:0];
                                 oreg <= 32'h0;
                                 insn_first <= 1'b1;
-                                trace_valid_o <= 1'b1;
+                                retire_valid_r <= 1'b1;
                                 trace_pc_o  <= insn_pc;
-                                trace_fn_o  <= exe_fn;
-                                trace_op_o  <= exe_op;
+                                retire_fn_r  <= exe_fn;
+                                retire_op_r  <= exe_op;
                                 trace_a_o   <= areg; trace_b_o <= breg;
                                 trace_c_o   <= creg; trace_wptr_o <= wptr;
                                 state <= StFetch;
@@ -5127,10 +5138,10 @@ module t425_core #(
                     end else begin
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                     if ((exe_fn == 4'hF) && (exe_op == SEC_POSTNORMSN)) begin
@@ -5227,9 +5238,9 @@ module t425_core #(
                     if (lend_pad_r > 3'd1) lend_pad_r <= lend_pad_r - 3'd1;
                     else begin
                         oreg <= 32'd0; insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o <= insn_pc;
-                        trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        retire_fn_r <= exe_fn; retire_op_r <= exe_op;
                         trace_a_o <= areg; trace_b_o <= breg;
                         trace_c_o <= creg; trace_wptr_o <= wptr;
                         if (lend_continue_r) begin
@@ -5256,9 +5267,9 @@ module t425_core #(
                     if (control_pad_r > 2'd1) control_pad_r <= control_pad_r - 2'd1;
                     else begin
                         oreg <= 32'd0; insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o <= insn_pc;
-                        trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        retire_fn_r <= exe_fn; retire_op_r <= exe_op;
                         trace_a_o <= areg; trace_b_o <= breg;
                         trace_c_o <= creg; trace_wptr_o <= wptr;
                         if ((exe_fn != 4'hA) || (areg == 32'd0)) begin
@@ -5315,10 +5326,10 @@ module t425_core #(
                             creg <= shift_commit_c;
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
+                            retire_valid_r <= 1'b1;
                             trace_pc_o <= insn_pc;
-                            trace_fn_o <= 4'hF;
-                            trace_op_o <= exe_op;
+                            retire_fn_r <= 4'hF;
+                            retire_op_r <= exe_op;
                             trace_a_o <= shift_commit_a;
                             trace_b_o <= shift_commit_b;
                             trace_c_o <= shift_commit_c;
@@ -5351,8 +5362,8 @@ module t425_core #(
                             if (!status_reg[31] && status_reg[7]) error_halt_r <= 1'b1;
                         end
                         oreg <= 32'd0; insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
-                        trace_pc_o <= insn_pc; trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                        retire_valid_r <= 1'b1;
+                        trace_pc_o <= insn_pc; retire_fn_r <= exe_fn; retire_op_r <= exe_op;
                         trace_a_o <= pad_a_r; trace_b_o <= pad_b_r; trace_c_o <= pad_c_r;
                         trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -5372,10 +5383,10 @@ module t425_core #(
                         creg <= crc_result;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o <= insn_pc;
-                        trace_fn_o <= 4'hF;
-                        trace_op_o <= exe_op;
+                        retire_fn_r <= 4'hF;
+                        retire_op_r <= exe_op;
                         trace_a_o <= crc_result;
                         trace_b_o <= creg;
                         trace_c_o <= crc_result;
@@ -5414,10 +5425,10 @@ module t425_core #(
                         end
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LDIVX) begin
@@ -5476,10 +5487,10 @@ module t425_core #(
                         oreg <= 32'd0;
                         insn_first <= 1'b1;
                         fp_mem_second_r <= 1'b0;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o <= insn_pc;
-                        trace_fn_o <= exe_fn;
-                        trace_op_o <= exe_op;
+                        retire_fn_r <= exe_fn;
+                        retire_op_r <= exe_op;
                         trace_wptr_o <= wptr;
                         trace_a_o <= fp_exec_rem_r ? 32'd1 : (fp_exec_pop_r ? breg : areg);
                         trace_b_o <= fp_exec_rem_r ? areg : (fp_exec_pop_r ? creg : breg);
@@ -5506,10 +5517,10 @@ module t425_core #(
                         end else begin
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LMUL) begin
@@ -5596,10 +5607,10 @@ module t425_core #(
                             status_reg[3] <= 1'b0;
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
+                            retire_valid_r <= 1'b1;
                             trace_pc_o  <= insn_pc;
-                            trace_fn_o  <= 4'hF;
-                            trace_op_o  <= exe_op;
+                            retire_fn_r  <= 4'hF;
+                            retire_op_r  <= exe_op;
                             trace_a_o   <= areg; trace_b_o <= mv_tail_b; trace_c_o <= mv_tail_c;
                             trace_wptr_o<= wptr;
                             ibyte <= ibyte + 2'd1;
@@ -5618,10 +5629,10 @@ module t425_core #(
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= !mv_resume;
+                        retire_valid_r <= !mv_resume;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         // The instruction is committed once here. Fetch/decode
@@ -5670,11 +5681,11 @@ module t425_core #(
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= !(m2d_word_active ? m2d_resume : mv_resume);
+                        retire_valid_r <= !(m2d_word_active ? m2d_resume : mv_resume);
                         m2d_word_active <= 1'b0;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         // The instruction is committed once here. Fetch/decode
@@ -5772,10 +5783,10 @@ module t425_core #(
                         ram_wdata_o <= creg;  wr_data_o <= creg;
                         oreg        <= 32'h0;
                         insn_first  <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -5851,10 +5862,10 @@ module t425_core #(
                         // partial copy, keep MoveBits set and preempt.
                         status_reg[9] <= 1'b1;
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= !m2d_resume;
+                        retire_valid_r <= !m2d_resume;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         // The instruction is committed once here. Fetch/decode
@@ -5907,10 +5918,10 @@ module t425_core #(
                     status_reg[3] <= 1'b0;
                     oreg        <= 32'h0;
                     insn_first  <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -5985,10 +5996,10 @@ module t425_core #(
                 // saved, matching the microcode's TimeSlice path.
                 StTsCommit: begin
                     status_reg[1] <= 1'b1;         // GotoSNP
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= ts_pc;
-                    trace_fn_o  <= ts_fn;
-                    trace_op_o  <= ts_op;
+                    retire_fn_r  <= ts_fn;
+                    retire_op_r  <= ts_op;
                     trace_a_o   <= ts_a; trace_b_o <= ts_b; trace_c_o <= ts_c;
                     trace_wptr_o<= ts_wptr;
                     state <= StSnp;
@@ -6110,10 +6121,10 @@ module t425_core #(
                         end else begin
                             oreg <= 32'h0;
                             insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
+                            retire_valid_r <= 1'b1;
                             trace_pc_o  <= insn_pc;
-                            trace_fn_o  <= 4'hF;
-                            trace_op_o  <= exe_op;
+                            retire_fn_r  <= 4'hF;
+                            retire_op_r  <= exe_op;
                             trace_a_o   <= areg; trace_b_o <= breg;
                             trace_c_o   <= creg; trace_wptr_o <= wptr;
                             ibyte <= ibyte + 2'd1;
@@ -6140,10 +6151,10 @@ module t425_core #(
                         // high-priority wake at a copy checkpoint: commit the
                         // partial copy, mark MoveBit and preempt.
                         status_reg[3] <= 1'b1;
-                        trace_valid_o <= !mv_resume;
+                        retire_valid_r <= !mv_resume;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         // The instruction is committed once here. Fetch/decode
@@ -6207,10 +6218,10 @@ module t425_core #(
                         end
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -6256,10 +6267,10 @@ module t425_core #(
                     breg <= creg;                        // B := C
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= creg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -6279,10 +6290,10 @@ module t425_core #(
                         areg <= 32'h0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= 32'h0; trace_b_o <= body_rdata;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -6304,10 +6315,10 @@ module t425_core #(
                         areg <= 32'h0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= 32'h0; trace_b_o <= body_rdata;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -6340,10 +6351,10 @@ module t425_core #(
                     end
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= (body_rdata == NONE_SELECTED) ? 32'h1 : 32'h0;
                     trace_b_o   <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
@@ -6367,10 +6378,10 @@ module t425_core #(
                     areg <= body_rdata;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= body_rdata; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -6409,10 +6420,10 @@ module t425_core #(
                     status_reg[1]   <= 1'b1;            // GotoSNP
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     // Phase 7c: an event park raises EventWaiting and
@@ -6459,10 +6470,10 @@ module t425_core #(
                     breg <= creg;                        // B := C
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= creg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -6499,10 +6510,10 @@ module t425_core #(
                         areg <= 32'h0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= 4'hF;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= 4'hF;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= 32'h0; trace_b_o <= breg;
                         trace_c_o   <= creg; trace_wptr_o <= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -6532,10 +6543,10 @@ module t425_core #(
                     areg <= rst_old;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= rst_old; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -6568,10 +6579,10 @@ module t425_core #(
                     areg <= breg; breg <= creg;    // A := B, B := C
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= 4'hF;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= 4'hF;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= breg; trace_b_o <= creg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -6625,10 +6636,10 @@ module t425_core #(
                         fetch_ibyte <= brk_i[1:0];
                         oreg        <= 32'h0;
                         insn_first  <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg;
                         trace_c_o   <= creg;
                         trace_wptr_o<= brk_w & 32'hFFFFFFFE;
@@ -6785,10 +6796,10 @@ module t425_core #(
                     end else begin
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (exe_fn == 4'hD) begin                  // stl: pop
@@ -6818,10 +6829,10 @@ module t425_core #(
                         areg <= exe_next;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= exe_next;
                         trace_b_o   <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr - 32'd16;
@@ -6861,9 +6872,9 @@ module t425_core #(
                             areg <= exe_next;
                             oreg <= 32'd0;
                             insn_first <= 1'b1;
-                            trace_valid_o <= 1'b1;
+                            retire_valid_r <= 1'b1;
                             trace_pc_o <= insn_pc;
-                            trace_fn_o <= exe_fn; trace_op_o <= exe_op;
+                            retire_fn_r <= exe_fn; retire_op_r <= exe_op;
                             trace_a_o <= exe_next;
                             trace_b_o <= breg; trace_c_o <= creg;
                             trace_wptr_o <= wptr - 32'd16;
@@ -6890,7 +6901,7 @@ module t425_core #(
                 StSnp: begin
                     if (sched_live_r && sched_point_r &&
                         (sched_analyse_r || analyse_i)) begin
-                        sched_emit_trace(sched_trace_r);
+                        sched_emit_retirement(sched_retire_pending_r);
                         state <= StDecode;
                     end else begin
                         status_reg[1] <= 1'b0;          // GotoSNP serviced
@@ -6999,7 +7010,7 @@ module t425_core #(
                 // the next instruction's record.
                 StSnpRstN: begin
                     if (save_cnt == 4'd1 && sched_live_r && !sched_internal(body_rdata)) begin
-                        sched_emit_trace(sched_trace_r);
+                        sched_emit_retirement(sched_retire_pending_r);
                     end
                     case (save_cnt)
                         4'd1: begin
@@ -7039,7 +7050,7 @@ module t425_core #(
                             sched_target_r <= (body_rdata[5] ? 6'd21 : 6'd20) +
                                               (sched_end_r ? 6'd1 : 6'd0);
                         end else begin
-                            sched_emit_trace(sched_trace_r);
+                            sched_emit_retirement(sched_retire_pending_r);
                         end
                     end
                     if (save_cnt == 4'd5 && (VIRTUAL_TICK == 0) &&
@@ -7066,7 +7077,7 @@ module t425_core #(
                                     sched_target_r <= 6'd20 + (sched_end_r ? 6'd1 : 6'd0);
                                     sched_resume_next_r <= StMove;
                                     state <= StSchedResumePad;
-                                end else sched_emit_trace(sched_trace_r);
+                                end else sched_emit_retirement(sched_retire_pending_r);
                             end
                         end
                     end else begin
@@ -7088,18 +7099,18 @@ module t425_core #(
                     oreg        <= 32'h0;
                     insn_first  <= 1'b1;
                     if (act_from_op) begin
-                        trace_valid_o <= 1'b1;
-                        sched_defer_trace(1'b1);
+                        retire_valid_r <= 1'b1;
+                        sched_defer_retirement(1'b1);
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                     end
                     if (sched_live_r) begin
                         if (sched_internal(body_rdata)) sched_done_r <= 1'b1;
                         else begin
-                            sched_emit_trace(act_from_op || sched_trace_r);
+                            sched_emit_retirement(act_from_op || sched_retire_pending_r);
                         end
                     end
                     state <= StFetch;
@@ -7190,11 +7201,11 @@ module t425_core #(
                         // StActR; a/b/c unchanged, Wptr unchanged)
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
-                        sched_defer_trace(1'b1);
+                        retire_valid_r <= 1'b1;
+                        sched_defer_retirement(1'b1);
                         trace_pc_o  <= insn_first ? pc_now : insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -7572,10 +7583,10 @@ module t425_core #(
                     creg <= ins_subsequent;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= ins_time; trace_b_o <= ins_head;
                     trace_c_o   <= ins_subsequent; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7599,10 +7610,10 @@ module t425_core #(
                         // a guard already fired: commit immediately
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_b_o   <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -7636,10 +7647,10 @@ module t425_core #(
                     status_reg[1] <= 1'b1;                   // GotoSNP
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_b_o   <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7670,10 +7681,10 @@ module t425_core #(
                     wr_data_o   <= ENABLING_P;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7707,10 +7718,10 @@ module t425_core #(
                     wr_data_o   <= clk_now;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7753,10 +7764,10 @@ module t425_core #(
                     status_reg[1] <= 1'b1;                   // GotoSNP
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= TIME_NOT_SET;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7799,10 +7810,10 @@ module t425_core #(
                     wr_data_o   <= clk_now;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= TIME_SET;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -7822,10 +7833,10 @@ module t425_core #(
                     fetch_ibyte <= altend_target[1:0];
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_b_o <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     state <= StFetch;
@@ -7851,10 +7862,10 @@ module t425_core #(
                     trace_b_o <= creg;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_c_o   <= creg; trace_wptr_o <= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
@@ -7876,10 +7887,10 @@ module t425_core #(
                         trace_a_o <= 32'd0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_b_o   <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -7973,10 +7984,10 @@ module t425_core #(
                         trace_c_o <= del_sub;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
@@ -8002,10 +8013,10 @@ module t425_core #(
                     trace_c_o <= del_sub;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
@@ -8027,10 +8038,10 @@ module t425_core #(
                         trace_a_o <= 32'd0;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_b_o   <= breg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -8060,10 +8071,10 @@ module t425_core #(
                     end
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_b_o   <= breg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -8107,10 +8118,10 @@ module t425_core #(
                     trace_b_o <= creg;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -8132,10 +8143,10 @@ module t425_core #(
                         trace_b_o <= creg;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
-                        trace_valid_o <= 1'b1;
+                        retire_valid_r <= 1'b1;
                         trace_pc_o  <= insn_pc;
-                        trace_fn_o  <= exe_fn;
-                        trace_op_o  <= exe_op;
+                        retire_fn_r  <= exe_fn;
+                        retire_op_r  <= exe_op;
                         trace_a_o   <= areg; trace_c_o <= creg;
                         trace_wptr_o<= wptr;
                         ibyte <= ibyte + 2'd1;
@@ -8159,10 +8170,10 @@ module t425_core #(
                     trace_b_o <= creg;
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= areg; trace_c_o <= creg;
                     trace_wptr_o<= wptr;
                     ibyte <= ibyte + 2'd1;
@@ -8193,10 +8204,10 @@ module t425_core #(
                     breg <= creg;               // B := C (C unchanged)
                     oreg <= 32'h0;
                     insn_first <= 1'b1;
-                    trace_valid_o <= 1'b1;
+                    retire_valid_r <= 1'b1;
                     trace_pc_o  <= insn_pc;
-                    trace_fn_o  <= exe_fn;
-                    trace_op_o  <= exe_op;
+                    retire_fn_r  <= exe_fn;
+                    retire_op_r  <= exe_op;
                     trace_a_o   <= testchan_dbuff_i;
                     trace_b_o   <= creg;
                     trace_c_o   <= creg;
@@ -8224,7 +8235,7 @@ module t425_core #(
                     if ({1'b0, sched_elapsed_r} +
                         (sched_resume_r == 2'd1 ? 7'd3 : 7'd4) >=
                         {1'b0, sched_target_r}) begin
-                        sched_emit_trace(sched_trace_r);
+                        sched_emit_retirement(sched_retire_pending_r);
                         if (sched_point_r && (sched_analyse_r || analyse_i)) begin
                             state <= StHalt;
                         end else begin
@@ -8237,7 +8248,7 @@ module t425_core #(
 
                 StSchedIdlePad: begin
                     if ({1'b0, sched_elapsed_r} + 7'd1 >= {1'b0, sched_target_r}) begin
-                        sched_emit_trace(sched_trace_r);
+                        sched_emit_retirement(sched_retire_pending_r);
                         state <= sched_idle_next_r;
                     end
                 end

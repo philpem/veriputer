@@ -13,6 +13,13 @@ drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup
 records the migration and remaining simulation-observer work. CPU preload
 ports and injected entry overrides have been removed.
 
+Functional control reads the core's internal retirement registers rather than
+public trace outputs. Preserve their prior-edge nonblocking assignment semantics:
+Analyse can latch a descheduling point after its instruction retires, and virtual
+timers count that same registered event. Deferred scheduler retirement retains
+the outgoing process's metadata while valid is suppressed. Do not rebuild it
+from the new process's live registers or add a second retirement detector.
+
 ## Maintaining booted control fixtures
 
 Keep software setup outside the measured instruction interval. Check the exact
