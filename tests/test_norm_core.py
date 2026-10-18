@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from tpasm import assemble
+from cpu_boot import build_link_image
 ROOT = Path(__file__).resolve().parents[1]
 M = (1 << 32) - 1
 cases = []
@@ -60,6 +61,8 @@ class TestNormCore(unittest.TestCase):
                     program = prefix + bytes([32] * padding) + code + assemble('stopp\n')[0]
                     path = self.work / f'core{mode}_{algorithm} case {len(commands)}.bin'
                     path.write_bytes(program)
+                    path.with_name(path.name + '.boot').write_bytes(
+                        build_link_image(path.read_bytes()).stream)
                     final = 2147483760 + len(prefix) + padding + len(code) - 1
                     fn = code[-1] >> 4
                     op = 4 if fn == 12 else 0

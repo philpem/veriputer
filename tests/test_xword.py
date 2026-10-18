@@ -4,6 +4,8 @@ from tests.test_xword_golden import CASES
 
 
 class TestXwordRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_sign_fill_stack_and_error(self):
         for mask, value, expected in CASES:
             for error in (False, True):

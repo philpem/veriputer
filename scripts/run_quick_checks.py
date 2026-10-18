@@ -21,6 +21,10 @@ from scripts.rtl_sources import PATHS
 from scripts import verilator_cache
 
 SMOKE = ('asm/smoke_direct.asm', 'asm/sec_alu.asm', 'asm/read_after_write.asm')
+CORE_EDGE_TESTS = tuple('tests.test_' + name for name in (
+    'div_edges', 'mul_edges', 'shr_edges', 'lsum_edges', 'xword', 'longshift',
+    'lmul_tail', 'fetch_coherence', 'ldinf', 'unpacksn', 'cflerr', 'roundsn',
+    'postnormsn_edges', 'fmul_edges', 'division_tail_edges', 'tvs2_register_tails'))
 BLOCKS = {
     't425_mul.v': (('tests.test_mul_block',), ('asm/sec_alu.asm', 'asm/sec_long.asm')),
     't425_div.v': (('tests.test_div_block',), ('asm/sec_div.asm',)),
@@ -147,7 +151,21 @@ def plan_changes(paths):
         if path == 'rtl/t425/' + name and name in PATHS:
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
-        if path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
+        if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
+            tests.add('tests.test_cpu_boot_runner')
+        if path == 'tests/core_edge_utils.py':
+            tests.update(CORE_EDGE_TESTS)
+            tests.add('tests.test_cpu_boot_image')
+        if path in ('tb/parallel_boot.h', 'tb/cpu_trace.h'):
+            tests.update(('tests.test_cpu_boot_image', 'tests.test_mul_core',
+                          'tests.test_div_core_algorithms', 'tests.test_instruction_timing',
+                          'tests.test_longshift_algorithms', 'tests.test_norm_core', 'tests.test_shift_core',
+                          'tests.test_bitcnt_core', 'tests.test_crc_core',
+                          'tests.test_control_records', 'tests.test_branch_timing'))
+            if path == 'tb/cpu_trace.h':
+                tests.update(('tests.test_rom_boot', 'tests.test_link_boot_harness'))
+            reasons.append(f'{path}: shared parallel boot/trace arithmetic consumers')
+        elif path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
                     'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp', 'tb/tb_cpu_boot.cpp',
                     'tb/cpu_trace.h'):
             tests.update(('tests.test_cpu_boot_image', 'tests.test_rom_boot',
@@ -280,9 +298,10 @@ class QuickCorpus(corpus.TestT425Golden):
             variants = set()
             for name in CASES:
                 marker = corpus.T800_RE.search((ROOT / 'tests' / name).read_text())
-                variants.add(bool(marker and marker.group(1) != '0'))
-            for enabled in sorted(variants):
-                run_sim.build('t425_top', genvars=['-GINCLUDE_T800_OPS=1'] if enabled else [])
+                top = 'cpu_link_boot' if corpus.uses_link_boot(ROOT / 'tests' / name) else 't425_top'
+                variants.add((top, bool(marker and marker.group(1) != '0')))
+            for top, enabled in sorted(variants):
+                run_sim.build(top, genvars=['-GINCLUDE_T800_OPS=1'] if enabled else [])
 
     def test_corpus(self):
         for name in CASES:

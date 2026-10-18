@@ -4,6 +4,7 @@
 #include "Vt425_top__Syms.h"
 #include "Vt425_top___024root.h"
 #include "verilated.h"
+#include "parallel_boot.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,8 @@
   } while (0)
 struct Sim {
   Vt425_top d;
+  ParallelBoot boot;
+  bool link_mode = false;
   Sim() { d.memory_init_hold_i = 0; }
   uint64_t cycle = 0, ticks = 0;
   void edge() {
@@ -24,8 +27,27 @@ struct Sim {
     d.eval();
     d.clk_i = 0;
     d.eval();
+    if (link_mode && !d.rst_i) boot.observe(d);
   }
-  void load(const char *path) {
+  void load(const char *path, bool through_link = false) {
+    link_mode = through_link;
+    if (link_mode) {
+      boot.load(path);
+      d.rst_i = 1;
+      boot.reset_inputs(d);
+      d.eval();
+      edge();
+      CHECK(!d.trace_valid_o && !d.wr_valid_o && !d.e_we_o);
+      d.rst_i = 0;
+      d.eval();
+      boot.run(d, [&]() {
+        d.tick_i = (cycle % 20) == 0;
+        d.eval();
+        edge();
+        ++cycle;
+      }, 0x80000800u);
+      return;
+    }
     d.rst_i = 1;
     d.tick_i = 0;
     d.load_en_i = 0;
@@ -102,8 +124,8 @@ struct Sim {
 };
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
-  CHECK(argc == 2);
+  CHECK(argc == 2 || (argc == 3 && std::string(argv[2]) == "--link-boot"));
   Sim s;
-  s.load(argv[1]);
+  s.load(argv[1], argc == 3);
   s.run();
 }

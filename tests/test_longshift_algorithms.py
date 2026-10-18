@@ -16,6 +16,7 @@ import tempfile
 import unittest
 
 from tpasm import assemble
+from cpu_boot import build_link_image
 
 ROOT = Path(__file__).resolve().parents[1]
 MASK = (1 << 32) - 1
@@ -90,6 +91,8 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                                 path = self.work / f'core{algorithm}_{timing} case {len(commands)}.bin'
                                 path.write_bytes(prefix + bytes([0x20] * padding) +
                                                  opcode + assemble('stopp\n')[0])
+                                path.with_name(path.name + '.boot').write_bytes(
+                                    build_link_image(path.read_bytes()).stream)
                                 pc = 0x80000070 + len(prefix) + padding + len(opcode) - 1
                                 op = 0
                                 for byte in opcode:

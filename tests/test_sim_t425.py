@@ -24,6 +24,23 @@ EVENTREQ_RE = re.compile(r';\s*eventreq=(\d+)')
 T800_RE = re.compile(r';\s*t800=(\d+)')
 
 
+
+# Explicit migration boundary: pin/reset/timer/scheduler/channel cases retain
+# their existing path until their own startup-state review. Preserve raw bytes.
+LINK_BOOT_CORPUS = frozenset({
+    'calls.asm', 'prefixes.asm', 'read_after_write.asm', 'sec_alu.asm',
+    'sec_checks.asm', 'sec_div.asm', 'sec_haltonerror.asm', 'sec_lddevid.asm', 'sec_ldmemstartval.asm',
+    'sec_long.asm', 'sec_misc.asm', 'sec_misc2.asm', 'sec_move.asm',
+    'sec_ptrstore.asm', 'sec_t425_extra.asm', 'sec_t800_alu.asm',
+    'smoke_direct.asm',
+})
+
+
+def uses_link_boot(asm_path):
+    return (os.path.basename(os.path.dirname(asm_path)) == 'asm' and
+            os.path.basename(asm_path) in LINK_BOOT_CORPUS)
+
+
 def verilator_available():
     import shutil
     return shutil.which('verilator') is not None
@@ -66,6 +83,8 @@ class TestT425Golden(unittest.TestCase):
                '--steps', str(steps), '--golden',
                '--entry', entry,
                '--workdir', os.path.join(ROOT, 'sim', 'build', stem)]
+        if uses_link_boot(asm_path):
+            cmd += ['--cpu-boot', 'link']
         if loopback:
             cmd.append('--loopback')
         if t800:

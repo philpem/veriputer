@@ -7,6 +7,8 @@ from tests.postnormsn_vectors import VECTORS, source
 
 
 class TestPostnormsnRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_vectors(self):
         for w0, exponent, high, low, a, b, c in VECTORS:
             for sticky in (False, True):

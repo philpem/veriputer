@@ -13,6 +13,7 @@ import unittest
 
 import tests.test_control_records as control_records
 from tpasm import assemble
+from cpu_boot import build_link_image
 
 BUILD = control_records.BUILD
 ROOT = control_records.ROOT
@@ -31,7 +32,7 @@ class BranchTimingTest(unittest.TestCase):
         )
         binary = BUILD / f"{name}.bin"
         result = subprocess.run(
-            [str(self.exe[mode]["audit"]), str(binary)], capture_output=True, text=True
+            [str(self.exe[mode]["audit"]), str(binary), "--link-boot"], capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         (BUILD / f"{name}_m{mode}.log").write_text(result.stdout + result.stderr)
@@ -106,11 +107,13 @@ class BranchTimingTest(unittest.TestCase):
                     else:
                         self.fail("cannot align target")
                 binary = BUILD / f"invalidated_{opcode}_{align}.bin"
-                binary.write_bytes(blob)
+                binary.write_bytes(blob + bytes(-len(blob) % 4))
+                binary.with_name(binary.name + ".boot").write_bytes(
+                    build_link_image(binary.read_bytes(), workspace=0x80000800).stream)
                 for mode in range(3):
                     result = subprocess.run(
                         [str(self.exe[mode]["branch_probe"]), str(binary),
-                         "9", str(symbols["target"])],
+                         "9", str(symbols["target"]), "--link-boot"],
                         capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -122,9 +125,11 @@ class BranchTimingTest(unittest.TestCase):
             0x07, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40,
             0x47, 0x21, 0xF5, 0,
         )))
+        binary.with_name(binary.name + ".boot").write_bytes(
+            build_link_image(binary.read_bytes(), workspace=0x80000800).stream)
         for mode in range(3):
             result = subprocess.run(
-                [str(self.exe[mode]["branch_probe"]), str(binary), "11", "8"],
+                [str(self.exe[mode]["branch_probe"]), str(binary), "11", "8", "--link-boot"],
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -133,9 +138,11 @@ class BranchTimingTest(unittest.TestCase):
     def test_discarded_sequential_marker_refetches(self):
         binary = BUILD / "discarded_seq_marker.bin"
         binary.write_bytes(bytes((0x47, 0x21, 0xF5, 0)))
+        binary.with_name(binary.name + ".boot").write_bytes(
+            build_link_image(binary.read_bytes(), workspace=0x80000800).stream)
         for mode in range(3):
             result = subprocess.run(
-                [str(self.exe[mode]["branch_probe"]), str(binary), "10", "0"],
+                [str(self.exe[mode]["branch_probe"]), str(binary), "10", "0", "--link-boot"],
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -198,6 +205,7 @@ class BranchTimingTest(unittest.TestCase):
                         str(BUILD / f"{name}.bin"),
                         "8",
                         "0",
+                        "--link-boot",
                     ],
                     capture_output=True,
                     text=True,
@@ -248,7 +256,7 @@ class BranchTimingTest(unittest.TestCase):
             "ldtimer\nstl 4\nldc 0\ncj target\nldc 999\ntarget:ldtimer\nstl 5\nstopp\n"
         )
         control_records.ControlRecordsTest.run_case(
-            self, "branch_clock", assemble(source)[0], 2, timing=False
+            self, "branch_clock", assemble(source)[0], 2, timing=False, link_boot=False
         )
 
 

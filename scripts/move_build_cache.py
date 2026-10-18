@@ -37,7 +37,8 @@ _REPLACEMENTS = (
         ),
     ),
     (
-        '        m->clk_i = 1; m->eval();\n#ifdef TRACE_FST',
+        '        m->clk_i = 1; m->eval();\n'
+        '        if (accepted_byte) ++sent_bytes;\n#ifdef TRACE_FST',
         (
             '        m->tick_i = (cur_cycle % 20) == 0;\n'
             '          m->eval();\n'
@@ -48,6 +49,7 @@ _REPLACEMENTS = (
             '              move_begin = cur_cycle; move_words = 0;\n'
             '          }\n'
             '          m->clk_i = 1; m->eval();\n'
+            '          if (accepted_byte) ++sent_bytes;\n'
             '          if (m->wr_copy_word_o) {\n'
             '              move_words++;\n'
             '              fprintf(stderr,"MOVE_WORD cycle=%ld addr=%u data=%u state=%u\\n",\n'

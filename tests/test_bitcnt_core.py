@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from tpasm import assemble
+from cpu_boot import build_link_image
 ROOT = Path(__file__).resolve().parents[1]
 MASK = (1 << 32)-1
 
@@ -51,6 +52,8 @@ class TestBitcntCore(unittest.TestCase):
         path = self.work / f'{self._testMethodName} case {self.case_count}.bin'
         self.case_count += 1
         path.write_bytes(prefix+bytes([32]*padding)+code+assemble('stopp\n')[0])
+        path.with_name(path.name + '.boot').write_bytes(
+            build_link_image(path.read_bytes()).stream)
         pc = 0x80000070+len(prefix)+padding+len(code)-1
         cost = 1 if algorithm or not a else a.bit_length()+1
         args = [str(exe), str(path), '15', '118', str(pc), str(a), str(b), str(c),

@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -85,8 +87,8 @@ class TestLinkBootHarness(unittest.TestCase):
         self.assert_matches(program, first, records)
         self.assert_matches(program, delayed, delayed_records)
         self.assertEqual(records, delayed_records)
-        self.assertGreater(int(delayed.stdout.split('cycles=')[1].split()[0]),
-                           int(first.stdout.split('cycles=')[1].split()[0]))
+        self.assertGreater(int(re.search(r'(?:^|\s)cycles=(\d+)', delayed.stdout).group(1)),
+                           int(re.search(r'(?:^|\s)cycles=(\d+)', first.stdout).group(1)))
 
     def test_delayed_boot_preserves_elapsed_timer_time(self):
         # The instruction-level oracle pumps bytes atomically. Hardware can
@@ -110,6 +112,29 @@ class TestLinkBootHarness(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('PASS', result.stdout)
         self.assertLess(sum(row['pc'] == program.entry_pc for row in records), program.entry_visits)
+
+    def test_corpus_cli_preserves_identity_t800_and_full_trace(self):
+        program = build_link_program('lddevid\nstl -8\nldc 7\ndup\nstl -9\nstl -10\nstopp\n')
+        with tempfile.TemporaryDirectory(prefix='link_corpus_cli_') as temporary:
+            directory = Path(temporary)
+            binary = directory / 'program.bin'
+            binary.write_bytes(program.payload)
+            work = directory / 'run'
+            result = subprocess.run([
+                sys.executable, str(ROOT / 'scripts/run_sim.py'), '--top', 't425_top',
+                '--cpu-boot', 'link', '--prog', str(binary), '--golden',
+                '--entry', '0x80000070', '--device-id', '3', '--t800',
+                '--steps', '30', '--workdir', os.path.relpath(work, ROOT),
+                '--mem-expect', '{"80000fe0":3,"80000fdc":7,"80000fd8":7}'],
+                cwd=ROOT, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS', result.stdout)
+            actual = [json.loads(line) for line in (work / 'rtl.jsonl').read_text().splitlines()]
+            expected = [json.loads(line) for line in (work / 'golden.jsonl').read_text().splitlines()]
+            self.assertEqual(diff_traces(project(actual), project(expected)), [])
+            self.assertEqual(actual[0]['pc'], program.entry_pc)
+            self.assertEqual(sum(row['pc'] == program.entry_pc for row in actual), 2)
+            self.assertTrue(any(row['pc'] == program.loader_pc for row in actual))
 
     def test_documented_runner(self):
         with tempfile.TemporaryDirectory(prefix='link_runner_') as directory:
@@ -149,3 +174,52 @@ class TestLinkRunnerProtocol(unittest.TestCase):
                         with self.assertRaises(SystemExit):
                             run_link.main(['--source', 'unused', '--workdir', 'unused', *arguments])
                     builder.assert_not_called()
+
+
+@unittest.skipUnless(shutil.which('verilator'), 'Verilator required')
+class TestGeneralDriverLinkBoot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.executable = build('t425_top')
+
+    def test_workspace_and_complete_trace(self):
+        program = build_link_program('ldc 42\nstl -8\nldl -8\nstopp\n',
+                                     workspace=0x80000800)
+        with tempfile.TemporaryDirectory(prefix='general_link_boot_') as directory:
+            directory = Path(directory)
+            image, trace, memory = (directory / name for name in
+                                    ('boot.btl', 'trace.jsonl', 'mem.json'))
+            image.write_bytes(program.stream)
+            result = subprocess.run([
+                str(self.executable), '--link-stream', str(image),
+                '--trace-out', str(trace), '--mem-out', str(memory),
+                '--max-instructions', '100', '--max-cycles', '100000'],
+                cwd=directory, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            records = [json.loads(line) for line in trace.read_text().splitlines()]
+            self.assertEqual(diff_traces(project(records),
+                                        run_link.golden_trace(program, 100)), [])
+            self.assertEqual(json.loads(memory.read_text())['800007e0'], 42)
+            self.assertEqual(sum(row['pc'] == program.entry_pc for row in records), 2)
+
+    def test_conflicting_preload_and_missing_stream_are_rejected(self):
+        for options in (['--link-stream', 'unused', '--mem-load', 'unused'],
+                        ['--link-stream']):
+            with self.subTest(options=options):
+                result = subprocess.run([str(self.executable), *options],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 2)
+
+    def test_truncated_payload_cannot_pass_on_bootstrap_idle(self):
+        program = build_link_program('ldc 42\nstopp\n', workspace=0x80000800)
+        with tempfile.TemporaryDirectory(prefix='general_link_truncated_') as directory:
+            directory = Path(directory)
+            image = directory / 'truncated.btl'
+            image.write_bytes(program.stream[:-1])
+            result = subprocess.run([
+                str(self.executable), '--link-stream', str(image),
+                '--trace-out', str(directory / 'trace.jsonl'),
+                '--max-instructions', '1', '--max-cycles', '10000'],
+                cwd=directory, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 3)
+            self.assertIn('timeout', result.stderr)

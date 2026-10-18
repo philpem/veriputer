@@ -59,9 +59,10 @@ class TestTvs2RegisterTailsGolden(unittest.TestCase):
 
 
 class TestTvs2RegisterTailsRtl(BaseCoreRtl):
+    BOOT_LINK = True
     @classmethod
     def setUpClass(cls):
-        cls.exe = run_sim.build('t425_top', tag='_tvs2_tail_edges')
+        cls.exe = run_sim.build('cpu_link_boot', tag='_tvs2_tail_edges')
 
     def test_stnl_register_tail_and_store(self):
         records = self.run_source('ajw -16\nldc 0x0c0b0a09\nldc 0x100f0e0d\nldlp 8\nstnl 0\nldlp 8\nldnl 0\nstopp\n', 8)
@@ -70,15 +71,15 @@ class TestTvs2RegisterTailsRtl(BaseCoreRtl):
 
     def test_sb_register_tail_and_byte_lanes(self):
         for lane in range(4):
-            source = f'ldc 0x0c0b0a09\nldc 0x1234\nldlp 8\nadc {lane}\nsb\nstopp\n'
-            records = self.run_source(source, 6)
-            old_address = records[3]['A']
-            self.assertEqual(tuple(records[4][r] for r in ('A', 'B', 'C')),
+            source = f'ajw -16\nldc 0x0c0b0a09\nldc 0x1234\nldlp 8\nadc {lane}\nsb\nstopp\n'
+            records = self.run_source(source, 7)
+            old_address = records[4]['A']
+            self.assertEqual(tuple(records[5][r] for r in ('A', 'B', 'C')),
                              (0x0c0b0a09, old_address, 0))
 
     def test_altwt_ready_path(self):
-        records = self.run_source('ldc 0x80000003\nstl -3\nldc 0xcc\nldc 0xbb\nldc 0xaa\naltwt\nstopp\n', 7)
-        self.assertEqual(tuple(records[5][r] for r in ('A', 'B', 'C')), (0xaa, 0xbb, 0xcc))
+        records = self.run_source('ajw -16\nldc 0x80000003\nstl -3\nldc 0xcc\nldc 0xbb\nldc 0xaa\naltwt\nstopp\n', 8)
+        self.assertEqual(tuple(records[6][r] for r in ('A', 'B', 'C')), (0xaa, 0xbb, 0xcc))
 
     def test_j0_flag_raw_status_readback(self):
         records = self.run_source('setj0break\ntestlds\nclrj0break\ntestlds\nstopp\n', 5)

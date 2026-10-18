@@ -4,6 +4,8 @@ from tests.test_unpacksn_golden import CASES
 
 
 class TestUnpacksnRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_classes_stack_and_error(self):
         for value, fraction, exponent, kind in CASES:
             for error in (False, True):

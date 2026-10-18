@@ -213,6 +213,44 @@ class QuickSelection(unittest.TestCase):
             self.assertEqual(build.call_args_list, [mock.call('t425_top', genvars=[]),
                                                    mock.call('t425_top', genvars=['-GINCLUDE_T800_OPS=1'])])
 
+    def test_core_edge_helper_selects_migrated_consumers(self):
+        selection = quick.plan_changes(['tests/core_edge_utils.py'])
+        self.assertTrue(set(quick.CORE_EDGE_TESTS).issubset(selection['tests']))
+        self.assertIn('tests.test_cpu_boot_image', selection['tests'])
+
+    def test_shared_parallel_boot_and_trace_headers_keep_all_arithmetic_consumers(self):
+        expected = {'tests.test_cpu_boot_image', 'tests.test_mul_core',
+                    'tests.test_div_core_algorithms', 'tests.test_instruction_timing', 'tests.test_longshift_algorithms',
+                    'tests.test_norm_core', 'tests.test_shift_core',
+                    'tests.test_bitcnt_core', 'tests.test_crc_core',
+                    'tests.test_control_records', 'tests.test_branch_timing'}
+        for header in ('tb/parallel_boot.h', 'tb/cpu_trace.h'):
+            with self.subTest(header=header):
+                plan = quick.plan_changes([header])
+                self.assertTrue(expected.issubset(plan['tests']))
+                self.assertTrue(any('arithmetic consumers' in reason for reason in plan['reasons']))
+
+    def test_corpus_preflight_tracks_both_boot_paths_and_t800_variants(self):
+        from scripts import run_sim
+        cases = ['asm/smoke_direct.asm', 'asm/sec_t800_alu.asm',
+                 'sched/legacy.asm', 'channels/legacy_t800.asm']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for index, name in enumerate(cases):
+                path = root / 'tests' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('; t800=1\n' if index in (1, 3) else '; steps=1\n')
+            with mock.patch.object(quick, 'ROOT', root), \
+                 mock.patch.object(quick, 'CASES', cases), \
+                 mock.patch.object(quick.verilator_cache, 'is_cache_only', return_value=True), \
+                 mock.patch.object(run_sim, 'build') as build:
+                quick.QuickCorpus.setUpClass()
+            self.assertEqual(build.call_args_list, [
+                mock.call('cpu_link_boot', genvars=[]),
+                mock.call('cpu_link_boot', genvars=['-GINCLUDE_T800_OPS=1']),
+                mock.call('t425_top', genvars=[]),
+                mock.call('t425_top', genvars=['-GINCLUDE_T800_OPS=1'])])
+
     def test_real_git_comparison_and_strict_runner_keep_selected_workload(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

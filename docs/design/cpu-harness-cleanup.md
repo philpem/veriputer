@@ -21,13 +21,13 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1 and PR2 are complete. Later rows describe planned work, not implemented behaviour.
+replacement permits removal of an interface. PR1, PR2 and PR3 are complete. Later rows describe planned work, not implemented behaviour.
 
 | PR | Status | Work and completion criteria |
 | --- | --- | --- |
 | 1 | Done | Add reusable simulation ROM on the native external-memory interface, image construction and startup software using genuine ROM boot. Check execution, software initialisation and read-only ROM behaviour. Record preload consumers and their migration destinations. |
 | 2 | Done | Add shared parallel-link boot helpers and a second-stage loader for larger images. Check transfer boundaries, backpressure, boot-channel identity and execution from internal RAM without direct injection. |
-| 3 | Pending | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
+| 3 | Done | Migrate instruction and arithmetic CPU tests. Establish and verify a test-entry state, retain startup traces and preserve golden comparison of the test body. Keep internal-memory timing tests in RAM. |
 | 4 | Pending | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
 | 5 | Pending | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
 | 6 | Pending | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
@@ -39,16 +39,75 @@ Harness consolidation, retirement of the pre-core demonstration DUT and changes
 to the legacy zero-read external-memory backend remain follow-up candidates.
 Each needs a coverage or behaviour inventory before removal.
 
+## PR3 migration scope
+
+The implementation routes these 17 `tests/asm/` programs through real
+parallel-link boot: `calls`, `prefixes`, `read_after_write`, `sec_alu`,
+`sec_checks`, `sec_div`, `sec_haltonerror`, `sec_lddevid`, `sec_ldmemstartval`,
+`sec_long`, `sec_misc`, `sec_misc2`, `sec_move`, `sec_ptrstore`, `sec_t425_extra`,
+`sec_t800_alu` and `smoke_direct` (all with the `.asm` extension).
+`tests/test_sim_t425.py` owns the explicit selection; source bytes, MemStart
+addresses and complete startup traces are preserved.
+
+The eight arithmetic integration suites are `tests/test_bitcnt_core.py`,
+`tests/test_norm_core.py`, `tests/test_div_core_algorithms.py`,
+`tests/test_mul_core.py`, `tests/test_crc_core.py`,
+`tests/test_instruction_timing.py`, `tests/test_shift_core.py` and
+`tests/test_longshift_algorithms.py` (29 CPU configurations). Their existing
+scoreboards remain authoritative for arithmetic, timing and cancellation
+assertions. Shared transport replaces direct loading. All generated payloads
+have matching `.boot` sidecars, including batched and restart images. Every
+reset epoch retains payload, stream, source/profile identity and a flushed
+startup/body trace under `sim/build/cpu-boot-traces/run-XXXXXX/epoch-N/` relative
+to the working directory (normally the repository root). The
+`CPU_BOOT_ARTIFACT_DIR` override selects another base. Qualification passes: 356 smoke tests, 938 full regression tests (8 optional
+toolchain skips), all 19 synthesis profiles and strict documentation checks.
+
+Sixteen ordinary edge classes also opt into link boot through
+`tests/core_edge_utils.py`: arithmetic edges (`test_div_edges`, `test_mul_edges`,
+`test_fmul_edges`, `test_shr_edges`, `test_lsum_edges`, `test_longshift`,
+`test_lmul_tail`, `test_xword`, `test_division_tail_edges`), T425 compatibility
+operations (`test_cflerr`, `test_ldinf`, `test_unpacksn`, `test_roundsn`,
+`test_postnormsn_edges`), `test_fetch_coherence` and the RTL class in
+`test_tvs2_register_tails` (all Python modules under `tests/`). The helper
+verifies the complete bootstrap before returning a body-indexed view; the
+full artifact remains available.
+
+Ordinary CALL/RET/LEND and branch/prefetch cases in `tests/test_control_records.py`
+and `tests/test_branch_timing.py` use real link boot. Their timer, Analyse,
+reset and engine-diversion subcases retain the legacy route. The general
+`tb/tb_t425.cpp` driver accepts `--link-stream` on parallel Link0 so cached
+control bundles retain their existing model and probes without RAM preload.
+Throughput, current-word coherence and unsigned device-identity CPU tests also
+boot through links. Timing comparisons use payload retirement windows while
+keeping complete startup traces.
+
+The ordinary MOVE word-path matrix in `tests/test_move_words.py` also uses
+link boot: 28 cases across real and virtual timer profiles. Full boot/body
+trace equality, accepted-decode MOVE latency, physical word-write counts and
+word-path eligibility/suppression assertions remain. Its wake, timer-preemption
+and reset probes remain PR4 work; shared bundle construction does not migrate
+those distinct drivers implicitly.
+
+Deferred assembly cases are `four_link_concurrent`, `sec_analyse`, `sec_debug`,
+`sec_errorin`, `sec_event`, `sec_start`, `sec_testreg`, `sec_t800_move2d`,
+`timeslice_j`, `timeslice_lend` and `timeslice_link`. The complete `tests/sched/`,
+`tests/timer/` and `tests/channels/` corpora also retain their previous route.
+Startup changes boot-channel state, leaves temporary RAM contents and advances
+elapsed timer time; these cases require their own explicit state/timing review.
+The instruction-level atomic stream oracle is not a timer-aware replacement
+for those later phases.
+
 ## Migration groups
 
 ### Instruction, arithmetic and memory-move CPU tests
 
-The shared CPU driver (`tb/tb_t425.cpp`) loads both the program image and
-timer heads directly while reset is asserted. Its `--mem-load` and `--mem-base`
-arguments feed core edge helpers (`tests/core_edge_utils.py`) and many
-instruction and FP tests. Preserve or deliberately replace the CLI contract
-when changing its implementation. Link boot into RAM is the default migration
-route for this group; ROM is suitable where fetch timing is immaterial.
+The shared CPU driver (`tb/tb_t425.cpp`) supports real parallel Link0 boot
+with `--link-stream`. Selected ordinary tests use this route with the CPU
+loader disabled. Sensitive fixtures retain `--mem-load` and `--mem-base`
+until their explicit migration. The edge helper makes this choice per class;
+FP, scheduler and pin-driven users are not switched implicitly. ROM remains
+suitable where fetch timing is immaterial.
 
 Dedicated instruction, arithmetic, control-record and move drivers are included
 in the source inventory below. The MOVE cache builder (`scripts/move_build_cache.py`)
@@ -121,8 +180,11 @@ The top-level geometry test (`tb/tb_memory_geometry_top.sv`) specifically
 checks public loader reachability. Replace this with a booted CPU or link-DMA
 boundary test. The legacy ROM-entry test (`tb/tb_rom_entry.sv`) uses a local
 external-memory backend and preload setup; migrate it to shared ROM support.
-Native-memory integration fixtures that disable preload still need their
-artificial entry controls replaced with genuine boot.
+The native-memory and native-store-order fixtures already use genuine ROM
+and link boot with preload disabled. Their constant `boot_iptr_i` connection
+is not evidence of injected entry. Preserve their existing boot and memory
+ordering coverage. The legacy ROM-entry fixture's initial preload is part of
+its reset/START/Analyse lifecycle and remains explicit PR4 work.
 
 The postnormsn stall (`tb/postnormsn_stall_dut.v`) and
 link-command (`tb/core_link_commands_dut.v`) fixtures directly supply core

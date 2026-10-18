@@ -6,6 +6,8 @@ External memory in t425_top is the read-zero stub; its fallback must not be
 compared with a golden model that stores external RAM.
 """
 from scripts.control_build_cache import build_all
+from cpu_boot import build_link_image
+from scripts.run_link import golden_trace
 
 
 from pathlib import Path
@@ -31,7 +33,7 @@ class ControlRecordsTest(unittest.TestCase):
         BUILD.mkdir(parents=True, exist_ok=True)
         cls.exe = build_all()
 
-    def run_case(self, name, blob, mode, timing=True):
+    def run_case(self, name, blob, mode, timing=True, link_boot=True):
         binary = BUILD / f"{name}.bin"
         binary.write_bytes(blob)
         m = Machine(
@@ -49,14 +51,23 @@ class ControlRecordsTest(unittest.TestCase):
             }
             for r in m.trace
         ]
+        startup = 0
+        expected = gold
+        load_args = ['--mem-load', str(binary), '--mem-base', '0x80000070']
+        if link_boot:
+            program = build_link_image(blob, workspace=0x80000800)
+            boot_path = binary.with_name(binary.name + '.boot')
+            boot_path.write_bytes(program.stream)
+            startup = len(golden_trace(program, 0, include_t800_ops=True))
+            expected = golden_trace(program, 20 if name == 'current_word_alias' else 80,
+                                    include_t800_ops=True)
+            gold = expected[startup:]
+            load_args = ['--link-stream', str(boot_path)]
         trace = BUILD / f"{name}_m{mode}.jsonl"
         p = subprocess.run(
             [
                 str(self.exe[mode]["trace"]),
-                "--mem-load",
-                str(binary),
-                "--mem-base",
-                "0x80000070",
+                *load_args,
                 "--max-instructions",
                 str(len(gold)),
                 "--max-cycles",
@@ -68,12 +79,18 @@ class ControlRecordsTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(p.returncode, 0, p.stderr)
-        actual = [json.loads(x) for x in trace.read_text().splitlines()]
-        self.assertEqual(actual, gold, name)
+        full_trace = [json.loads(x) for x in trace.read_text().splitlines()]
+        self.assertEqual(full_trace, expected, name)
+        if link_boot:
+            self.assertEqual(full_trace[startup]['pc'], program.entry_pc)
+            self.assertEqual(tuple(full_trace[startup - 1][k] for k in ('A', 'B', 'C', 'Wptr')),
+                             (0, 0, 0, program.workspace))
+        actual = full_trace[startup:]
         if not timing:
             return []
         p = subprocess.run(
-            [str(self.exe[mode]["audit"]), str(binary)], capture_output=True, text=True
+            [str(self.exe[mode]["audit"]), str(binary),
+             *(["--link-boot"] if link_boot else [])], capture_output=True, text=True
         )
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         (BUILD / f"{name}_m{mode}.log").write_text(p.stdout + p.stderr)
@@ -161,7 +178,7 @@ class ControlRecordsTest(unittest.TestCase):
             "call_clock": "ldtimer\nstl 4\ncall fn\nldtimer\nstl 5\nstopp\nfn:ret\n",
             "lend_clock": "ldtimer\nstl 4\nldc 0\nstl 0\nldc 2\nstl 1\nldlp 0\nldc 2\nlend\nldtimer\nstl 5\nstopp\n",
         }.items():
-            self.run_case(name, assemble(source)[0], 2, False)
+            self.run_case(name, assemble(source)[0], 2, False, link_boot=False)
 
     def test_reset_engine_guard_and_slice(self):
         call = BUILD / "probe_call.bin"

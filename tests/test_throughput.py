@@ -3,8 +3,8 @@
 The commit trace is cycle-agnostic, so it cannot see a throughput regression.
 This test measures cycles/commit directly: it builds t425_top once, assembles a
 small fixture set (register ops, ldc, ldl, ldnl, stl, stnl, a taken branch loop
-and a prefix chain), runs each with TB_TIMING=1 and parses the
-`COMMITS <n> cycles <c> (<r> cycles/commit)` line the harness prints.
+and a prefix chain), link-boots each and measures the payload retirement
+window reported by the harness. Complete startup traces remain in JSONL.
 
 F54/S5 gives the instruction fetch its own RAM port, so a word-boundary fetch is
 always hidden and every op takes its EXACT datasheet per-op integer cycle count
@@ -30,14 +30,20 @@ rate. Asserted as the model rate to keep S5's behaviour pinned.
 """
 
 import os
+import json
 import re
 import subprocess
 import sys
 import shutil
 import unittest
+from pathlib import Path
+
+from cpu_boot import build_link_image
+from scripts.run_sim import build, diff_traces, project
+from scripts.run_link import golden_trace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-COMMITS_RE = re.compile(r'COMMITS\s+(\d+)\s+cycles\s+(\d+)\s+\(([\d.]+)\s+cycles/commit\)')
+COMMITS_RE = re.compile(r'test_records=(\d+).*test_cycles=(\d+)')
 
 # steady-state window: the rate over these two runs must be exactly the integer
 ROUND_A = 300
@@ -70,14 +76,7 @@ def verilator_available():
 class TestThroughput(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Build the model once; run_sim prints the executable path last.
-        r = subprocess.run(
-            [sys.executable, os.path.join(ROOT, 'scripts', 'run_sim.py'),
-             '--top', 't425_top', '--build-only'],
-            capture_output=True, text=True, cwd=ROOT)
-        if r.returncode != 0:
-            raise RuntimeError(f't425_top build failed:\n{r.stdout}\n{r.stderr}')
-        cls.exe = r.stdout.strip().splitlines()[-1]
+        cls.exe = str(build('cpu_link_boot'))
         cls.bindir = os.path.join(ROOT, 'sim', 'build', 'throughput')
         os.makedirs(cls.bindir, exist_ok=True)
 
@@ -92,18 +91,24 @@ class TestThroughput(unittest.TestCase):
             check=True, cwd=ROOT,
             env={**os.environ, 'PYTHONPATH': os.path.join(ROOT, 'tools')},
             capture_output=True)
+        Path(binp + '.boot').write_bytes(build_link_image(Path(binp).read_bytes()).stream)
         return binp
 
     def measure(self, name, binp, instructions):
+        output = os.path.join(self.bindir, f'{name}-{instructions}.jsonl')
         r = subprocess.run(
-            [self.exe, '--mem-load', binp, '--mem-base', '0x80000070',
-             '--max-instructions', str(instructions), '--max-cycles', '200000',
-             '--trace-out', os.path.join(self.bindir, name + '.jsonl')],
-            capture_output=True, text=True, cwd=self.bindir,
-            env={**os.environ, 'TB_TIMING': '1'})
+            [self.exe, '--link-stream', binp + '.boot', '--entry-visits', '2',
+             '--test-entry', '0x80000070', '--steps', str(instructions),
+             '--max-cycles', '200000', '--trace-out', output],
+            capture_output=True, text=True, cwd=self.bindir)
         self.assertEqual(r.returncode, 0, f'{name}: {r.stdout}\n{r.stderr}')
-        m = COMMITS_RE.search(r.stderr)
-        self.assertIsNotNone(m, f'{name}: no COMMITS line in {r.stderr!r}')
+        records = [json.loads(line) for line in Path(output).read_text().splitlines()]
+        startup = golden_trace(build_link_image(Path(binp).read_bytes()), 0)
+        self.assertEqual(diff_traces(project(records[:len(startup)]), startup), [])
+        self.assertEqual(records[len(startup)]['pc'], 0x80000070)
+        self.assertEqual(len(records) - len(startup), instructions)
+        m = COMMITS_RE.search(r.stdout)
+        self.assertIsNotNone(m, f'{name}: no payload timing in {r.stdout!r}')
         return int(m.group(1)), int(m.group(2))
 
     def test_throughput(self):

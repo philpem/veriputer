@@ -1,15 +1,11 @@
 """Independent fractional-multiply RTL result and error-transition checks."""
-import json
-from pathlib import Path
-import subprocess
-import tempfile
-
-from tpasm import assemble
 from tests.core_edge_utils import BaseCoreRtl
 from tests.fmul_vectors import VECTORS, FLOORS
 
 
 class TestFmulRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_vectors(self):
         for (left, right, expected, error), floor in zip(VECTORS, FLOORS):
             with self.subTest(left=left, right=right):
@@ -32,16 +28,7 @@ class TestFmulRtl(BaseCoreRtl):
                 source = ('seterr\n' if old_error else '') + (
                     'sethalterr\nldc -0x80000000\nldc -0x80000000\n'
                     'fmul\nldc 99\n')
-                blob, _ = assemble(source)
-                with tempfile.TemporaryDirectory(prefix='fmul-halt-') as wd:
-                    image = Path(wd)/'image.bin'; image.write_bytes(blob)
-                    trace = Path(wd)/'trace.jsonl'
-                    result = subprocess.run([self.exe, '--mem-load', str(image),
-                        '--mem-base', '0x80000070', '--max-instructions',
-                        str(5 + int(old_error)), '--max-cycles', '2000',
-                        '--trace-out', str(trace)], capture_output=True, text=True)
-                    rows = [json.loads(line) for line in trace.read_text().splitlines()]
-                self.assertIn(result.returncode, (0, 3), result.stdout + result.stderr)
+                rows = self.run_source(source, 5 + int(old_error))
                 self.assertEqual(rows[3 + int(old_error)]['A'], 0x80000000)
                 self.assertEqual(len(rows), 5 + int(old_error) if old_error else 4)
                 if old_error:

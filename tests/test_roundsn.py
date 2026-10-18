@@ -4,6 +4,8 @@ from tests.test_roundsn_golden import CASES
 
 
 class TestRoundsnRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_rounding_and_register_results(self):
         for inputs, expected in CASES:
             for error in (False, True):

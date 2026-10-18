@@ -103,8 +103,93 @@ compare non-time-sensitive traces and separately assert that delayed boot
 preserves elapsed timer time. Timer-sensitive migrations must account for this
 entry phase; they must not reset clocks or discard mismatches implicitly.
 
-Existing CPU harnesses remain pending their migration, recorded in the
+The ordinary corpus and arithmetic scoreboard migration is complete. Its
+scope and deferred fixtures are recorded in the
 [cleanup sequence and preload inventory](design/cpu-harness-cleanup.md).
+
+### Migrating existing instruction tests
+
+The `run_sim.py --cpu-boot link` route accepts an already assembled
+binary rather than reassembling or relocating its source. For example:
+
+```
+PYTHONPATH=tools python3 tools/tpasm.py tests/asm/sec_alu.asm \
+    -o /tmp/transputer-sec-alu.bin
+PYTHONPATH=tools python3 scripts/run_sim.py --top t425_top --cpu-boot link \
+    --prog /tmp/transputer-sec-alu.bin --entry 0x80000070 --steps 80 --golden \
+    --workdir sim/build/sec-alu-link
+```
+
+The route preserves device identity, T800 instruction selection, arithmetic
+configuration and final memory assertions. It writes the transmitted `boot.btl`
+and compares complete `rtl.jsonl` and `golden.jsonl` streams, including startup.
+`--steps` counts payload instructions after verified entry. This route requires
+MemStart entry and rejects unsupported pin, event, loopback and FP controls;
+it does not silently fall back to preload when an option is unsupported.
+
+`tests/test_sim_t425.py` selects link boot for an explicit set of 17 ordinary
+assembly programs. The remaining reset, timer, register-channel, custom-entry
+and external-pin cases retain their previous route. Quick checks use the same
+selection and prewarm the corresponding legacy or link-boot model variant,
+including T800 profiles.
+
+Eight arithmetic CPU suites (29 CPU configurations) use their existing C++ scoreboards with the shared
+parallel-boot helper. Their raw payload files retain the original PC alignment
+and independent expected results. A generated `.boot` sidecar supplies the
+matching count-load stream; these are test outputs, not tracked references.
+The helper verifies stream/payload agreement, normal entry state and complete
+receipt before handing control to the accepted-decode measurement loop.
+
+Accepted-decode latency, unchanged pending registers, retirement results,
+error and halt behaviour, and reset cancellation remain independent assertions.
+External tick accounting includes bootstrap cycles. A reset test reboots the
+same processor and preserves the intended RAM/mirror history; it must not
+zero hardware clocks or assume pristine RAM at payload entry. Each reset epoch
+retains its complete startup and body trace under the ignored
+`sim/build/cpu-boot-traces/run-XXXXXX/epoch-N/` directory, relative to the
+current working directory (normally the repository root). A unique `run-XXXXXX`
+directory is allocated per host process; its epoch counter spans batch cases
+and resets.
+This keeps profiles and repeated executions separate. Each directory contains
+`payload.bin`, `boot.btl`, `source.txt` (quoted original image and executable
+paths) and `trace.jsonl`. The helper prints the artifact directory to stderr
+and flushes each committed record, so failure paths retain completed work.
+`CPU_BOOT_ARTIFACT_DIR` selects another artifact root. Pending writes without a
+retirement are not emitted as fictitious instructions. All eight fixtures
+create matching sidecars, including batched and restart images.
+The migration passes 356 smoke tests, 938 full regression tests (8 optional
+toolchain skips), all 19 synthesis profiles and strict documentation checks.
+Recent artifact sets were also checked for complete traces and matching payloads.
+
+The ordinary MOVE matrix in `tests/test_move_words.py` uses the generated
+instrumented general driver with real parallel-link boot. Its 28 cases run
+under both timer policies. Full startup/body traces remain in
+`sim/build/test_move_words/cases/`, with the transmitted stream and golden
+trace. Independent MOVE accepted-decode latency, physical word strobes and
+word-path suppression checks remain. Pin/link wakes, timer preemption and
+reset-cancellation probes in that module retain their existing PR4 route.
+
+Sixteen ordinary edge classes explicitly select link boot through
+`tests/core_edge_utils.py`. Their original body-indexed assertions remain,
+preceded by a checked full bootstrap. FP, timer, scheduler and event classes
+retain their prior route. CALL/RET/LEND and ordinary branch/prefetch probes
+also use link boot; sensitive subcases in those mixed suites remain deferred.
+
+The general `tb/tb_t425.cpp` driver accepts `--link-stream` on parallel Link0.
+This lets ordinary control-bundle tests keep their existing executable family
+and internal observation probes. Link mode excludes direct preload and
+unsupported pin/FP/loopback controls; it preserves the complete startup trace.
+
+Throughput and current-word coherence tests use `test_cycles` from
+`tb/tb_cpu_boot.cpp`: the inclusive interval from the first payload retirement
+to the last, alongside `test_records`. This is a retirement window, not total
+boot time or the execution latency of the first instruction. Throughput still
+compares two body instruction counts to assert its steady-state rate.
+Coherence tests retain fast/routed variants and literal result assertions.
+Their full streams and traces remain under `sim/build/throughput/` and
+`sim/build/current-word-coherence/`; the unsigned identity link test retains
+its artifacts under `sim/build/device-id-link/`.
+
 
 ## Running the gates
 
@@ -152,9 +237,12 @@ The t425 corpus runs the top-level `*.asm` files in `tests/asm/`, `tests/sched/`
 
 1. `tpasm.assemble_file` assembles each file to a raw binary and label listing
    in the test process.
-2. `golden_trace.py` runs the golden model for N steps (`; steps=N` in the
-   source, default 80) and writes the expected trace.
-3. The Verilator model runs for N instructions and writes the RTL trace.
+2. The selected boot route runs the golden model for the requested test-body
+   steps (`; steps=N` in the source, default 80). Link-boot cases include the
+   full software startup in the expected trace; legacy cases use
+   `golden_trace.py` directly.
+3. The Verilator model uses the same route and records startup plus the
+   requested test-body instructions.
 4. The runner compares record by record: `pc, fn, op, A, B, C, Wptr` plus
    the list of `(address, old, new)` CPU writes attached to each record.
 

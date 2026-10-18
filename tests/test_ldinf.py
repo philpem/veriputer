@@ -3,6 +3,8 @@ from tests.core_edge_utils import BaseCoreRtl
 
 
 class TestLdinfRtl(BaseCoreRtl):
+    BOOT_LINK = True
+
     def test_stack_and_error_boundaries(self):
         for a, b in ((0, 0xffffffff), (0x80000000, 0x7fffffff),
                      (0x7f800000, 0xff800000)):

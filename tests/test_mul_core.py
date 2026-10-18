@@ -10,6 +10,7 @@ import tempfile
 import unittest
 ROOT = Path(__file__).resolve().parents[1]
 from tpasm import assemble
+from cpu_boot import build_link_image
 MASK = 0xffffffff
 
 def signed(x):
@@ -107,6 +108,8 @@ class TestMulCore(unittest.TestCase):
         binary = self.work / f'{self._testMethodName} case {self.case_count}.bin'
         self.case_count += 1
         binary.write_bytes(image(op, a, b, c, align, error, halt))
+        binary.with_name(binary.name + '.boot').write_bytes(
+            build_link_image(binary.read_bytes()).stream)
         opcode = {'lmul': 49, 'fmul': 114, 'mul': 83, 'prod': 8}[op]
         cmd = [
             str(next(iter(self.executables.values()))),
@@ -116,6 +119,8 @@ class TestMulCore(unittest.TestCase):
         if reset:
             restart = self.work / 'restart.bin'
             restart.write_bytes(image('lmul', 1, 2, 3))
+            restart.with_name(restart.name + '.boot').write_bytes(
+                build_link_image(restart.read_bytes()).stream)
             cmd.append(str(restart))
         for (algorithm, mode), exe in self.executables.items():
             steps = (32, 17, 3)[algorithm]
@@ -153,6 +158,8 @@ class TestMulCore(unittest.TestCase):
                 original = Path(command[0])
                 unusual = original.with_name(f'case {index} tab\tline\nreturn\rquote"slash\\"終.bin')
                 unusual.write_bytes(original.read_bytes())
+                unusual.with_name(unusual.name + '.boot').write_bytes(
+                    build_link_image(unusual.read_bytes()).stream)
                 command[0] = str(unusual)
                 result = subprocess.run([str(exe), *command], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

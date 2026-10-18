@@ -50,7 +50,7 @@ class ArithmeticCli(unittest.TestCase):
             self.assertEqual(output.getvalue(), '')
 
     def test_sim_propagates_selector_for_each_processor_harness(self):
-        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+        for top in ('t425_top', 'rom_boot', 'cpu_link_boot', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             paths = []
             for algorithm, value in (('serial', 0), ('booth', 1), ('dsp', 2)):
@@ -247,7 +247,7 @@ class ArithmeticCli(unittest.TestCase):
             verify.assert_called_once_with(exe, 1, 'dsp', 'two-bit', 'serial', 'serial', 'serial', 't425', 'serial', 0)
 
     def test_divide_build_propagation_and_default_cache_preservation(self):
-        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+        for top in ('t425_top', 'rom_boot', 'cpu_link_boot', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             paths = []
             for algorithm, value in (('serial', 0), ('two-bit', 1), ('four-bit', 2)):
@@ -366,7 +366,7 @@ class ArithmeticCli(unittest.TestCase):
 
 class NormCli(unittest.TestCase):
     def test_forwarding_and_cache_for_every_processor_harness_and_timing_mode(self):
-        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+        for top in ('t425_top', 'rom_boot', 'cpu_link_boot', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             caches = set()
             for mode in (0, 1):
@@ -403,7 +403,7 @@ class NormCli(unittest.TestCase):
 
 class BitcntCli(unittest.TestCase):
     def test_forwarding_and_cache_for_every_processor_harness_and_timing_mode(self):
-        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+        for top in ('t425_top', 'rom_boot', 'cpu_link_boot', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             caches = set()
             for mode in (0, 1):
@@ -440,7 +440,7 @@ class BitcntCli(unittest.TestCase):
 
 class Move2dCli(unittest.TestCase):
     def test_forwarding_and_cache_for_every_processor_harness_and_timing_mode(self):
-        for top in ('t425_top', 'ispy', 'ispy2', 'ispy_net', 'boot',
+        for top in ('t425_top', 'rom_boot', 'cpu_link_boot', 'ispy', 'ispy2', 'ispy_net', 'boot',
                     'timer', 'soc2', 'soc2_boot', 'boot_serial'):
             caches = set()
             for mode in (0, 1):

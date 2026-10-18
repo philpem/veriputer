@@ -17,6 +17,9 @@ import subprocess
 import tempfile
 import unittest
 from tpasm import assemble
+from cpu_boot import build_link_image
+from scripts.run_link import golden_trace
+from scripts.run_sim import diff_traces, project
 from tests.core_edge_utils import ROOT
 
 BASE=0x80000070
@@ -89,33 +92,47 @@ class TestCurrentWordCoherence(unittest.TestCase):
             obj=wd/('slow' if routed else 'fast')
             sources=[str(p) for p in sorted(rtl.glob('*.v')) if p.name!='t425_top.v']
             cmd=['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc','--exe','--build','-j','2','-Wno-fatal',
-                 '--top-module','t425_top','--Mdir',str(obj),'-o','current_word',
-                 '-CFLAGS','-std=c++17',*sources,str(variant),str(ROOT/'tb/tb_t425.cpp')]
+                 '--top-module','cpu_boot','-GBOOT_FROM_ROM=0','--Mdir',str(obj),'-o','current_word',
+                 '-CFLAGS','-std=c++17',*sources,str(variant),
+                 str(ROOT/'tb/sim_rom.v'),str(ROOT/'tb/cpu_boot.v'),str(ROOT/'tb/tb_cpu_boot.cpp')]
             cls.exes[routed]=str(build_model(
                 cmd,root=ROOT,generated_sources=snapshot,timeout=None))
 
     def run_source(self,source,routed=False):
         blob,labels=assemble(source)
-        with tempfile.TemporaryDirectory(prefix='current-word-run-') as d:
-            image=Path(d)/'image.bin';trace=Path(d)/'trace.jsonl';image.write_bytes(blob)
-            # Stop at the consuming ldc, before a forced busy observation
-            # could keep idle pumping. Prefix bytes are not commit records.
-            wanted=BASE+labels['next']
-            header=source.split('j target',1)[0]
-            body=source.split('target:',1)[1].split('next:',1)[0]
-            budget=len(header.strip().splitlines())+2
-            budget+=sum(bool(x.strip()) and not x.strip().startswith('pfix ')
-                        for x in body.splitlines())
-            cmd=[self.exes[routed],'--mem-load',str(image),'--mem-base',hex(BASE),
-                 '--max-instructions',str(budget),'--max-cycles','5000','--trace-out',str(trace)]
-            r=subprocess.run(cmd,capture_output=True,text=True,
-                             env={**os.environ,'TB_TIMING':'1'})
-            self.last_cycles=int(re.search(r'COMMITS \d+ cycles (\d+)',r.stderr).group(1))
-            self.assertIn(r.returncode,(0,3),r.stdout+r.stderr)
-            records=[json.loads(x) for x in trace.read_text().splitlines()]
-            next_rec=next((x for x in records if x['pc']==wanted),None)
-            self.assertIsNotNone(next_rec,r.stdout+r.stderr)
-            return records,next_rec
+        # Preserve complete artifacts outside the temporary generated-build tree.
+        artifacts=ROOT/'sim/build/current-word-coherence'
+        artifacts.mkdir(parents=True,exist_ok=True)
+        d=Path(tempfile.mkdtemp(prefix='routed-' if routed else 'fast-',dir=artifacts))
+        image=d/'image.bin';trace=d/'trace.jsonl';image.write_bytes(blob)
+        program=build_link_image(blob)
+        stream=d/'boot.btl';stream.write_bytes(program.stream)
+        # Stop at the consuming ldc, before a forced busy observation could
+        # keep idle pumping. Prefix bytes are not commit records.
+        wanted=BASE+labels['next']
+        header=source.split('j target',1)[0]
+        body=source.split('target:',1)[1].split('next:',1)[0]
+        budget=len(header.strip().splitlines())+2
+        budget+=sum(bool(x.strip()) and not x.strip().startswith('pfix ')
+                    for x in body.splitlines())
+        cmd=[self.exes[routed],'--link-stream',str(stream),'--entry-visits','2',
+             '--test-entry',hex(BASE),'--steps',str(budget),'--max-cycles','30000',
+             '--trace-out',str(trace)]
+        r=subprocess.run(cmd,capture_output=True,text=True)
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        timing=re.search(r'test_cycles=(\d+)',r.stdout)
+        self.assertIsNotNone(timing,r.stdout+r.stderr)
+        self.last_cycles=int(timing.group(1))
+        records=[json.loads(x) for x in trace.read_text().splitlines()]
+        # Verify every bootstrap retirement rather than hiding a fixed prefix.
+        startup=golden_trace(program,0)
+        self.assertEqual(diff_traces(project(records[:len(startup)]),startup),[])
+        self.assertGreater(len(records),len(startup))
+        self.assertEqual(records[len(startup)]['pc'],BASE)
+        records=records[len(startup):]
+        next_rec=next((x for x in records if x['pc']==wanted),None)
+        self.assertIsNotNone(next_rec,r.stdout+r.stderr)
+        return records,next_rec
 
     def test_literal_current_word_reproducer(self):
         source,_,replacement=word_source()
