@@ -25,7 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
-| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. |
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -4994,3 +4994,36 @@ verify all 49 selected targets (325 cases) load without missing imports.
 The corrected full gate passes 1001 tests in 549.452 seconds with eight optional
 toolchain skips; smoke passes 370 tests. All 19 synthesis profiles, strict
 MkDocs and diff checks pass after the selector correction.
+
+### CPU harness landing review: BootFromROM selection correction — done
+
+The landing review found one production regression in `t425_top`: coupling
+its engine and CPU hold to the live BootFromROM pin could stall ROM execution
+when the pin fell. T425 datasheet section 3.5 explicitly permits that change
+after the first ROM access, and permits the opposite change after link loading.
+Keep one functional mode latch at the wrapper boundary, shared by the CPU and
+engine; sample reset/START consistently and retain the selection during normal
+execution. Extend `tb/tb_rom_entry.sv` to prove both permitted pin transitions
+preserve exact PC/W/C observations and that subsequent reset/START resamples.
+Demonstrate the regression against the previous RTL before accepting the fix.
+
+This correction is a separate follow-up to the nine reviewed cleanup phases.
+The phase-nine resource tables retain their exact measured source snapshot;
+do not rewrite historical manifests to imply this later latch was measured.
+Correct stale maintenance prose about ISPY DMA acceptance as part of the review.
+The old RTL fails the extended public-pin fixture deterministically. The fixed
+fixture passes all four timing/algorithm profiles (three focused tests in
+31.496 seconds). Final gates: 370 smoke tests in 2.520 seconds, 1001 full tests
+in 2425.511 seconds with eight optional toolchain skips, all 19 synthesis
+profiles, strict MkDocs and diff checks. Independent review found no further
+material blocker. The correction changes one functional mode bit and preserves
+all original test assertions and deadlines.
+
+PRs #3–#11 were reviewed and landed in dependency order using merge commits;
+`main` at `3504a85` has exactly the reviewed phase-nine tree. Each merge's
+prospective and actual tree matched its qualified PR head. Publish this
+qualified correction against main and land it after hosted checks pass, then
+monitor final main CI. The recorded low-OUT/Event/FP investigation and eventual
+`mem_ext` replacement remain separate follow-ups. Keep HANDOVER.md and local
+assets uncommitted; preserve the 664 pre-existing unstaged PLAN lines and
+`.opencode/`.

@@ -78,3 +78,4 @@ class TestRomEntryRtl(unittest.TestCase):
         for fast in (0, 1):
             for accurate in (0, 1):
                 self.assertIn(f"ROM entry fast{fast} accurate{accurate}", result.stdout)
+                self.assertIn(f"BootFromROM sampled pins fast{fast} accurate{accurate} PASS", result.stdout)

@@ -326,7 +326,12 @@ input-channel word. BootFromROM starts the instruction stream at byte
 `0x7FFFFFFE`, with workspace `MemStart` and low priority (T425 datasheet §3.5).
 The first bus read fetches the aligned word at `0x7FFFFFFC`; execution starts
 at its byte offset 2. The two entry bytes normally contain a backward jump
-into ROM. A native backend can supply ROM contents through the public external
+into ROM. The top-level wrapper samples the boot selection at reset and START
+and holds it during execution. Present the selection on the synchronous reset
+or START clock edge. After the first ROM access, BootFromROM may go
+low; after the final link bootstrap byte it may go high without
+changing the active execution mode (T425 datasheet §3.5). A subsequent reset or
+START samples the current pin for the next bootstrap. A native backend can supply ROM contents through the public external
 ports. The explicit attached wrapper supplies pin configuration and the bus
 controller with external DMA; physical board qualification remains open.
 
