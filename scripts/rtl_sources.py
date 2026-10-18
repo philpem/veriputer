@@ -11,7 +11,7 @@ GROUPS = {
                'mem_t425_bridge', 't425_memory'),
     'links': ('link_boot', 'link_port', 'link_engine', 'link_serial'),
     'wrappers': ('t425_top', 't425_hw', 't425_memory_top'),
-    'adapters': ('c011_mode1', 'c011_mode2', 'c011_serial', 'c012'),
+    'adapters': ('c011_mode1', 'c011_mode2', 'c011_serial', 'c012', 'c012_parallel'),
     'simulation': ('tb_stub', 'soc2', 'ispy2', 'ispy_net'),
 }
 PATHS = {name + '.v': ('rtl/t805/fpu' if group == 'fpu' else
@@ -56,6 +56,8 @@ def sources_for(top, root=ROOT):
         names = ('link_serial', 'c011_mode1', 'c011_mode2', 'c011_serial')
         if top == 'c012':
             names = (*names, top)
+    elif top == 'c012_parallel':
+        names = ('c011_mode2', top)
     elif top == 't425_core':
         names = (*GROUPS['arithmetic'], *GROUPS['fpu'], *GROUPS['core'])
     elif top == 'link_engine':

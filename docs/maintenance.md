@@ -85,6 +85,25 @@ list. The `lint` target elaborates `t425_top`; the `synth` target checks
 `t425_hw` and Xilinx RAM inference before full logic mapping. Packaging was
 verified with FuseSoC 2.4.7 and Edalize 0.6.8.
 
+## Parallel host adaptor maintenance
+
+`rtl/adapters/c012_parallel.v` reuses `c011_mode2` as its C012 register front
+end. Preserve the held-valid byte-lane handshake: acknowledge host output
+only when the core consumes the byte, and release core input only after the
+host data-read cycle has ended. The delayed receive acknowledgement prevents
+the next byte from changing an active host read. Keep the shared clock and
+reset contract explicit when adding bus wrappers. Preserve the receive-offer
+gap inside the bridge: boot peek replies may advance the byte on
+acknowledgement while keeping physical valid high.
+
+Keep hardware source inventories in `Makefile`, `scripts/rtl_sources.py` and
+`rtl/t425/t425.core` consistent when changing adaptor dependencies. The direct
+adaptor needs `c011_mode2`, with no serialiser dependency. Include its
+standalone elaboration in syntax, lint and synthesis checks; run the normal
+code-change gates after changing RTL, tests or build integration. The
+[adaptor verification](verification.md#direct-parallel-host-adaptor-tests)
+checks both lane ownership and host-to-core integration.
+
 ## Verilog style: LowRISC, Verilog-2001 subset
 
 The RTL follows the rules in [lowRISC (n.d.), *Verilog coding style guide*](reference.md#lowrisc)

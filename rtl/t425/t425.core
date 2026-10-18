@@ -2,6 +2,11 @@ CAPI=2:
 name: philpem:t425:top:0.1.0
 description: T425 transputer core (clean-room Verilog-2001)
 filesets:
+  c012_parallel:
+    files:
+      - ../adapters/c011_mode2.v
+      - ../adapters/c012_parallel.v
+    file_type: verilogSource
   rtl:
     files:
       - t425_algorithms.vh: {is_include_file: true}
@@ -232,6 +237,14 @@ parameters:
     default: 0
     description: "Explicit unquantified post-configuration model delay in ClockIn events"
 targets:
+  c012-parallel-lint:
+    filesets: [c012_parallel]
+    toplevel: c012_parallel
+    flow: generic
+    flow_options:
+      tool: verilator
+      mode: lint-only
+      verilator_options: [-Wall]
   default: &default
     filesets: [rtl]
     toplevel: t425_top

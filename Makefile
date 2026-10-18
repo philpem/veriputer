@@ -63,6 +63,8 @@ lint:
 	    echo "verilator lint OK (c011_serial)"; \
 	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wno-fatal --top-module c012 $(C011_RTL) rtl/adapters/c012.v; \
 	    echo "verilator lint OK (c012)"; \
+	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wall --top-module c012_parallel rtl/adapters/c011_mode2.v rtl/adapters/c012_parallel.v; \
+	    echo "verilator lint OK (c012_parallel)"; \
 	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module t425_top $(CORE_RTL); \
 	    echo "verilator lint OK (t425_top, -Wall)"; \
 	    verilator $(VERILATOR_LATCH_FLAGS) -Irtl/t425 --lint-only -Wno-fatal -Wall --top-module t425_hw $(CORE_RTL) rtl/t425/wrappers/t425_hw.v; \
@@ -147,6 +149,8 @@ synth-check:
 	@echo "yosys c011_serial (MODE 1) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL) rtl/adapters/c012.v; hierarchy -check -top c012; proc; opt; synth -top c012; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys c012 (MODE 2) synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog rtl/adapters/c011_mode2.v rtl/adapters/c012_parallel.v; hierarchy -check -top c012_parallel; proc; opt; synth -top c012_parallel; $(YOSYS_NO_LATCHES); stat"
+	@echo "yosys c012_parallel synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 rtl/t425/arithmetic/t425_crc.v; hierarchy -check -top t425_crc; proc; opt; synth -top t425_crc; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys t425_crc (serial) synth-check OK"
 

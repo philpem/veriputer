@@ -25,6 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
+| Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
 | Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
@@ -4302,3 +4303,35 @@ required for these findings. Keep helper fingerprints stable and preserve
 user664/.opencode. Native caching, combined O3 and general parallel workers
 remain deferred pending measured adoption cases. Do not merge as part of this
 repair; inspect the automatic check on the documentation closure head.
+
+
+## Direct C012 parallel host adaptor (done)
+
+`rtl/adapters/c012_parallel.v` reuses the C011 Mode 2 register front end and
+connects directly to a processor byte lane, without either serial engine.
+Host TX stays valid until core acknowledgement. RX acknowledgement waits
+for host chip-select release so the next byte cannot overwrite an active
+read; an internal offer gap supports continuous-valid boot peek replies.
+
+`tests/test_c012_parallel.py` supplies eight regressions, with standalone
+backpressure/stream/reset checks and real-core poke, peek and executable
+count-load through host register polling. Build registration is in
+`scripts/run_sim.py`; source inventories, Make lint/synthesis and the
+FuseSoC `c012-parallel-lint` target include the adaptor. Integration wiring,
+register map and sampled host timing are in `docs/hdl-user-guide.md`.
+
+Legacy generated build dependencies contain absolute paths: the existing
+Docker checkout path is `/workspace/transputer`. Reuse that path or regenerate
+the affected build directories before interpreting compiler failures.
+
+Validation passes: 341 smoke tests; full lint/regression with 899 tests in
+1440.473 s (eight optional Occam tests skipped because D7205A is unavailable);
+all 19 synthesis profiles; strict MkDocs; FuseSoC adaptor lint; diff checks.
+The eight new adaptor tests pass, including real-core boot/poke/peek. An
+independent final RTL/test/documentation review found no blocking issues.
+
+Next: review the feature PR from `feature/c012-parallel-host-link`. Future
+board work needs address decoding, reset/analyse/error controls and physical
+timing qualification; asynchronous hosts need a separate clock-domain bus
+bridge. The integration starting point is the wiring example in
+`docs/hdl-user-guide.md`, using the link and service ports of `t425_hw`.

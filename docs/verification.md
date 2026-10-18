@@ -498,6 +498,36 @@ The [host adaptor interface](hdl-user-guide.md#host-link-adaptors)
 describes the chosen status-register write rule and static LinkSpeed handling
 where the datasheet leaves those details unspecified.
 
+### Direct parallel host adaptor tests
+
+`tests/test_c012_parallel.py` tests `rtl/adapters/c012_parallel.v` without
+serial framing. The standalone harness `tb/tb_c012_parallel.cpp` checks
+transmit backpressure and stable data, receive acknowledgements issued only
+after a host read ends, and consecutive identical bytes with either one
+valid-low clock or continuous valid between them. A held chip-select read checks that the next core byte
+cannot change the data bus before deselection. Further scenarios cover a
+256-byte bidirectional stream, status and interrupts, and reset with traffic
+pending followed by new traffic.
+
+`tb/c012_parallel_boot.v` connects the same adaptor to Link0 of a real
+`t425_top`. Its harness, `tb/tb_c012_parallel_boot.cpp`, uses host register
+polling to poke and peek RAM and count-load `tests/boot/boot_exec.asm`.
+Assertions check returned words, untouched RAM, CPU hold before loading,
+first instruction at `MemStart` and the program's expected stores. This
+exercises boot service replies and executable loading through the host bus.
+
+Run the focused tests with:
+
+```sh
+make test-one T=tests.test_c012_parallel
+```
+
+`make test` includes these regressions. `make lint` elaborates the direct
+adaptor, and `make synth-check` synthesises it independently with its shared
+register front end. These checks establish simulation behaviour and generic
+synthesis, without establishing placed FPGA timing or a physical host-card
+interface. See the [parallel host bus contract](hdl-user-guide.md#direct-c012-parallel-host-interface).
+
 Set `SIM_WAVES=1` to build the harness with FST tracing; the runner then writes `sim/build/<test>/waves.fst`,
 which GTKWave opens directly:
 

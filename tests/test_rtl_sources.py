@@ -26,6 +26,7 @@ class SourceInventory(unittest.TestCase):
         exported = {(ROOT / 'rtl/t425' / path).resolve() for path in files}
         expected = set(sources.sources_for('t425_memory_top'))
         expected.update(sources.sources_for('t425_hw'))
+        expected.update(sources.sources_for('c012_parallel'))
         expected.update(ROOT / path for path in sources.HEADERS)
         self.assertEqual(exported, expected)
         self.assertTrue(all(path.is_file() for path in exported))
