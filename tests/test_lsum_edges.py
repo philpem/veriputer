@@ -13,7 +13,6 @@ class TestGolden(unittest.TestCase):
 
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_exact_long_sum_carry(self):
         records = self.run_source('ldc 1\nldc -1\nldc 0\nlsum\nstopp\n', 5)

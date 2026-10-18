@@ -200,6 +200,14 @@ def plan_changes(paths):
             tests.update(FP_SHARED_BOOT_TESTS)
             tests.update(('tests.test_fp_activation_rtl', 'tests.test_fpu_observation',
                           'tests.test_fp_boot_harness'))
+        if path in ('tb/fp_observer.h', 'tb/tb_fp_observer.cpp'):
+            tests.add('tests.test_fpu_observation')
+            if path == 'tb/fp_observer.h':
+                tests.update(FP_BOOT_TESTS)
+        if path in ('tests/protocol_rom.py', 'tb/core_link_commands_dut.v',
+                    'tb/tb_core_link_commands.cpp', 'tb/postnormsn_stall_dut.v',
+                    'tb/tb_postnormsn_stall.cpp'):
+            tests.update(('tests.test_core_link_commands', 'tests.test_postnormsn_edges'))
         if path in ('tb/fp_parallel_boot.vh', 'tests/fp_sv_boot.py'):
             tests.update(FP_SV_BOOT_TESTS)
         if path == 'tools/cpu_boot.py':

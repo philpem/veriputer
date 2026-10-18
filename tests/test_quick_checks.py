@@ -80,7 +80,7 @@ class QuickSelection(unittest.TestCase):
                   'tests.test_fp_boot_harness'}
         dedicated = {'tests.test_fp_overlap', 'tests.test_fp_lifecycle',
                      'tests.test_fp_interrupt', 'tests.test_fpu_memory'}
-        for path in ('tb/tb_t425.cpp', 'tb/cpu_trace.h', 'scripts/run_sim.py',
+        for path in ('tb/tb_t425.cpp', 'tb/fp_observer.h', 'tb/cpu_trace.h', 'scripts/run_sim.py',
                      'scripts/run_link.py', 'tools/cpu_boot.py'):
             with self.subTest(path=path):
                 self.assertTrue(shared | dedicated <= set(quick.plan_changes([path])['tests']))
@@ -90,6 +90,16 @@ class QuickSelection(unittest.TestCase):
         for path in ('tb/fp_parallel_boot.vh', 'tests/fp_sv_boot.py'):
             with self.subTest(path=path):
                 self.assertTrue(dedicated <= set(quick.plan_changes([path])['tests']))
+
+    def test_protocol_fixture_dependencies_preserve_focused_checks(self):
+        for path in ('tests/protocol_rom.py', 'tb/core_link_commands_dut.v',
+                     'tb/tb_core_link_commands.cpp', 'tb/postnormsn_stall_dut.v',
+                     'tb/tb_postnormsn_stall.cpp'):
+            with self.subTest(path=path):
+                self.assertTrue({'tests.test_core_link_commands', 'tests.test_postnormsn_edges'}
+                                <= set(quick.plan_changes([path])['tests']))
+        self.assertIn('tests.test_fpu_observation',
+                      quick.plan_changes(['tb/tb_fp_observer.cpp'])['tests'])
 
     def test_network_boot_dependencies_select_migrated_consumers(self):
         for path in ('tests/network_boot_corpus.py', 'tests/soc2_utils.py',
@@ -448,8 +458,7 @@ class QuickSelection(unittest.TestCase):
         # The fixture runs 28 cases in two timer modes, seven wake cases,
         # and four reset phases. Exercise the actual runtime path/argv forms.
         commands = [
-            [str(directory / ('obj_' + mode) / 'probe_sim'), '--mem-load', 'program.bin',
-             '--mem-base', '0x80000070', '--max-instructions', '10',
+            [str(directory / ('obj_' + mode) / 'probe_sim'), '--link-stream', 'program.bin.boot', '--max-instructions', '10',
              '--max-cycles', '200000', '--trace-out', 'trace.jsonl']
             for mode in ('real', 'virtual') for _ in range(28)
         ]

@@ -20,6 +20,10 @@ module postnormsn_stall_dut (
     output wire [31:0] trace_b_o,
     output wire [31:0] trace_c_o,
     output wire [31:0] trace_wptr_o,
+    output wire wr_valid_o,
+    output wire [31:0] wr_addr_o,
+    output wire [31:0] wr_data_o,
+    output wire [3:0] wr_be_o,
     output wire  error_o,
     output wire  halted_o,
     output wire  eng_cmd_valid_o,
@@ -42,7 +46,7 @@ module postnormsn_stall_dut (
     input wire [31:0] cpu_eng_rdata_i
 );
 t425_core #(.INT_RAM_WORDS(0)) core (
- .link_boot_i(1'b0),
+
     .memory_init_hold_i(1'b0),
     .clk_i(clk_i),
     .rst_i(rst_i),
@@ -53,11 +57,11 @@ t425_core #(.INT_RAM_WORDS(0)) core (
     .analyse_i(1'h0),
     .errorin_i(1'h0),
     .eventreq_i(1'h0),
-    .boot_iptr_i(32'h80000070),
+
     .boot_hold_i(1'h0),
     .boot_wptr_i(32'h80001000),
     .boot_c_i(32'h0),
-    .bootfromrom_i(1'h0),
+    .bootfromrom_i(1'h1),
     .mem_req_o(mem_req_o),
     .mem_addr_o(mem_addr_o),
     .mem_wr_o(mem_wr_o),
@@ -86,10 +90,10 @@ t425_core #(.INT_RAM_WORDS(0)) core (
     .trace_b_o(trace_b_o),
     .trace_c_o(trace_c_o),
     .trace_wptr_o(trace_wptr_o),
-    .wr_valid_o(),
-    .wr_addr_o(),
-    .wr_data_o(),
-    .wr_be_o(),
+    .wr_valid_o(wr_valid_o),
+    .wr_addr_o(wr_addr_o),
+    .wr_data_o(wr_data_o),
+    .wr_be_o(wr_be_o),
     .error_o(error_o),
     .errorpin_o(),
     .halted_o(halted_o),
@@ -128,10 +132,7 @@ t425_core #(.INT_RAM_WORDS(0)) core (
     .eng_reg_addr_i(32'h80000020),
     .eng_reg_wbe_i(4'h0),
     .eng_reg_wdata_i(32'h0),
-    .eng_reg_rdata_o(),
-    .reg_load_en_i(1'h0),
-    .reg_load_idx_i(5'h0),
-    .reg_load_data_i(32'h0)
+    .eng_reg_rdata_o()
 );
 endmodule
 `default_nettype wire

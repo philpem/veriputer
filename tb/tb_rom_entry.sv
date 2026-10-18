@@ -39,8 +39,7 @@ module rom_entry_case #(
         .wr_valid_o(cpu_write),
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(analyse),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
-        .boot_iptr_i(32'b0), .boot_en_i(boot),
-        .load_en_i(1'b0), .load_widx_i(10'b0), .load_data_i(32'b0),
+
         .trace_valid_o(trace_valid), .trace_pc_o(pc), .trace_fn_o(fn),
         .trace_op_o(op), .trace_a_o(a), .trace_b_o(b), .trace_c_o(c), .trace_wptr_o(wptr),
         .link0_in_d_i(rx_data), .link0_in_valid_i(rx_valid), .link0_in_ack_o(rx_ack),

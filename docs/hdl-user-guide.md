@@ -15,8 +15,8 @@ operation or a placed and routed clock frequency.
 | Module | Use |
 | --- | --- |
 | `t425_memory_top` | Attached T425 pin controller, configuration and initial CPU hold; board supplies clocks and pads |
-| `t425_hw` | Hardware integration with internal RAM and four parallel link lanes; omits the simulation loader and trace ports |
-| `t425_top` | Simulation and detailed integration checks; exposes image loading, instruction traces and write observation |
+| `t425_hw` | Hardware integration with internal RAM and four parallel link lanes; omits trace ports |
+| `t425_top` | Simulation and detailed integration checks; exposes instruction traces and write observation |
 | `t425_core` | Custom integration where you supply the register, RAM and native memory interfaces yourself |
 | `soc2`, `ispy2`, `ispy_net` | Simulation arrangements for multiple processors and network tests |
 
@@ -56,7 +56,6 @@ The attached physical-memory path and remaining board work are described in the
 
 | Parameter | Default | Effect and tradeoff |
 | --- | --- | --- |
-| `ENTRY_WPTR` | `32'h8000_1000` | Initial workspace for ordinary entry; choose a suitable address for your memory layout |
 | `DEVICE_ID` | `0` | Product identity returned by `lddevid`; external TVS2 T425C qualification selects `2` |
 | `INT_RAM_WORDS` | `1024` | Internal memory capacity in 32-bit words; increasing it uses more RAM resources |
 | `INCLUDE_TEST_OPS` | `1` | Enables the undocumented register-test instruction group used by diagnostic software |
@@ -137,15 +136,12 @@ provide no CPU user RAM, 29 words provide one user word, and 1,537 words
 provide 6,036 bytes of user RAM. Zero retains the separate architectural
 register and link banks. It does not emulate every effect of the physical
 `DisableIntRAM` pin. You need a real external backend to use zero user RAM
-for an application. Review `ENTRY_WPTR` and workspace allocation after
+for an application. Review bootstrap software and workspace allocation after
 changing the depth; the workspace address does not adjust automatically.
 
-Control reset preserves memory contents. The simulation loader takes an
-offset word index from MinInt. Its width expands with depth, retaining at
-least 10 bits on `t425_top` and 12 bits on `mem_core` for existing harnesses.
-User-RAM writes beyond the configured depth are ignored; reserved-register
-loads remain available independently. `t425_hw` disables this loader; boot
-and engine DMA can access the full configured window.
+Control reset preserves memory contents. CPU software and engine DMA access
+memory through their ordinary ports. CPU tests use ROM or parallel-link boot;
+there is no public image-loader port or injected instruction/workspace entry.
 
 Focused simulation checks cover zero, tiny sizes around the reserved page,
 odd depths of 257, 1,001 and 1,537 words, the default 1,024 words, and larger
@@ -448,13 +444,12 @@ host card remain integration work.
 
 ## Select a boot path
 
-Keep boot controls stable through reset. `boot_en_i` enables link boot;
-`bootfromrom_i` selects instruction byte `0x7FFFFFFE`; the first bus read is
-the aligned word at `0x7FFFFFFC`, starting at byte offset 2. The ROM workspace
-is `MemStart`, at low priority. `boot_iptr_i` supplies the ordinary initial
-instruction address when ROM entry is not selected. Link boot loads code at
-`0x80000070` through the engine and releases the core after the count-load
-sequence. `boot_done_o` reports completion of that load.
+Keep `bootfromrom_i` stable through reset. High selects instruction byte
+`0x7FFFFFFE`; the first bus read is the aligned word at `0x7FFFFFFC`, starting
+at byte offset 2. The ROM workspace is `MemStart`, at low priority. Low selects
+link bootstrap: the engine loads code at `0x80000070` and releases the core
+after the count-load sequence. `boot_done_o` reports completion of that load.
+Bootstrap software establishes its application workspace.
 
 `memory_init_hold_i` on `t425_core`, `t425_top` and `t425_hw` holds initial
 CPU fetch, prefetch and process slice accounting in either boot mode. Tie it
@@ -482,7 +477,7 @@ make synth-check
 `make synth-fpga` checks internal RAM inference on its documented profiles.
 It stops before full logic mapping and does not prove device fit or timing.
 The FuseSoC descriptor is `rtl/t425/t425.core`. Its default target exposes
-`t425_top` with simulation-loader ports and virtual ticks; its `synth` target
+`t425_top` with simulation observations and virtual ticks; its `synth` target
 uses the hardware boundary `t425_hw` with external ticks. Both expose all
 public parameters. The synthesis target performs Xilinx7-series RAM inference
 before full logic mapping; it does not prove device fit or timing.

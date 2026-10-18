@@ -30,7 +30,7 @@ The verification tools have these roles:
 ## Booting a CPU test from simulation ROM
 
 The shared ROM harness executes through the CPU's native external-memory
-interface, with `BootFromROM` asserted and the CPU preload port disabled.
+interface, with `BootFromROM` asserted.
 For example:
 
 ```
@@ -133,10 +133,11 @@ route described below.
 
 `tests/test_sim_t425.py` owns explicit selections for ordinary instructions,
 scheduler and timer programs, and the reviewed reset/service-pin cases. The
-channel corpus and `four_link_concurrent` remain outside those selections.
+channel corpus uses software setup and real peers; `four_link_concurrent`
+uses a separate two-core ROM fixture with all four parallel lanes connected.
 A separate reviewed extension selection boots `sec_t800_move2d` with T800
 instructions enabled. Quick checks use the same selection and prewarm the matching
-legacy or link-boot model variant, including T800 profiles.
+link-boot model variant, including T800 profiles.
 
 The START corpus case uses `--boot-runs 2`: the host offers the second stream
 only after an actual START retirement. RAM and the START handoff's register
@@ -326,9 +327,8 @@ The t425 corpus runs the top-level `*.asm` files in `tests/asm/`, `tests/sched/`
 1. `tpasm.assemble_file` assembles each file to a raw binary and label listing
    in the test process.
 2. The selected boot route runs the golden model for the requested test-body
-   steps (`; steps=N` in the source, default 80). Link-boot cases include the
-   full software startup in the expected trace; legacy cases use
-   `golden_trace.py` directly.
+   steps (`; steps=N` in the source, default 80), including complete software
+   startup in the expected trace. Network cases compare each core separately.
 3. The Verilator model uses the same route and records startup plus the
    requested test-body instructions.
 4. The runner compares record by record: `pc, fn, op, A, B, C, Wptr` plus
@@ -1270,8 +1270,9 @@ an original baseline and a 50-LDC software prefix that crosses the first
 64-quantum boundary; clocks are not seeded.
 Transport fairness retains explicitly labelled internal port/service-due fault
 stimuli after software architectural setup. Control-record/branch diversion
-probes passed their focused checks and the complete regression. FP, network and ISPY migration,
-loader removal and trace/control separation remain phases 5–9.
+probes passed their focused checks and the complete regression. FP, network and
+ISPY migrations are complete. Loader removal is phase seven; retirement and
+observation separation follow in phases eight and nine.
 
 ## Link ownership and command checks
 
@@ -1948,22 +1949,36 @@ from this independent defined-behaviour matrix; the existing fallback is
 preserved. External fixtures use the top's zero-read stub and do not establish
 timing for an arbitrary external-memory interface.
 
+## Focused protocol and observation units
+
+The bare-core command and POSTNORMSN stall fixtures use immutable external ROM
+and software workspace setup. Their full startup/body traces and input images
+are retained under `sim/build/cpu-boot-traces/protocol/`. The original delayed
+memory responses, poisoned command replies and literal result assertions remain.
+
+`tb/fp_observer.h` shares FP issue/completion ownership, JSON output, START
+cancellation and CPU-drain policy between the general CPU driver and the
+pin-frame unit driver `tb/tb_fp_observer.cpp`. Authored unit frames exercise
+malformed, missing and out-of-order observations without emulating CPU execution.
+The general CPU driver requires a real `--link-stream`; the public Python runner
+defaults CPU execution to that route and retains explicit `--cpu-boot link`.
+
 ## Arbitrary coupled RAM geometry
 
 `tests/test_memory_geometry.py` checks 15 RAM depths from zero through 8,193
-words, including tiny and non-power-of-two arrays. The fixture checks the
-last loader word through coupled CPU, engine and instruction-fetch reads,
-control reset preservation and rejection of invalid loader indices.
+words, including tiny and non-power-of-two arrays. Ordinary CPU writes prepare
+the final word for coupled CPU, engine and instruction-fetch reads. Checks
+retain control-reset preservation and non-aliasing with word zero.
 
-A whole-top fixture configures 1,537 words and loads instructions into its
-last word through the public loader. It executes them and observes the next
-fetch through the external path. Separate reset-time combinational probes
-check the core's last valid byte, exact external boundary and reserved
-low-page decode. Genuine boot-link peeks check the engine's last internal
-byte and first external byte: request addresses, routing selects and returned
-bytes must agree. The core probes force addresses only; engine checks and
-execution use ordinary link, loader and memory transactions. The baseline fails because the old 10-bit
-loader cannot initialise the final word.
+A whole-top fixture configures 1,537 words and writes its final word through
+real boot-link POKE transactions. PEEK checks low/high non-aliasing before a
+count-loaded trampoline executes the final internal instructions and observes
+the next external fetch. Reset-time combinational probes check the core's last
+valid byte, exact external boundary and reserved low-page decode. Genuine
+boot-link peeks check the engine's last internal byte and first external byte:
+request addresses, routing selects and returned bytes must agree. Core decode
+probes force addresses only; engine checks and execution use ordinary link and
+memory transactions. Warm reset preserves the installed words.
 
 Yosys elaboration probes accept zero and odd depths, reject negative and
 overflowing sizes, and check that valid configurations contain no unresolved

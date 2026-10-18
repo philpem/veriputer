@@ -21,9 +21,9 @@ module tb_fp_lifecycle;
         .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(analyse), .errorin_i(1'b0), .eventreq_i(1'b0),
-        .bootfromrom_i(1'b0), .boot_en_i(1'b1),
-        .boot_iptr_i(32'h80000070), .memory_init_hold_i(hold_init),
-        .load_en_i(1'b0), .load_widx_i(0), .load_data_i(32'd0),
+        .bootfromrom_i(1'b0),
+         .memory_init_hold_i(hold_init),
+
         .ext_mem_ready_i(1'b0), .ext_mem_rdata_i(32'd0),
         .trace_valid_o(trace), .trace_pc_o(pc), .trace_fn_o(fn),
         .trace_op_o(op), .trace_a_o(cpu_a),

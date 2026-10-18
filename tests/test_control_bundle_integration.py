@@ -23,7 +23,7 @@ class TestControlBundleIntegration(unittest.TestCase):
             source = root / 'rtl/t425/tiny.v'
             source.write_text(
                 'module t425_top #(\n'
-                ' parameter integer INCLUDE_T800_OPS=0, ENTRY_WPTR=0,\n'
+                ' parameter integer INCLUDE_T800_OPS=0,\n'
                 ' parameter integer SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=0\n'
                 ')(output wire [31:0] value_o);\n'
                 " assign value_o = 32'd7 + SELF_TICK + ACCURATE_INSTRUCTION_TIMING;\n"

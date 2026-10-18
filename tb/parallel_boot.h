@@ -102,12 +102,7 @@ public:
         observer.writes.clear();
         d.memory_init_hold_i = 0;
         d.tick_i = 0;
-        d.load_en_i = 0;
-        d.load_widx_i = 0;
-        d.load_data_i = 0;
-        d.boot_en_i = 1;
         d.bootfromrom_i = 0;
-        d.boot_iptr_i = 0;
         d.analyse_i = d.errorin_i = d.eventreq_i = 0;
         d.ext_mem_ready_i = 0;
         d.ext_mem_rdata_i = 0;

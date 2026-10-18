@@ -19,8 +19,8 @@ int main(int argc, char **argv) {
     const bool empty = !strcmp(argv[3], "empty");
     const bool analyse = atoi(argv[4]);
     Vboot_reset_lifecycle_dut m;
-    m.clk_i = 0; m.rst_i = 1; m.load_en_i = 0;
-    m.boot_en_i = 1; m.boot_iptr_i = 0x80000070u; m.bootfromrom_i = 0;
+    m.clk_i = 0; m.rst_i = 1;
+    m.bootfromrom_i = 0;
     m.analyse_i = 0; m.errorin_i = 0; m.eventreq_i = 0; m.tick_i = 0;
     m.link0_in_d_i = 0; m.link0_in_valid_i = 0; m.link0_out_ack_i = 0;
     m.link1_in_d_i = 0; m.link1_in_valid_i = 0; m.link1_out_ack_i = 0;

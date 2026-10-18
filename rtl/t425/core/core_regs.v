@@ -13,15 +13,13 @@
 //                    memory sequencer is not disturbed.
 //   * engine port  - the link engine's boot receiver peeks/pokes the bank
 //                    (t425.pdf 3.6); combinational read, synchronous write.
-//   * load port    - sim-only image initialiser for the reset-convention
-//                    timer-queue heads; highest priority.
 //
 // Address decode: word index = (addr[6:2] - 8), giving 20 words for
 // #20..#6F. Callers only assert the ports for in-range addresses.
 //
-// The array is zero-initialised (like mem_bram) rather than reset, so a
-// pre-release load (with rst_i held) is not erased; this mirrors the
-// golden model's zero-filled memory and mem_bram's initial block.
+// The array is zero-initialised (like mem_bram) and retained across reset.
+// Software initialises the timer-queue heads through ordinary CPU stores.
+// If both ports write a byte on the same edge, the engine write wins.
 
 `default_nettype none
 
@@ -44,12 +42,7 @@ module core_regs (
     input  wire        eng_we_i,
     input  wire [3:0]  eng_wbe_i,
     input  wire [31:0] eng_wdata_i,
-    output wire [31:0] eng_rdata_o,
-
-    // sim-only image load (highest priority)
-    input  wire        load_en_i,
-    input  wire [4:0]  load_idx_i,
-    input  wire [31:0] load_data_i
+    output wire [31:0] eng_rdata_o
 );
 
     localparam integer NWORD = 20;
@@ -68,21 +61,17 @@ module core_regs (
     assign eng_rdata_o = r[eidx];
 
     always @(posedge clk_i) begin
-        if (load_en_i) begin
-            r[load_idx_i] <= load_data_i;
-        end else begin
-            if (cpu_we_i) begin
-                if (cpu_wbe_i[0]) r[cidx][7:0]   <= cpu_wdata_i[7:0];
-                if (cpu_wbe_i[1]) r[cidx][15:8]  <= cpu_wdata_i[15:8];
-                if (cpu_wbe_i[2]) r[cidx][23:16] <= cpu_wdata_i[23:16];
-                if (cpu_wbe_i[3]) r[cidx][31:24] <= cpu_wdata_i[31:24];
-            end
-            if (eng_we_i) begin
-                if (eng_wbe_i[0]) r[eidx][7:0]   <= eng_wdata_i[7:0];
-                if (eng_wbe_i[1]) r[eidx][15:8]  <= eng_wdata_i[15:8];
-                if (eng_wbe_i[2]) r[eidx][23:16] <= eng_wdata_i[23:16];
-                if (eng_wbe_i[3]) r[eidx][31:24] <= eng_wdata_i[31:24];
-            end
+        if (cpu_we_i) begin
+            if (cpu_wbe_i[0]) r[cidx][7:0]   <= cpu_wdata_i[7:0];
+            if (cpu_wbe_i[1]) r[cidx][15:8]  <= cpu_wdata_i[15:8];
+            if (cpu_wbe_i[2]) r[cidx][23:16] <= cpu_wdata_i[23:16];
+            if (cpu_wbe_i[3]) r[cidx][31:24] <= cpu_wdata_i[31:24];
+        end
+        if (eng_we_i) begin
+            if (eng_wbe_i[0]) r[eidx][7:0]   <= eng_wdata_i[7:0];
+            if (eng_wbe_i[1]) r[eidx][15:8]  <= eng_wdata_i[15:8];
+            if (eng_wbe_i[2]) r[eidx][23:16] <= eng_wdata_i[23:16];
+            if (eng_wbe_i[3]) r[eidx][31:24] <= eng_wdata_i[31:24];
         end
     end
 

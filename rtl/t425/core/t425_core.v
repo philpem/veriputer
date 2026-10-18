@@ -53,11 +53,6 @@
 `default_nettype none
 
 module t425_core #(
-    // 2a sim entry: code at RAM base, workspace at RAM top growing down.
-    // The real boot convention (Wptr := MinInt, pushes land in external
-    // memory) arrives with boot-from-link in Phase 4. The boot PC comes
-    // in on boot_iptr_i (harness/boot-engine override).
-    parameter ENTRY_WPTR = 32'h8000_1000,
     // lddevid product identity (t425.pdf table 11.3: the IMS T425 is
     // allocated identity numbers 0..9 inclusive). Parameterised so a variant
     // or a different product revision can override it at elaboration.
@@ -135,16 +130,11 @@ module t425_core #(
     // EventReq high wakes the parked process (EventAck high, EventWaiting
     // low). EventAck is low at reset and follows EventReq low.
     input  wire        eventreq_i,
-    input  wire [31:0] boot_iptr_i,
-    // boot-from-link (Phase 4d): while boot_hold_i is high the core holds in
-    // StFetch without fetching; when it drops (the engine signals the load
-    // complete) the core adopts boot_wptr_i as its workspace descriptor and
-    // begins executing at boot_iptr_i (MemStart), low priority.
+    // Boot-from-link: while boot_hold_i is high the core polls in StStart.
+    // On release (the engine signals count-load completion), adopt its
+    // boot_wptr_i workspace descriptor and begin executing at MemStart,
+    // low priority.
     input  wire        boot_hold_i,
-    // Select the genuine link-bootstrap lifecycle, rather than the legacy
-    // simulation constructor entry. Wired from the wrapper's existing boot
-    // enable; it is independent of the receiver's changing hold signal.
-    input  wire        link_boot_i,
     // Startup-only memory configuration hold, independent of link W/C release.
     // Assert from reset through controller initialization; do not reassert
     // after execution starts. Engine reserved-register accesses remain live.
@@ -157,9 +147,9 @@ module t425_core #(
     // BootFromROM (t425.pdf 3.5): sampled once, before the first instruction.
     // High: execution starts at byte 0x7FFFFFFE, in the upper half of the
     // aligned fetch word at 0x7FFFFFFC; the workspace is MemStart, low
-    // priority. Low: wait for a link bootstrap. Mutually exclusive with
-    // boot_en_i at the SoC. The execute-in-place ROM and configuration scan
-    // are the memory controller's job (Phase 8); the core only selects the
+    // priority. Low selects the link bootstrap lifecycle. Execute-in-place
+    // ROM and configuration scan are the memory controller's job (Phase 8);
+    // the core only selects the
     // entry address and workspace.
     input  wire        bootfromrom_i,
 
@@ -312,12 +302,10 @@ module t425_core #(
     input  wire [31:0] eng_reg_addr_i,
     input  wire [3:0]  eng_reg_wbe_i,
     input  wire [31:0] eng_reg_wdata_i,
-    output wire [31:0] eng_reg_rdata_o,
-    // sim-only core-bank image load (reset-convention timer-queue heads)
-    input  wire        reg_load_en_i,
-    input  wire [4:0]  reg_load_idx_i,
-    input  wire [31:0] reg_load_data_i
+    output wire [31:0] eng_reg_rdata_o
 );
+
+    wire link_boot_mode = !bootfromrom_i;
 
     // Keep the exclusive end address representable above MinInt. Valid
     // configurations remove this branch during elaboration/synthesis.
@@ -329,7 +317,6 @@ module t425_core #(
             t805_fpu_requires_include_t800_ops invalid_configuration();
         end
     endgenerate
-
 
     `include "t425_algorithms.vh"
     `include "t425_device_ids.vh"
@@ -2322,8 +2309,6 @@ module t425_core #(
         end
     endfunction
 
-
-
     // ChanOffset (t414b.occ 986): hard channels are the eight link words at
     // MinInt + 4*hc; (chan - MinInt) >> 2 < 8 selects the hard path
     function [31:0] chan_num(input [31:0] c);
@@ -3158,10 +3143,7 @@ module t425_core #(
         .eng_we_i   (eng_reg_we_i),
         .eng_wbe_i  (eng_reg_wbe_i),
         .eng_wdata_i(eng_reg_wdata_i),
-        .eng_rdata_o(eng_reg_rdata_o),
-        .load_en_i  (reg_load_en_i),
-        .load_idx_i (reg_load_idx_i),
-        .load_data_i(reg_load_data_i)
+        .eng_rdata_o(eng_reg_rdata_o)
     );
 
     assign error_o     = (state == StError);
@@ -3285,11 +3267,11 @@ module t425_core #(
     always @(posedge clk_i) begin
         if (rst_i || start_rst_r) begin
             act_fast_r <= 1'b0;
-            reset_boot_pending_r <= rst_i && link_boot_i && !bootfromrom_i;
-            boot_entry_pending_r <= link_boot_i && !bootfromrom_i;
+            reset_boot_pending_r <= rst_i && link_boot_mode;
+            boot_entry_pending_r <= link_boot_mode;
             halt_snapshot_valid_r <= 1'b0;
-            state <= (rst_i && link_boot_i && !bootfromrom_i) ? StStart : StFetch;
-            if (link_boot_i && !bootfromrom_i) begin
+            state <= (rst_i && link_boot_mode) ? StStart : StFetch;
+            if (link_boot_mode) begin
                 // Freeze once at reset assertion, not again on every held
                 // edge. The release transfers this actual I/W to bootstrap
                 // A/B, then installs the bootstrap polling workspace.
@@ -3298,12 +3280,11 @@ module t425_core #(
                     fetch_ibyte <= reset_live_iptr[1:0];
                 end
             end else begin
-                fetch_addr <= bootfromrom_i ? (ROM_ENTRY & 32'hFFFFFFFC) :
-                              (boot_iptr_i & 32'hFFFFFFFC);
-                fetch_ibyte <= bootfromrom_i ? ROM_ENTRY[1:0] : boot_iptr_i[1:0];
+                fetch_addr <= ROM_ENTRY & 32'hFFFFFFFC;
+                fetch_ibyte <= ROM_ENTRY[1:0];
             end
             insn_first  <= 1'b1;
-            if (soft_reset_active || !link_boot_i || bootfromrom_i) begin
+            if (soft_reset_active || bootfromrom_i) begin
                 areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);
                 breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);
             end
@@ -3318,13 +3299,15 @@ module t425_core #(
             fp_mem_second_r <= 1'b0;
             fp_mem_low_r <= 32'd0;
             fp_mem_addr_r <= 32'd0;
-            // boot descriptor: entry workspace, LOW priority (matches the
-            // t4 emulator loader convention Wptr | LoPriority; BootFromROM
-            // uses MemStart per t425.pdf table 3.3).
-            if (soft_reset_active && link_boot_i && !bootfromrom_i)
+            // ROM reset and link START install the low-priority MemStart
+            // workspace. External link reset retains Wdesc until StStart
+            // snapshots the interrupted context, then installs its polling
+            // workspace. Moving this assignment earlier changes bootstrap B.
+            // BootFromROM entry follows t425.pdf table 3.3.
+            if (soft_reset_active && link_boot_mode)
                 wdesc <= MEM_START | 32'h1;
-            else if (!link_boot_i || bootfromrom_i)
-                wdesc <= (bootfromrom_i ? MEM_START : ENTRY_WPTR) | 32'h1;
+            else if (bootfromrom_i)
+                wdesc <= MEM_START | 32'h1;
             fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
             fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
             status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;
@@ -3593,15 +3576,15 @@ module t425_core #(
             end
             // boot-from-link: when the engine releases the hold, adopt its
             // computed workspace descriptor before the first fetch. This
-            // overrides only the reset-time ENTRY_WPTR; no FSM state writes
+            // overrides only the reset-time bootstrap descriptor; no FSM state writes
             // wdesc in the same cycle (the core is still in StFetch).
             boot_hold_r <= boot_hold_i;
             if (!boot_hold_i && boot_hold_r) begin
                 act_fast_r <= 1'b0;
                 boot_entry_pending_r <= 1'b0;
-                if (link_boot_i && !bootfromrom_i) begin
-                    fetch_addr <= boot_iptr_i & 32'hFFFFFFFC;
-                    fetch_ibyte <= boot_iptr_i[1:0];
+                if (link_boot_mode) begin
+                    fetch_addr <= MEM_START & 32'hFFFFFFFC;
+                    fetch_ibyte <= MEM_START[1:0];
                 end
                 wdesc <= boot_wptr_i | 32'h1;
                 creg  <= boot_c_i;   // C = the boot link's input channel (F12)

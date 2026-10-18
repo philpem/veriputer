@@ -21,7 +21,7 @@ Removing hardware preload and isolating trace observation are separate changes.
 ## PR sequence and status
 
 Each row is one PR. A migration must preserve existing assertions before its
-replacement permits removal of an interface. PR1–PR6 are complete; loader removal is next.
+replacement permits removal of an interface. PR1–PR7 are complete; retirement separation is next.
 Later rows describe planned work.
 
 | PR | Status | Work and completion criteria |
@@ -32,7 +32,7 @@ Later rows describe planned work.
 | 4 | Done | Migrate scheduler, timer, event, debug and Analyse CPU tests. Preserve cycle-level assertions, timer phase and reset-retained state. |
 | 5 | Done | Migrate FP CPU integration tests. Preserve asynchronous completion ownership, overlap, preemption, exception, reset and observation checks. Retain standalone FPU unit tests. |
 | 6 | Done | Migrate network and ISPY setup through each node's real boot route. Preserve discovery, boot-channel identity, reset/reconnect behaviour and software memory mirrors. |
-| 7 | Pending | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
+| 7 | Done | Remove obsolete preload ports, loader-priority muxes and test-entry overrides after their CPU consumers migrate. Retain legitimate internal boot-engine connections and production integration controls. |
 | 8 | Pending | Separate functional retirement/descheduling events from trace outputs. Preserve Analyse, scheduler, timer and FP timing while removing functional reads of observation outputs. |
 | 9 | Pending | Isolate observation-only state and port plumbing in simulation support. Use authoritative retirement events, retain the trace contract and verify execution with instrumentation enabled and disabled. Measure production synthesis results. |
 
@@ -210,10 +210,9 @@ retires instructions, so migrations must account for virtual timer phase and
 cycle-driven requests. Reset and Analyse tests must observe the state they
 intend to retain rather than reinitialising it as an incidental harness action.
 
-The Analyse fixture (`tb/analyse_bootstrap_dut.v`) now ties direct loading off
-and bootstraps its initial preparation on Link3. Review the reset-lifecycle
-fixture (`tb/boot_reset_lifecycle_dut.v`) separately: exposing a loader port
-does not prove that its driver actively preloads through it.
+The Analyse fixture (`tb/analyse_bootstrap_dut.v`) bootstraps its initial
+preparation on Link3. It and the reset-lifecycle fixture
+(`tb/boot_reset_lifecycle_dut.v`) no longer expose CPU loader or entry ports.
 
 ### Floating-point CPU tests
 
@@ -232,8 +231,8 @@ TVS1 driver (`tb/tb_tvs1.cpp`) already transfer program bytes through links,
 and now leave timer-head preparation to the program. Real reset edges remain
 when the old private writes are removed. Their distinct boot/adaptor assertions
 and original byte streams remain. The
-TVS2 driver (`tb/tb_tvs2.cpp`) disables the direct loader; its protocol-level
-loader must not be mistaken for an active RAM preload consumer.
+TVS2 driver (`tb/tb_tvs2.cpp`) uses protocol-level loading; its loader is
+independent of the removed direct RAM preload interface.
 
 ### Multi-core and ISPY tests
 
@@ -279,38 +278,37 @@ module interfaces directly. Such stimulus remains valid for unit tests. Replace
 assertions whose sole purpose is proving the deleted loader, while preserving
 geometry boundaries, reset cancellation and arbitration checks.
 
-The top-level geometry test (`tb/tb_memory_geometry_top.sv`) specifically
-checks public loader reachability. Replace this with a booted CPU or link-DMA
-boundary test. PR4 migrates the ROM-entry test (`tb/tb_rom_entry.sv`) to shared
-simulation ROM and software setup.
+The top-level geometry test (`tb/tb_memory_geometry_top.sv`) uses real link
+POKE/PEEK transactions to check odd-depth address boundaries and non-aliasing,
+then count-loads a trampoline to execute the last internal word. It retains
+warm-reset memory and exact internal/external decode assertions.
 The native-memory and native-store-order fixtures already use genuine ROM
-and link boot with preload disabled. Their constant `boot_iptr_i` connection
-is not evidence of injected entry. Preserve their existing boot and memory
-ordering coverage. The ROM-entry fixture retains reset/START/Analyse lifecycle
-assertions while preparing its writable state through instructions.
+and link boot. Their former constant entry connections have been removed.
+The ROM-entry fixture retains reset/START/Analyse lifecycle assertions while
+preparing its writable state through instructions.
 
-The postnormsn stall (`tb/postnormsn_stall_dut.v`) and
-link-command (`tb/core_link_commands_dut.v`) fixtures directly supply core
-instruction memory and tie register loading off. Review their focused interface
-assertions individually before changing their setup.
+The postnormsn stall (`tb/postnormsn_stall_dut.v`) and link-command
+(`tb/core_link_commands_dut.v`) fixtures execute immutable ROM after software
+workspace setup. Their existing programmable external-memory delays apply to
+both ROM fetches and writable workspace. Complete startup traces and a checked
+body boundary precede the original command, stall and literal-result assertions.
 
 ## Generated fixtures and build dependencies
 
 * FP activation tests (`tests/test_fp_activation_rtl.py`) generate a wrapper
-  from the production top-level port declarations, special-case the loader index
-  width and reuse the shared CPU driver. Update the generator with the interface.
+  from the production top-level port declarations and reuse the shared CPU
+  driver. The former loader-index special case has been removed.
 * ISPY topology tests (`tests/test_ispy_topologies.py`) generate a boundary
-  stub which repurposes loader data as crossbar stimulus. This is a routing unit
-  test rather than CPU preload. Give the stub an explicit stimulus interface
-  when loader ports disappear.
+  stub with explicit simulation-only unit stimulus inputs. This routing unit
+  test remains independent of CPU boot.
 * Control bundle construction (`scripts/control_build_cache.py`),
   MOVE bundle construction (`scripts/move_build_cache.py`),
   simulator selection (`scripts/run_sim.py`) and
   source manifests (`scripts/rtl_sources.py`) must include new support files
   and regenerate cached variants.
 * FPGA checks (`scripts/check_fpga.py`) and
-  geometry tests (`tests/test_memory_geometry.py`) inspect loader tie-offs
-  or loader-specific coverage. Update their intended assertions explicitly.
+  geometry tests (`tests/test_memory_geometry.py`) use the surviving memory
+  ports and check genuine boot/address-boundary coverage.
 * Ignored `obj/`, `obj_dir*/` and `sim/build/` trees, temporary wrappers and cached
   generated drivers are outputs. Regenerate them; do not migrate or commit them.
 
@@ -318,9 +316,9 @@ assertions individually before changing their setup.
 
 This inventory records loader-enable references found during the initial audit.
 It includes disabled tie-offs and observation stubs as well as active writes.
-It is a migration checklist, not a claim that every listed source injects CPU
-state. Shared-driver Python consumers are reached through the helpers described
-above.
+PR7 removes these obsolete connections. The list includes unit fixtures as
+well as CPU harnesses; it does not imply that every source injected CPU state.
+Shared-driver Python consumers are reached through the helpers described above.
 
 ### Simulation wrappers
 

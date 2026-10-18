@@ -35,10 +35,10 @@ module c012_parallel_boot (
 
     t425_top core (
         .clk_i(clk_i), .rst_i(rst_i), .analyse_i(1'b0),
-        .memory_init_hold_i(1'b0), .boot_iptr_i(32'h8000_0070),
-        .boot_en_i(1'b1), .tick_i(1'b0),
-        .load_en_i(1'b0), .load_widx_i(32'd0),
-        .load_data_i(32'd0), .boot_done_o(boot_done_o),
+        .memory_init_hold_i(1'b0),
+         .tick_i(1'b0),
+
+         .boot_done_o(boot_done_o),
         .trace_valid_o(trace_valid_o), .trace_pc_o(trace_pc_o),
         .wr_valid_o(wr_valid_o), .wr_addr_o(wr_addr_o),
         .wr_data_o(wr_data_o), .wr_be_o(wr_be_o), .error_o(error_o),

@@ -7,7 +7,6 @@ from tests.core_edge_utils import BaseCoreRtl, run_sim
 
 
 class TestT805FpuRtl(BaseCoreRtl):
-    BOOT_LINK = True
     BOOT_LINK_GENERAL = True
     FPU_ENABLED = True
     @classmethod

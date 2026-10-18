@@ -11,8 +11,8 @@ module analyse_slice_case #(parameter integer HOLD_TICKS=4096)(
  t425_top #(.MEMORY_BACKEND(1),.INT_RAM_WORDS(32),.SELF_TICK(0)) dut(
   .memory_init_hold_i(1'b0),
         .clk_i(clk),.rst_i(rst),.tick_i(timer_tick),.analyse_i(analyse),
-  .bootfromrom_i(1'b1),.boot_en_i(1'b0),.boot_iptr_i(32'h80000070),
-  .load_en_i(1'b0),.load_widx_i(32'b0),.load_data_i(32'b0),
+  .bootfromrom_i(1'b1),
+
   .errorin_i(1'b0),.eventreq_i(1'b0),.timer_hi_o(hi),.timer_lo_o(lo),
   .trace_valid_o(trace),.trace_pc_o(pc),.trace_fn_o(fn),.trace_op_o(op),.trace_a_o(a),
   .wr_valid_o(cpu_write),.wr_addr_o(write_addr),.wr_data_o(write_data),.halted_o(halted),

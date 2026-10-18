@@ -8,7 +8,7 @@
 `default_nettype none
 
 module t425_top #(
-    parameter ENTRY_WPTR = 32'h8000_1000,
+
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
@@ -72,15 +72,9 @@ module t425_top #(
     input  wire        eventreq_i,
     output wire        eventack_o,
     output wire        eventwaiting_o,
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+
     input  wire        memory_init_hold_i, // startup-only controller hold
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
-
-    // memory image load (sim harness / boot aid; superseded by link boot)
-    input  wire        load_en_i,
-    input  wire [load_index_width(INT_RAM_WORDS, 10)-1:0] load_widx_i,
-    input  wire [31:0] load_data_i,
 
     // instruction-commit trace
     output wire        trace_valid_o,
@@ -161,21 +155,6 @@ module t425_top #(
             invalid_int_ram_words_must_be_0_to_536870911 invalid_configuration();
         end
     endgenerate
-
-
-    // Preserve legacy loader widths, expanding for larger non-power-of-two RAMs.
-    function integer load_index_width;
-        input integer words;
-        input integer minimum;
-        integer remainder;
-        begin
-            load_index_width = minimum;
-            for (remainder = words - 1; remainder >= (1 << minimum);
-                 remainder = remainder >> 1)
-                load_index_width = load_index_width + 1;
-        end
-    endfunction
-
 
     `include "t425_algorithms.vh"
     `include "t425_device_ids.vh"
@@ -261,23 +240,20 @@ module t425_top #(
     wire [31:0] testchan_push, testchan_dbuff;
     wire        testchan_we;
 
-    // sim image-load decode: word indices 0..7 are the link pages (#00..#1C),
-    // 8..27 the core bank (#20..#6F); 28+ is user RAM. The harness truncates
-    // Loader indices are offsets from MinInt in words. Port width expands
-    // for larger RAM; the default retains the legacy 10-bit interface.
-    wire load_is_core = (load_widx_i >= 10'd8) && (load_widx_i <= 10'd27);
-
     // boot-from-link handshake: the engine releases the CPU hold when the
     // count-load completes and supplies the workspace descriptor it computed
     wire        eng_boot_done;
     wire [31:0] eng_boot_wptr;
-    wire [31:0] eng_boot_iptr;
+    wire [31:0] unused_boot_iptr;
     wire [1:0]  eng_boot_link;
     // The boot process's C register is the bootstrapping link's input-channel
     // word: 0x80000000 + 4*(4 + link) = 0x80000010 + 4*link (FINDINGS F12;
     // Link0In = 0x80000010). A = B = 0.
     wire [31:0] eng_boot_c = 32'h80000010 + {28'b0, eng_boot_link, 2'b00};
-    wire        core_boot_hold = boot_en_i & ~eng_boot_done;
+    // BootFromROM is the physical mode select. Low always runs the genuine
+    // link receiver lifecycle; there is no direct simulation-entry bypass.
+    wire        link_boot_mode = !bootfromrom_i;
+    wire        core_boot_hold = link_boot_mode & ~eng_boot_done;
     assign boot_done_o = eng_boot_done;
 
     // start (0x1FF) soft reset: the core pulses this for one cycle while it
@@ -285,12 +261,7 @@ module t425_top #(
     // so a fresh bootstrap can load after the reset.
     wire        core_start_rst;
 
-    // Single source of truth for the boot load/entry address (FINDINGS F17):
-    // in link-boot mode the receiver's MemStart parameter drives the core's
-    // fetch base as well, so the engine cannot load to one address while the
-    // core starts at another. The non-boot path keeps the boot_iptr_i input
-    // unchanged.
-    wire [31:0] core_boot_iptr = boot_en_i ? eng_boot_iptr : boot_iptr_i;
+    // The core and count-load receiver use architectural MemStart (#80000070).
 
     // Phase 7 timer tick: fast mode feeds the core's own quantum pulse back
     // as tick_i; otherwise the external tick_i drives it. tmr_step_o is the
@@ -348,7 +319,7 @@ module t425_top #(
     assign e_wdata_o  = eng_mem_wdata;
 
     t425_core #(
-        .ENTRY_WPTR (ENTRY_WPTR),
+
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU (INCLUDE_T805_FPU),
@@ -377,9 +348,9 @@ module t425_top #(
         .eventack_o (eventack_o),
         .eventwaiting_o(eventwaiting_o),
         .start_rst_o(core_start_rst),
-        .boot_iptr_i (core_boot_iptr),
+
         .boot_hold_i (core_boot_hold),
-        .link_boot_i (boot_en_i),
+
         .boot_wptr_i (eng_boot_wptr),
         .boot_c_i    (eng_boot_c),
         .bootfromrom_i (bootfromrom_i),
@@ -456,9 +427,7 @@ module t425_top #(
         .eng_reg_wbe_i  (eng_reg_wbe),
         .eng_reg_wdata_i(eng_reg_wdata),
         .eng_reg_rdata_o(eng_reg_rdata),
-        .reg_load_en_i  (load_en_i && load_is_core),
-        .reg_load_idx_i (load_widx_i[4:0] - 5'd8),
-        .reg_load_data_i(load_data_i),
+
         .testchan_sel_o (testchan_sel),
         .testchan_push_o(testchan_push),
         .testchan_we_o  (testchan_we),
@@ -483,11 +452,11 @@ module t425_top #(
         .active_o   (eng_pump_active),
         .dma_idle_o (eng_dma_idle),
         .busy_o     (eng_busy),
-        .boot_en_i  (boot_en_i),
+        .boot_en_i  (link_boot_mode),
         .boot_rearm_i(core_start_rst),
         .boot_done_o(eng_boot_done),
         .boot_wptr_o(eng_boot_wptr),
-        .boot_iptr_o(eng_boot_iptr),
+        .boot_iptr_o(unused_boot_iptr),
         .boot_link_o(eng_boot_link),
         .pend0_valid_o(eng_pend0_valid),
         .pend0_hc_o (eng_pend0_hc),
@@ -551,10 +520,7 @@ module t425_top #(
     ) bram (
         .clk_i      (clk_i),
         .rst_i      (rst_i),
-        .load_en_i  (load_en_i && !load_is_core),
-        .load_widx_i({{(load_index_width(INT_RAM_WORDS, 12) -
-                         load_index_width(INT_RAM_WORDS, 10)){1'b0}}, load_widx_i}),
-        .load_data_i(load_data_i),
+
         .cpu_ram_addr_i (cpu_ram_addr),
         .cpu_ram_re_i   (cpu_ram_re),
         .cpu_ram_fre_i  (cpu_ram_fre),

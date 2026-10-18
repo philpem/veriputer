@@ -20,12 +20,12 @@ static void reset() {
 }
 int main(int argc, char **argv) {
  Verilated::commandArgs(argc,argv);
- d.rst_i=0; d.load_widx_i=0; d.load_data_i=0;
+ d.rst_i=0;
  d.cpu_ram_addr_i=0; d.cpu_ram_wdata_i=0;
  d.eng_mem_addr_i=0; d.eng_mem_wdata_i=0; d.eng_mem_wr_i=0;
  d.fetch_addr_i=0;
- idle(); d.load_en_i=0; d.cpu_ram_be_i=d.eng_mem_wbe_i=15;
- reset(); // No image loader has touched pending state.
+ idle(); d.cpu_ram_be_i=d.eng_mem_wbe_i=15;
+ reset(); // No setup transaction has touched pending state.
  d.cpu_ram_re_i=1; d.eng_mem_req_i=1; tick();
  check(d.cpu_ram_ready_o && d.bram_ready_o && d.eng_mem_ready_o && d.ext_ready_o);
  reset(); // Pending reads and engine owner are discarded.
@@ -37,9 +37,10 @@ int main(int argc, char **argv) {
  d.rst_i=0; idle(); tick(); d.cpu_ram_re_i=1; tick();
  check(d.cpu_ram_rdata_o==0x12345678 && d.bram_rdata_o==0x12345678);
  idle(); tick();
- // Loader remains usable while reset is asserted.
- d.rst_i=1; d.load_en_i=1; d.load_data_i=0xaabbccdd; tick();
- d.load_en_i=0; reset(); d.fetch_re_i=1; tick();
+ // Ordinary accepted CPU writes establish the later collision fixture.
+ d.cpu_ram_we_i=1; d.cpu_ram_wdata_i=0xaabbccdd; tick();
+ check(d.cpu_ram_ready_o && d.bram_ready_o);
+ idle(); tick(); d.fetch_re_i=1; tick();
  check(d.fetch_ready_o && d.fetch_rdata_o==0xaabbccdd); reset();
  if (argc > 1 && std::string(argv[1]) == "reset") {
   std::cout << "memory reset checks passed\n"; return 0;

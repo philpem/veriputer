@@ -71,11 +71,6 @@ filesets:
       - wrappers/t425_memory_top.v
     file_type: verilogSource
 parameters:
-  ENTRY_WPTR:
-    datatype: int
-    paramtype: vlogparam
-    default: 2147487744
-    description: "Initial workspace pointer"
   DEVICE_ID:
     datatype: int
     paramtype: vlogparam
@@ -249,7 +244,6 @@ targets:
     filesets: [rtl]
     toplevel: t425_top
     parameters:
-      - ENTRY_WPTR
       - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
@@ -283,7 +277,6 @@ targets:
       yosys_synth_options: [-family, xc7, -run, begin:map_ram]
     toplevel: t425_hw
     parameters:
-      - ENTRY_WPTR
       - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
@@ -401,7 +394,6 @@ targets:
     filesets: [memory_attached]
     toplevel: t425_memory_top
     parameters:
-      - ENTRY_WPTR
       - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
@@ -442,7 +434,6 @@ targets:
     filesets: [memory_attached]
     toplevel: t425_memory_top
     parameters:
-      - ENTRY_WPTR
       - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS
@@ -484,7 +475,6 @@ targets:
     filesets: [memory_attached]
     toplevel: t425_memory_top
     parameters:
-      - ENTRY_WPTR
       - DEVICE_ID
       - INT_RAM_WORDS
       - INCLUDE_TEST_OPS

@@ -3,15 +3,6 @@ module memory_reset_dut (
     input  wire        clk_i,
     input  wire        rst_i,  // synchronous control reset; RAM contents survive
 
-    // sim-only image load port (harness / boot aid); highest priority.
-    // 12-bit word index covers the default 4096-word array; t425_top
-    // zero-extends its existing 10-bit load_widx_i port onto this.
-    input  wire        load_en_i,
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [11:0] load_widx_i,   // wide for parameterised arrays; only INT_RAM_WORDS bits used
-    /* verilator lint_on UNUSEDSIGNAL */
-    input  wire [31:0] load_data_i,
-
     // Port A: coupled CPU port
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire [31:0] cpu_ram_addr_i,
@@ -60,9 +51,6 @@ module memory_reset_dut (
 mem_core #(.INT_RAM_WORDS(16)) core (
  .clk_i(clk_i),
  .rst_i(rst_i),
- .load_en_i(load_en_i),
- .load_widx_i(load_widx_i),
- .load_data_i(load_data_i),
  .cpu_ram_addr_i(cpu_ram_addr_i),
  .cpu_ram_re_i(cpu_ram_re_i),
  .cpu_ram_fre_i(cpu_ram_fre_i),
@@ -85,8 +73,7 @@ mem_core #(.INT_RAM_WORDS(16)) core (
  .fetch_rdata_o(fetch_rdata_o)
 );
 mem_bram #(.INT_RAM_WORDS(16)) bram (
- .clk_i(clk_i), .rst_i(rst_i), .load_en_i(load_en_i),
- .load_widx_i(load_widx_i), .load_data_i(load_data_i),
+ .clk_i(clk_i), .rst_i(rst_i),
  .mem_addr_i(cpu_ram_addr_i), .mem_req_i(cpu_ram_re_i | cpu_ram_we_i),
  .mem_wr_i(cpu_ram_we_i), .mem_wbe_i(cpu_ram_be_i),
  .mem_wdata_i(cpu_ram_wdata_i), .mem_ready_o(bram_ready_o),

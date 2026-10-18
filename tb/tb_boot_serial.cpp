@@ -218,6 +218,10 @@ int main(int argc, char **argv) {
     // Raw .btl stream: the whole file is pushed onto the link in order. The
     // engine consumes the leading control byte + count, then the loaded
     // bootstrap consumes the remainder as SP messages over the hard channel.
+    if (entry != 0x80000070L) {
+        fprintf(stderr, "raw link bootstrap entry is fixed at MemStart (0x80000070)\n");
+        return 2;
+    }
     std::vector<uint8_t> raw;
     if (raw_path) {
         FILE *f = fopen(raw_path, "rb");
@@ -231,8 +235,6 @@ int main(int argc, char **argv) {
     Trace tr; tr.tr = trace_out ? fopen(trace_out, "w") : nullptr;
 
     m->clk_i = 0; m->rst_i = 1;
-    m->boot_en_i = 1;
-    m->boot_iptr_i = (uint32_t)entry;
     m->host_td_i = 0; m->host_tv_i = 0; m->host_ra_i = 0;
     m->eval();
 

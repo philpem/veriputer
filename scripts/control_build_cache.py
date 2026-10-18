@@ -38,7 +38,7 @@ def _audit_command(mode, root, objects):
     return ['verilator', '--cc', '--exe', '--build', '--public-flat-rw',
             '-j', '2', '-Wno-fatal', '-I' + str(root / 'rtl/t425'),
             '--top-module', 't425_top', '-GINCLUDE_T800_OPS=1',
-            '-GENTRY_WPTR=2147485696', f'-GSELF_TICK={int(mode == 2)}',
+            f'-GSELF_TICK={int(mode == 2)}',
             f'-GACCURATE_INSTRUCTION_TIMING={int(mode == 1)}',
             '--Mdir', str(objects), '-o', 'audit_sim',
             *map(str, sorted(all_sources(root))),

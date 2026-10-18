@@ -4,7 +4,6 @@ from tests.division_tail_vectors import VECTORS, source
 
 
 class TestDivisionTailsRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_literal_vectors(self):
         for op, a, b, c, ra, rb, rc, error in VECTORS:

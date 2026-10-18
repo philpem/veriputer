@@ -257,9 +257,7 @@ struct Ispy {
 
     void do_reset() {
         m->rst_i = 1;
-        m->boot0_en_i = 1; m->boot0_iptr_i = (uint32_t)entry;
-        m->boot1_en_i = 1; m->boot1_iptr_i = (uint32_t)entry;
-        m->load0_en_i = 0; m->load1_en_i = 0;
+
         m->host_in_valid_i = 0;
         m->host_out_ack_i = 0;
         for (int c = 0; c < 32; c++) {
@@ -416,6 +414,10 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    if (entry != 0x80000070L) {
+        fprintf(stderr, "raw link bootstrap entry is fixed at MemStart (0x80000070)\n");
+        return 2;
+    }
     Ispy h;
     h.entry = entry;
     h.max_cycles = max_cycles;
@@ -433,9 +435,7 @@ int main(int argc, char **argv) {
     // ---- bring both cores up held in reset, no private RAM setup ------
     m->clk_i = 0;
     m->rst_i = 1;
-    m->load0_en_i = 0; m->load1_en_i = 0;
-    m->boot0_en_i = 1; m->boot0_iptr_i = (uint32_t)entry;
-    m->boot1_en_i = 1; m->boot1_iptr_i = (uint32_t)entry;
+
     m->analyse0_i = 0;
     m->host_in_d_i = 0; m->host_in_valid_i = 0; m->host_out_ack_i = 0;
     m->eval();

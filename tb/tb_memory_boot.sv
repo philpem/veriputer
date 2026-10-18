@@ -20,7 +20,7 @@ module tb_memory_boot;
  .dma_req_i(1'b0), .dma_granted_o(), .refresh_pending_o(),
         .clk_i(cpu_clk),.tm_clk_i(tm_clk),.clockin_ce_i(ce),.rst_i(rst),.power_rst_i(power_rst),
  .tick_i(1'b0),.analyse_i(1'b0),.errorin_i(1'b0),.eventreq_i(1'b0),
- .boot_iptr_i(32'h80000070),.boot_en_i(boot),.bootfromrom_i(rom),
+ .bootfromrom_i(rom),
  .mem_config_i(1'b1),.mem_wait_i(1'b0),.pad_data_i(pin_rdata),
  .pad_data_o(pdata),.pad_oe_o(oe),.not_mem_rd_o(rd),.not_mem_wrb_o(wrb),
  .not_mem_s_o(strobes),.not_mem_rf_o(rf),.memory_ready_o(memory_ready),.boot_done_o(boot_done),

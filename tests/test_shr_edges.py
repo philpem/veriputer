@@ -12,7 +12,6 @@ class TestGolden(unittest.TestCase):
 
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_logical_shift(self):
         for n in (0, 1, 16, 31, 32, 33):

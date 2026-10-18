@@ -79,14 +79,9 @@ def memory_wrapper(words):
     source = (ROOT / "rtl/t425/memory/mem_core.v").read_text()
     header = source[source.index("module mem_core"):source.index("\n);")]
     ports = re.findall(r"(input|output)\s+wire\s*(\[[^]]+\])?\s*(\w+)", header)
-    ports = [(direction, (f"[{max(12, (words - 1).bit_length()) - 1}:0]"
-                          if name == "load_widx_i" else width), name)
-             for direction, width, name in ports]
-    constants = {"load_en_i": "1'b0", "load_widx_i": "0",
-                 "load_data_i": "32'b0"}
     declarations = [f"    {direction} wire {width} {name}"
-                    for direction, width, name in ports if name not in constants]
-    connections = [f"        .{name}({constants.get(name, name)})"
+                    for direction, width, name in ports]
+    connections = [f"        .{name}({name})"
                    for _, _, name in ports]
     return ("\x60default_nettype none\nmodule t425_hw(\n"
             + ",\n".join(declarations) + "\n);\n"

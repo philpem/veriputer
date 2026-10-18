@@ -16,6 +16,25 @@ from cpu_boot import build_link_program
 
 
 class TestCpuBootRunner(unittest.TestCase):
+    def test_host_and_timer_routes_default_to_memstart(self):
+        for top in ('boot', 'boot_serial', 'timer'):
+            with self.subTest(top=top), tempfile.TemporaryDirectory() as temporary:
+                binary = Path(temporary) / 'program.bin'
+                binary.write_bytes(b'\x40')
+                arguments = ['run_sim', '--top', top, '--prog', str(binary),
+                             '--workdir', temporary]
+                with mock.patch.object(sys, 'argv', arguments), \
+                        mock.patch.object(run_sim, 'build', return_value='sim'), \
+                        mock.patch.object(run_sim, 'run', return_value=([], {})) as run, \
+                        mock.patch.object(run_sim.subprocess, 'run') as process, \
+                        redirect_stdout(io.StringIO()):
+                    process.return_value = mock.Mock(returncode=0, stdout='', stderr='')
+                    run_sim.main()
+                options = process.call_args.args[0] if top == 'timer' else run.call_args.args[3]
+                self.assertEqual(options[options.index('--entry') + 1], '0x80000070')
+                if top == 'timer':
+                    self.assertEqual(options[options.index('--mem-base') + 1], '0x80000070')
+
     def test_network_corpus_routes_are_explicit_and_directory_scoped(self):
         from tests.network_boot_corpus import (LINK_PAIR_CORPUS, ROM_PAIR_CORPUS,
                                                uses_network_boot)
@@ -45,7 +64,6 @@ class TestCpuBootRunner(unittest.TestCase):
                     rtl1 = [dict(records[0], A=99)] if mismatch else records
                     arguments = ['run_sim', '--top', top, '--golden',
                                  '--prog', str(binaries[0]), '--prog2', str(binaries[1]),
-                                 '--entry', '0x80000070', '--entry2', '0x80000070',
                                  '--wptr', '0x80001000', '--wptr2', '0x80001000',
                                  '--steps', '9', '--workdir', temporary]
                     with mock.patch.object(sys, 'argv', arguments), \
@@ -134,10 +152,10 @@ class TestCpuBootRunner(unittest.TestCase):
                 (['--analyse'], '--relocatable-payload'),
                 (['--boot-runs', '2', '--errorin'], 'inactive service pins'),
                 (['--boot-runs', '2', '--entry', '0x80000080'], 'MemStart'),
-                (['--cpu-boot', 'legacy', '--boot-runs', '2'], '--boot-runs requires'),
+                (['--cpu-boot', 'legacy', '--boot-runs', '2'], "invalid choice: 'legacy'"),
                 (['--relocatable-payload'], 'only valid for cold Analyse'),
                 (['--cpu-boot', 'legacy', '--analyse', '--relocatable-payload'],
-                 'requires --cpu-boot link')):
+                 "invalid choice: 'legacy'")):
             with self.subTest(options=options):
                 output = io.StringIO()
                 with mock.patch.object(sys, 'argv', [
@@ -179,8 +197,8 @@ class TestCpuBootRunner(unittest.TestCase):
             directory = Path(temporary)
             payload = directory / 'program.bin'
             payload.write_bytes(b'\x40')
-            argv = ['run_sim', '--top', 't425_top', '--cpu-boot', 'link', '--golden',
-                    '--prog', str(payload), '--entry', '0x80000070', '--steps', '2',
+            argv = ['run_sim', '--top', 't425_top', '--golden',
+                    '--prog', str(payload), '--steps', '2',
                     '--device-id', '3', '--t800', '--link', '2', '--workdir', temporary,
                     '--mem-expect', '{"80000ffc":42}']
             for memory, status in (({'80000ffc': 42}, None), ({'80000ffc': 43}, 1)):

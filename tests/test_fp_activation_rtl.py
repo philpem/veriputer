@@ -43,7 +43,7 @@ class TestFpActivationRtl(BaseCoreRtl):
             match = re.match(r'\s*(input|output)\s+wire\s+(\[[^]]+\]\s*)?(\w+)', line)
             if match:
                 direction, width, name = match.groups()
-                ports.append((direction, '[9:0] ' if name == 'load_widx_i' else width or '', name))
+                ports.append((direction, width or '', name))
         if not ports or not {'eventreq_i','link0_in_valid_i','fp_complete_valid_o'} <= {p[2] for p in ports}:
             raise AssertionError('unexpected public top-level port declarations')
         declarations = ',\n'.join(f'{direction} wire {width}{name}' for direction,width,name in ports)

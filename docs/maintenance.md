@@ -10,7 +10,8 @@ or the existing parallel-link bootstrap. Initialise CPU workspace and test data
 with executed setup code. Keep the complete startup trace and validate the
 entry state before applying test-body assertions. Module unit tests can still
 drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup.md)
-tracks existing CPU preload consumers; avoid adding new ones during migration.
+records the migration and remaining simulation-observer work. CPU preload
+ports and injected entry overrides have been removed.
 
 ## Maintaining booted control fixtures
 
@@ -33,7 +34,7 @@ request until completion and prevent a held request from completing twice. Keep 
 bank read/write and pending-response assertions when migrating debugger tests.
 
 Reset-state assertions depend on the selected entry mode: genuine link boot
-returns to `StStart` (110); legacy direct entry used `StFetch`. Keep write
+returns to `StStart` (110). Keep write
 suppression, cancellation and retained-state assertions when changing that
 expected state. Analyse warm-bootstrap tests must preserve their raw count-load
 and avoid reinitialising the captured context or stale queue heads first.
@@ -299,7 +300,7 @@ boundary HDL under a private `inputs/` directory. The original C++ checker is
 tracked as `tests/fixtures/ispy-routing/routing.hpp`; three small drivers define
 `NET_TOPOLOGY` before including it. Keep these native inputs outside `tb/` to
 avoid invalidating unrelated repository-scope cache entries. Preserve topology
-parameters, the loader-width assertion, production interface extraction and
+parameters, explicit unit stimulus inputs, production interface extraction and
 all 256 routing checks. Outputs must stay outside the captured input tree.
 
 `scripts/quick_profile.py` observes ordinary model, fixed control-bundle
@@ -393,7 +394,7 @@ and divide workloads at two tick rates.
 
 ### Repair: memory-reset
 
-Clear response and ownership state on synchronous reset. Preserve memory contents and the image-loader priority; test reset without loading an image.
+Clear response and ownership state on synchronous reset. Preserve memory contents; test reset before setup writes and after accepted CPU or engine transactions.
 
 ### Repair: memory-collision
 
@@ -497,7 +498,7 @@ A losing bootstrap byte is captured only on the handover edge. Present its candi
 
 ### Repair: hardware-validation
 
-Tie off the image loader at a hardware integration boundary so RAM can infer block memory. Add bounded Xilinx BRAM checks and CI coverage. The resource reports precede ABC and are not LUT or timing estimates.
+Keep RAM writes on ordinary memory ports so RAM can infer block memory. Retain bounded Xilinx BRAM checks and CI coverage. The resource reports precede ABC and are not LUT or timing estimates.
 
 ### Repair: current-word
 

@@ -3,13 +3,13 @@ import copy
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 from scripts import run_sim
 
@@ -111,12 +111,6 @@ class TestFpuObservation(unittest.TestCase):
                     # Old output must not rescue a harness that omits a stream.
                     (Path(workdir) / 'rtl_fp.jsonl').write_text(
                         json.dumps(record()) + '\n')
-                    def golden_run(command, **kwargs):
-                        self.assertIn('--fp-trace-out', command)
-                        Path(command[command.index('--out') + 1]).write_text(
-                            json.dumps(cpu[0]) + '\n')
-                        Path(command[command.index('--fp-trace-out') + 1]).write_text(
-                            json.dumps(record()) + '\n')
                     def rtl_run(top, executable, directory, extra):
                         self.assertIn('--fp-trace-out', extra)
                         path = Path(extra[extra.index('--fp-trace-out') + 1])
@@ -127,13 +121,15 @@ class TestFpuObservation(unittest.TestCase):
                                 state['error'] = False
                             path.write_text(json.dumps(state) + '\n')
                         return cpu, {}
+                    payload = Path(workdir)/'fixture.bin'
+                    payload.write_bytes(assemble('stopp')[0])
                     argv = ['run_sim.py', '--top', 't425_top', '--prog',
-                            'fixture.bin', '--golden', '--t800', '--t805-fpu',
+                            str(payload), '--golden', '--t800', '--t805-fpu',
                             '--steps', '1', '--workdir', workdir]
                     with mock.patch.object(sys, 'argv', argv), \
                             mock.patch.object(run_sim, 'build', return_value='sim'), \
-                            mock.patch.object(run_sim.subprocess, 'run',
-                                              side_effect=golden_run), \
+                            mock.patch('scripts.run_link.golden_machine',
+                                       return_value=SimpleNamespace(trace=cpu, fp_trace=[record()])), \
                             mock.patch.object(run_sim, 'run', side_effect=rtl_run), \
                             mock.patch('builtins.print'):
                         if emit and not mismatch:
@@ -182,9 +178,9 @@ class TestFpuObservation(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('g++'), 'g++ is required for harness protocol fixtures')
 class TestAsyncFpHarness(unittest.TestCase):
-    """Drive the real C++ harness with authored issue/completion pin frames.
+    """Drive the shared production observer with authored issue/completion pin frames.
 
-    The small generated model supplies protocol events, not arithmetic answers.
+    The explicit unit driver supplies protocol events, not a CPU model or arithmetic answers.
     This isolates delayed completion, missing pulses and cap draining from RTL
     latency choices, and leaves the CPU and FP JSON writers under test intact.
     """
@@ -194,44 +190,9 @@ class TestAsyncFpHarness(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory(prefix='fp-observation-harness-')
         cls.addClassCleanup(cls.work.cleanup)
         directory = Path(cls.work.name)
-        source = (ROOT/'tb/tb_t425.cpp').read_text()
-        fields = sorted(set(re.findall(r'm->(\w+)', source)) - {'eval', 'trace'})
-        declarations = '\n'.join(f'    uint64_t {name} = 0;' for name in fields)
-        assignments = '\n'.join(f'            if (name == "{name}") {name} = value;'
-                                for name in fields)
-        (directory/'verilated.h').write_text(
-            'class Verilated { public: static void commandArgs(int, char**) {} };\n')
-        (directory/'Vt425_top.h').write_text('''#include <cstdint>
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
-#include <string>
-class Vt425_top {
-    bool previous_clock = false;
-    std::ifstream frames{std::getenv("TB_FP_SCRIPT")};
-public:
-''' + declarations + '''
-    void eval() {
-        bool rising = clk_i && !previous_clock;
-        previous_clock = clk_i;
-        if (!rising || rst_i) return;
-        trace_valid_o = fp_trace_valid_o = fp_complete_valid_o = 0;
-        std::string line, word;
-        if (!std::getline(frames, line)) return;
-        std::istringstream row(line);
-        while (row >> word) {
-            auto equals = word.find('=');
-            auto name = word.substr(0, equals);
-            auto value = std::stoull(word.substr(equals+1), nullptr, 0);
-            if (name == "require_hold" && value && !memory_init_hold_i) error_o = 1;
-''' + assignments + '''
-        }
-    }
-};
-''')
         cls.exe = directory/'harness'
-        build = subprocess.run(['g++', '-std=c++17', '-I', str(directory),
-                                str(ROOT/'tb/tb_t425.cpp'), '-o', str(cls.exe)],
+        build = subprocess.run(['g++', '-std=c++17', '-I', str(ROOT/'tb'),
+                                str(ROOT/'tb/tb_fp_observer.cpp'), '-o', str(cls.exe)],
                                capture_output=True, text=True, timeout=30)
         if build.returncode:
             raise AssertionError(build.stdout+build.stderr)
@@ -337,10 +298,12 @@ public:
         self.assertEqual(len(cpu), 1)
 
     def test_unrequested_fp_capture_keeps_existing_record_cap(self):
-        process, cpu, fp = self.run_frames([self.issue()], cap=1, fp=False)
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(len(cpu), 1)
-        self.assertEqual(fp, [])
+        for cpu_requested in (True, False):
+            process, cpu, fp = self.run_frames([self.issue()], cap=1, fp=False,
+                                              cpu=cpu_requested)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(len(cpu), int(cpu_requested))
+            self.assertEqual(fp, [])
 
     def test_start_cancels_pending_issue_and_bootstrap_uses_fresh_metadata(self):
         start = {'trace_valid_o': 1, 'trace_fn_o': 15, 'trace_op_o': 0x1ff}

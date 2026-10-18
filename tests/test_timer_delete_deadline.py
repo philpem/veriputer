@@ -124,7 +124,6 @@ class TestGolden(unittest.TestCase):
 
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
     def test_remaining_timer_keeps_future_deadline(self):
         assert_deadline(self, self.run_source(SOURCE, 200))
 

@@ -4,7 +4,6 @@ from tests.test_lmul_tail_golden import CASES
 
 
 class TestLmulTailRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_results_and_sticky_error(self):
         for inputs, expected in CASES:

@@ -374,8 +374,8 @@ class Machine:
         self.device_id = device_id & M32   # lddevid identity (t425.pdf 11.3)
         self.A = self.B = self.C = 0
         # start (0x1FF) re-runs the reset sequence: remember the construction
-        # entry/workspace so the soft reset can restore them (the RTL uses
-        # boot_iptr_i and ENTRY_WPTR). bootfromrom selects the ROM entry and
+        # entry/workspace for instruction-level unit execution. CPU harnesses use
+        # the genuine bootstrap lifecycle below. bootfromrom selects ROM entry and
         # MemStart instead; the base Machine has no ROM, so it is only used by
         # tests.
         self._reset_iptr = iptr & M32

@@ -4,7 +4,6 @@ from tpasm import assemble
 from tests.core_edge_utils import BaseCoreRtl, ROOT
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_store_on_prefetch_completion(self):
         # Store before adoption, on completion and after completion. A last

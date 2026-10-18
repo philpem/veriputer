@@ -19,9 +19,8 @@ int main(int argc,char**argv) {
     Verilated::commandArgs(argc,argv);
     const bool cpu_mode=argc>=2, move_mode=argc==3;
     Vt425_top dut;
-    dut.clk_i=0;dut.rst_i=1;dut.boot_en_i=1;dut.bootfromrom_i=0;
-    dut.boot_iptr_i=0x80000070;dut.memory_init_hold_i=0;dut.tick_i=0;
-    dut.load_en_i=0;dut.load_widx_i=0;dut.load_data_i=0;
+    dut.clk_i=0;dut.rst_i=1;dut.bootfromrom_i=0;
+    dut.memory_init_hold_i=0;dut.tick_i=0;
     dut.analyse_i=0;dut.errorin_i=0;dut.eventreq_i=0;
     dut.ext_mem_ready_i=0;dut.ext_mem_rdata_i=0;
     dut.link0_in_valid_i=0;dut.link0_in_d_i=0;dut.link0_out_ack_i=0;

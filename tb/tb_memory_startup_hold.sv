@@ -11,8 +11,7 @@ module tb_memory_startup_hold;
     t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(32), .SELF_TICK(0)) dut(
         .clk_i(clk), .rst_i(rst), .tick_i(hold), .analyse_i(1'b0),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
-        .boot_iptr_i(32'h80000070), .boot_en_i(boot), .load_en_i(1'b0),
-        .load_widx_i(32'b0), .load_data_i(32'b0),
+
         .ext_mem_req_o(req), .ext_mem_addr_o(addr), .ext_mem_wr_o(wr),
         .ext_mem_wbe_o(be), .ext_mem_wdata_o(wdata),
         .ext_mem_ready_i(ready), .ext_mem_rdata_i(rdata),

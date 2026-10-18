@@ -21,8 +21,7 @@ module analyse_bootstrap_dut(
     input  wire        eventreq_i,
     output wire        eventack_o,
     output wire        eventwaiting_o,
-    input  wire [31:0] boot_iptr_i,
-    input  wire        boot_en_i,   // link-boot mode (Phase 4d)
+
     input  wire        bootfromrom_i, // BootFromROM entry select (Phase 7b)
 
     // instruction-commit trace
@@ -102,12 +101,9 @@ module analyse_bootstrap_dut(
  .eventreq_i(eventreq_i),
  .eventack_o(eventack_o),
  .eventwaiting_o(eventwaiting_o),
- .boot_iptr_i(boot_iptr_i),
- .boot_en_i(boot_en_i),
+
  .bootfromrom_i(bootfromrom_i),
- .load_en_i(1'b0),
- .load_widx_i(10'b0),
- .load_data_i(32'b0),
+
  .trace_valid_o(trace_valid_o),
  .trace_pc_o(trace_pc_o),
  .trace_fn_o(trace_fn_o),

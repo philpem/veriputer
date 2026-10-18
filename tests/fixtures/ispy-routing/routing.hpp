@@ -8,9 +8,9 @@
 
 struct Edge { int a, la, b, lb; };
 static void drive(Vispy_net &m, int node, uint32_t value) {
-    if (node == 0) m.load0_data_i = value;
-    else if (node == 1) m.load1_data_i = value;
-    else m.load2_data_i = value;
+    if (node == 0) m.unit0_data_i = value;
+    else if (node == 1) m.unit1_data_i = value;
+    else m.unit2_data_i = value;
 }
 static uint32_t data(Vispy_net &m, int node) {
     return node == 0 ? m.trace0_a_o : node == 1 ? m.trace1_a_o : m.trace2_a_o;

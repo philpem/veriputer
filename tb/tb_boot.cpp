@@ -198,6 +198,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (entry != 0x80000070L) {
+        fprintf(stderr, "raw link bootstrap entry is fixed at MemStart (0x80000070)\n");
+        return 2;
+    }
     std::vector<uint8_t> prog;
     if (prog_path) {
         FILE *f = fopen(prog_path, "rb");
@@ -212,9 +216,7 @@ int main(int argc, char **argv) {
     m->memory_init_hold_i = 0;
     Trace tr; tr.tr = trace_out ? fopen(trace_out, "w") : nullptr;
 
-    m->clk_i = 0; m->rst_i = 1; m->load_en_i = 0;
-    m->boot_en_i = 1;
-    m->boot_iptr_i = (uint32_t)entry;
+    m->clk_i = 0; m->rst_i = 1;
     // link lanes idle (inputs driven, outputs ignored)
     for (int n = 0; n < 4; n++) { set_in(m, n, 0, false); set_out_ack(m, n, false); }
     m->eval();

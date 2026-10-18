@@ -19,7 +19,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from tpasm import assemble
+from tests.protocol_rom import prepare, check_startup
+from tests.fp_boot_artifacts import run_artifact
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'Verilator required')
@@ -49,15 +50,17 @@ class TestCoreLinkCommands(unittest.TestCase):
         else:
             source += f'ldc 0x80001e00\nldc {channel}\nldc 1\nin\n'
         source += 'ldc 0x1357\nstopp\n'
-        blob, _ = assemble(source)
-        binary = pathlib.Path(self.build_dir.name) / f'{mode}-{reply_delay}-{memory_delay}-{link}.bin'
-        binary.write_bytes(blob)
-        result = subprocess.run([str(self.exe),
-                                 str(binary), mode, str(reply_delay),
-                                 str(memory_delay), str(4 + link)],
-                                cwd=self.build_dir.name,
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        setup = 'ldc 0xffffffff\nldc 0x80000fe0\nstnl 0\nldc 0x80000001\nldc 0x80000fd4\nstnl 0\n'
+        for index in range(8):
+            value = 0x80000d01 if index == 4 + link else 0x80000000
+            setup += f'ldc {value}\nldc {0x80000000+4*index}\nstnl 0\n'
+        directory, entry, expected = prepare(
+            self.id() + f'/{mode}-{reply_delay}-{memory_delay}-{link}', source, setup)
+        result = run_artifact([str(self.exe), str(directory / 'rom.bin'), mode,
+                               str(reply_delay), str(memory_delay), str(4 + link),
+                               hex(entry), str(directory / 'trace.jsonl')], directory)
+        self.assertEqual(result.returncode, 0, f'{directory}: {result.stdout}{result.stderr}')
+        check_startup(self, directory, entry, expected)
 
     def test_delayed_status_reply_and_enable_chain(self):
         for mode in ('enbc-ready', 'enbc-false', 'disc-ready', 'disc-false'):

@@ -1,7 +1,6 @@
 from tests.core_edge_utils import BaseCoreRtl
 
 class TestRtl(BaseCoreRtl):
-    BOOT_LINK = True
 
     def test_signed_multiply_error(self):
         cases = [(-1, -1), (-2, 3), (-0x80000000, 1), (0x40000000, 2),

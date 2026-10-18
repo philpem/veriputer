@@ -33,6 +33,8 @@ class TestMoveBuildCache(unittest.TestCase):
         self.source.write_text('module t425_top; endmodule\n')
         self.driver = self.root / 'tb/tb_t425.cpp'
         self.driver.write_bytes((ROOT / 'tb/tb_t425.cpp').read_bytes())
+        self.observer_header = self.root / 'tb/fp_observer.h'
+        self.observer_header.write_bytes((ROOT / 'tb/fp_observer.h').read_bytes())
         self.header = self.root / 'tb/scoreboard.h'
         self.header.write_text('// native header\n')
         for name in ('wake', 'reset'):
@@ -65,6 +67,8 @@ class TestMoveBuildCache(unittest.TestCase):
             driver = Path(command[-3])
             self.assertEqual(driver.read_text(), bundle.instrument_source(self.driver.read_text()))
             self.assertNotEqual(driver.parent, self.driver.parent)
+            self.assertEqual((driver.parent/'fp_observer.h').read_bytes(),
+                             self.observer_header.read_bytes())
             for name in ('Vt425_top__ALL.a', 'verilated.o', 'verilated_dpi.o', 'verilated_threads.o'):
                 (objects / name).write_text('private model object')
             executable = objects / 'probe_sim'
@@ -152,13 +156,14 @@ class TestMoveBuildCache(unittest.TestCase):
         generated = bundle.instrument_source(self.driver.read_text()).encode()
         self.assertEqual(inputs['generated_source_sha256'], hashlib.sha256(generated).hexdigest())
         self.assertEqual(inputs['original_source_sha256'], bundle.cache.digest(self.driver))
+        self.assertEqual(inputs['observer_header_sha256'], bundle.cache.digest(self.observer_header))
         self.assertFalse(self.commands)
         self.assertFalse(list(self.root.rglob('tb_probe.cpp')))
         self.assertIn('$GENERATED/tb_probe.cpp', inputs['model_commands']['real'])
 
     def test_rtl_native_header_all_drivers_and_implementation_invalidate(self):
         baseline = self.describe()[0]
-        for path in (self.source, self.driver, self.header, self.implementation,
+        for path in (self.source, self.driver, self.header, self.observer_header, self.implementation,
                      self.root/'tb/tb_t425_move_wake.cpp', self.root/'tb/tb_t425_move_reset.cpp'):
             with self.subTest(path=path):
                 original = path.read_bytes()
@@ -220,7 +225,7 @@ class TestMoveBuildCache(unittest.TestCase):
         self.assertEqual(result['real'].parent.parent, self.root/'obj/test-cache/move-bundles')
 
     def test_failures_and_original_or_private_mutations_never_publish(self):
-        for failure in ('model', 'link', 'original', 'private', 'native'):
+        for failure in ('model', 'link', 'original', 'private', 'private_header', 'native'):
             with self.subTest(failure=failure):
                 key = self.describe()[0]
                 source, native = self.source.read_bytes(), self.native.read_bytes()
@@ -233,12 +238,32 @@ class TestMoveBuildCache(unittest.TestCase):
                         if failure == 'original': self.source.write_bytes(source+b'// mutation\n')
                         if failure == 'native': self.native.write_bytes(native+b'changed')
                         if failure == 'private': (Path(command[3][2:]).parent/'tb_probe.cpp').write_text('// mutation')
+                        if failure == 'private_header':
+                            (Path(command[3][2:]).parent/'fp_observer.h').write_text('// mutation')
                     return result
-                with mock.patch.object(bundle.subprocess, 'run', side_effect=compiler), self.assertRaises(RuntimeError): self.build()
+                diagnostic = 'private observer header changed' if failure == 'private_header' else '.'
+                with mock.patch.object(bundle.subprocess, 'run', side_effect=compiler), \
+                        self.assertRaisesRegex(RuntimeError, diagnostic):
+                    self.build()
                 self.source.write_bytes(source)
                 self.native.write_bytes(native)
                 self.assertFalse((self.directory/key).exists())
                 self.assertFalse(list(self.directory.glob('.build-*')))
+
+    def test_private_observer_header_copy_must_match_snapshot_before_compilation(self):
+        original = bundle.shutil.copy2
+        def copy(source, target, **options):
+            result = original(source, target, **options)
+            if Path(target).name == 'fp_observer.h':
+                Path(target).write_text('// corrupted private header\n')
+            return result
+        key = self.describe()[0]
+        with mock.patch.object(bundle.shutil, 'copy2', side_effect=copy), \
+                self.assertRaisesRegex(RuntimeError, 'header changed before compilation'):
+            self.build()
+        self.assertFalse(self.commands)
+        self.assertFalse((self.directory/key).exists())
+        self.assertFalse(list(self.directory.glob('.build-*')))
 
     def test_lock_wait_mutation_fails_before_build(self):
         def lock(*args): self.header.write_text('// changed during lock wait')

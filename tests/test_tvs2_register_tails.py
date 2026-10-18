@@ -59,7 +59,6 @@ class TestTvs2RegisterTailsGolden(unittest.TestCase):
 
 
 class TestTvs2RegisterTailsRtl(BaseCoreRtl):
-    BOOT_LINK = True
     @classmethod
     def setUpClass(cls):
         cls.exe = run_sim.build('cpu_link_boot', tag='_tvs2_tail_edges')

@@ -268,9 +268,6 @@ struct Ispy {
 
     void do_reset() {
         m->rst_i = 1;
-        m->boot_en_i = 1;
-        m->boot_iptr_i = (uint32_t)entry;
-        m->load_en_i = 0;
         m->link0_in_valid_i = 0;
         m->link0_out_ack_i = 0;
         for (int c = 0; c < 32; c++) {
@@ -400,6 +397,10 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    if (entry != 0x80000070L) {
+        fprintf(stderr, "raw link bootstrap entry is fixed at MemStart (0x80000070)\n");
+        return 2;
+    }
     Ispy h;
     h.entry = entry;
     h.max_cycles = max_cycles;
@@ -416,9 +417,6 @@ int main(int argc, char **argv) {
     // ---- bring the core up held in reset, no private RAM setup -------
     m->clk_i = 0;
     m->rst_i = 1;
-    m->load_en_i = 0;
-    m->boot_en_i = 1;
-    m->boot_iptr_i = (uint32_t)entry;
     m->bootfromrom_i = 0;
     m->analyse_i = 0;
     m->errorin_i = 0;
