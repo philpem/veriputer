@@ -22,6 +22,27 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_paired_channel_fixtures_select_their_protocol_suites(self):
+        for fixture, suite in (('soc2_boot', 'tests.test_soc2_boot'),
+                               ('soc2_exchange', 'tests.test_soc2')):
+            for source in ('core0.asm', 'core1.asm', 'removed.asm'):
+                path = f'tests/channels/{fixture}/{source}'
+                with self.subTest(path=path):
+                    plan = quick.plan_changes([path])
+                    self.assertIn(suite, plan['tests'])
+                    self.assertEqual(set(plan['programs']), set(quick.SMOKE))
+                    self.assertFalse(plan['broad_trace'])
+
+    def test_unknown_nested_fixture_is_never_a_standalone_program(self):
+        # Even an existing assembly file needs an owning integration suite.
+        path = 'tests/channels/unclassified/core0.asm'
+        with mock.patch.object(Path, 'is_file', return_value=True):
+            plan = quick.plan_changes([path])
+        self.assertTrue(plan['broad_trace'])
+        self.assertNotIn(path.removeprefix('tests/'), plan['programs'])
+        self.assertTrue(all(len(Path(name).parts) == 2
+                            for name in plan['programs']))
+
     def test_rom_boot_sources_select_full_startup_and_memory_checks(self):
         for path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'scripts/run_link.py', 'tb/cpu_boot.v',
                      'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp', 'tb/tb_cpu_boot.cpp',

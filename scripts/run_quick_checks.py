@@ -334,8 +334,17 @@ def plan_changes(paths):
                 reasons.append(f'{path}: full ISPY topology qualification remains a release gate')
             else:
                 tests.add(path[:-3].replace('/', '.'))
+        elif path.startswith('tests/channels/soc2_boot/'):
+            tests.add('tests.test_soc2_boot')
+            reasons.append(f'{path}: paired cross-core bootstrap fixture')
+        elif path.startswith('tests/channels/soc2_exchange/'):
+            tests.add('tests.test_soc2')
+            reasons.append(f'{path}: paired cross-core exchange fixture')
         elif path.startswith(('tests/asm/', 'tests/sched/', 'tests/timer/', 'tests/channels/')):
-            if (ROOT / path).is_file():
+            if len(Path(path).parts) != 3:
+                broad = True
+                reasons.append(f'{path}: unclassified nested fixture; broaden trace corpus')
+            elif (ROOT / path).is_file():
                 programs.add(path.removeprefix('tests/'))
             else:
                 broad = True

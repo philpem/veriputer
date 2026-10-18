@@ -4780,6 +4780,19 @@ masks: T425A 54 cases / 3,179,360 packets (687.14 seconds), T805G 481 cases /
 4,680,928 packets (1960.381 seconds). External inputs and build outputs remain
 ignored. Generated logs/reports are under `sim/build/cpu-cleanup/pr6-*`.
 
+
+Hosted quick-selection correction: nested `tests/channels/soc2_boot/` and
+`soc2_exchange/` fixtures select their owning paired suites, including removed
+paths; unclassified nested fixtures broaden the top-level corpus without being
+executed standalone. The initial hosted failure came from treating core0's
+paired bootstrap as an independent CPU image. Qualification of the unchanged
+31-insertion/one-deletion selector/test patch: 49 focused tests, 368 smoke,
+979 full tests with eight established optional D7205A skips (2041.236 seconds),
+all 19 synthesis profiles, strict MkDocs/diff and all original ISPY maps pass.
+The exact hosted selection against `3e0f461` also passes: 31 suites and 53
+standalone top-level programs, 243 tests in 257.171 seconds. Logs are generated
+under `sim/build/cpu-cleanup/pr6-quick-*` in the isolated qualification checkout.
+
 PR7 next steps:
 
 1. Remove loader ports and priority branches in `t425_top.v`, `t425_core.v`,
