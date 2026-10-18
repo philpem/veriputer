@@ -147,7 +147,12 @@ def plan_changes(paths):
         if path == 'rtl/t425/' + name and name in PATHS:
             path = PATHS[name]
         block = name if path.startswith('rtl/t425/') else name[3:-4] + '.v' if path.startswith('tb/tb_') and name.endswith('.cpp') else None
-        if path in FPU_SOURCES:
+        if path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'tb/cpu_boot.v',
+                    'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp',
+                    'tb/cpu_trace.h'):
+            tests.update(('tests.test_cpu_boot_image', 'tests.test_rom_boot'))
+            reasons.append(f'{path}: ROM startup, immutable memory and full trace checks')
+        elif path in FPU_SOURCES:
             tests.update(FPU_SOURCES[path])
             tests.update(FPU_INTEGRATION)
             reasons.append(f'{path}: FP unit checks plus enabled-core execution and overlap')
@@ -299,7 +304,7 @@ def cache_only(enabled):
 
 
 def is_run_sim_command(command, cwd=None):
-    """Recognise only this interpreter invoking this repository's CLI script."""
+    """Recognise only this interpreter invoking trusted repository CLI scripts."""
     if not isinstance(command, (list, tuple)) or len(command) < 2:
         return False
     try:
@@ -308,8 +313,9 @@ def is_run_sim_command(command, cwd=None):
         directory = Path(cwd) if cwd is not None else Path.cwd()
         script = Path(script)
         return (Path(interpreter).resolve() == Path(sys.executable).resolve() and
-                (script if script.is_absolute() else directory / script).resolve() ==
-                verilator_cache.ROOT / 'scripts/run_sim.py')
+                (script if script.is_absolute() else directory / script).resolve() in
+                {verilator_cache.ROOT / 'scripts/run_sim.py',
+                 verilator_cache.ROOT / 'scripts/run_rom.py'})
     except (TypeError, ValueError, OSError):
         return False
 

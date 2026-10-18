@@ -22,6 +22,15 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_rom_boot_sources_select_full_startup_and_memory_checks(self):
+        for path in ('tools/cpu_boot.py', 'scripts/run_rom.py', 'tb/cpu_boot.v',
+                     'tb/sim_rom.v', 'tb/tb_sim_rom.sv', 'tb/tb_rom_boot.cpp',
+                     'tb/cpu_trace.h'):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertTrue({'tests.test_cpu_boot_image', 'tests.test_rom_boot'}
+                                <= set(plan['tests']))
+
     def test_performance_workflow_preserves_arguments_without_makeflag_overrides(self):
         workflow = (ROOT / '.github/workflows/harness-performance.yml').read_text()
         step = re.search(
@@ -72,15 +81,17 @@ class QuickSelection(unittest.TestCase):
                   {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT, 'text': True}),
                  (subprocess.CalledProcessError(75, command, output='', stderr=marker),
                   {'capture_output': True, 'text': True, 'check': True}))
-        for outcome, options in cases:
-            with self.subTest(options=options):
-                behavior = {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}
-                with mock.patch.object(subprocess, 'run', **behavior) as original:
-                    with quick.child_cache_misses(True):
-                        with self.assertRaises(quick.verilator_cache.CacheMiss) as missing:
-                            subprocess.run(command, cwd=ROOT, **options)
-                    original.assert_called_once_with(command, cwd=ROOT, **options)
-                self.assertEqual(missing.exception.key, 'a' * 64)
+        for script in ('run_sim.py', 'run_rom.py'):
+            command = [quick.sys.executable, str(ROOT / 'scripts' / script)]
+            for outcome, options in cases:
+                with self.subTest(script=script, options=options):
+                    behavior = {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}
+                    with mock.patch.object(subprocess, 'run', **behavior) as original:
+                        with quick.child_cache_misses(True):
+                            with self.assertRaises(quick.verilator_cache.CacheMiss) as missing:
+                                subprocess.run(command, cwd=ROOT, **options)
+                        original.assert_called_once_with(command, cwd=ROOT, **options)
+                    self.assertEqual(missing.exception.key, 'a' * 64)
 
     def test_child_cache_bridge_does_not_defer_semantic_or_unrecognised_results(self):
         from scripts.run_sim import CACHE_MISS_PREFIX
@@ -92,15 +103,20 @@ class QuickSelection(unittest.TestCase):
                    ('stderr', marker.replace('a' * 64, 'not-a-hash'), 75),
                    ('stderr', marker.replace(str(ROOT), '/tmp/different-root'), 75),
                    ('stderr', '', 75))
-        for channel, message, status in invalid:
-            with self.subTest(channel=channel, message=message, status=status):
-                outcome = subprocess.CompletedProcess(command, status, '', '')
-                setattr(outcome, channel, message)
-                with mock.patch.object(subprocess, 'run', return_value=outcome):
-                    with quick.child_cache_misses(True):
-                        self.assertIs(subprocess.run(command, capture_output=True, text=True), outcome)
+        for script in ('run_sim.py', 'run_rom.py'):
+            command = [quick.sys.executable, str(ROOT / 'scripts' / script)]
+            for channel, message, status in invalid:
+                with self.subTest(channel=channel, message=message, status=status):
+                    outcome = subprocess.CompletedProcess(command, status, '', '')
+                    setattr(outcome, channel, message)
+                    with mock.patch.object(subprocess, 'run', return_value=outcome):
+                        with quick.child_cache_misses(True):
+                            self.assertIs(subprocess.run(command, capture_output=True, text=True), outcome)
         outcome = subprocess.CompletedProcess(command, 75, '', marker)
-        for other in ([quick.sys.executable, '/tmp/run_sim.py'], ['sh', str(ROOT / 'scripts/run_sim.py')]):
+        for other in ([quick.sys.executable, '/tmp/run_sim.py'],
+                      [quick.sys.executable, '/tmp/run_rom.py'],
+                      ['sh', str(ROOT / 'scripts/run_sim.py')],
+                      ['sh', str(ROOT / 'scripts/run_rom.py')]):
             with mock.patch.object(subprocess, 'run', return_value=outcome):
                 with quick.child_cache_misses(True):
                     self.assertIs(subprocess.run(other, capture_output=True, text=True), outcome)

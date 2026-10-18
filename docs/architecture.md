@@ -330,6 +330,12 @@ into ROM. A native backend can supply ROM contents through the public external
 ports. The explicit attached wrapper supplies pin configuration and the bus
 controller with external DMA; physical board qualification remains open.
 
+The [simulation ROM harness](verification.md#booting-a-cpu-test-from-simulation-rom)
+uses these native ports with CPU preload disabled. A software startup program
+establishes workspace and timer queues before entering the payload. Parallel
+links between cores remain the production on-chip communication path; serial
+transport is composed at external physical boundaries.
+
 ## Hardware event guards
 
 The event channel at `0x80000020` has a dedicated handshake. `enbc` arms an

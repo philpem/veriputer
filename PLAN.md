@@ -11,7 +11,7 @@ synthesizable Verilog-2001, developed simulation-first, brought up on FPGA, and 
 so that:
 
 - **Multi-core** is a first-class use case: N cores per FPGA, each with its own ~4KB block
-  RAM, on-chip "synthetic" links between cores, one pinned host/boot link.
+  RAM, fast parallel links between on-chip cores, one pinned host/boot link.
 - The **link protocol engine is a standalone reusable module**, decoupled from DMA, so a
   **C011/C012-compatible link adapter clone** can be built later as a separate wrapper.
   (The T425 has its own four link engines onboard; the C011/C012 clone is an independent
@@ -25,6 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -4335,3 +4336,54 @@ board work needs address decoding, reset/analyse/error controls and physical
 timing qualification; asynchronous hosts need a separate clock-domain bus
 bridge. The integration starting point is the wiring example in
 `docs/hdl-user-guide.md`, using the link and service ports of `t425_hw`.
+
+
+## CPU harness boot paths and observation cleanup (in progress)
+
+Approved sequence (one PR per row), starting from origin/main `7a63e44`:
+
+| PR | Status | Scope |
+| --- | --- | --- |
+| 1 | Done | Shared ROM boot and preload-consumer inventory |
+| 2 | Pending | Shared parallel-link boot, software setup and larger-image loader |
+| 3 | Pending | Instruction and arithmetic CPU harness migrations |
+| 4 | Pending | Scheduler, timer and debugger CPU harness migrations |
+| 5 | Pending | FP CPU harness migrations |
+| 6 | Pending | Network/ISPY boot and software initialisation |
+| 7 | Pending | Remove obsolete CPU preload and test-entry plumbing |
+| 8 | Pending | Separate functional retirement/descheduling from trace outputs |
+| 9 | Pending | Isolate observation instrumentation without duplicating commit logic |
+
+Initiative memory: `kp-5bbb7b156fe24dd2be40ef80011f1845`.
+Detailed scope, acceptance and tracked consumer inventory:
+`docs/design/cpu-harness-cleanup.md`.
+
+PR1 introduces `tools/cpu_boot.py`, `tb/sim_rom.v`, `tb/cpu_boot.v`,
+`tb/tb_rom_boot.cpp`, `tb/cpu_trace.h` and `scripts/run_rom.py`.
+The ROM uses production native request/ready ports, genuine BootFromROM entry
+at byte `0x7ffffffe`, and a software startup at `0x7fff0000`. Startup uses
+GAJW and stores to establish workspace and timer heads, then clears A/B/C.
+The complete startup/body trace is compared against the same image executed
+from golden reset. The oracle's zeroed power-on bank matches `core_regs`;
+its convenience constructor timer defaults are not an implicit CPU setup.
+Source reading: `docs/architecture.md` boot section; T425 datasheet 3.5/3.6;
+existing `tb/tb_rom_entry.sv` and `tb/tb_native_memory.sv`.
+
+PR1 validation: 348 smoke tests PASS; full 915 tests PASS (694.155 s, eight
+existing optional D7205A skips); all 19 synthesis profiles PASS; strict MkDocs,
+tracked-source inventory checks, documented command and diff checks PASS.
+Independent review found and corrected noncontiguous .org handling and typed
+cold-cache routing. No production RTL changed. Preserve the pre-existing 664
+local PLAN additions and `.opencode/`; they are outside the implementation PR.
+
+Next after PR1 qualification: implement parallel link boot in the shared
+`tb/cpu_boot.v` composition, reusing `link_boot`/`link_engine` and the existing
+boot protocol in `tb/tb_boot.cpp`/`tools/boot.py`. Count-load has a one-byte
+length; larger images need executed second-stage loading. Keep on-chip links
+parallel. Setup must travel through the real incoming bootstrap route, since
+the first control byte (including POKE) selects the boot link. Reserved-register
+pokes bypass the RAM DMA observer, so mirrors need explicit observation.
+Before PR3 migration, define/check entry A/B/C/Wptr, timer phase and initial
+data; keep startup records rather than silently dropping mismatches. Do not
+inject downstream timer heads through an arbitrary link or reset away state
+under inspection. Retain module-level unit stimulus.

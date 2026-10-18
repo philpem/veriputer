@@ -27,6 +27,49 @@ The verification tools have these roles:
 - `scripts/run_sim.py` builds and runs the Verilator model, then compares its
   commit trace against the golden model's trace.
 
+## Booting a CPU test from simulation ROM
+
+The shared ROM harness executes through the CPU's native external-memory
+interface, with `BootFromROM` asserted and the CPU preload port disabled.
+For example:
+
+```
+PYTHONPATH=tools python3 scripts/run_rom.py --source tests/boot/rom_smoke.asm \
+    --workdir sim/build/rom-smoke --steps 20 --golden
+```
+
+`tools/cpu_boot.py` assembles the source at its actual ROM address and builds
+a 64 KiB image at `0x7FFF0000..0x7FFFFFFF`. The reset vector at `0x7FFFFFFE`
+jumps through a trampoline to startup code. Startup uses ordinary instructions
+to select the workspace, write empty timer-queue heads, and clear A/B/C before
+falling through to the test. The default workspace is `0x80001000`, just above
+internal RAM; allocate downwards or use negative workspace offsets for data.
+Payload source must be contiguous, without `.org` directives. Relative branches
+and labels are assembled at the payload's actual address.
+
+`tb/cpu_boot.v` connects the processor to `tb/sim_rom.v`. The host installs the
+ROM image while reset is held; it never writes internal RAM or reserved CPU
+registers. CPU writes to ROM and reads outside the modelled window fail
+explicitly. `--read-latency` changes native ROM wait cycles, independently of
+the attached T425 pin-bus controller. CPU reset cancels a pending ROM response
+and preserves the installed image.
+
+The runner saves **every** committed instruction, including startup, in
+`rtl.jsonl`. `--steps` counts test-body instructions from the known payload
+entry, or stops when that process becomes idle. `--golden` executes the same
+image from the ROM reset vector and compares the entire startup and body;
+`golden.jsonl` contains the oracle records. `mem.json` is the observed word
+mirror, including the loaded ROM and CPU writes. The golden register bank
+starts with the RTL's elaboration-time zeros; the startup stores, rather than
+the model's convenience constructor defaults, establish empty timer queues.
+`tests/test_rom_boot.py` checks those writes and independently checks payload
+results, wait-state equivalence, rejected ROM writes and unmapped reads.
+
+This first harness supports integer ROM tests. Internal instruction-timing
+tests will migrate through parallel-link boot so their code executes from fast
+RAM. Existing CPU harnesses remain pending their migration, recorded in the
+[cleanup sequence and preload inventory](design/cpu-harness-cleanup.md).
+
 ## Running the gates
 
 Choose a gate for the checks you need:
