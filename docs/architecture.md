@@ -339,7 +339,14 @@ The [simulation ROM harness](verification.md#booting-a-cpu-test-from-simulation-
 uses these native ports. A software startup program
 establishes workspace and timer queues before entering the payload. Parallel
 links between cores remain the production on-chip communication path; serial
-transport is composed at external physical boundaries.
+transport is composed at external physical boundaries. The `link_serial`
+receiver uses three samples centred on each bit when `OVERSAMPLE >= 3`, with
+spacing `CLKS_PER_BIT / OVERSAMPLE`. The final stop-bit sample precedes the
+next start edge, so DATA and ACK frames can follow each other without extra
+idle clocks. `OVERSAMPLE` values one and two retain the single-sample path;
+the default `4/4` configuration retains its sample positions. The
+[serial protocol tests](verification.md#serial-link-tests)
+check framing, backpressure and the sampling window.
 
 The shared simulation link bootstrap similarly uses ordinary instructions for
 software setup. A primary receives a second stage in upper internal RAM; that

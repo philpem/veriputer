@@ -36,9 +36,11 @@
 //                 idle-LOW line per token. Requires CLKS_PER_BIT >= 4.
 //
 // TX divides the reference clock by CLKS_PER_BIT (no PLL). The receiver
-// front end is a 2-stage synchroniser plus a one-cycle delayed copy for
-// rising-edge detection, so the first sample is pulled forward by the
-// 2-cycle sync latency (BASE0 = CLKS_PER_BIT/2 - 2).
+// front end synchronises the input before rising-edge detection. Its bit
+// counter starts on the following edge: BASE0+1 is the first sample's offset
+// from the synchronised start edge. Centre the majority window at HALF so
+// its final stop-bit sample precedes the next token's start, including at
+// OVERSAMPLE=3. The single-sample path retains its original offset.
 //
 // Backpressure: a new TX DATA byte is not started until the previous byte's
 // ACK frame has arrived on ser_in; a received DATA byte is held on
@@ -79,9 +81,13 @@ module link_serial #(
     localparam [15:0]  OVS    = OVERSAMPLE;
     /* verilator lint_on WIDTHTRUNC */
     localparam [15:0]  HALF   = CPB / 2;
-    localparam [15:0]  BASE0  = HALF - S_SYNC;                      // first sample
     localparam [15:0]  STEP   = CPB / OVS;                          // sample spacing
     localparam integer NSUM   = (OVERSAMPLE >= 3) ? 3 : 1;          // samples/bit
+    // Majority offsets are HALF-STEP, HALF, HALF+STEP. For all supported
+    // ratios (CPB>=4, OVS>=3 dividing CPB), these lie strictly inside the bit.
+    // RX_IDLE must be reached before the following rising start edge.
+    localparam [15:0]  BASE0  = (NSUM == 3) ? HALF - STEP - 16'd1 :
+                                           HALF - S_SYNC;
     /* verilator lint_off WIDTHTRUNC */
     localparam [15:0]  NSTEP  = (NSUM - 1) * STEP;                  // extra span
     /* verilator lint_on WIDTHTRUNC */
