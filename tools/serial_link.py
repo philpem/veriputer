@@ -17,9 +17,11 @@ The marker bit selects the frame length; the data bits are sent unmodified.
 
 Timing contract shared with the RTL:
   CLKS_PER_BIT reference cycles per bit; OVERSAMPLE samples per bit (must
-  divide). Receiver front end: 2-stage synchroniser + delayed copy for
-  rising-edge detect, centre sampling (3-sample majority when OV >= 3).
-  First sample at CLKS_PER_BIT/2 - 2 reference cycles after edge detection.
+  divide). The receiver synchronises the input before rising-edge detection
+  and uses a three-sample majority when OV >= 3.
+  Three-sample offsets from the synchronised start are HALF-STEP, HALF,
+  HALF+STEP, keeping the complete window inside each bit. The single-sample
+  path retains its original first-sample counter value HALF-2.
   TX divides the reference clock by CLKS_PER_BIT. Backpressure:
   - TX waits for the ACK frame for the byte just sent before par_tx_ack_o.
   - RX holds par_rx_valid_o until par_rx_ack_i, then emits the ACK frame.
@@ -40,9 +42,12 @@ class LinkSerial:
         if self.C < 2 * S_SYNC:
             raise ValueError('CLKS_PER_BIT must be >= 4 (2-stage sync)')
         self.HALF = self.C // 2
-        self.BASE0 = self.HALF - S_SYNC
         self.STEP = self.C // self.OV
         self.NSUM = 3 if self.OV >= 3 else 1
+        # The counter starts one edge after start detection. Centre the
+        # majority on HALF, leaving time to recognise an adjacent token.
+        self.BASE0 = (self.HALF - self.STEP - 1 if self.NSUM == 3
+                      else self.HALF - S_SYNC)
         self.NSTEP = (self.NSUM - 1) * self.STEP
         self.TOUT = 13 * self.C
         self.NSM1 = 2 if self.NSUM == 3 else 0

@@ -65,6 +65,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Timer ratio (1:64, all modes) | Hi:lo timer ratio must be 64:1 in **every** mode — occam code relies on it. Structural fix: **two 32-bit clocks + 6-bit phase divider** (hi ticks every tick; lo on phase rollover; `sttimer` loads both from A and leaves the phase alone). A single 38-bit counter cannot honour sttimer's dual write — see FINDINGS F4. Phase 7 makes the timer **input-driven**: `clk_i` is the processor clock at any rate (the core assumes nothing about it), `tick_i` is the 1 µs tick. Real silicon derives `tick_i` from `clk_i` in the SoC (default 20:1 = T425-20). Golden keeps a parameterised tick policy so traces stay equivalent |
 | Timing modes | Timer policy and instruction timing are independent. Virtual SELF_TICK preserves deterministic instruction-level golden trace grouping. SELF_TICK=0 uses external ticks; resumable timer walks and bounded transport interleaving use independent real-time semantic fixtures. ACCURATE_INSTRUCTION_TIMING selects audited reference costs for a partial instruction set; whole-ISA cycle accuracy remains in progress. Golden need not duplicate elapsed RTL clocks to retain the virtual trace contract |
 | Link model (corpus-corrected) | Link channels are **8 rendezvous words** (`#80000000..#8000001C`; idle = `NotProcess.p`, waiting = Wdesc; **Wdesc = Wptr \| priority**, bit 0) that **live inside the link engine** as a small register bank — these addresses are **never routed onto the CPU memory bus**. `in`/`out` decode the **channel operand's value** — `chanNum = (addr - MinInt) >> 2`; `chanNum < 8` → hard path (CPU writes Wdesc into the word via a CPU→engine register port, deschedules, hands `{pri, count, ptr}` to the engine); anything else is the ordinary soft path. **Event (`#80000020`) has a dedicated hardware handshake** — chanNum 8 supports input and ALT without link DMA; Event + scheduler state (`#20..#6F`) live in a small **core register bank**. Data never flows through the CPU: the engine does the DMA (per-channel Count/Pointer/Data regs, per `o.testhardchan`) and is a master on the unified memory interface. Between two cores on one FPGA: **parallel byte lanes** (`valid + data[7:0] + ack` per direction, no headers) — no UARTs. The C011-like block is the **serializer** wrapped around a parallel link |
+| Serial receiver majority window | For OVERSAMPLE>=3, sample at HALF-STEP, HALF and HALF+STEP after the synchronised start; retain the single-sample path and default 4/4 positions. Parse the stop bit before an adjacent DATA/ACK start; no extra idle clocks or configuration exclusions. RTL and bit-level golden share this timing contract. |
 | ISPY network timer default | The network command uses elapsed processor-clock timer ticks by default; explicit virtual mode remains for instruction-quantum testing. Firmware measures its own 256-byte receive interval; host wall time is only a transport watchdog |
 | Sequenced memory response ownership | Request arbitration may select a combinational winner; completion-ready belongs only to the latched pending transfer and granted master. Fetch suppression also requires a matching pending speculative transfer or marked valid buffer; an intent marker alone cannot own a response. Native two-edge request/response timing remains unchanged |
 | TVS1 oracle and compatibility | External T425A references remain outside the repo; compare all bytes without masks. Reproduce observed undefined register tails and exceptional results as documented compatibility policy, keeping those choices distinct from architectural guarantees |
@@ -230,6 +231,35 @@ the in-flight-tick convention, per-priority.
   green, synth OK. Polarity corrected to datasheet (FINDINGS F10: the initial
   brief stated it inverted; not a blanket inversion — marker and data bits are
   shared, only idle/start/stop flip).**
+- **4c adversarial repair P2: adjacent serial DATA/ACK — done:**
+  `rtl/t425/links/link_serial.v` now centres the three-sample window on each
+  bit rather than starting near the centre. `OVERSAMPLE=3` previously completed
+  its stop-bit sampling on or after an adjacent start edge, losing that token
+  and leaving an outgoing byte waiting for its ACK. The counter's first-sample
+  value is now `HALF-STEP-1` for majority sampling; default `4/4` positions and
+  the single-sample path are unchanged. `tools/serial_link.py` uses the same
+  corrected schedule. The wire framing remains T425 datasheet section 7.
+  `tests/test_link_serial.py` adds adjacent DATA/ACK and ACK/DATA pairs at every
+  reference-clock offset within each bit period, four payload patterns,
+  held receive backpressure, exact byte/TX-ACK/output-frame assertions and
+  cycle-by-cycle golden comparison across 17 configurations. It also checks
+  one-clock payload glitches and extends ordinary hostile-peer/round-trip and
+  pin-loopback coverage to `6/3` and `12/3`.
+  **Focused evidence:** the immutable original RTL fails all 144 adjacent cases
+  for `6/3` and `12/3` on independent byte/ACK assertions; the repaired serial
+  suite passes all 14 tests in 100.343 seconds. Architecture and verification
+  prose describe the corrected sampling window. No silicon erratum is asserted.
+  **Final gates:** 370 smoke tests and the full `make test` suite passed
+  (1,003 tests in 3,199.433 seconds, 12 host-tool skips). The four skipped
+  Yosys-dependent checks passed separately in the project container; the other
+  eight require the optional D7205A occam toolchain. All 19 `make synth-check`
+  profiles passed using Yosys 0.52 in that container, as did a direct `6/3`
+  serial synthesis with latch rejection. Independent review, strict MkDocs
+  and staged diff checks passed. Original baseline: `e9d8ff4`.
+  **Next:** review the PR for `fix/serial-adjacent-ack` against `main`, inspect
+  hosted checks and land it separately from the re-arm ACK repair. Both patches
+  apply together cleanly; keep their implementation and evidence in separate
+  commits and PRs.
 - **4d Boot-from-link + occam end-to-end — COMPLETE (efd0048, c68fc11, e59986f):**
   engine-side boot receiver (`link_boot`): control byte >1 = count → load N bytes
   at MemStart, start low-pri at MemStart with C = the winning link's

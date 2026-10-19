@@ -707,9 +707,12 @@ The wire timing is defined by two parameters:
 - `CLKS_PER_BIT` sets the bit rate as a division of the reference clock. A
   40MHz reference with `CLKS_PER_BIT = 4` gives 10Mbit/s; `CLKS_PER_BIT = 10`
   gives 10Mbit/s at 100MHz.
-- `OVERSAMPLE` sets how many times per bit the receiver samples the line. It
-  must divide `CLKS_PER_BIT`. The receiver samples the centre of each bit, or
-  takes a three-sample majority when `OVERSAMPLE` is 3 or more.
+- `OVERSAMPLE` sets the sample spacing and must divide `CLKS_PER_BIT`.
+  Values of at least three select a three-sample majority centred on the bit,
+  with spacing `CLKS_PER_BIT / OVERSAMPLE`. Values one and two select the
+  existing single-sample path. The complete majority window lies inside each
+  bit, allowing the receiver to recognise the next start edge immediately
+  after a full stop bit.
 
 `tb/tb_link_serial.cpp` is a bit-level harness with two builds. The single build drives one
 serialiser from a per-cycle stimulus file and dumps its pre-edge outputs, so
@@ -726,11 +729,19 @@ sides, auto-acknowledging received bytes.
 - The receiver rejects a missing stop bit, a spurious start glitch, a flipped
   marker bit and an ACK in place of data. It produces no spurious byte and
   resynchronises before the next valid frame.
+- Adjacent DATA/ACK and ACK/DATA pairs complete without extra idle clocks,
+  including while an incoming byte remains unconsumed. Every reference-clock
+  offset within a bit period is exercised with payloads `00`, `55`, `80` and
+  `FF`; assertions check the byte, one TX retirement and the outgoing frames.
+  The additional parameter pairs are (5,5), (9,3), (12,4), (12,6) and (15,3).
+- Isolated one-clock glitches at every payload-bit centre are outvoted by the
+  other two samples for each majority-sampled configuration above.
 - The oversampling and bit-rate combinations include 40MHz / 10Mbit/s with
   `CLKS_PER_BIT = 4`, and 100MHz / 10Mbit/s with `OVERSAMPLE = 10`.
 
-The sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2), (8,4), (8,8), (10,10),
-(16,8), (16,16), and (40,8); the loopback runs over (4,4), (8,8), (10,10), and
+The main sweep runs over `CLKS_PER_BIT`/`OVERSAMPLE` pairs of (4,4), (4,2),
+(4,1), (6,3), (12,3), (8,4), (8,8), (8,1), (10,10), (16,8), (16,16) and (40,8).
+The loopback runs over (4,4), (4,1), (6,3), (12,3), (8,8), (8,1), (10,10) and
 (40,8). The build directory is `sim/build/link_serial/`, and the Verilator models are cached per
 parameter set under `obj/`.
 

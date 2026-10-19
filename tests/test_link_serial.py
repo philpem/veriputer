@@ -43,9 +43,13 @@ def verilator_available():
 
 # (CLKS_PER_BIT, OVERSAMPLE). OVERSAMPLE=1 is the degenerate single-sample
 # receiver (accepted per FINDINGS F10; requires CLKS_PER_BIT >= 4 for BASE0).
-SWEEP = [(4, 4), (4, 2), (4, 1), (8, 4), (8, 8), (8, 1), (10, 10), (16, 8),
-         (16, 16), (40, 8)]
-LOOPBACK_SWEEP = [(4, 4), (4, 1), (8, 8), (8, 1), (10, 10), (40, 8)]
+SWEEP = [(4, 4), (4, 2), (4, 1), (6, 3), (12, 3), (8, 4), (8, 8), (8, 1),
+         (10, 10), (16, 8), (16, 16), (40, 8)]
+LOOPBACK_SWEEP = [(4, 4), (4, 1), (6, 3), (12, 3), (8, 8), (8, 1),
+                  (10, 10), (40, 8)]
+
+# Include odd periods and wider sample spacing in the adjacent-frame checks.
+ADJACENT_SWEEP = SWEEP + [(5, 5), (9, 3), (12, 4), (12, 6), (15, 3)]
 
 _build_cache = {}
 
@@ -157,6 +161,58 @@ class TestLinkSerial(unittest.TestCase):
     def setUpClass(cls):
         cls.wd = os.path.join(ROOT, 'sim', 'build', 'link_serial')
         os.makedirs(cls.wd, exist_ok=True)
+
+    def test_adjacent_data_and_ack(self):
+        # Each input token includes its complete low stop bit, but there is no
+        # extra idle interval between tokens. DATA and ACK share one wire in
+        # full duplex, so either order is legal while our DATA awaits its ACK.
+        for c, o in ADJACENT_SWEEP:
+            exe = build('link_serial_dut', c, o)
+            for phase in range(c):
+                for byte in (0x00, 0x55, 0x80, 0xFF):
+                    for data_first in (True, False):
+                        with self.subTest(c=c, o=o, phase=phase, byte=byte,
+                                          data_first=data_first):
+                            data, ack = data_frame_bits(byte), ack_frame_bits()
+                            bits = data + ack if data_first else ack + data
+                            incoming = (idle(16 * c + phase) + frame_rows(bits, c)
+                                        + idle(4 * c))
+                            # Keep the incoming byte pending across the peer's
+                            # ACK; consume it only after both tokens complete.
+                            rows = [(si, int(i == 0), 0x42, 0)
+                                    for i, (si, _, _, _) in enumerate(incoming)]
+                            consume = len(rows)
+                            rows += [(0, 0, 0, 1)] + idle(8 * c)
+                            name = f'adjacent_{c}_{o}_{phase}_{byte}_{int(data_first)}'
+                            rtl = run_replay(exe, rows, self.wd, name, auto_ack=False)
+                            self.assertEqual([r[7] for r in rtl if r[6] and r[8]],
+                                             [byte], 'receive exactly one byte')
+                            acks = tx_ack_cycles(rtl)
+                            self.assertEqual(len(acks), 1, 'retire our DATA once')
+                            self.assertLess(acks[0], consume,
+                                            'peer ACK must pass a pending RX byte')
+                            self.assertEqual(decode_ser_frames(rtl, c),
+                                             [('data', 0x42), ('ack', None)])
+                            self.assertEqual(rtl[-1][6], 0)
+                            diff_golden(rtl, c, o, name)
+
+    def test_majority_rejects_single_cycle_data_glitches(self):
+        for c, o in ADJACENT_SWEEP:
+            if o < 3:
+                continue
+            exe = build('link_serial_dut', c, o)
+            for byte in (0x00, 0xFF):
+                rows = idle(3) + frame_rows(data_frame_bits(byte), c) + idle(8 * c)
+                # Invert the centre clock of every payload bit. The two
+                # surrounding samples must outvote each isolated disturbance.
+                for bit in range(8):
+                    index = 3 + (2 + bit) * c + c // 2
+                    si, tv, td, ra = rows[index]
+                    rows[index] = (1 - si, tv, td, ra)
+                name = f'majority_noise_{c}_{o}_{byte}'
+                rtl = run_replay(exe, rows, self.wd, name)
+                self.assertEqual(delivered(rtl), [byte], name)
+                diff_golden(rtl, c, o, name)
 
     def test_pending_rx_allows_tx_ack(self):
         for c, o in SWEEP:
