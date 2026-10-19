@@ -461,6 +461,13 @@ The parallel API supplies no capture or cancellation indication, so the
 interface treats an offer as irrevocable. This policy does not establish
 silicon cancellation timing during software restart.
 
+Output valid and data remain independent of the receiver's combinational
+ACK during handover. If ACK is high on the stopping edge, the old producer
+retires that byte directly; otherwise the engine saves the offer until ACK.
+This keeps a parallel bootstrap receiver's valid-to-ACK response from feeding
+back into valid, and prevents an acknowledged byte from being saved and sent
+again after re-arm.
+
 A high-priority link wake saves the running process at its actual next PC,
 including a taken branch target. Interrupted copies retain their existing
 cursor and successor convention. The scheduler switch emits no instruction

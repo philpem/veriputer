@@ -1280,6 +1280,14 @@ DATA, offers not yet captured and new normal output on every port. Software
 reset cases cover DATA, ACK wait, queued offers and deferred DMA. Boot tests
 also check progress on unrelated ports.
 
+`tests/test_link_rearm_ack.py` connects every output port in turn to a real
+parallel boot receiver. It asserts re-arm with ACK already high, raises ACK
+within the re-arm cycle, and delays ACK until new producer data is queued.
+Each case requires exactly one control byte and two payload bytes, the exact
+receiver RAM writes, and no replay. A host timeout bounds combinational
+non-convergence; the first two cases also fail Verilator's convergence check
+on the previous RTL.
+
 `tests/test_engine_wake_pc.py` checks RunRequest and ReadyRequest after taken `j` and `cj` at all four byte
 alignments. The saved Iptr must contain the branch target, and the low-priority
 process must not run its fallthrough.
