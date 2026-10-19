@@ -249,6 +249,7 @@ module link_engine (
     reg [3:0]  wire_retiring;
     reg        stop_seen;
     wire       first_stop = transport_stop && !stop_seen;
+    wire [3:0] wire_offer;
     wire [3:0] wire_capture;
     // ResetRequest changes logical ready/requested in LinkOut (t414b.occ
     // 282-291); it does not retract a byte already offered to LinkOutData.
@@ -306,22 +307,26 @@ module link_engine (
         assign wire_candidate[gi] = boot_active ? b_out_d[gi] : lp_out_d[gi];
         assign reset_wire_token[gi] = lp_cmd_valid[gi] && lp_cmd_out &&
                                       (cmd_op_i == 3'd4);
-        assign wire_capture[gi] = (first_stop ||
+        // Keep the offer independent of ACK: a parallel bootstrap receiver
+        // can acknowledge combinationally from valid. On the stopping edge,
+        // an acknowledged byte retires with its producer; only an unacked
+        // offer needs saving across the producer reset.
+        assign wire_offer[gi] = (first_stop ||
                                   (transport_run && (reset_wire_token[gi] ||
                                                      reset_wire_pending[gi]))) &&
                                   !wire_hold_valid[gi] &&
-                                  !wire_retiring[gi] && !out_ack[gi] &&
+                                  !wire_retiring[gi] &&
                                   (boot_active ? b_out_v[gi] : lp_out_valid[gi]);
+        assign wire_capture[gi] = wire_offer[gi] && !out_ack[gi];
         // The saved byte's ACK belongs to neither of the new producers.
         assign producer_ack[gi] = out_ack[gi] && !wire_hold_valid[gi] &&
                                    !wire_retiring[gi];
-        assign tx_valid[gi] = wire_hold_valid[gi] || wire_capture[gi] ||
+        assign tx_valid[gi] = wire_hold_valid[gi] || wire_offer[gi] ||
                              (!wire_retiring[gi] &&
                               (boot_active ? (b_out_v[gi] && !rearm_request) :
                                              (lp_out_valid[gi] && !transport_stop)));
         assign tx_data[gi] = wire_hold_valid[gi] ? wire_hold_data[gi] :
-                            wire_capture[gi] ? wire_candidate[gi] :
-                            boot_active ? b_out_d[gi] : lp_out_d[gi];
+                                                 wire_candidate[gi];
         // Offer a loser arriving on the re-arm edge to the port. The port
         // captures it only under handover_i; keeping this candidate independent
         // of memory completion avoids a ready -> activity -> request loop.

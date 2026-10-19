@@ -84,7 +84,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Debug snapshot interpretation | Error I is final opcode plus two; Analyse retains I/W after instruction control flow. Prefix and branch/scheduler sampling are qualified compatibility policies, not independently confirmed silicon readings; see `docs/reference-errata.md` |
 
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
-| Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte |
+| Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte. Output valid/data must remain independent of combinational ACK; save only offers still unacknowledged on the producer's stopping edge |
 | Parallel receive optimisation | On `experiment/link-transfer-bubbles`, capture a fresh byte and launch its write on one permitted step. ACK remains tied to memory retirement; no extra receive buffering or consume chaining. Retained boot bytes preserve their existing path. |
 
 ## 3. Reference corpus
@@ -5027,3 +5027,43 @@ monitor final main CI. The recorded low-OUT/Event/FP investigation and eventual
 `mem_ext` replacement remain separate follow-ups. Keep HANDOVER.md and local
 assets uncommitted; preserve the 664 pre-existing unstaged PLAN lines and
 `.opencode/`.
+
+### Parallel link re-arm ACK feedback repair — done (2026-10-19)
+
+The adversarial HDL review found a combinational feedback path when START
+stops an output producer while a parallel bootstrap peer acknowledges its
+offer. `link_engine` suppressed the normal valid path, then derived the saved
+offer from `!out_ack`; `link_boot` derived ACK from that valid. The resulting
+valid/ACK inversion prevented simulation convergence and supplied no stable
+hardware handshake.
+
+Separate the ACK-independent `wire_offer` from `wire_capture` in
+`rtl/t425/links/link_engine.v`. Valid keeps the old offer visible during the
+stopping cycle. An ACK on the stopping edge retires the old producer directly;
+only an unacknowledged offer enters the saved-byte register. Keep the existing
+ACK isolation and retirement gap for bytes already saved across handover.
+
+`tb/link_rearm_ack_dut.v`, `tb/tb_link_rearm_ack.cpp` and
+`tests/test_link_rearm_ack.py` use only public stimulus and observations. A
+real `link_boot` peer checks all four physical output ports with ACK already
+high, ACK rising during re-arm before the next clock, and ACK delayed until
+the next producer has queued its byte. Each requires exactly the control byte
+2 and payload bytes A5/5A, exactly two correctly addressed receiver writes,
+boot completion and no replay. A ten-second host timeout bounds a hung model.
+Against `origin/main` before this repair, the first two cases abort with
+Verilator's input-combinational-region convergence error; the delayed case
+passes. All three pass with the repair. Architecture and verification docs
+record the ownership rule and regression scope.
+
+Final validation: independent review found no blocking concern; 370 smoke
+checks passed, and `make test` passed 1,004 tests in 3,170.279 seconds with
+12 host-tool skips. Four skipped Yosys-dependent checks passed separately in
+the project container; the remaining eight require the optional D7205A occam
+toolchain. All 19 `make synth-check` profiles passed with Yosys 0.52 in that
+container. Strict MkDocs and staged diff checks passed. The baseline for the
+before/after regression is `e9d8ff4`. The repair also removes the combinational
+loop warnings from the multi-core lint profiles.
+
+Next steps: review the PR for `fix/link-rearm-valid` against `main`, inspect
+hosted checks and land it independently. Keep the adjacent-serial-token repair
+on `fix/serial-adjacent-ack` in its own PR; both patches apply together cleanly.
