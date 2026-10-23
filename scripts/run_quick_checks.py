@@ -355,6 +355,12 @@ def plan_changes(paths):
             tests.update(RUNNER_TESTS)
             tests.update(('tests.test_arithmetic_cli', 'tests.test_fpu_observation'))
             reasons.append(f'{path}: retired demo; validate retained runner contracts')
+        elif path == 'tests/test_occam_btl.py':
+            # The optional D7205A end-to-end suite is a release gate. Exercise
+            # its shared boot harness and final-memory dump without selecting
+            # tests that necessarily skip on ordinary PR runners.
+            tests.add('tests.test_boot_serial')
+            reasons.append(f'{path}: shared boot/dump witness; full Occam suite remains a release gate')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':

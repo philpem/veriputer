@@ -5192,16 +5192,28 @@ setup slack against the 50 MHz test constraint, from phase_r[0] to
 fetch_addr[28]. Hold slack is positive. Board I/O delays are unconstrained.
 The resource fit therefore does not establish 50 MHz operation or board timing.
 
-Final local qualification: 372 smoke checks; 1,011 full regression tests
-in 721.546 seconds with eight optional D7205A skips; all 19 generic synthesis
+Final local qualification: 372 smoke checks; 1,012 full regression tests
+in 627.336 seconds with eight optional D7205A skips; all 19 generic synthesis
 profiles; FuseSoC lint and synthesis exports; strict documentation and diff
 checks. Independent review found no blocker. Initialise the pinned ISPY
 submodule in each worktree before full regression; a prior run omitted it
 and failed a native transport fixture build. The final run includes the ISPY
 network checks. Vendor synthesis, EP2C35 fitting and timing analysis are done.
 
-Next steps: publish this focused RAM PR, review hosted checks, and land it
-independently of the already merged observation PR. The duplicate standard
+PR #16 initially ran 174 selected tests without failures, but its required
+quick gate correctly rejected five skips: the inspector docstring edit in
+`tests/test_occam_btl.py` selected the optional D7205A end-to-end module.
+Route that file to `tests.test_boot_serial`, which compiles and executes the
+shared boot/dump path without the optional compiler. Full Occam memory
+comparison remains a release/toolchain qualification. Keep strict no-skip
+routing unchanged. A focused selector regression fails on the prior rule;
+all 54 selector tests pass after correction, with independent review.
+The final full regression above passes with this CI-only correction. RTL
+and vendor-report inputs are unchanged; the existing synthesis qualification
+remains applicable.
+
+Next steps: push the selector correction to PR #16, inspect hosted checks
+and land it independently of the already merged observation PR. The duplicate standard
 fit was stopped after the user requested fewer synthesis runs. Reuse the
 completed ISE and before/after RAM results; do not launch target, geometry,
 feature or FSM sweeps. EP2C20 is already ruled out by mapped combinational

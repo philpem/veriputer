@@ -856,6 +856,13 @@ class QuickSelection(unittest.TestCase):
         self.assertTrue(plan['broad_trace'])
         self.assertTrue(plan['reasons'])
 
+    def test_occam_test_edits_select_shared_boot_witness_without_optional_toolchain(self):
+        plan = quick.plan_changes(['tests/test_occam_btl.py'])
+        self.assertIn('tests.test_boot_serial', plan['tests'])
+        self.assertNotIn('tests.test_occam_btl', plan['tests'])
+        self.assertFalse(plan['broad_trace'])
+        self.assertEqual(set(plan['programs']), set(quick.SMOKE))
+
     def test_repeated_block_changes_do_not_repeat_selected_suites(self):
         plan = quick.plan_changes(['rtl/t425/arithmetic/t425_crc.v'] * 2 + ['rtl/t425/arithmetic/t425_bitcnt.v'])
         self.assertEqual(plan['programs'].count('asm/sec_t800_alu.asm'), 1)
