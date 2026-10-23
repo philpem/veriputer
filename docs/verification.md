@@ -675,6 +675,15 @@ fetch sharing port B with engine DMA. The engine has priority over fetch. A
 same-word access involving a write on both physical ports is serialised in
 favour of the CPU; the engine retries when ready is withheld.
 
+`tests/test_mem_core_protocol.py` exercises the public memory ports at depths
+3, 29, 257 and 1024 words. It checks all 16 byte masks on both ports,
+concurrent writes to different words, collision retries, engine/fetch
+ownership, read-data holding through idle and write cycles, consecutive fast
+reads, and reset retention. Existing geometry tests cover disabled and
+single-word RAM. The byte-bank WRITE_FIRST results are internal; these tests
+check the unchanged request/ready and last-read behaviour exposed by
+`mem_core`.
+
 External requests share the single-outstanding `mem_arb` port. The arbiter grants CPU
 priority on a same-cycle tie and holds ownership until backend ready, so an
 in-flight transfer is never pre-empted. The default simulation backend is `mem_ext`,

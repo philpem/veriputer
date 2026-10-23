@@ -11,11 +11,11 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.rtl_sources import source_path
+from scripts.rtl_sources import source_path, sources_for
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (
-    "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc t805_fp_stack t805_fp_arith t805_fp_convert t805_fp_special core_regs mem_arb mem_bram mem_core mem_ext "
+    "t425_div t425_mul t425_shift t425_longshift t425_norm t425_bitcnt t425_crc t805_fp_stack t805_fp_arith t805_fp_convert t805_fp_special core_regs mem_arb mem_bram mem_tdp_byte mem_core mem_ext "
     "link_boot link_port link_engine link_serial t425_core t425_top t425_hw"
 ).split()
 # Representative zero, odd and power-of-two RAM geometries.
@@ -100,7 +100,8 @@ def run_case(yosys, config, words, timeout, directory, memory_only=False):
     if memory_only:
         wrapper = directory / "memory_hw.v"
         wrapper.write_text(memory_wrapper(words))
-        read = f'read_verilog -Irtl/t425 rtl/t425/memory/mem_core.v "{wrapper}";\n'
+        ram_sources = ' '.join(str(path.relative_to(ROOT)) for path in sources_for('mem_core'))
+        read = f'read_verilog -Irtl/t425 {ram_sources} "{wrapper}";\n'
         parameters = ""
     else:
         read = "read_verilog -Irtl/t425 " + " ".join(str(source_path(n + ".v").relative_to(ROOT)) for n in CORE) + ";\n"

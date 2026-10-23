@@ -34,7 +34,7 @@ class TestIspyRamObserver(unittest.TestCase):
 
     def test_actual_ram_reset_collision_partial_held_and_identical_writes(self):
         output = self.build_and_run('ispy-ram-observer', 'ispy_ram_observer_dut', [
-            source_path('mem_core.v'),
+            source_path('mem_tdp_byte.v'), source_path('mem_core.v'),
             ROOT / 'tests/fixtures/ispy-ram-observer/dut.v'])
         self.assertIn('RAM actual acceptance/reset/collision/lanes/held/identical PASS', output)
 

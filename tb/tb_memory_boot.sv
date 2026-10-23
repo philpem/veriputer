@@ -48,7 +48,7 @@ module tb_memory_boot;
     if(commits==1 && (dut.u_top.trace_pc_o!==32'h7fffff00 || dut.u_top.trace_a_o!==42))
      $fatal(1,"ROM LDC42 incorrect");
    end else if(commits==0 && (dut.u_top.trace_pc_o!==32'h80000070 || dut.u_top.trace_a_o!==42))
-    $fatal(1,"link LDC42 incorrect pc%h a%h fn%h op%h boot_done%b boot_en%b ram28%h",dut.u_top.trace_pc_o,dut.u_top.trace_a_o,dut.u_top.trace_fn_o,dut.u_top.trace_op_o,boot_done,boot,dut.u_top.bram.mem[28]);
+    $fatal(1,"link LDC42 incorrect pc%h a%h fn%h op%h boot_done%b boot_en%b ram28%h",dut.u_top.trace_pc_o,dut.u_top.trace_a_o,dut.u_top.trace_fn_o,dut.u_top.trace_op_o,boot_done,boot,dut.u_top.bram.peek_word(28));
    commits=commits+1;
   end
  end
@@ -69,7 +69,7 @@ module tb_memory_boot;
   // Internal count load can finish while memory initialization waits, but no
   // CPU instruction may execute until its independent memory hold releases.
   send_byte(4);send_byte(8'h22);send_byte(8'h4a);send_byte(8'h21);send_byte(8'hf5);
-  if(dut.u_top.bram.mem[28]!==32'hf5214a22) $fatal(1,"bootstrap image bytes missing");
+  if(dut.u_top.bram.peek_word(28)!==32'hf5214a22) $fatal(1,"bootstrap image bytes missing");
   if(!boot_done || memory_ready || commits!=0) $fatal(1,"early internal boot readiness ordering");
   wait(commits>=1);
   if(!memory_ready || !boot_done) $fatal(1,"readiness status conflated");

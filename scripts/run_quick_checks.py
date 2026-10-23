@@ -279,10 +279,11 @@ def plan_changes(paths):
             tests.add('tests.test_fp_preemption_rtl')
             broad = True
             reasons.append(f'{path}: shared core trace coverage plus startup hold')
-        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_tdp_byte.v', 'rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.update(MEMORY_FOCUSED)
             tests.update(FPU_INTEGRATION)
             tests.add('tests.test_memory_geometry')
+            tests.add('tests.test_mem_core_protocol')
             broad = True
             reasons.append(f'{path}: shared trace, geometry and attached-memory coverage')
         elif block in BLOCKS:
@@ -295,8 +296,9 @@ def plan_changes(paths):
                 tests.update(selected)
                 programs.update(cases)
             reasons.append(f'{path}: all selectable instruction blocks')
-        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_tdp_byte.v', 'rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.add('tests.test_memory_geometry')
+            tests.add('tests.test_mem_core_protocol')
             broad = True
             reasons.append(f'{path}: RAM geometry and shared trace coverage')
         elif path == 'tb/tb_memory_geometry_top.sv' or path == 'tb/tb_memory_geometry.sv':

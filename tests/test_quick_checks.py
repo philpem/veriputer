@@ -817,12 +817,18 @@ class QuickSelection(unittest.TestCase):
 
     def test_shared_core_changes_keep_enabled_fpu_coverage(self):
         for path in ('rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v',
-                     'rtl/t425/memory/mem_core.v'):
+                     'rtl/t425/memory/mem_core.v',
+                     'rtl/t425/memory/mem_tdp_byte.v'):
             with self.subTest(path=path):
                 plan = quick.plan_changes([path])
                 self.assertTrue(plan['broad_trace'])
                 self.assertIn('tests.test_fp_numeric_rtl', plan['tests'])
                 self.assertIn('tests.test_fp_overlap', plan['tests'])
+
+    def test_ram_sources_select_public_protocol_regression(self):
+        for path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/memory/mem_tdp_byte.v'):
+            with self.subTest(path=path):
+                self.assertIn('tests.test_mem_core_protocol', quick.plan_changes([path])['tests'])
 
     def test_shared_core_change_cannot_silently_pass_only_smoke(self):
         plan = quick.plan_changes(['rtl/t425/core/t425_core.v'])

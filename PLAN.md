@@ -40,6 +40,8 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
+| Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
+| Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
 | Generated HDL cache identity | Capture immutable relative HDL trees before outputs exist; fingerprint logical paths/bytes and preserve operand order/include layout. Compile private snapshots under repository scope, validate consumed dependencies and reject original/private mutation or unsupported path-sensitive inputs. Preserve core override bytes and caller timeout policy; identical trees at different locations share executables. |
@@ -5130,7 +5132,85 @@ include the explicit observation setting. One earlier concurrent regression
 hit the existing 180-second ISPY ring3 host deadline; the unchanged focused
 multi-link test and final complete regression both pass that deadline.
 
-Next steps: publish this focused PR to `philpem/veriputer`, inspect hosted
-checks and land the qualified change, then monitor main CI. RAM-inference
-repair and measured area optimisation belong in separate PRs; this change
-makes no vendor LUT-saving claim for already-pruned observation outputs.
+PR #15 landed as `8b43bf6` after hosted quick-warm, quick-cold and aggregate
+quick passed. The prospective and actual merged tree matched the qualified
+head `3634e0c`. RAM-inference repair and measured area optimisation remain
+separate; this change makes no vendor LUT-saving claim for already-pruned
+observation outputs.
+
+### Portable internal RAM inference — done (2026-10-23)
+
+Quartus II 13.0sp1 maps the default 4 KB `mem_core` to 89,927 combinational
+functions and 32,835 registers, with no memory bits, on the frozen `3dd6c74`
+production snapshot. The complete default hardware wrapper exceeds even
+EP2C70 capacity. ISE 14.7 maps the same RAM to one RAMB36E1, so this vendor
+failure does not establish the cause of a separately reported Vivado result.
+
+Use four generic byte-wide `mem_tdp_byte` banks with unconditional synchronous
+WRITE_FIRST results. Preserve public last-read holding outside the banks,
+without changing latency, arbitration, retries, byte masks, reset retention
+or zero initial contents. Keep all production source inventories complete.
+Migrate read-only Verilator word inspectors to a simulation-only
+`peek_word(index)` function without introducing hardware read ports. An initial
+whole-array mirror was rejected after a matched block benchmark showed about
+10x simulation overhead; on-demand inspection avoids that depth-scaled work.
+A matched one-million-cycle block benchmark measures 1.01x baseline runtime
+with the same checksum. Geometry/protocol/observer/reset tests and a real
+serial boot with final-memory inspection pass. This change is independent of
+the observation-default PR.
+
+Standalone repaired Quartus synthesis and fitting use 113 LEs, 69 registers
+and 32,768 memory bits. ISE uses 110 LUTs, 69 registers and four RAMB18E1
+blocks; this increases Xilinx physical RAM allocation from one RAMB36 to two
+RAMB36 equivalents. The complete repaired `t425_hw` uses 37,148 LUTs and
+5,521 registers in ISE, adding 102 LUTs and 65 registers over the frozen
+baseline, with zero errors and 1,012 warnings. Yosys BRAM geometry checks pass at 29/257/1001/1024/1537
+words. A frozen-baseline differential run matches 30,000 cycles over
+0/1/3/29/257/1024 words and all final storage contents. Public-port tests cover
+all byte masks, collisions, reset/read holding and consecutive reads.
+
+Controlled 1,024-by-8 probes isolate both template factors: separate port
+processes with WRITE_FIRST infer 8,192 RAM bits and no logic; separate
+processes with NO_CHANGE infer 21,254 LEs and no RAM; a single process with
+WRITE_FIRST infers 20,999 LEs and no RAM. The original held-output semantics
+are NO_CHANGE, not READ_FIRST. The missing reset-test source dependency was
+repaired and both standalone reset tests pass.
+
+The optional `scripts/check_quartus_ram.py` gate retains source/tool evidence
+and requires 32,768 inferred memory bits and at most 256 registers in the
+standalone default RAM. This vendor-specific guard complements the Xilinx
+geometry checks, which passed on the original failing Quartus template.
+
+Complete repaired-core Quartus synthesis now uses 30,061 LEs, 29,018
+combinational functions, 5,601 registers and 32,768 RAM bits on EP2C35.
+FastFit completed successfully on EP2C35F484C8 with 29,493 / 33,216 LEs,
+5,601 registers, 32,768 RAM bits and 262 / 322 pins; zero errors and four
+warnings. Its combinational count exceeds EP2C20's 18,752 LE capacity,
+so EP2C35 is the smallest fitting density for this mapped default profile.
+TimeQuest reports 15.88 MHz slow-model internal-clock Fmax and −42.987 ns
+setup slack against the 50 MHz test constraint, from phase_r[0] to
+fetch_addr[28]. Hold slack is positive. Board I/O delays are unconstrained.
+The resource fit therefore does not establish 50 MHz operation or board timing.
+
+Final local qualification: 372 smoke checks; 1,011 full regression tests
+in 721.546 seconds with eight optional D7205A skips; all 19 generic synthesis
+profiles; FuseSoC lint and synthesis exports; strict documentation and diff
+checks. Independent review found no blocker. Initialise the pinned ISPY
+submodule in each worktree before full regression; a prior run omitted it
+and failed a native transport fixture build. The final run includes the ISPY
+network checks. Vendor synthesis, EP2C35 fitting and timing analysis are done.
+
+Next steps: publish this focused RAM PR, review hosted checks, and land it
+independently of the already merged observation PR. The duplicate standard
+fit was stopped after the user requested fewer synthesis runs. Reuse the
+completed ISE and before/after RAM results; do not launch target, geometry,
+feature or FSM sweeps. EP2C20 is already ruled out by mapped combinational
+capacity, so no smaller-density fit is needed. All 19 generic synthesis
+profiles and FuseSoC exports have passed; do not repeat those gates without
+a relevant code change or failure.
+Publish and review this repair independently. The compact-board target is
+one T425 plus parallel C012 and a B008-style reset/Analyse/Error subsystem
+interface, one host link, 4 KB internal RAM and no external memory. Its
+XC7Z010CLG400 provides 17,600 LUTs; the 28K logic-cell label is not a LUT
+budget. The first compatibility-profile XST measurement is 39,187 LUTs, so
+further separately qualified logic optimisation is required.

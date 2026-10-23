@@ -25,6 +25,7 @@ filesets:
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v
+      - memory/mem_tdp_byte.v
       - memory/mem_core.v
       - memory/mem_ext.v
       - t425_memory_presets.vh: {is_include_file: true}
@@ -57,6 +58,7 @@ filesets:
       - core/core_regs.v
       - memory/mem_arb.v
       - memory/mem_bram.v
+      - memory/mem_tdp_byte.v
       - memory/mem_core.v
       - memory/mem_ext.v
       - links/link_boot.v

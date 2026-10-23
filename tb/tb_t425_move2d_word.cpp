@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
             printf("{\"init_latency\":%u,\"latency\":%u,\"words\":%u,\"regs\":[%u,%u,%u],\"error\":%u,\"writes\":[",init_latency,cycle-begin+1,words,d.trace_a_o,d.trace_b_o,d.trace_c_o,unsigned(old_error));
             for(unsigned i=0;i<writes.size();i++) printf("%s[%u,%u,%u]",i?",":"",writes[i][0],writes[i][1],writes[i][2]);
             printf("],\"memory\":[");
-            for(unsigned a=0;a<4096;a++) printf("%s%u",a?",":"",unsigned(r->bram->mem[a/4]>>(8*(a%4)))&255);
+            for(unsigned a=0;a<4096;a++) printf("%s%u",a?",":"",unsigned(r->bram->peek_word(a/4)>>(8*(a%4)))&255);
             printf("]}\n");return 0;
         }
     }
