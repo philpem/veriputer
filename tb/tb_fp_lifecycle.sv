@@ -17,7 +17,7 @@ module tb_fp_lifecycle;
     integer precision, scenario, i, cycles, wait_cycles;
     integer divisions_issued = 0, divisions_completed = 0, halt_cycle = -1;
 
-    t425_top #(.INT_RAM_WORDS(1024), .INCLUDE_T800_OPS(1),
+    t425_top #(.ENABLE_OBSERVATION(1), .INT_RAM_WORDS(1024), .INCLUDE_T800_OPS(1),
         .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(analyse), .errorin_i(1'b0), .eventreq_i(1'b0),

@@ -15,7 +15,7 @@ from scripts.run_tvs1 import digest, first_difference
 
 ROOT = Path(__file__).resolve().parents[1]
 HALT_ERROR = {'clrhalterr0', 'clrhalterr1', 'sethalterr0', 'sethalterr1'}
-PARAMETERS = {'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1,
+PARAMETERS = {'ENABLE_OBSERVATION': 1, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1,
               'INT_RAM_WORDS': 1024, 'SELF_TICK': 0, 'SYNC_TICK': 0}
 
 

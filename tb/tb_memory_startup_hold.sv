@@ -8,7 +8,7 @@ module tb_memory_startup_hold;
     wire [3:0] be, lanes;
     wire full_write;
     integer completed;
-    t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(32), .SELF_TICK(0)) dut(
+    t425_top #(.ENABLE_OBSERVATION(1), .MEMORY_BACKEND(1), .INT_RAM_WORDS(32), .SELF_TICK(0)) dut(
         .clk_i(clk), .rst_i(rst), .tick_i(hold), .analyse_i(1'b0),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),
 

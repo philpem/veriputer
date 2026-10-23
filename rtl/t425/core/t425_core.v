@@ -99,8 +99,8 @@ module t425_core #(
     // INT_RAM_WORDS*4 - 0x70). 0 = no user RAM (all internal addresses fall
     // through to the external memif).
     parameter integer VIRTUAL_TICK = 1,
-    // Constant-zero observation metadata in production integrations.
-    parameter integer ENABLE_OBSERVATION = 1,
+    // Simulation observers opt in; production defaults omit trace metadata.
+    parameter integer ENABLE_OBSERVATION = 0,
     parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,

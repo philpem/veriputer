@@ -244,6 +244,12 @@ def build(top, genvars=None, tag='', shift_algorithm='serial', crc_algorithm='se
         main = os.path.join(ROOT, 'tb', 'tb_c011_pair.cpp')
     else:
         raise SystemExit(f'unknown top {top}')
+    # Trace-consuming direct-core harnesses opt in rather than depending on
+    # the production top's synthesis-safe default. Preserve explicit off-mode
+    # callers used to compare observed and unobserved execution.
+    if modname == 't425_top' and not any(
+            value.startswith('-GENABLE_OBSERVATION=') for value in genvars):
+        genvars.append('-GENABLE_OBSERVATION=1')
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I' + os.path.join(ROOT, 'rtl', 't425'),
            '--top-module', modname, '-o', exe_name, '--Mdir', obj,

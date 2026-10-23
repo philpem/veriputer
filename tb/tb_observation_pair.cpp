@@ -34,6 +34,7 @@ int main(int argc,char **argv) {
         d.link0_in_d_i=d.link1_in_d_i=d.link2_in_d_i=d.link3_in_d_i=0;
         d.link0_out_ack_i=d.link1_out_ack_i=d.link2_out_ack_i=d.link3_out_ack_i=1;
         bool first_reset_seen=false;
+        unsigned observation_activity=0;
         const char *stage="ROM-install", *edge_phase="initial";
         unsigned stage_cycle=0; unsigned long long absolute_edge=0;
         size_t sent=0,received=0;
@@ -75,6 +76,7 @@ int main(int argc,char **argv) {
             edge_phase="before-rise";d.clk_i=0;compare();
             edge_phase="after-rise";d.clk_i=1;d.eval();++absolute_edge;
             if(d.rst_i)first_reset_seen=true;
+            else observation_activity |= unsigned(d.on_observation_activity_o);
             compare();edge_phase="after-fall";d.clk_i=0;compare();
         };
         for(unsigned index=0;index<16384;++index) {
@@ -167,6 +169,9 @@ int main(int argc,char **argv) {
             if(received==expected.size() && (rom || sent==stream.size()) &&
                (policy!="event" || event_ack_fell)) {
                 log.flush();if(!log)return 2;
+                if ((observation_activity & 3u) != 3u)
+                    fail("explicit observation opt-in emitted no CPU trace or write records");
+                printf("observation_activity=%02x\n",observation_activity);
                 puts("PASS literal transcript and continuous public equivalence");return 0;
             }
         }

@@ -41,7 +41,7 @@ class TestCrcCore(unittest.TestCase):
             executable = obj / 'crc_core_sim'
             command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
                        '-Wno-fatal', '-I'+str(ROOT/'rtl/t425'), '--public-flat-rw',
-                       '--top-module', 't425_top', f'-GCRC_ALGORITHM={algorithm}',
+                       '--top-module', 't425_top', '-GENABLE_OBSERVATION=1', f'-GCRC_ALGORITHM={algorithm}',
                        '-GSHIFT_ALGORITHM=1', '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',
                        '--Mdir', str(obj), '-o', 'crc_core_sim',
                        '-CFLAGS', f'-std=c++17 -DCRC_TEST_ALGORITHM={algorithm}',

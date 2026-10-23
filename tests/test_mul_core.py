@@ -52,7 +52,7 @@ class TestMulCore(unittest.TestCase):
             '-I' + str(ROOT / 'rtl/t425'),
             '--public-flat-rw',
             '--top-module',
-            't425_top',
+            't425_top', '-GENABLE_OBSERVATION=1',
             '-GSELF_TICK=0',
             f'-GMUL_ALGORITHM={algorithm}',
             f'-GACCURATE_INSTRUCTION_TIMING={mode}',

@@ -43,7 +43,7 @@ class TestSchedulerResumeTiming(unittest.TestCase):
                 self.run_checked([
                     'verilator', '--cc', '--exe', '--build', '-j', '2',
                     '-Wno-fatal', '--public-flat-rw', '-I' + str(ROOT / 'rtl/t425'),
-                    '--top-module', 't425_top', '-GSELF_TICK=0',
+                    '--top-module', 't425_top', '-GENABLE_OBSERVATION=1', '-GSELF_TICK=0',
                     '-GACCURATE_INSTRUCTION_TIMING=%d' % accurate,
                     '--Mdir', str(build), '-o', 'move', '-CFLAGS', '-std=c++17',
                     '-I' + str(ROOT / 'tb'),

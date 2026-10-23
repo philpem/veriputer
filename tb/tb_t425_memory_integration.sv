@@ -15,7 +15,7 @@ module rom_bus_case #(parameter integer TM = 4, parameter integer WAIT_TM = 0)(o
     wire [31:0] addr, wdata, rdata, pc, a;
     wire [3:0] be, fn;
     wire [31:0] op;
-    t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(0), .SELF_TICK(0)) dut(
+    t425_top #(.ENABLE_OBSERVATION(1), .MEMORY_BACKEND(1), .INT_RAM_WORDS(0), .SELF_TICK(0)) dut(
         .memory_init_hold_i(1'b0),
         .clk_i(cpu_clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(1'b0),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),

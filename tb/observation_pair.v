@@ -1,4 +1,4 @@
-// Simulation-only pair: compare physical behavior with observation on/off.
+// Compare explicit observation opt-in against the production default.
 // Read-only checker signals never drive CPU inputs or host scheduling.
 `default_nettype none
 module observation_pair #(
@@ -19,6 +19,7 @@ module observation_pair #(
     output wire halted_o, boot_done_o, memory_req_o, configured_self_tick_o, configured_sync_tick_o,
     output wire [31:0] memory_addr_o,
     output wire off_observation_nonzero_o, class_mismatch_o,
+    output wire [3:0] on_observation_activity_o,
     output wire [6:0] debug0_control_o, debug0_mem_flags_o,
     output wire [31:0] debug0_mem_addr_o, debug0_mem_wdata_o, debug0_mem_rdata_o,
     output wire [31:0] debug0_link_data_o, debug0_timer_hi_o, debug0_timer_lo_o,
@@ -166,7 +167,8 @@ sim_rom #(.READ_LATENCY(READ_LATENCY)) rom1 (
 .mem_req_i(n1_req),.mem_addr_i(n1_addr),.mem_wr_i(n1_wr),
 .mem_wbe_i(n1_be),.mem_wdata_i(n1_wdata),
 .mem_ready_o(n1_ready),.mem_rdata_o(n1_rdata));
-t425_top #(.ENABLE_OBSERVATION(0),.MEMORY_BACKEND(1),
+// Intentionally omit ENABLE_OBSERVATION: this peer checks the hardware default.
+t425_top #(.MEMORY_BACKEND(1),
 .SELF_TICK(SELF_TICK),.SYNC_TICK(SYNC_TICK),
 .ACCURATE_INSTRUCTION_TIMING(ACCURATE_INSTRUCTION_TIMING),
 .INCLUDE_T800_OPS(INCLUDE_T800_OPS),.INCLUDE_T805_FPU(INCLUDE_T805_FPU)) cpu1 (
@@ -247,6 +249,9 @@ t425_top #(.ENABLE_OBSERVATION(0),.MEMORY_BACKEND(1),
 .link3_out_valid_o(n1_l3_valid),
 .link3_in_ack_o(n1_l3_ack));
 assign off_observation_nonzero_o = |{off_trace_valid,off_trace_pc,off_trace_fn,off_trace_op,off_trace_a,off_trace_b,off_trace_c,off_trace_wptr,off_wr_valid,off_wr_addr,off_wr_data,off_wr_be,off_wr_copy_word,off_fp_trace_valid,off_fp_complete_valid,off_fp_complete_pc,off_fp_complete_op,off_fp_trace_fa,off_fp_trace_fb,off_fp_trace_fc,off_fp_trace_double,off_fp_trace_round,off_fp_trace_error,off_fp_trace_wdesc,off_e_we,off_e_waddr,off_e_wdata,off_e_wbe};
+// Checker-only observation: never feeds CPU inputs or transcript scheduling.
+assign on_observation_activity_o = {cpu0.fp_complete_valid_o,
+    cpu0.fp_trace_valid_o,cpu0.wr_valid_o,cpu0.trace_valid_o};
 assign class_mismatch_o = cpu0.core.retire_deschedules_r != ((cpu0.core.retire_fn_r == 4'h0) || ((cpu0.core.retire_fn_r == 4'hf) && (cpu0.core.retire_op_r == 32'h03 || cpu0.core.retire_op_r == 32'h07 || cpu0.core.retire_op_r == 32'h0b || cpu0.core.retire_op_r == 32'h0e || cpu0.core.retire_op_r == 32'h0f || cpu0.core.retire_op_r == 32'h0d || cpu0.core.retire_op_r == 32'h21 || cpu0.core.retire_op_r == 32'h2b || cpu0.core.retire_op_r == 32'h44 || cpu0.core.retire_op_r == 32'h51 || cpu0.core.retire_op_r == 32'h55)));
 assign difference_o[0] = n0_req != n1_req || (n0_req && ({n0_addr,n0_wr,n0_be,n0_wdata} != {n1_addr,n1_wr,n1_be,n1_wdata}));
 assign difference_o[1] = {n0_ready,n0_rdata} != {n1_ready,n1_rdata};

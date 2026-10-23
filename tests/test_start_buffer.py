@@ -27,7 +27,7 @@ class TestStartBufferedInput(unittest.TestCase):
         cls.addClassCleanup(cls.directory.cleanup)
         cls.work = Path(cls.directory.name)
         command = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '1',
-                   '-Wno-fatal', '--top-module', 't425_top',
+                   '-Wno-fatal', '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                    '--Mdir', str(cls.work / 'obj'), '-o', 'start_buffer_sim',
                    '-CFLAGS', '-std=c++17',
                    *map(str, sorted(all_sources(ROOT))),

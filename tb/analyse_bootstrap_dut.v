@@ -88,7 +88,7 @@ module analyse_bootstrap_dut(
     output wire [6:0] debug_state_o,
     output wire [31:0] debug_head0_o, debug_head1_o
 );
- t425_top dut(
+ t425_top #(.ENABLE_OBSERVATION(1)) dut (
  .memory_init_hold_i(1'b0),
  .clk_i(clk_i),
  .rst_i(rst_i),

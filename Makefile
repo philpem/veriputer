@@ -109,10 +109,10 @@ lint:
 
 # Minimal covering synthesis set. Every RTL module and every parameter branch
 # that matters is elaborated exactly once:
-#   * t425_top (default: T800/FPU off, TEST_OPS on) - core and children;
-#   * t425_core with T800=1, FPU=1 - complete T805 FPU and auxiliary context;
+#   * t425_top (default: observation/T800/FPU off, TEST_OPS on) - core and children;
+#   * t425_core with observation=1, T800=1, FPU=1 - complete T805 FPU and auxiliary context;
 #   * t425_top with T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=0/1, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1 - optional
-#     decode branches, accurate padding, real-time MOVE and accelerated units;
+#     decode branches, observation=1, accurate padding, real-time MOVE and accelerated units;
 #   * t425_div DIV_ALGORITHM=2                 - four-step divider;
 #   * t425_mul MUL_ALGORITHM=2                 - portable DSP pipeline;
 #   * c011_serial MODE=1                        - the Mode 1 front end;
@@ -125,8 +125,8 @@ synth-check:
 	@command -v "$(YOSYS)" >/dev/null 2>&1 || { echo "required synthesis tool missing: $(YOSYS)" >&2; exit 1; }
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); hierarchy -check -top t425_top; proc; opt; synth -top t425_top; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys t425_top synth-check OK"
-	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_T805_FPU 1 t425_core; hierarchy -check -top t425_core; synth -top t425_core; check -assert; $(YOSYS_NO_LATCHES); stat"
-	@echo "yosys t425_core (T805 FPU) synth-check OK"
+	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set ENABLE_OBSERVATION 1 -set INCLUDE_T800_OPS 1 -set INCLUDE_T805_FPU 1 t425_core; hierarchy -check -top t425_core; synth -top t425_core; check -assert; $(YOSYS_NO_LATCHES); stat"
+	@echo "yosys t425_core (T805 FPU, observation enabled) synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL) rtl/t425/wrappers/t425_hw.v; hierarchy -check -top t425_hw; proc; opt; synth -top t425_hw; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys t425_hw native memory synth-check OK"
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL); hierarchy -check -top mem_t425bus; synth -top mem_t425bus; check; $(YOSYS_NO_LATCHES); stat"
@@ -146,8 +146,8 @@ synth-check:
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(T425_BUS_RTL) rtl/t425/memory/t425_memory.v; chparam -set MEMORY_CONFIG_SOURCE 1 -set MEMORY_PRESET 8 t425_memory; hierarchy -check -top t425_memory; synth -top t425_memory; check -assert; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys t425_memory direct preset8 SRAM synth-check OK"
 	@for move2d_algorithm in 0 1; do \
-	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; $(YOSYS_NO_LATCHES); stat" || exit $$?; \
-	echo "yosys t425_top (T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"; \
+	"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(CORE_RTL); chparam -set ENABLE_OBSERVATION 1 -set INCLUDE_T800_OPS 1 -set INCLUDE_TEST_OPS 0 -set SHIFT_ALGORITHM 1 -set NORM_ALGORITHM 1 -set BITCNT_ALGORITHM 1 -set MOVE2D_ALGORITHM $$move2d_algorithm -set CRC_ALGORITHM 1 -set MUL_ALGORITHM 1 -set DIV_ALGORITHM 1 -set SELF_TICK 0 -set ACCURATE_INSTRUCTION_TIMING 1 t425_top; hierarchy -check -top t425_top; proc; opt; synth -top t425_top; $(YOSYS_NO_LATCHES); stat" || exit $$?; \
+	echo "yosys t425_top (OBSERVATION=1, T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=$$move2d_algorithm, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK"; \
 	done
 	@"$(YOSYS)" -q -p "read_verilog -Irtl/t425 $(C011_RTL); chparam -set MODE 1 c011_serial; hierarchy -check -top c011_serial; proc; opt; synth -top c011_serial; $(YOSYS_NO_LATCHES); stat"
 	@echo "yosys c011_serial (MODE 1) synth-check OK"

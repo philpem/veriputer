@@ -34,7 +34,7 @@ class TestSchedulerOverhead(unittest.TestCase):
                     'verilator', '--cc', '--exe', '--build', '-j', '2',
                     '-Wno-fatal', '--public-flat-rw',
                     '-I' + str(ROOT / 'rtl/t425'),
-                    '--top-module', 't425_top', '-GSELF_TICK=0',
+                    '--top-module', 't425_top', '-GENABLE_OBSERVATION=1', '-GSELF_TICK=0',
                     f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
                     '--Mdir', str(obj), '-o', 'scheduler-overhead',
                     '-CFLAGS', '-std=c++17',

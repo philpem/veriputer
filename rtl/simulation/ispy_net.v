@@ -274,6 +274,7 @@ module ispy_net #(
     // node 0: Link0 -> host socket; Links 1..3 -> crossbar. Always present.
     // ---------------------------------------------------------------
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
@@ -366,6 +367,7 @@ module ispy_net #(
     generate
         if (NODES > 1) begin : g_node1
             t425_top #(
+                .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
@@ -482,6 +484,7 @@ module ispy_net #(
     generate
         if (NODES > 2) begin : g_node2
             t425_top #(
+                .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),

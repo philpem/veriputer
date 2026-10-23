@@ -99,7 +99,7 @@ class TestEngineWakePcRtl(unittest.TestCase):
         snapshot = GeneratedSources.capture(wd)
         obj = wd / 'obj'
         cmd = ['verilator', '-I' + str(ROOT) + '/rtl/t425', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
-               '--top-module', 't425_top', '-GSELF_TICK=0', '--Mdir', str(obj),
+               '--top-module', 't425_top', '-GENABLE_OBSERVATION=1', '-GSELF_TICK=0', '--Mdir', str(obj),
                '-o', 'engine_wake_pc', '-CFLAGS', '-std=c++17']
         cmd += [str(p) for p in sorted(rtl.glob('*.v'))]
         cmd += [str(ROOT / 'tb/tb_engine_wake_pc.cpp')]

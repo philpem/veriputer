@@ -18,7 +18,7 @@ module tb_fp_interrupt;
     reg pending = 0, high_seen = 0, store_seen = 0, test_seen = 0, ack_seen = 0;
     integer precision, i, cycles, request_cycle = -1, issued = 0, completed = 0;
 
-    t425_top #(.INT_RAM_WORDS(2048), .INCLUDE_T800_OPS(1),
+    t425_top #(.ENABLE_OBSERVATION(1), .INT_RAM_WORDS(2048), .INCLUDE_T800_OPS(1),
         .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(event_req),

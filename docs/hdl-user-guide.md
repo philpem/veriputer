@@ -20,14 +20,13 @@ operation or a placed and routed clock frequency.
 | `t425_core` | Custom integration where you supply the register, RAM and native memory interfaces yourself |
 | `soc2`, `ispy2`, `ispy_net` | Simulation arrangements for multiple processors and network tests |
 
-`t425_core` and `t425_top` default to `ENABLE_OBSERVATION=1` for simulation.
-With `ENABLE_OBSERVATION=0`, CPU, logical-write and FP observation outputs are
-zero after reset; execution, timers and FP context remain active. `t425_top` also
+`t425_core`, `t425_top` and `t425_memory_top` default to
+`ENABLE_OBSERVATION=0`. CPU, logical-write and FP observation outputs are zero
+after reset; execution, timers and FP context remain active. `t425_top` also
 gates its engine-write observation outputs. `t425_hw` fixes observation to zero.
-`t425_memory_top` defaults its `ENABLE_OBSERVATION` parameter to zero; integration
-fixtures explicitly set it to one for internal CPU trace checks. Custom hardware
-integrations of `t425_core` or `t425_top` should also select zero when observations
-are unused.
+Trace-consuming simulation harnesses explicitly select
+`.ENABLE_OBSERVATION(1)`. Integrations migrating from the earlier enabled
+default must add that parameter to retain CPU/write/FP observation streams.
 
 `t425_core` and `t425_top` expose optional FP observation ports. With observation
 enabled and the FPU included, `fp_trace_valid_o` marks an FP instruction's CPU commit (issue).
@@ -486,8 +485,9 @@ make synth-check
 `make synth-fpga` checks internal RAM inference on its documented profiles.
 It stops before full logic mapping and does not prove device fit or timing.
 The FuseSoC descriptor is `rtl/t425/t425.core`. Its default target exposes
-`t425_top` with simulation observations and virtual ticks; its `synth` target
-uses the hardware boundary `t425_hw` with external ticks. Both expose all
+`t425_top` with observation disabled by default and virtual ticks; enable
+`ENABLE_OBSERVATION` when consuming traces. Its `synth` target uses the
+hardware boundary `t425_hw` with external ticks. Both expose all
 public parameters. The synthesis target performs Xilinx7-series RAM inference
 before full logic mapping; it does not prove device fit or timing.
 

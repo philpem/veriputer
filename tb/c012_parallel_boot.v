@@ -33,7 +33,7 @@ module c012_parallel_boot (
         .lnk_rx_valid_i(core_valid), .lnk_rx_ack_o(core_ack)
     );
 
-    t425_top core (
+    t425_top #(.ENABLE_OBSERVATION(1)) core (
         .clk_i(clk_i), .rst_i(rst_i), .analyse_i(1'b0),
         .memory_init_hold_i(1'b0),
          .tick_i(1'b0),

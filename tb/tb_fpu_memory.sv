@@ -22,7 +22,7 @@ module tb_fpu_memory;
     integer mode, i, n;
     reg [31:0] read_pc, store_pc;
 
-    t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(1024),
+    t425_top #(.ENABLE_OBSERVATION(1), .MEMORY_BACKEND(1), .INT_RAM_WORDS(1024),
         .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(1), .SELF_TICK(0)) dut (
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),

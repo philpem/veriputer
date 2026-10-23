@@ -8,7 +8,7 @@ module analyse_slice_case #(parameter integer HOLD_TICKS=4096)(
  wire req,wr,ready,trace,halted,cpu_write;
  wire [31:0] addr,wdata,rdata,pc,a,hi,lo,write_addr,write_data;
  wire [3:0] be,fn;wire [31:0] op;
- t425_top #(.MEMORY_BACKEND(1),.INT_RAM_WORDS(32),.SELF_TICK(0)) dut(
+ t425_top #(.ENABLE_OBSERVATION(1), .MEMORY_BACKEND(1),.INT_RAM_WORDS(32),.SELF_TICK(0)) dut(
   .memory_init_hold_i(1'b0),
         .clk_i(clk),.rst_i(rst),.tick_i(timer_tick),.analyse_i(analyse),
   .bootfromrom_i(1'b1),

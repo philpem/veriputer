@@ -25,7 +25,7 @@ class TestBitcntCore(unittest.TestCase):
             for accurate in (0, 1):
                 obj = cls.work/f'obj{algorithm}{accurate}'
                 cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
-                       '--public-flat-rw', '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top',
+                       '--public-flat-rw', '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                        f'-GBITCNT_ALGORITHM={algorithm}', f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
                        '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0', '--Mdir', str(obj), '-o', 'check',
                        '-CFLAGS', '-std=c++17', *map(str, sorted(all_sources(ROOT))),

@@ -12,7 +12,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
     wire [3:0] lanes;
     wire full_write;
     integer completed;
-    t425_top #(.MEMORY_BACKEND(1), .INT_RAM_WORDS(RAM_WORDS), .SELF_TICK(0)) dut(
+    t425_top #(.ENABLE_OBSERVATION(1), .MEMORY_BACKEND(1), .INT_RAM_WORDS(RAM_WORDS), .SELF_TICK(0)) dut(
         .memory_init_hold_i(1'b0),
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0), .analyse_i(1'b0),
         .errorin_i(1'b0), .eventreq_i(1'b0), .bootfromrom_i(rom),

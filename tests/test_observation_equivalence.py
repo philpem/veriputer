@@ -1,16 +1,19 @@
-"""Compare physical CPU behavior with observation enabled and disabled.
+"""Compare explicit observation opt-in with the implicit production default.
 
 Programs finish through literal parallel-link transcripts. Trace/retirement
 signals never schedule inputs or control the test's completion boundary.
 """
 import json
 import hashlib
+import contextlib
+import io
 import os
 import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.observation_programs import CANDIDATE_CASES
 from scripts.rtl_sources import sources_for
@@ -30,6 +33,24 @@ MATRIX={
     'integer-virtual-accurate':(0,1,7),
     'fp-external-sync':(3,4,5),
 }
+
+
+class ObservationBuildSelection(unittest.TestCase):
+    def test_trace_runners_opt_in_and_preserve_an_explicit_disabled_request(self):
+        from scripts import run_sim
+        for top in ('t425_top', 'boot', 'ispy', 'timer'):
+            for requested in (None, 0, 1):
+                with self.subTest(top=top, requested=requested), \
+                        mock.patch.object(run_sim.verilator_cache, 'build_model',
+                                          return_value=ROOT / 'obj/fixture/sim') as compile_run, \
+                        mock.patch.object(run_sim, 'publish_executable'), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    genvars = [] if requested is None else [f'-GENABLE_OBSERVATION={requested}']
+                    run_sim.build(top, genvars=genvars)
+                    command = compile_run.call_args.args[0]
+                    self.assertEqual([flag for flag in command
+                                      if flag.startswith('-GENABLE_OBSERVATION=')],
+                                     [f'-GENABLE_OBSERVATION={1 if requested is None else requested}'])
 
 
 @unittest.skipUnless(shutil.which('verilator'),'Verilator required')
@@ -83,6 +104,8 @@ class PublicObservationEquivalence(unittest.TestCase):
         (directory/'stderr.txt').write_text(process.stderr)
         self.assertEqual(process.returncode,0,f'{directory}: {process.stdout}{process.stderr}')
         self.assertIn('PASS literal transcript',process.stdout)
+        expected_activity = 0x0f if PROFILES[profile]['INCLUDE_T805_FPU'] else 0x03
+        self.assertIn(f'observation_activity={expected_activity:02x}', process.stdout)
         rows=[json.loads(line) for line in (directory/'public.jsonl').read_text().splitlines()]
         self.assertTrue(rows)
         self.assertEqual(bytes(row['byte'] for row in rows if row['out']),case.expected)
