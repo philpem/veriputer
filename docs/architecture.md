@@ -515,10 +515,11 @@ existing retirement edge; it does not add a pipeline or a second commit detector
 `ENABLE_OBSERVATION=1` retains CPU/write/FP metadata and public outputs for
 simulation. Zero makes those observations constant zero while functional
 retirement, write byte enables, FP jobs and saved FP contexts remain active.
-`t425_hw` fixes observation to zero. `t425_memory_top` defaults its
-`ENABLE_OBSERVATION` parameter to zero; integration fixtures explicitly set it
-to one when checking internal CPU traces. The simulation tops and boot harness
-default to enabled observation.
+The production modules `t425_core`, `t425_top` and `t425_memory_top` default
+`ENABLE_OBSERVATION` to zero, and `t425_hw` fixes observation to zero.
+Trace-consuming fixtures and simulation compositions explicitly enable it.
+The simulation-only boot harness retains an enabled observation default and
+passes that choice explicitly to its processor instance.
 
 An interrupted move emits one instruction record when it suspends. It
 resumes without a second move record; resumed writes accumulate into the

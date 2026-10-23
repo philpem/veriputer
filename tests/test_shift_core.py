@@ -39,7 +39,7 @@ class TestShiftCore(unittest.TestCase):
         cls.work = Path(cls.directory.name)
         cls.exe = cls.work / 'obj/shift_core_sim'
         command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
-                   '-Wno-fatal', '-I'+str(ROOT/'rtl/t425'), '--public-flat-rw', '--top-module', 't425_top',
+                   '-Wno-fatal', '-I'+str(ROOT/'rtl/t425'), '--public-flat-rw', '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                    '-GSHIFT_ALGORITHM=0', '-GSELF_TICK=0',
                    '--Mdir', str(cls.work / 'obj'), '-o', 'shift_core_sim',
                    '-CFLAGS', '-std=c++17',

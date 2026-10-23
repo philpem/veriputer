@@ -123,7 +123,7 @@ class TestSchedulerMatrix(unittest.TestCase):
                 command = [
                     'verilator', '--cc', '--exe', '--build', '-j', '2',
                     '-Wno-fatal', '--public-flat-rw',
-                    '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top',
+                    '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                     '-GSELF_TICK=0',
                     f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
                     '--Mdir', str(obj), '-o', 'scheduler-matrix',

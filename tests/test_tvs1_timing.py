@@ -38,7 +38,7 @@ class TvsTimingProvenance(unittest.TestCase):
                             tvs1.verify_executable(executable, 1 - built_mode)
                 executable = self.stamp(root, 0)
                 self.assertEqual(tvs1.verify_executable(executable)['parameters'],
-                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
+                                 {'DEVICE_ID': 0, 'ENABLE_OBSERVATION': 1, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': 0})
 
     def test_four_bit_replay_distinguishes_all_dividers_and_timing_modes(self):
@@ -97,9 +97,10 @@ class TvsTimingProvenance(unittest.TestCase):
                     executable = tvs1.build(directory) if mode == 0 else tvs1.build(directory, 1)
                 command = compile_call.call_args.args[0]
                 self.assertIn(f'-GACCURATE_INSTRUCTION_TIMING={mode}', command)
+                self.assertIn('-GENABLE_OBSERVATION=1', command)
                 stamp = json.loads((directory / 'build-manifest.json').read_text())
                 self.assertEqual(stamp['parameters'],
-                                 {'DEVICE_ID': 0, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
+                                 {'DEVICE_ID': 0, 'ENABLE_OBSERVATION': 1, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': 0, 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024, 'SYNC_TICK': 0, 'CRC_ALGORITHM': 0, 'SELF_TICK': 0, 'MUL_ALGORITHM': 0, 'DIV_ALGORITHM': 0, 'SHIFT_ALGORITHM': 0, 'NORM_ALGORITHM': 0, 'BITCNT_ALGORITHM': 0, 'MOVE2D_ALGORITHM': 0,
                                   'ACCURATE_INSTRUCTION_TIMING': mode})
                 self.assertEqual(stamp['executable_sha256'], tvs1.digest(executable))
 

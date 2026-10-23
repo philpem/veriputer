@@ -25,7 +25,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 | Decision | Choice |
 |---|---|
-| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
+| CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. Production core/public-top observation defaults are zero; trace-consuming simulation fixtures explicitly enable it. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
@@ -5097,3 +5097,40 @@ loop warnings from the multi-core lint profiles.
 Next steps: review the PR for `fix/link-rearm-valid` against `main`, inspect
 hosted checks and land it independently. Keep the adjacent-serial-token repair
 on `fix/serial-adjacent-ack` in its own PR; both patches apply together cleanly.
+
+### Synthesis-safe observation defaults — done (2026-10-23)
+
+The production `t425_core` and `t425_top` now default
+`ENABLE_OBSERVATION` to zero. This supersedes the enabled core/top defaults
+recorded in the historical PR9 section above. `t425_hw` remains fixed off and
+`t425_memory_top` retains its existing disabled default. Functional retirement,
+store byte enables, timer advancement and FP job/context state are unchanged.
+
+Trace-consuming fixtures, direct Verilator builds, simulation compositions and
+TVS runners explicitly opt in. The simulation-only `cpu_boot` wrapper retains
+its enabled default and forwards it explicitly. Cache build commands and TVS
+parameter manifests record the choice; explicit off-mode requests to
+`scripts/run_sim.py` remain supported. FuseSoC exposes the observation switch
+for `t425_top`, with default zero, without forwarding it to `t425_hw`.
+
+`tb/observation_pair.v` compares an explicit enabled processor against a
+`t425_top` instance that omits the parameter. The disabled observations must
+remain zero, the enabled processor must emit CPU/write records and FP records
+in FP profiles, and literal link transcripts plus continuous public-interface
+comparison verify matching execution. Host inputs and completion do not depend
+on trace records. `make synth-check` covers the implicit disabled default and
+explicit enabled integer/FP profiles.
+
+Final local validation: 370 smoke tests; 1,007 full regression tests in
+811.133 seconds with eight optional D7205A toolchain skips; all 19 synthesis
+profiles; FuseSoC lint and hardware synthesis exports; strict MkDocs and diff
+checks. The focused paired suite covers ten execution scenarios across three
+profiles. Independent review found no blocker. TVS provenance expectations
+include the explicit observation setting. One earlier concurrent regression
+hit the existing 180-second ISPY ring3 host deadline; the unchanged focused
+multi-link test and final complete regression both pass that deadline.
+
+Next steps: publish this focused PR to `philpem/veriputer`, inspect hosted
+checks and land the qualified change, then monitor main CI. RAM-inference
+repair and measured area optimisation belong in separate PRs; this change
+makes no vendor LUT-saving claim for already-pruned observation outputs.

@@ -26,6 +26,7 @@ module rom_entry_case #(
     integer n;
 
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .MEMORY_BACKEND(1), .INCLUDE_T800_OPS(1), .INCLUDE_T805_FPU(0), .SELF_TICK(0),
         .ACCURATE_INSTRUCTION_TIMING(Accurate),
         .MUL_ALGORITHM(Fast ? 2 : 0), .DIV_ALGORITHM(Fast ? 2 : 0),

@@ -20,6 +20,13 @@ Analyse class from original operands before masking optional fn/op metadata.
 Public execution equivalence and literal software results complement the enabled
 trace/timing oracles; they do not replace them.
 
+Production core and public-top observation defaults are zero. New trace,
+logical-write or FP observer consumers must explicitly set
+`ENABLE_OBSERVATION=1` in their simulation fixture or compilation parameters.
+Keep synthesis builds on the disabled default. The paired observation test
+also exercises an implicit default instance so a new caller cannot silently
+reintroduce production instrumentation.
+
 Functional control reads the core's internal retirement registers rather than
 public trace outputs. Preserve their prior-edge nonblocking assignment semantics:
 Analyse can latch a descheduling point after its instruction retires, and virtual

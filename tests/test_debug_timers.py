@@ -74,7 +74,7 @@ class TestDebugTimerRtl(unittest.TestCase):
             for sync in (0, 1):
                 cls.executables[accurate, sync] = build_model([
                     'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
-                    '-I'+str(root/'rtl/t425'), '--top-module', 't425_top',
+                    '-I'+str(root/'rtl/t425'), '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                     '-GSELF_TICK=0', f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
                     f'-GSYNC_TICK={sync}',
                     '--Mdir', str(root/'obj'/f'debug_timers_boot_{accurate}_{sync}'),

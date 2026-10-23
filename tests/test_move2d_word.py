@@ -33,7 +33,7 @@ class Move2DWordTest(unittest.TestCase):
             obj = cls.work / f"obj{mode}_algorithm{algorithm}"
             command = ["verilator", "--cc", "--exe", "--build", "-j", "2",
                        "-Wno-fatal", "--public-flat-rw",
-                       "-I" + str(ROOT / "rtl/t425"), "--top-module", "t425_top",
+                       "-I" + str(ROOT / "rtl/t425"), "--top-module", "t425_top", "-GENABLE_OBSERVATION=1",
                        "-GINCLUDE_T800_OPS=1", "-GSELF_TICK=0", "-GMEMORY_BACKEND=1",
                        f"-GACCURATE_INSTRUCTION_TIMING={mode}",
                        f"-GMOVE2D_ALGORITHM={algorithm}",

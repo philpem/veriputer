@@ -52,7 +52,7 @@ class TestFpActivationRtl(BaseCoreRtl):
         connections = ',\n'.join(f'.{name}({overrides.get(name,name)})' for _,_,name in ports)
         wrapper = directory/'fp_activation_peer.v'
         wrapper.write_text('module fp_activation_peer(\n'+declarations+'\n);\n'
-            "t425_top #(.INCLUDE_T800_OPS(1),.INCLUDE_T805_FPU(1)) core(\n"+
+            "t425_top #(.ENABLE_OBSERVATION(1),.INCLUDE_T800_OPS(1),.INCLUDE_T805_FPU(1)) core(\n"+
             connections+'\n);\nendmodule\n')
         snapshot = GeneratedSources.capture(directory)
         command = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',

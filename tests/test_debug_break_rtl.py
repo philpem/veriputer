@@ -59,7 +59,7 @@ class DebugBreakRTL(unittest.TestCase):
         command = [
             "verilator", "--cc", "--exe", "--build", "--public-flat-rw",
             "-j", "2", "-Wno-fatal", "-I" + str(harness.ROOT / "rtl/t425"),
-            "--top-module", "t425_top", "-GINT_RAM_WORDS=0",
+            "--top-module", "t425_top", "-GENABLE_OBSERVATION=1", "-GINT_RAM_WORDS=0",
             "-GMEMORY_BACKEND=1", "--Mdir", str(obj), "-o", "native_debug",
             *[str(p) for p in sources],
             str(harness.ROOT / "tb/tb_debug_break.cpp"),

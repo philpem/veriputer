@@ -8,7 +8,8 @@
 `default_nettype none
 
 module t425_top #(
-    parameter integer ENABLE_OBSERVATION = 1,
+    // Trace-consuming simulation harnesses explicitly enable observation.
+    parameter integer ENABLE_OBSERVATION = 0,
 
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,

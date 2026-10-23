@@ -28,6 +28,8 @@ def build_harness(name, genvars=(), tag=''):
            '--top-module', top, '--Mdir', str(obj), '-o', name,
            '-CFLAGS', '-std=c++17']
     cmd += list(genvars)
+    if top == 't425_top' and not any(flag.startswith('-GENABLE_OBSERVATION=') for flag in cmd):
+        cmd += ['-GENABLE_OBSERVATION=1']
     cmd += [str(p) for p in sorted(all_sources(ROOT))]
     if wrapper.exists(): cmd.append(str(wrapper))
     cmd += [str(ROOT / 'tb' / ('tb_' + name + '.cpp'))]

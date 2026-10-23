@@ -87,7 +87,7 @@ module boot_reset_lifecycle_dut(
     output wire debug_j0_o, debug_fetch_o,
     output wire [6:0] debug_state_o
 );
- t425_top #(.INCLUDE_TEST_OPS(1)) dut(
+ t425_top #(.ENABLE_OBSERVATION(1), .INCLUDE_TEST_OPS(1)) dut(
  .memory_init_hold_i(1'b0),
  .clk_i(clk_i),
  .rst_i(rst_i),

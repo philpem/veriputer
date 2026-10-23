@@ -110,6 +110,7 @@ module tb_boot_serial #(
     );
 
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),

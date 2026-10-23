@@ -126,7 +126,8 @@ class TestMoveBuildCache(unittest.TestCase):
             command, options = self.commands[index]
             self.assertEqual(command[:8], ['verilator', '--cc', '--exe', '--build', '--public-flat-rw', '-j', '1', '-Wno-fatal'])
             self.assertIn(f'-GSELF_TICK={virtual}', command)
-            self.assertEqual([word for word in command if word.startswith('-G')], [f'-GSELF_TICK={virtual}'])
+            self.assertEqual([word for word in command if word.startswith('-G')],
+                             [f'-GSELF_TICK={virtual}', '-GENABLE_OBSERVATION=1'])
             self.assertEqual(command[-2:], ['-CFLAGS', '-O2 -std=c++17'])
         real = Path(self.commands[0][0][self.commands[0][0].index('--Mdir')+1])
         for command, options in self.commands[2:]:

@@ -77,6 +77,7 @@ def _model_command(root, virtual, objects, driver):
     return ['verilator', '--cc', '--exe', '--build', '--public-flat-rw',
             '-j', '1', '-Wno-fatal', '-I' + str(root / 'rtl/t425'),
             '--top-module', 't425_top', f'-GSELF_TICK={int(virtual)}',
+            '-GENABLE_OBSERVATION=1',
             '--Mdir', str(objects), '-o', 'probe_sim',
             *map(str, sorted(all_sources(root))), str(driver), '-CFLAGS', '-O2 -std=c++17']
 

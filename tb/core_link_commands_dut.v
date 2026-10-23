@@ -45,7 +45,7 @@ module core_link_commands_dut (
     output wire [31:0] cpu_eng_wdata_o,
     input wire [31:0] cpu_eng_rdata_i
 );
-t425_core #(.INT_RAM_WORDS(0)) core (
+t425_core #(.ENABLE_OBSERVATION(1), .INT_RAM_WORDS(0)) core (
 
     .memory_init_hold_i(1'b0),
     .clk_i(clk_i),

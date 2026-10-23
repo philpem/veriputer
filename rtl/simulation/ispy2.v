@@ -115,6 +115,7 @@ module ispy2 #(
     // node 0: Link0 -> host socket; Link1 -> node1.Link1; 2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
@@ -204,6 +205,7 @@ module ispy2 #(
     // node 1: link-booted from node0 over Link1; links 0/2/3 tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),

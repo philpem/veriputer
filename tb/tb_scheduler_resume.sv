@@ -31,6 +31,7 @@ module scheduler_resume_timing;
     always #5 clk = ~clk;
 
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .MEMORY_BACKEND(1),
         .SELF_TICK(0),
         .ACCURATE_INSTRUCTION_TIMING(1)

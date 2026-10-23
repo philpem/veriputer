@@ -97,7 +97,7 @@ def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_
         raise ValueError(f'unknown multiply algorithm {mul_algorithm!r}')
     if accurate_instruction_timing not in (0, 1):
         raise ValueError('accurate instruction timing must be 0 or 1')
-    return {'DEVICE_ID': device_id, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': int(include_t805_fpu), 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024,
+    return {'DEVICE_ID': device_id, 'ENABLE_OBSERVATION': 1, 'INCLUDE_T800_OPS': 1, 'INCLUDE_T805_FPU': int(include_t805_fpu), 'INCLUDE_TEST_OPS': 1, 'INT_RAM_WORDS': 1024,
             'SELF_TICK': 0, 'SYNC_TICK': 0,
             'MUL_ALGORITHM': {'serial': 0, 'booth': 1, 'dsp': 2}[mul_algorithm],
             'DIV_ALGORITHM': {'serial': 0, 'two-bit': 1, 'four-bit': 2}[div_algorithm],
@@ -149,6 +149,7 @@ def build(executable_dir, accurate_instruction_timing=0, mul_algorithm='serial',
     executable_dir.mkdir(parents=True, exist_ok=True)
     cmd = ['verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
            '-I'+str(ROOT/'rtl/t425'), '--top-module', 't425_top', '-GSELF_TICK=0', '-GINCLUDE_T800_OPS=1',
+           '-GENABLE_OBSERVATION=1',
            f'-GACCURATE_INSTRUCTION_TIMING={accurate_instruction_timing}',
            f'-GDEVICE_ID={parameters["DEVICE_ID"]}',
            f'-GINCLUDE_T805_FPU={parameters["INCLUDE_T805_FPU"]}',

@@ -24,6 +24,7 @@ module timer_resume_e2e;
     always #5 clk = ~clk;
 
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .MEMORY_BACKEND(1),
         .SELF_TICK(0)
     ) dut (

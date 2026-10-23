@@ -114,6 +114,7 @@ module soc2 #(
     // fed by core1's Link2 out-lane. Links 0/2/3 are unused -> tied off.
     // ---------------------------------------------------------------
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
@@ -207,6 +208,7 @@ module soc2 #(
     // Core 1: network on Link2, host bootstrap on Link0; links 1/3 idle.
     // ---------------------------------------------------------------
     t425_top #(
+        .ENABLE_OBSERVATION(1),
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),

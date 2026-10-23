@@ -17,7 +17,7 @@ module tb_memory_geometry_top;
     reg saw_load = 0;
     reg saw_external_fetch = 0;
 
-    t425_top #(.INT_RAM_WORDS(Words), .SELF_TICK(0)) dut (
+    t425_top #(.ENABLE_OBSERVATION(1), .INT_RAM_WORDS(Words), .SELF_TICK(0)) dut (
         .memory_init_hold_i(1'b0),
         .clk_i(clk), .rst_i(rst), .tick_i(1'b0),
         .analyse_i(1'b0), .errorin_i(1'b0), .eventreq_i(1'b0),

@@ -1990,7 +1990,9 @@ defaults CPU execution to that route and retains explicit `--cpu-boot link`.
 ## Execution with observation disabled
 
 `tests/test_observation_equivalence.py` runs paired CPUs with separate immutable
-ROM responders and identical public inputs. The three profiles cover external
+ROM responders and identical public inputs. One processor explicitly enables
+observation; the other omits the production parameter and exercises its disabled
+default. The three profiles cover external
 and virtual timer policies, accurate instruction timing, memory response latency
 and an enabled T805 FPU. Host stimulus and completion use parallel-link byte
 handshakes, Event pins, halt and independently literal software transcripts.

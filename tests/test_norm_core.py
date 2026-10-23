@@ -38,7 +38,7 @@ class TestNormCore(unittest.TestCase):
                 command = [
                     'verilator', '--cc', '--exe', '--build', '-j', '2',
                     '-Wno-fatal', '--public-flat-rw', '-I' + str(ROOT / 'rtl/t425'),
-                    '--top-module', 't425_top',
+                    '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                     f'-GACCURATE_INSTRUCTION_TIMING={mode}',
                     '-GSHIFT_ALGORITHM=1', '-GCRC_ALGORITHM=1', f'-GNORM_ALGORITHM={algorithm}',
                     '-GINCLUDE_T800_OPS=1', '-GSELF_TICK=0',

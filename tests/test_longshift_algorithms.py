@@ -48,7 +48,7 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                 obj = cls.work / f'core{algorithm}_{timing}'
                 command = ['verilator', '--cc', '--exe', '--build', '-j', '2',
                            '-Wno-fatal', '--public-flat-rw',
-                           '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top',
+                           '-I' + str(ROOT / 'rtl/t425'), '--top-module', 't425_top', '-GENABLE_OBSERVATION=1',
                            f'-GSHIFT_ALGORITHM={algorithm}',
                            f'-GACCURATE_INSTRUCTION_TIMING={timing}', '-GSELF_TICK=0',
                            '--Mdir', str(obj), '-o', 'longshift_core',
