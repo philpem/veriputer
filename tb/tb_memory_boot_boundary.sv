@@ -165,8 +165,8 @@ module tb_memory_boot_boundary;
             send_byte(8'h40);send_byte(8'h40);send_byte(8'h40);
             send_byte(8'h40);send_byte(8'h40);
             if (memory_ready || boot_done || commits != 0 || effects != 0 ||
-                dut.u_top.bram.mem[28] !== 32'h404a22f0 ||
-                dut.u_top.bram.mem[29] !== 32'h40404040)
+                dut.u_top.bram.peek_word(28) !== 32'h404a22f0 ||
+                dut.u_top.bram.peek_word(29) !== 32'h40404040)
                 $fatal(1, "first eight internal bytes unavailable during configuration");
         end
     endtask

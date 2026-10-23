@@ -66,7 +66,7 @@ module timer_resume_e2e;
     `include "cpu_setup_rom.vh"
 
     function [31:0] get(input [31:0] addr);
-        get = dut.bram.mem[(addr & 32'hfff) >> 2];
+        get = dut.bram.peek_word((addr & 32'hfff) >> 2);
     endfunction
 
     task check_saved_context;

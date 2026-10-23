@@ -40,7 +40,7 @@ module memory_geometry_case #(
         if (Words == 0) begin
             // With no internal RAM, the bare memory retains its idle placeholder.
             // The removed loader-specific index rejection has no CPU analogue.
-            if (ram.mem[0] !== 0) $fatal(1, "zero RAM placeholder changed");
+            if (ram.peek_word(0) !== 0) $fatal(1, "zero RAM placeholder changed");
         end else begin
             cpu_write = 1;
             cpu_addr = 32'h80000000;

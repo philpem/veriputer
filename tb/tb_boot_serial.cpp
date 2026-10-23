@@ -313,13 +313,13 @@ int main(int argc, char **argv) {
         // .btl boot the loader DMA-writes the program into RAM via the engine
         // in-channel path, which never touches the CPU write trace, so only
         // the actual array can reconstruct final memory for a program-level
-        // diff. mem_core.mem is /*verilator public*/.
+        // diff. mem_core.peek_word reads the actual byte banks on demand.
         FILE *mf = fopen(mem_out, "w");
         if (mf) {
             fprintf(mf, "{");
             bool first = true;
             for (int wi = 0; wi < 1024; wi++) {
-                uint32_t v = (uint32_t)m->tb_boot_serial->dut->bram->mem[wi];
+                uint32_t v = (uint32_t)m->tb_boot_serial->dut->bram->peek_word(wi);
                 if (v == 0) continue;
                 fprintf(mf, "%s\"%08x\": %u", first ? "" : ", ",
                         0x80000000u + 4u * (uint32_t)wi, v);

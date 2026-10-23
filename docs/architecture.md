@@ -56,6 +56,14 @@ change instruction availability, timing or revision behaviour; see
   its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
   user RAM array. All writes use ordinary CPU or engine memory ports.
+  Four `mem_tdp_byte` banks store the byte lanes using synchronous
+  true-dual-port WRITE_FIRST inference templates. Each bank updates its raw
+  read result on every clock; `mem_core` selects accepted reads and holds the
+  last public read value outside the banks. This preserves response latency
+  and read-data holding while allowing Quartus II 13 to infer Cyclone II M4K
+  blocks. The storage has zero initial contents and no reset input.
+  Verilator builds expose the read-only `peek_word(index)` function for
+  on-demand inspection of the byte banks; synthesis builds omit it.
 - Requests outside the configured internal window, after reserved-register
   decoding, pass through the external-only `mem_arb`. `MEMORY_NATIVE` captures
   its payload and exposes a stable external request until completion.

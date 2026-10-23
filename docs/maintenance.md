@@ -174,6 +174,25 @@ list. The `lint` target elaborates `t425_top`; the `synth` target checks
 `t425_hw` and Xilinx RAM inference before full logic mapping. Packaging was
 verified with FuseSoC 2.4.7 and Edalize 0.6.8.
 
+## Internal RAM portability
+
+Keep `mem_tdp_byte` in every source closure that includes `mem_core`. Its
+separate clocked port processes and unconditional WRITE_FIRST results allow
+Cyclone II M4K inference in Quartus II 13. Preserve public last-read holding
+in `mem_core` when changing the storage template. The controller excludes
+colliding writes and masks undefined raw read results from inactive ports.
+
+Run `python3 scripts/check_quartus_ram.py` with Quartus on `PATH`, or select
+an existing image with `--docker-image`. This standalone mapping gate checks
+the default RAM capacity and a register budget; the generic Xilinx inference
+gate alone does not catch the Cyclone II failure. Use the public-port protocol
+and reset tests to check behaviour separately from resource mapping.
+
+Verilator inspectors call `peek_word(index)` to read storage on demand.
+Avoid reconstructing a full word array on every storage change: that creates
+simulation work proportional to RAM depth. The function is read-only, is
+excluded from hardware, and provides no image-loading path.
+
 ## Parallel host adaptor maintenance
 
 `rtl/adapters/c012_parallel.v` reuses `c011_mode2` as its C012 register front

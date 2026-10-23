@@ -1,6 +1,6 @@
 """Arbitrary-depth ordinary-port and booted memory regression."""
 from scripts.verilator_cache import build_model
-from scripts.rtl_sources import all_sources
+from scripts.rtl_sources import all_sources, sources_for
 
 from pathlib import Path
 import shutil
@@ -18,7 +18,7 @@ class MemoryGeometry(unittest.TestCase):
             executable = build_model([
                 "verilator", "--binary", "--timing", "-j", "2", "-Wno-fatal",
                 "--top-module", "tb_memory_geometry", "--Mdir", directory,
-                str(ROOT / "rtl/t425/memory/mem_core.v"),
+                *map(str, sources_for("mem_core", ROOT)),
                 str(ROOT / "tb/tb_memory_geometry.sv"),
             ], dependency_scope="explicit")
             result = subprocess.run([str(executable)], cwd=directory,
@@ -31,10 +31,10 @@ class MemoryGeometry(unittest.TestCase):
 @unittest.skipUnless(shutil.which("yosys"), "Yosys required")
 class MemoryParameterBounds(unittest.TestCase):
     def run_geometry(self, value):
-        source = ROOT / "rtl/t425/memory/mem_core.v"
+        source = " ".join(f'"{path}"' for path in sources_for("mem_core", ROOT))
         return subprocess.run([
             "yosys", "-Q", "-T", "-p",
-            f'read_verilog "{source}"; chparam -set INT_RAM_WORDS {value} '
+            f'read_verilog {source}; chparam -set INT_RAM_WORDS {value} '
             'mem_core; hierarchy -check -top mem_core; proc; memory -nomap; check -assert',
         ], capture_output=True, text=True, timeout=30)
 

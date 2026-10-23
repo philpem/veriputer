@@ -160,6 +160,21 @@ registers or distributed RAM instead. Whole-wrapper FPGA checks use the
 default 1,024 words. These checks do not establish a placed-and-routed design
 or prove that every addressable depth fits a device.
 
+For Quartus II 13, run the separate Cyclone II mapping check:
+
+```sh
+python3 scripts/check_quartus_ram.py --quartus-sh quartus_sh
+```
+
+You can instead select an existing tool container with
+`--docker-image t425-quartus:13.0sp1`. The script retains sources, hashes,
+commands, logs and results in a fresh directory below
+`sim/build/quartus-ram/`; `--output-dir` selects another location. It requires
+32,768 inferred RAM bits and at most 256 controller registers for the default
+1,024-word `mem_core`. Missing tools and mapping failures are errors. This
+optional vendor check performs synthesis only; it does not fit the complete
+processor or establish timing.
+
 ### Timer source
 
 For elapsed-time behaviour, set `SELF_TICK=0` and provide a one-clock pulse

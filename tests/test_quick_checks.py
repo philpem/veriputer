@@ -817,12 +817,18 @@ class QuickSelection(unittest.TestCase):
 
     def test_shared_core_changes_keep_enabled_fpu_coverage(self):
         for path in ('rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v',
-                     'rtl/t425/memory/mem_core.v'):
+                     'rtl/t425/memory/mem_core.v',
+                     'rtl/t425/memory/mem_tdp_byte.v'):
             with self.subTest(path=path):
                 plan = quick.plan_changes([path])
                 self.assertTrue(plan['broad_trace'])
                 self.assertIn('tests.test_fp_numeric_rtl', plan['tests'])
                 self.assertIn('tests.test_fp_overlap', plan['tests'])
+
+    def test_ram_sources_select_public_protocol_regression(self):
+        for path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/memory/mem_tdp_byte.v'):
+            with self.subTest(path=path):
+                self.assertIn('tests.test_mem_core_protocol', quick.plan_changes([path])['tests'])
 
     def test_shared_core_change_cannot_silently_pass_only_smoke(self):
         plan = quick.plan_changes(['rtl/t425/core/t425_core.v'])
@@ -849,6 +855,13 @@ class QuickSelection(unittest.TestCase):
         self.assertNotIn('tests.test_ispy_topologies', plan['tests'])
         self.assertTrue(plan['broad_trace'])
         self.assertTrue(plan['reasons'])
+
+    def test_occam_test_edits_select_shared_boot_witness_without_optional_toolchain(self):
+        plan = quick.plan_changes(['tests/test_occam_btl.py'])
+        self.assertIn('tests.test_boot_serial', plan['tests'])
+        self.assertNotIn('tests.test_occam_btl', plan['tests'])
+        self.assertFalse(plan['broad_trace'])
+        self.assertEqual(set(plan['programs']), set(quick.SMOKE))
 
     def test_repeated_block_changes_do_not_repeat_selected_suites(self):
         plan = quick.plan_changes(['rtl/t425/arithmetic/t425_crc.v'] * 2 + ['rtl/t425/arithmetic/t425_bitcnt.v'])

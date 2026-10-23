@@ -89,7 +89,7 @@ module dma_boot_case #(parameter integer MODE=0)(output reg done=0);
                            dut.u_top.trace_fn_o!==4'hf||dut.u_top.trace_op_o!==0))
                 $fatal(1,"internal REV boot registers changed");
             if(commits==1&&(dut.u_top.trace_pc_o!==32'h80000071||dut.u_top.trace_a_o!==42))
-                $fatal(1,"internal LDC42 incorrect pc%h a%h image%h",dut.u_top.trace_pc_o,dut.u_top.trace_a_o,dut.u_top.bram.mem[28]);
+                $fatal(1,"internal LDC42 incorrect pc%h a%h image%h",dut.u_top.trace_pc_o,dut.u_top.trace_a_o,dut.u_top.bram.peek_word(28));
             if(commits>=2&&(dut.u_top.trace_pc_o!==32'h80000073||dut.u_top.trace_a_o!==42))
                 $fatal(1,"internal loop changed under DMA");
         end

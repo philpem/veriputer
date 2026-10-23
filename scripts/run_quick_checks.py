@@ -279,10 +279,11 @@ def plan_changes(paths):
             tests.add('tests.test_fp_preemption_rtl')
             broad = True
             reasons.append(f'{path}: shared core trace coverage plus startup hold')
-        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_tdp_byte.v', 'rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.update(MEMORY_FOCUSED)
             tests.update(FPU_INTEGRATION)
             tests.add('tests.test_memory_geometry')
+            tests.add('tests.test_mem_core_protocol')
             broad = True
             reasons.append(f'{path}: shared trace, geometry and attached-memory coverage')
         elif block in BLOCKS:
@@ -295,8 +296,9 @@ def plan_changes(paths):
                 tests.update(selected)
                 programs.update(cases)
             reasons.append(f'{path}: all selectable instruction blocks')
-        elif path in ('rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
+        elif path in ('rtl/t425/memory/mem_tdp_byte.v', 'rtl/t425/memory/mem_core.v', 'rtl/t425/wrappers/t425_top.v'):
             tests.add('tests.test_memory_geometry')
+            tests.add('tests.test_mem_core_protocol')
             broad = True
             reasons.append(f'{path}: RAM geometry and shared trace coverage')
         elif path == 'tb/tb_memory_geometry_top.sv' or path == 'tb/tb_memory_geometry.sv':
@@ -353,6 +355,12 @@ def plan_changes(paths):
             tests.update(RUNNER_TESTS)
             tests.update(('tests.test_arithmetic_cli', 'tests.test_fpu_observation'))
             reasons.append(f'{path}: retired demo; validate retained runner contracts')
+        elif path == 'tests/test_occam_btl.py':
+            # The optional D7205A end-to-end suite is a release gate. Exercise
+            # its shared boot harness and final-memory dump without selecting
+            # tests that necessarily skip on ordinary PR runners.
+            tests.add('tests.test_boot_serial')
+            reasons.append(f'{path}: shared boot/dump witness; full Occam suite remains a release gate')
         elif path.startswith('tests/') and name.startswith('test_') and name.endswith('.py'):
             # Full network discovery is a release gate even when its test changes.
             if 'ispy' in name or name == 'test_verilatorlink_read_timeout.py':

@@ -13,7 +13,7 @@ Two program-level checks:
      results. This is the CPU-write-mirror blind spot FINDINGS F15 called
      out: the loaded program arrives by engine DMA, so only a real RAM
      readback can reconstruct final memory. tb_boot_serial.cpp now dumps
-     t425_ram.mem (/*verilator public*/).
+     mem_core.peek_word (a read-only public simulator function).
 
   2. RTL vs the pahihu t4 emulator (when present): the emulator boots the
      same .btl and prints its final processor state. It uses

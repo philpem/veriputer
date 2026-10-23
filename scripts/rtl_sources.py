@@ -7,7 +7,7 @@ GROUPS = {
     'core': ('t425_core', 'core_regs'),
     'arithmetic': ('t425_mul', 't425_div', 't425_shift', 't425_longshift',
                    't425_norm', 't425_bitcnt', 't425_crc'),
-    'memory': ('mem_arb', 'mem_bram', 'mem_core', 'mem_ext', 'mem_t425bus',
+    'memory': ('mem_arb', 'mem_bram', 'mem_tdp_byte', 'mem_core', 'mem_ext', 'mem_t425bus',
                'mem_t425_bridge', 't425_memory'),
     'links': ('link_boot', 'link_port', 'link_engine', 'link_serial'),
     'wrappers': ('t425_top', 't425_hw', 't425_memory_top'),
@@ -21,7 +21,7 @@ PATHS = {name + '.v': ('rtl/t805/fpu' if group == 'fpu' else
 HEADERS = ('rtl/t425/t425_algorithms.vh', 'rtl/t425/t425_memory_presets.vh',
            'rtl/t425/t425_device_ids.vh')
 CORE = (*GROUPS['arithmetic'], *GROUPS['fpu'], *GROUPS['core'], 'mem_arb', 'mem_bram',
-        'mem_core', 'mem_ext', *GROUPS['links'], 't425_top')
+        'mem_tdp_byte', 'mem_core', 'mem_ext', *GROUPS['links'], 't425_top')
 ALIASES = {'ispy': 't425_top', 'boot': 't425_top', 'timer': 't425_top',
            'boot_serial': 't425_top', 'soc2_boot': 'soc2'}
 
@@ -53,6 +53,8 @@ def sources_for(top, root=ROOT):
         names = (*CORE, 'mem_t425bus', 'mem_t425_bridge', 't425_memory', top)
     elif top in ('soc2', 'ispy2', 'ispy_net'):
         names = (*CORE, top)
+    elif top == 'mem_core':
+        names = ('mem_tdp_byte', 'mem_core')
     elif top == 't425_memory':
         names = ('mem_t425bus', 'mem_t425_bridge', top)
     elif top in ('c011_serial', 'c012'):
@@ -65,7 +67,7 @@ def sources_for(top, root=ROOT):
         names = (*GROUPS['arithmetic'], *GROUPS['fpu'], *GROUPS['core'])
     elif top == 'link_engine':
         names = ('link_boot', 'link_port', top)
-    elif top in (*GROUPS['arithmetic'], *GROUPS['fpu'], 'core_regs', 'mem_arb', 'mem_bram',
+    elif top in (*GROUPS['arithmetic'], *GROUPS['fpu'], 'core_regs', 'mem_arb', 'mem_bram', 'mem_tdp_byte',
                  'mem_core', 'mem_ext', 'mem_t425bus', 'mem_t425_bridge',
                  'link_boot', 'link_port', 'link_serial', 'c011_mode1',
                  'c011_mode2'):

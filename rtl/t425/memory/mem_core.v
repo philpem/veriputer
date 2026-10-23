@@ -1,7 +1,7 @@
 // mem_core - dual-port internal user RAM for the T425 (F52, docs/design/
 // internal-memory-path.md S0). Replaces mem_bram as the internal backend.
 //
-// Two independent ports over one 32-bit array:
+// Two independent ports over four byte-wide storage banks:
 //
 //   Port A (coupled CPU port, cpu_ram_*): the core's own foreground fetch /
 //     loads / stores. re/we are one-cycle strobes, be selects byte lanes,
@@ -110,19 +110,10 @@ module mem_core #(
     localparam integer IDXW  = clog2(DEPTH);
     localparam integer IHI   = (IDXW < 2) ? 2 : (IDXW + 1);
 
-    // /*verilator public*/ exposes the array to the C++ testbench only (a
-    // comment to synthesis tools).
-    reg [31:0] mem [0:DEPTH-1] /*verilator public*/;
-
-    integer i;
-    initial begin
-        for (i = 0; i < DEPTH; i = i + 1) mem[i] = 32'h0;
-    end
-
     // ------------------------------------------------------------------
     // Per-port pending-ready registers (the ready response, one cycle after a
-    // request) and registered read data. Both ports share the single write
-    // block below so the array has one driver.
+    // request). Storage and read-data holding are kept separate so each
+    // inferred RAM has the canonical WRITE_FIRST true-dual-port template.
     //
     // F54/S5: the second physical port (B) is time-multiplexed between the
     // engine memif and the dedicated instruction fetch. b_pend/b_rdata are
@@ -131,9 +122,9 @@ module mem_core #(
     // exclusive in practice (the core freezes during engine activity); the
     // engine has priority if a fetch request is ever asserted alongside it.
     reg        a_pend;
-    reg [31:0] a_rdata;
+    wire [31:0] a_rdata;
     reg        b_pend, b_is_eng;
-    reg [31:0] b_rdata;
+    wire [31:0] b_rdata;
 
     wire        a_req = cpu_ram_re_i | cpu_ram_we_i;
     wire        a_wr  = cpu_ram_we_i | cpu_ram_fwe_i;  // port-A write (routed or fast)
@@ -153,9 +144,9 @@ module mem_core #(
                       (cpu_ram_we_i | cpu_ram_fwe_i | eng_mem_wr_i);
     // port-B access decode: engine has priority over fetch, but port A wins
     // a same-word collision;
-    // otherwise the fetch may access. Exactly one read OR one write statement
-    // below, so the second physical port keeps the canonical synchronous
-    // block-RAM idiom (one write + one registered read per port).
+    // otherwise the fetch may access. Each accepted request is one logical
+    // read or write; the byte-wide storage template and output holding below
+    // preserve that interface independently of the RAM's WRITE_FIRST mode.
     wire        b_acc_eng  = b_eng_req & ~col;
     wire        f_col = a_wr & b_fetch_req & (a_word == f_word);
     wire        b_acc_fet  = b_fetch_req & ~b_acc_eng & ~f_col;
@@ -163,53 +154,77 @@ module mem_core #(
     wire        b_acc_wr   = b_acc_eng & eng_mem_wr_i;
     wire [IHI:2] b_acc_word = b_acc_eng ? b_word : f_word;
 
+    wire a_read = ~a_wr & (cpu_ram_fre_i | (cpu_ram_re_i & ~a_pend));
+    wire b_read = b_acc & ~b_acc_wr;
+    wire [31:0] a_raw, b_raw;
+
+    // The RAM's own outputs are WRITE_FIRST and update on every edge. Only
+    // an accepted logical read exposes that fresh result. On the next edge,
+    // capture it before the raw output may change, preserving the last-read
+    // value during idle, writes (including byte-enable zero), and reset.
+    // Held data is not reset. The read-select flags clear on reset, while
+    // their prior values still capture the last accepted raw result into the
+    // held registers on that edge, preserving valid pre-reset read data.
+    reg a_read_q, b_read_q;
+    reg [31:0] a_hold, b_hold;
+    always @(posedge clk_i) begin
+        a_read_q <= ~rst_i & a_read;
+        b_read_q <= ~rst_i & b_read;
+        if (a_read_q) a_hold <= a_raw;
+        if (b_read_q) b_hold <= b_raw;
+    end
+    assign a_rdata = a_read_q ? a_raw : a_hold;
+    assign b_rdata = b_read_q ? b_raw : b_hold;
+
+    genvar lane;
+    generate
+        for (lane = 0; lane < 4; lane = lane + 1) begin : g_byte
+            mem_tdp_byte #(.DEPTH(DEPTH), .ADDR_WIDTH(IHI-1)) storage (
+                .clk_i(clk_i),
+                .a_addr_i(a_word),
+                .a_we_i(~rst_i & a_wr & cpu_ram_be_i[lane]),
+                .a_wdata_i(cpu_ram_wdata_i[lane*8 +: 8]),
+                .a_rdata_o(a_raw[lane*8 +: 8]),
+                .b_addr_i(b_acc_word),
+                .b_we_i(~rst_i & b_acc_wr & eng_mem_wbe_i[lane]),
+                .b_wdata_i(eng_mem_wdata_i[lane*8 +: 8]),
+                .b_rdata_o(b_raw[lane*8 +: 8])
+            );
+        end
+    endgenerate
+
+    // Read actual storage on demand without copying the whole array on every
+    // simulated edge. This simulator-only observer cannot load memory and adds
+    // no hardware read port. Quartus 13 does not predefine SYNTHESIS.
+`ifdef VERILATOR
+    function [31:0] peek_word;
+        /*verilator public*/
+        input integer index;
+        begin
+            peek_word = {g_byte[3].storage.mem[index],
+                         g_byte[2].storage.mem[index],
+                         g_byte[1].storage.mem[index],
+                         g_byte[0].storage.mem[index]};
+        end
+    endfunction
+`endif
+
     always @(posedge clk_i) begin
         if (rst_i) begin
             a_pend <= 1'b0;
             b_pend <= 1'b0;
             b_is_eng <= 1'b0;
         end else begin
-            // ---- port B (engine memif OR instruction fetch; engine wins): the
-            // write is applied / the word latched on the request cycle, ready
-            // the following cycle. The engine's write is held (not dropped) on a
-            // mixed-port same-word collision.
             if (b_acc_wr) begin
-                if (eng_mem_wbe_i[0]) mem[b_acc_word][7:0]   <= eng_mem_wdata_i[7:0];
-                if (eng_mem_wbe_i[1]) mem[b_acc_word][15:8]  <= eng_mem_wdata_i[15:8];
-                if (eng_mem_wbe_i[2]) mem[b_acc_word][23:16] <= eng_mem_wdata_i[23:16];
-                if (eng_mem_wbe_i[3]) mem[b_acc_word][31:24] <= eng_mem_wdata_i[31:24];
-                b_pend   <= 1'b1;
+                b_pend <= 1'b1;
                 b_is_eng <= 1'b1;
             end else if (b_acc) begin
-                b_rdata  <= mem[b_acc_word];
-                b_pend   <= 1'b1;
+                b_pend <= 1'b1;
                 b_is_eng <= b_acc_eng;
             end else if (b_pend) begin
-                b_pend   <= 1'b0;
+                b_pend <= 1'b0;
                 b_is_eng <= 1'b0;
             end
-
-            // ---- port A (coupled CPU port). One write statement and one
-            // registered read only - the canonical block-RAM idiom (mem_bram
-            // uses the same), so the array infers Block RAM and not LUT RAM.
-            // A routed read/write is a request cycle (ready / read data the
-            // following cycle), matching the sequencer's req->ready shape. The
-            // fast direct store (fwe) is fire-and-forget: it uses the same
-            // single write statement and touches no pending state, so it
-            // cannot block the next port A access. The fast direct load
-            // (fre, S3) shares the one registered read; it also touches no
-            // pending state, so the very next cycle's port A request (a
-            // prefetch or another fast access) is accepted normally.
-            if (a_wr) begin
-                if (cpu_ram_be_i[0]) mem[a_word][7:0]   <= cpu_ram_wdata_i[7:0];
-                if (cpu_ram_be_i[1]) mem[a_word][15:8]  <= cpu_ram_wdata_i[15:8];
-                if (cpu_ram_be_i[2]) mem[a_word][23:16] <= cpu_ram_wdata_i[23:16];
-                if (cpu_ram_be_i[3]) mem[a_word][31:24] <= cpu_ram_wdata_i[31:24];
-            end else if (cpu_ram_fre_i || (cpu_ram_re_i && !a_pend)) begin
-                a_rdata <= mem[a_word];
-            end
-            // only the routed paths (re/we) occupy the port for a cycle;
-            // the fire-and-forget store never sets pending.
             if (a_req && !a_pend) begin
                 a_pend <= 1'b1;
             end else if (a_pend) begin
