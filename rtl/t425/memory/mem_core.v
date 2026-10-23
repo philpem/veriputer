@@ -1,7 +1,8 @@
 // mem_core - dual-port internal user RAM for the T425 (F52, docs/design/
 // internal-memory-path.md S0). Replaces mem_bram as the internal backend.
 //
-// Two independent ports over four byte-wide storage banks:
+// Two independent ports over word-wide storage (Xilinx/generic tools) or
+// four byte-wide storage banks (Quartus):
 //
 //   Port A (coupled CPU port, cpu_ram_*): the core's own foreground fetch /
 //     loads / stores. re/we are one-cycle strobes, be selects byte lanes,
@@ -34,6 +35,16 @@
 // never reset; data written through either functional port survives rst_i.
 
 `default_nettype none
+
+// Quartus 13 recognises the byte-bank template, while ISE packs a shared
+// word array with byte enables into one RAMB36 for the default 4 KB depth.
+// T425_RAM_BYTE_BANKS forces the existing bank form for Vivado comparisons.
+// Keep the internal selection local to this source, including peek_word.
+`ifdef ALTERA_RESERVED_QIS
+`define T425_MEM_CORE_BYTE_BANKS
+`elsif T425_RAM_BYTE_BANKS
+`define T425_MEM_CORE_BYTE_BANKS
+`endif
 
 module mem_core #(
     parameter integer INT_RAM_WORDS = 1024
@@ -145,7 +156,7 @@ module mem_core #(
     // port-B access decode: engine has priority over fetch, but port A wins
     // a same-word collision;
     // otherwise the fetch may access. Each accepted request is one logical
-    // read or write; the byte-wide storage template and output holding below
+    // read or write; the storage template and output holding below
     // preserve that interface independently of the RAM's WRITE_FIRST mode.
     wire        b_acc_eng  = b_eng_req & ~col;
     wire        f_col = a_wr & b_fetch_req & (a_word == f_word);
@@ -176,6 +187,7 @@ module mem_core #(
     assign a_rdata = a_read_q ? a_raw : a_hold;
     assign b_rdata = b_read_q ? b_raw : b_hold;
 
+`ifdef T425_MEM_CORE_BYTE_BANKS
     genvar lane;
     generate
         for (lane = 0; lane < 4; lane = lane + 1) begin : g_byte
@@ -192,6 +204,46 @@ module mem_core #(
             );
         end
     endgenerate
+`else
+    // One shared array lets Xilinx combine the four byte enables in a
+    // word-wide block RAM. Preserve the byte-bank WRITE_FIRST raw results;
+    // accepted-read selection and last-read holding above are unchanged.
+    reg [31:0] mem [0:DEPTH-1] /*verilator public*/;
+    reg [31:0] a_word_raw, b_word_raw;
+    wire [3:0] a_byte_we = {4{~rst_i & a_wr}} & cpu_ram_be_i;
+    wire [3:0] b_byte_we = {4{~rst_i & b_acc_wr}} & eng_mem_wbe_i;
+    assign a_raw = a_word_raw;
+    assign b_raw = b_word_raw;
+
+    integer init_word;
+    initial begin
+        for (init_word = 0; init_word < DEPTH; init_word = init_word + 1)
+            mem[init_word] = 32'h00000000;
+    end
+
+    integer a_lane, b_lane;
+    always @(posedge clk_i) begin
+        for (a_lane = 0; a_lane < 4; a_lane = a_lane + 1) begin
+            if (a_byte_we[a_lane]) begin
+                mem[a_word][a_lane*8 +: 8] <= cpu_ram_wdata_i[a_lane*8 +: 8];
+                a_word_raw[a_lane*8 +: 8] <= cpu_ram_wdata_i[a_lane*8 +: 8];
+            end else begin
+                a_word_raw[a_lane*8 +: 8] <= mem[a_word][a_lane*8 +: 8];
+            end
+        end
+    end
+
+    always @(posedge clk_i) begin
+        for (b_lane = 0; b_lane < 4; b_lane = b_lane + 1) begin
+            if (b_byte_we[b_lane]) begin
+                mem[b_acc_word][b_lane*8 +: 8] <= eng_mem_wdata_i[b_lane*8 +: 8];
+                b_word_raw[b_lane*8 +: 8] <= eng_mem_wdata_i[b_lane*8 +: 8];
+            end else begin
+                b_word_raw[b_lane*8 +: 8] <= mem[b_acc_word][b_lane*8 +: 8];
+            end
+        end
+    end
+`endif
 
     // Read actual storage on demand without copying the whole array on every
     // simulated edge. This simulator-only observer cannot load memory and adds
@@ -201,10 +253,14 @@ module mem_core #(
         /*verilator public*/
         input integer index;
         begin
+`ifdef T425_MEM_CORE_BYTE_BANKS
             peek_word = {g_byte[3].storage.mem[index],
                          g_byte[2].storage.mem[index],
                          g_byte[1].storage.mem[index],
                          g_byte[0].storage.mem[index]};
+`else
+            peek_word = mem[index];
+`endif
         end
     endfunction
 `endif
@@ -241,5 +297,9 @@ module mem_core #(
     assign fetch_rdata_o   = b_rdata;
 
 endmodule
+
+`ifdef T425_MEM_CORE_BYTE_BANKS
+`undef T425_MEM_CORE_BYTE_BANKS
+`endif
 
 `default_nettype wire

@@ -40,7 +40,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
-| Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
+| Portable internal RAM inference | Default to one generic word-wide array with byte write enables; Quartus selects four byte-wide banks using ALTERA_RESERVED_QIS. T425_RAM_BYTE_BANKS forces the bank form for Vivado comparison. Both use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
 | Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
@@ -5226,3 +5226,41 @@ interface, one host link, 4 KB internal RAM and no external memory. Its
 XC7Z010CLG400 provides 17,600 LUTs; the 28K logic-cell label is not a LUT
 budget. The first compatibility-profile XST measurement is 39,187 LUTs, so
 further separately qualified logic optimisation is required.
+
+
+### Word-wide Xilinx RAM follow-up — Vivado comparison pending (2026-10-23)
+
+Implemented on `fix/word-wide-xilinx-ram`; publish for review and leave the PR
+unmerged. `mem_core.v` defaults to a shared 32-bit array with byte enables and
+selects the existing four byte banks automatically under Quartus through
+`ALTERA_RESERVED_QIS`. The presence-based `T425_RAM_BYTE_BANKS` build define
+forces the bank form for an otherwise matched Vivado comparison. The common
+arbitration, held-read outputs, reset retention, response timing and read-only
+`peek_word` interface are preserved. No top-level parameter or source-list
+change is required.
+
+The integrated standalone 1024-word `mem_core` maps in ISE 14.7
+(`XC7A100TCSG324-1`, Speed, level 1, no I/O buffers) to one RAMB36E1,
+110 LUTs and 69 registers. There are zero errors and six warnings for unused
+address bits. The previous bank implementation used four RAMB18E1 blocks
+with the same LUT/register counts. Quartus 13.0sp1 maps the automatic bank
+path on EP2C35F484C8 to 32,768 memory bits, 113 LEs and 69 registers. These
+are standalone mapping results without placement, timing or a full-core
+resource claim. No full-core vendor builds or target sweeps were run.
+
+Public-port and inspector checks pass for default word storage, forced banks
+and automatic Quartus selection, at depths 3/29/257/1024. They cover all byte
+masks, simultaneous independent writes, collisions/retries, read holding and
+latency, reset retention and write suppression. Required local smoke checks
+passed (372 tests), and the full regression passed (1,012 tests with eight
+optional D7205A skips). All 19 generic synthesis profiles and the strict
+documentation build passed.
+Independent RTL, test and documentation review found no blockers.
+
+Next: use the two clean-build configurations in
+`docs/maintenance.md` at the same PR revision, part, top, parameters,
+constraints and synthesis settings. Record Vivado version, effective defines,
+hierarchical LUT/register/RAMB18/RAMB36 counts and warnings before selecting
+the final storage form or merging. Vivado itself remains untested; ISE results
+do not establish its preferred implementation. No further vendor builds are
+queued for this follow-up.
