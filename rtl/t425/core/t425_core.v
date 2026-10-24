@@ -1026,7 +1026,10 @@ module t425_core #(
     wire sub_ovf = sub_t[32] != sub_t[31];
     wire ladd_ovf = ladd_t[32] != ladd_t[31];
     wire lsub_ovf = lsub_t[32] != lsub_t[31];
-    wire [31:0] shr_v = breg >> areg[4:0];
+    // Serial SHL/SHR commit through shift_result in StShift. Their generic
+    // sec_a result is unused, so omit the duplicate barrel datapaths.
+    wire [31:0] shr_v = (SHIFT_ALGORITHM == SHIFTER_SERIAL) ? 32'd0 :
+                        (breg >> areg[4:0]);
     wire signed [31:0] wcnt_v = $signed(areg) >>> 2;
     wire [63:0] lshift_t = {creg, breg};
     // move: source byte (from the src lane of the word being read) placed
@@ -1480,7 +1483,8 @@ module t425_core #(
                 sec_a = ~areg; sec_known = 1'b1;
             end
             SEC_SHL: begin
-                sec_a = (areg < 32'd32) ? (breg << areg[4:0]) : 32'h0;
+                sec_a = (SHIFT_ALGORITHM == SHIFTER_SERIAL) ? 32'd0 :
+                        ((areg < 32'd32) ? (breg << areg[4:0]) : 32'h0);
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_SHR: begin
@@ -2042,8 +2046,22 @@ module t425_core #(
             end
         end
     endtask
+    // Same-edge mux labels: zero holds, and the last write site wins.
+    reg [2:0] ireg_remaining_src;
+    reg [1:0] insn_pc_remaining_src;
+    reg [1:0] exe_next_remaining_src;
+    reg [2:0] analyse_iptr_r_remaining_src;
+    reg [1:0] analyse_wdesc_r_remaining_src;
+    reg [1:0] sched_iptr_r_remaining_src;
+    reg [1:0] sched_wdesc_r_remaining_src;
+    reg [2:0] save_desc_remaining_src;
+    reg [2:0] ins_time_remaining_src;
+    reg [2:0] ins_prev_addr_remaining_src;
+    reg [1:0] ins_subsequent_remaining_src;
+    reg [2:0] del_prev_remaining_src;
     // Preserve an Analyse pulse at the original descheduling instruction,
     // even when its commit is deferred until after the dispatcher finishes.
+    /* verilator lint_off BLKSEQ */
     task sched_emit_retirement;
         input emit;
         begin
@@ -2054,14 +2072,12 @@ module t425_core #(
                 sched_analyse_r <= 1'b1;
                 analysed_r <= 1'b1;
                 halt_snapshot_valid_r <= 1'b1;
-                analyse_iptr_r <= ((state == StRead) && endp_phase) ? body_rdata :
-                    ((state == StActR) && act_from_op) ? body_rdata : sched_iptr_r;
-                analyse_wdesc_r <= ((state == StRead) && endp_phase) ?
-                    (areg | {31'b0, sched_pri_r}) :
-                    ((state == StActR) && act_from_op) ? wdesc : sched_wdesc_r;
+                analyse_iptr_r_remaining_src = 3'd1;
+                analyse_wdesc_r_remaining_src = 2'd1;
             end
         end
     endtask
+    /* verilator lint_on BLKSEQ */
     task sched_enter_idle;
         input [7:0] destination;
         begin
@@ -3345,6 +3361,18 @@ module t425_core #(
     reg [2:0] bptr0_ptr_src;
     reg [2:0] bptr1_ptr_src;
     always @(posedge clk_i) begin
+        ireg_remaining_src = 3'd0;
+        insn_pc_remaining_src = 2'd0;
+        exe_next_remaining_src = 2'd0;
+        analyse_iptr_r_remaining_src = 3'd0;
+        analyse_wdesc_r_remaining_src = 2'd0;
+        sched_iptr_r_remaining_src = 2'd0;
+        sched_wdesc_r_remaining_src = 2'd0;
+        save_desc_remaining_src = 3'd0;
+        ins_time_remaining_src = 3'd0;
+        ins_prev_addr_remaining_src = 3'd0;
+        ins_subsequent_remaining_src = 2'd0;
+        del_prev_remaining_src = 3'd0;
         oreg_tmp_src = 3'd0;
         exe_op_tmp_src = 2'd0;
         ereg_r_tmp_src = 3'd0;
@@ -3402,8 +3430,8 @@ module t425_core #(
             // count-load completes (Harriman appendix §6).
             if (!soft_reset_active || !bootfromrom_i) creg_wb_source = 5'd1;
             if (!analyse_i) begin
-                analyse_iptr_r <= 32'h0;
-                analyse_wdesc_r <= 32'h0;
+                analyse_iptr_r_remaining_src = 3'd2;
+                analyse_wdesc_r_remaining_src = 2'd2;
             end
             oreg_tmp_src = 3'd2;
             fp_mem_second_r <= 1'b0;
@@ -3442,7 +3470,7 @@ module t425_core #(
             act_from_op <= 1'b0;
             endp_phase  <= 1'b0;
             lend_phase  <= 1'b0;
-            save_desc   <= 32'h0;
+            save_desc_remaining_src = 3'd1;
             save_fire   <= 1'b0;
             // timer state: clocks at zero, no pending queues. The TPtr
             // head words themselves are initialised by the loader (the
@@ -3463,9 +3491,9 @@ module t425_core #(
             timer_pc_r <= 32'b0;
             timer_op_r <= 32'b0; timer_fn_r <= 4'b0;
             timer_wdesc_r <= 32'b0;
-            ins_time    <= 32'h0;           ins_prev_addr <= 32'h0;
-            ins_subsequent <= 32'h0;        ins_head <= 32'h0;
-            del_prev    <= 32'h0;           del_sub  <= 32'h0;
+            ins_time_remaining_src = 3'd1;           ins_prev_addr_remaining_src = 3'd1;
+            ins_subsequent_remaining_src = 2'd1;        ins_head <= 32'h0;
+            del_prev_remaining_src = 3'd1;           del_sub  <= 32'h0;
             del_head    <= 32'h0;
             retire_valid_r <= 1'b0;
             wr_valid_o    <= 1'b0;
@@ -3478,7 +3506,7 @@ module t425_core #(
             // latches: reset them too so the "reset every register"
             // invariant holds (docs/maintenance.md). None of this is
             // architecturally live until the first fetch/op.
-            ireg         <= 32'h0;
+            ireg_remaining_src = 3'd1;
             iword_dirty_r <= 1'b0;
             ibase_tmp_src = 3'd1;
             ibyte        <= 2'd0;
@@ -3486,20 +3514,20 @@ module t425_core #(
             pf_word      <= 32'h0;
             pf_addr      <= 32'h0;
             br_pf        <= 1'b0;
-            insn_pc      <= 32'h0;
+            insn_pc_remaining_src = 2'd1;
             pad_a_r_tmp_src = 3'd1; pad_b_r_tmp_src = 3'd1; pad_c_r_tmp_src = 3'd1;
             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
             timing_elapsed_r <= 7'd0; timing_target_r <= 7'd1;
             sched_live_r <= 1'b0; sched_done_r <= 1'b0; sched_retire_pending_r <= 1'b0;
             sched_end_r <= 1'b0; sched_elapsed_r <= 6'd0; sched_target_r <= 6'd0;
             sched_analyse_r <= 1'b0; sched_point_r <= 1'b0;
-            sched_pri_r <= 1'b0; sched_iptr_r <= 32'd0; sched_wdesc_r <= 32'd0;
+            sched_pri_r <= 1'b0; sched_iptr_r_remaining_src = 2'd1; sched_wdesc_r_remaining_src = 2'd1;
             sched_idle_next_r <= StHalt; endp_fast_r <= 1'b0; snp_fast_r <= 1'b0;
             sched_resume_r <= 2'd0; sched_resume_next_r <= StFetch;
             sched_move_entry_r <= 1'b0;
             exe_fn       <= 4'h0;
             exe_op_tmp_src = 2'd1;
-            exe_next     <= 32'h0;
+            exe_next_remaining_src = 2'd1;
             wb_rd_addr_src = 6'd1;
             mv_pad       <= 2'd0;
             mv_src_ptr_src = 3'd1;
@@ -3823,13 +3851,13 @@ module t425_core #(
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             halt_snapshot_valid_r <= 1'b1;
-                            analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
-                            analyse_wdesc_r <= wdesc;
+                            analyse_iptr_r_remaining_src = 3'd3;
+                            analyse_wdesc_r_remaining_src = 2'd3;
                         end
                         if (error_halt_r) begin
                             halt_snapshot_valid_r <= 1'b1;
-                            analyse_iptr_r <= error_stop_iptr;
-                            analyse_wdesc_r <= wdesc;
+                            analyse_iptr_r_remaining_src = 3'd4;
+                            analyse_wdesc_r_remaining_src = 2'd3;
                             fetch_addr_wb_source = 5'd5;
                             fetch_ibyte <= error_stop_iptr[1:0];
                         end
@@ -3850,7 +3878,7 @@ module t425_core #(
                         // cleared during a longer wait; the latched matching
                         // transaction owns this response. Clear the buffer
                         // after the sequencer fill so it is not adopted twice.
-                        ireg     <= rdata_xfer;
+                        ireg_remaining_src = 3'd2;
                         iword_dirty_r <= 1'b0;
                         ibase_tmp_src = 3'd2;
                         ibyte    <= fetch_ibyte;
@@ -3860,7 +3888,7 @@ module t425_core #(
                                  (pf_addr == fetch_addr)) begin
                         // defensive: the prefetch completed but the ready-cycle
                         // body did not run; adopt the registered buffer.
-                        ireg     <= pf_word;
+                        ireg_remaining_src = 3'd3;
                         iword_dirty_r <= 1'b0;
                         ibase_tmp_src = 3'd3;
                         ibyte    <= fetch_ibyte;
@@ -3870,7 +3898,7 @@ module t425_core #(
                                  (pf_addr == fetch_addr)) begin
                         // defensive: the sequential prefetch completed but the
                         // ready-cycle body did not run; adopt the buffer.
-                        ireg     <= pf_word;
+                        ireg_remaining_src = 3'd3;
                         iword_dirty_r <= 1'b0;
                         ibase_tmp_src = 3'd3;
                         ibyte    <= fetch_ibyte;
@@ -3882,7 +3910,7 @@ module t425_core #(
                         // stale architectural read data before the ready edge.
                         state <= StFetch;
                     end else begin
-                        ireg  <= body_rdata;
+                        ireg_remaining_src = 3'd4;
                         iword_dirty_r <= 1'b0;
                         ibase_tmp_src = 3'd4;
                         ibyte <= fetch_ibyte;
@@ -3904,13 +3932,13 @@ module t425_core #(
                             !sched_analyse_r) begin
                             analysed_r <= 1'b1;
                             halt_snapshot_valid_r <= 1'b1;
-                            analyse_iptr_r <= pc_now;
-                            analyse_wdesc_r <= wdesc;
+                            analyse_iptr_r_remaining_src = 3'd5;
+                            analyse_wdesc_r_remaining_src = 2'd3;
                         end
                         if (error_halt_r) begin
                             halt_snapshot_valid_r <= 1'b1;
-                            analyse_iptr_r <= error_stop_iptr;
-                            analyse_wdesc_r <= wdesc;
+                            analyse_iptr_r_remaining_src = 3'd4;
+                            analyse_wdesc_r_remaining_src = 2'd3;
                             fetch_addr_wb_source = 5'd5;
                             fetch_ibyte <= error_stop_iptr[1:0];
                         end
@@ -3990,7 +4018,7 @@ module t425_core #(
                         end
                     end else begin
                         if (insn_first) begin
-                            insn_pc    <= pc_now;
+                            insn_pc_remaining_src = 2'd2;
                             insn_first <= 1'b0;
                         end
                         if (sched_arm) begin
@@ -3999,7 +4027,7 @@ module t425_core #(
                             sched_end_r <= (op_now == SEC_ENDP);
                             sched_point_r <= (op_now == SEC_STARTP || op_now == SEC_ENDP);
                             sched_analyse_r <= analyse_i && (op_now == SEC_STARTP || op_now == SEC_ENDP);
-                            sched_pri_r <= pri; sched_iptr_r <= next_now; sched_wdesc_r <= wdesc;
+                            sched_pri_r <= pri; sched_iptr_r_remaining_src = 2'd2; sched_wdesc_r_remaining_src = 2'd2;
                             sched_resume_r <= 2'd0;
                             if (op_now == SEC_RUNP) begin
                                 if (!pri) sched_target_r <= (areg[0] ? fptr1 : fptr0) == NOT_PROCESS ? 6'd8 : 6'd9;
@@ -4018,7 +4046,7 @@ module t425_core #(
                                 else sched_target_r <= (fptr0 == bptr0 ? 6'd10 : 6'd11) + (op_now == SEC_ENDP ? 6'd1 : 6'd0);
                             end
                         end
-                        exe_next <= next_now;
+                        exe_next_remaining_src = 2'd2;
 
                         if (dfn == 4'h2) begin                     // pfix
                             oreg_tmp_src = 3'd3;
@@ -4680,7 +4708,7 @@ module t425_core #(
                                         end else if (areg[0] == 1'b0) begin
                                             // preempt: save the running process, then
                                             // activate the newcomer (StSaveW -> StActR)
-                                            save_desc   <= areg;
+                                            save_desc_remaining_src = 3'd2;
                                             save_fire   <= 1'b0;
                                             act_from_op <= 1'b1;
                                             save_cnt    <= 4'd0;
@@ -4763,7 +4791,7 @@ module t425_core #(
                                         // a no-op and falls to the generic path.
                                         exe_fn   <= 4'hF;
                                         exe_op_tmp_src = 2'd2;
-                                        ins_time <= areg + 32'd1;
+                                        ins_time_remaining_src = 3'd2;
                                         wb_rd_addr_src = 6'd12;
                                         state    <= StInsA;
                                     end else if (op_now == SEC_ALT) begin
@@ -5177,8 +5205,8 @@ module t425_core #(
                             sched_defer_retirement(1'b1);
                             if (sched_live_r) begin
                                 sched_target_r <= 6'd7;
-                                sched_iptr_r <= body_rdata;
-                                sched_wdesc_r <= areg | {31'b0, pri};
+                                sched_iptr_r_remaining_src = 2'd3;
+                                sched_wdesc_r_remaining_src = 2'd3;
                                 if (!sched_internal(body_rdata)) begin
                                     sched_emit_retirement(1'b1);
                                 end
@@ -5413,12 +5441,12 @@ module t425_core #(
                             ibyte <= ibyte + 2'd1;
                             if (ibyte != 2'd3) state <= StDecode;
                             else if (pf_valid && (pf_addr == pf_next_addr)) begin
-                                ireg <= pf_word; ibase_tmp_src = 3'd3; ibyte <= 2'd0;
+                                ireg_remaining_src = 3'd3; ibase_tmp_src = 3'd3; ibyte <= 2'd0;
                                 iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
                                 state <= StDecode;
                             end else if (mem_busy && mem_pf && ready_xfer &&
                                          (mem_xaddr == pf_next_addr)) begin
-                                ireg <= rdata_xfer; ibase_tmp_src = 3'd2; ibyte <= 2'd0;
+                                ireg_remaining_src = 3'd2; ibase_tmp_src = 3'd2; ibyte <= 2'd0;
                                 iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
                                 state <= StDecode;
                             end else begin
@@ -6363,7 +6391,7 @@ module t425_core #(
                         end
                     end else if (ch_desc[0] == 1'b0) begin
                         // machine low, high-pri peer: preempt inline
-                        save_desc    <= ch_desc;
+                        save_desc_remaining_src = 3'd3;
                         save_fire    <= 1'b0;
                         act_from_op  <= 1'b1;
                         save_cnt     <= 4'd0;
@@ -6887,7 +6915,7 @@ module t425_core #(
                             state <= StFetch;
                         end else state <= timer_live_r ? StTimerYield : StDecode;
                     end else if (ch_desc[0] == 1'b0) begin
-                        save_desc    <= ch_desc;
+                        save_desc_remaining_src = 3'd3;
                         // HandleChannelRequest runs between instructions:
                         // pc_now is the actual continuation after a taken
                         // branch, whereas exe_next is its fall-through.
@@ -7231,7 +7259,7 @@ module t425_core #(
                 StActR: begin
                     act_fast_r <= 1'b0;
                     if (sched_live_r && sched_point_r && act_from_op) begin
-                        sched_iptr_r <= body_rdata; sched_wdesc_r <= wdesc;
+                        sched_iptr_r_remaining_src = 2'd3; sched_wdesc_r_remaining_src = 2'd2;
                     end
                     fetch_addr_wb_source = 5'd10;
                     fetch_ibyte <= body_rdata[1:0];
@@ -7495,7 +7523,7 @@ module t425_core #(
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                     // Run(front | queue id): machine low + high process
                     // preempts via SaveRegisters; low + low takes or queues.
-                    save_desc <= tm_front | {31'b0, tm_q};
+                    save_desc_remaining_src = 3'd4;
                     // A mid-move preemption resumes the move (MoveBit): the
                     // instruction already executed, so save exe_next, not
                     // pc_now. A plain boundary fire re-executes the
@@ -7557,8 +7585,8 @@ module t425_core #(
                 StTimerRestore: begin
                     timer_live_r <= 1'b1;
                     timer_saved_r <= 1'b0;
-                    insn_pc <= timer_pc_r;
-                    exe_next <= timer_restore_iptr;
+                    insn_pc_remaining_src = 2'd3;
+                    exe_next_remaining_src = 2'd3;
                     exe_fn <= timer_fn_r; exe_op_tmp_src = 2'd3;
                     // Completion normally advances ibyte by one. Use a
                     // synthetic final byte immediately before restored Iptr
@@ -7597,13 +7625,13 @@ module t425_core #(
                         eng_tok <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state <= StEngH0;
                     end else if (status_reg[5]) begin
-                        ins_time <= areg;
-                        ins_subsequent <= creg;
-                        ins_prev_addr <= creg - 32'd16;
+                        ins_time_remaining_src = 3'd3;
+                        ins_subsequent_remaining_src = 2'd2;
+                        ins_prev_addr_remaining_src = 3'd2;
                         wb_rd_addr_src = 6'd38;
                         state <= StInsT;
                     end else begin
-                        del_prev <= creg - 32'd16;
+                        del_prev_remaining_src = 3'd2;
                         wb_rd_addr_src = 6'd38;
                         state <= StDistD1;
                     end
@@ -7635,8 +7663,8 @@ module t425_core #(
 
                 // Walk step: test the node whose link word just arrived.
                 StInsT: begin
-                    ins_prev_addr  <= rd_addr;
-                    ins_subsequent <= body_rdata;
+                    ins_prev_addr_remaining_src = 3'd3;
+                    ins_subsequent_remaining_src = 2'd3;
                     if (body_rdata == NOT_PROCESS) begin
                         state <= StInsD;                     // append at end
                     end else begin
@@ -7659,7 +7687,7 @@ module t425_core #(
                             creg_wb_source = 5'd16;
                             state <= StTimerYield;
                         end else begin
-                            ins_prev_addr <= ins_subsequent - 32'd16;
+                            ins_prev_addr_remaining_src = 3'd4;
                             wb_rd_addr_src = 6'd41;
                             state <= StInsT;
                         end
@@ -7930,7 +7958,7 @@ module t425_core #(
                         state <= StTaltwt5;
                     end else begin
                         // not fired: (re-)queue with deadline + 1
-                        ins_time <= body_rdata + 32'd1;
+                        ins_time_remaining_src = 3'd4;
                         wb_rd_addr_src = 6'd12;
                         state    <= StInsA;
                     end
@@ -8062,7 +8090,7 @@ module t425_core #(
                             timer_live_r <= 1'b1;
                         end
                         if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
-                        del_prev <= TIMER_BASE + {29'b0, pri, 2'b00};
+                        del_prev_remaining_src = 3'd3;
                         wb_rd_addr_src = 6'd12;
                         state    <= StDistD1;
                     end
@@ -8083,7 +8111,7 @@ module t425_core #(
                             creg_wb_source = 5'd15;
                             state <= StTimerYield;
                         end else begin
-                            del_prev <= body_rdata - 32'd16;
+                            del_prev_remaining_src = 3'd4;
                             wb_rd_addr_src = 6'd34;
                             state <= StDistD1;
                         end
@@ -8444,7 +8472,7 @@ module t425_core #(
                  (mem_busy && mem_pf && ready_xfer && (mem_xaddr == pf_next_addr))) &&
                 !eng_pump_active_i && !eng_busy_i &&
                 !eng_pend0_valid_i && !eng_pend1_valid_i) begin
-                ireg     <= (pf_valid && (pf_addr == pf_next_addr)) ? pf_word : rdata_xfer;
+                ireg_remaining_src = 3'd5;
                 iword_dirty_r <= 1'b0;
                 ibase_tmp_src = 3'd6;
                 ibyte    <= 2'd0;
@@ -8851,6 +8879,86 @@ module t425_core #(
             2'd1: m2d_rows <= 32'h0;
             2'd2: m2d_rows <= m2d_rows - 32'd1;
             2'd3: m2d_rows <= body_rdata;
+            default: begin end
+        endcase
+        case (ireg_remaining_src)
+            3'd1: ireg <= 32'h0;
+            3'd2: ireg <= rdata_xfer;
+            3'd3: ireg <= pf_word;
+            3'd4: ireg <= body_rdata;
+            3'd5: ireg <= (pf_valid && (pf_addr == pf_next_addr)) ? pf_word : rdata_xfer;
+            default: begin end
+        endcase
+        case (insn_pc_remaining_src)
+            2'd1: insn_pc <= 32'h0;
+            2'd2: insn_pc <= pc_now;
+            2'd3: insn_pc <= timer_pc_r;
+            default: begin end
+        endcase
+        case (exe_next_remaining_src)
+            2'd1: exe_next <= 32'h0;
+            2'd2: exe_next <= next_now;
+            2'd3: exe_next <= timer_restore_iptr;
+            default: begin end
+        endcase
+        case (analyse_iptr_r_remaining_src)
+            3'd1: analyse_iptr_r <= ((state == StRead) && endp_phase) ? body_rdata : ((state == StActR) && act_from_op) ? body_rdata : sched_iptr_r;
+            3'd2: analyse_iptr_r <= 32'h0;
+            3'd3: analyse_iptr_r <= fetch_addr | {30'b0, fetch_ibyte};
+            3'd4: analyse_iptr_r <= error_stop_iptr;
+            3'd5: analyse_iptr_r <= pc_now;
+            default: begin end
+        endcase
+        case (analyse_wdesc_r_remaining_src)
+            2'd1: analyse_wdesc_r <= ((state == StRead) && endp_phase) ? (areg | {31'b0, sched_pri_r}) : ((state == StActR) && act_from_op) ? wdesc : sched_wdesc_r;
+            2'd2: analyse_wdesc_r <= 32'h0;
+            2'd3: analyse_wdesc_r <= wdesc;
+            default: begin end
+        endcase
+        case (sched_iptr_r_remaining_src)
+            2'd1: sched_iptr_r <= 32'd0;
+            2'd2: sched_iptr_r <= next_now;
+            2'd3: sched_iptr_r <= body_rdata;
+            default: begin end
+        endcase
+        case (sched_wdesc_r_remaining_src)
+            2'd1: sched_wdesc_r <= 32'd0;
+            2'd2: sched_wdesc_r <= wdesc;
+            2'd3: sched_wdesc_r <= areg | {31'b0, pri};
+            default: begin end
+        endcase
+        case (save_desc_remaining_src)
+            3'd1: save_desc <= 32'h0;
+            3'd2: save_desc <= areg;
+            3'd3: save_desc <= ch_desc;
+            3'd4: save_desc <= tm_front | {31'b0, tm_q};
+            default: begin end
+        endcase
+        case (ins_time_remaining_src)
+            3'd1: ins_time <= 32'h0;
+            3'd2: ins_time <= areg + 32'd1;
+            3'd3: ins_time <= areg;
+            3'd4: ins_time <= body_rdata + 32'd1;
+            default: begin end
+        endcase
+        case (ins_prev_addr_remaining_src)
+            3'd1: ins_prev_addr <= 32'h0;
+            3'd2: ins_prev_addr <= creg - 32'd16;
+            3'd3: ins_prev_addr <= rd_addr;
+            3'd4: ins_prev_addr <= ins_subsequent - 32'd16;
+            default: begin end
+        endcase
+        case (ins_subsequent_remaining_src)
+            2'd1: ins_subsequent <= 32'h0;
+            2'd2: ins_subsequent <= creg;
+            2'd3: ins_subsequent <= body_rdata;
+            default: begin end
+        endcase
+        case (del_prev_remaining_src)
+            3'd1: del_prev <= 32'h0;
+            3'd2: del_prev <= creg - 32'd16;
+            3'd3: del_prev <= TIMER_BASE + {29'b0, pri, 2'b00};
+            3'd4: del_prev <= body_rdata - 32'd16;
             default: begin end
         endcase
     end

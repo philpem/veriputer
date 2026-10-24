@@ -358,7 +358,20 @@ updates several dependent registers on one edge.
 The operand prefix, latched operand, E register, channel descriptor, instruction
 base, padding snapshots and MOVE length/cursors also select whole-word writes
 this way. Their dependent expressions still sample the previous values on the
-same edge. The status word retains its existing whole/partial-bit write logic.
+same edge. The instruction word/PC, saved next-instruction address, Analyse and
+scheduler snapshots, saved descriptor and timer-list cursors use the same
+selection. Their 54 write
+sites select 44 distinct expressions across 12 registers. The Analyse retirement
+task selects a source without capturing new data: its expressions read module
+state from before the edge. Final writeback follows late fetch adoption, so
+original write priority is retained. The channel address and status word retain
+their existing write logic; status mixes whole-word and partial-bit writes.
+
+With the serial SHL/SHR algorithm, the generic secondary decoder omits its
+unused combinational shift results. Serial instructions enter `StShift` and
+commit the iterative unit's result, including any timing padding. Their full
+32-bit count, reset behaviour, error handling and retirement timing are
+unchanged. Other shift algorithms retain the generic combinational results.
 
 The link engine stores its eight reserved words in four byte banks. Each byte
 lane selects its write address and data before storage, with CPU, boot and DMA

@@ -2890,3 +2890,34 @@ are not an integrated-core resource or routed-clock claim. Prior external
 reference-packet qualification records remain pinned to their original source;
 a later [combined integration qualification](investigations/optimisation-integration-qualification.json)
 adds fresh full packet replay for the integrated source.
+
+### Remaining write-selection area qualification
+
+The [qualification record](investigations/remaining-selection-qualification.json)
+identifies the source, benchmark settings and matched vendor measurements for
+12 further register write selectors and removal of unused serial SHL/SHR
+combinational results. Independent source review checks all 54 write sites,
+selector widths/defaults, old-value dependencies, task callers and serial-shift
+control flow. Reversing the selector transformation and the two shift guards
+reconstructs the baseline core exactly. This establishes the reviewed structural
+changes; it is not an exhaustive whole-core equivalence proof.
+
+ISE 14.7 XST on `tb/ebaz_t425.v`, using its default instruction and timing
+settings, reports 25,479 → 23,488 LUTs on XC7Z010CLG400-1. Registers change
+from 5,716 to 5,720, with one RAMB36 retained. An EDIF comparison attributes
+the four additional flip-flops to previously merged `sched_resume_next_r`
+bits; the selectors introduce no clocked storage. Estimated period changes
+from 23.580 to 23.161 ns. The result still exceeds the device's 17,600 LUTs
+by 5,888. These are synthesis estimates, with no routed timing or fit claim.
+
+Matched Quartus 13.0.1 analysis/synthesis on EP2C35F484C8 reports
+28,093 → 28,034 LEs, retaining 5,718 registers and 32,768 RAM bits. Both maps
+complete with zero errors and the same 28 warnings after source-line numbers
+are normalised. Four compilation processors are requested in both runs.
+
+The record separates this source's smoke, full regression and 19 generic
+synthesis checks from the full external TVS acceptance of its baseline,
+[main integration](investigations/optimisation-integration-qualification.json).
+Fresh external TVS replay is still required before landing this follow-up;
+the earlier packet results do not qualify the changed source. Vivado area
+comparison is also outstanding.

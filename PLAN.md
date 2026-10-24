@@ -23,6 +23,16 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- Further selector optimisation preserves all instruction and timing defaults.
+  Twelve whole-register source selectors retain hold/reset/late-write priority;
+  serial SHL/SHR generic results are removed only behind their algorithm guard.
+  Keep the channel address's original writes to retain XST register merging.
+  Status partial writes require a separate per-field priority analysis. Use
+  matched synthesis with full default instruction/timing settings; do not infer
+  additive savings from isolated variants. New follow-up PRs remain for review
+  until fresh source-specific external TVS acceptance and review permit landing.
+
+
 | Decision | Choice |
 |---|---|
 | CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. Production core/public-top observation defaults are zero; trace-consuming simulation fixtures explicitly enable it. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
@@ -5461,10 +5471,82 @@ records the exact component heads and source hashes. The bare capture revision
 is 283c8986 with source_dirty=true because the integrated source was tested
 before its commit; the frozen hashes identify the qualified content.
 
-Finish strict docs/diff checks, preserve all four original PR heads as ancestors
-of one integration PR, wait for its required hosted checks, and land with an
-exact-head guard. Verify resulting main against the frozen inputs. Next,
-measure the isolated serial-shift, primary-address and remaining whole-register
-selector candidates on the same default instruction/timing XST benchmark.
-New optimisation PRs remain for review. The older automatic one-hot CPU trial
-increased LUTs by 8.3%, so it is not the first area experiment to repeat.
+The four original PR heads are ancestors of integration PR #22, which landed
+with an exact-head guard after hosted checks passed. Main's frozen inputs
+match the qualified content and its post-merge CI passes. The next matched
+serial-shift, address-sharing and whole-register selector experiments are
+recorded below. New optimisation PRs remain for review. The older automatic
+one-hot CPU trial increased LUTs by 8.3%, so it is not the first area experiment
+to repeat.
+
+
+## Remaining write-selection optimisation — done (local qualification; review pending)
+
+PRs #17, #19, #20 and #21 landed together through #22 after the combined
+smoke/full/generic gates, complete external TVS1/TVS2 replay and hosted checks.
+Main is `9e6629030e38afc50da4c4ddb29784ff5ffdff28`; its frozen input hashes
+match the tested integration. Its post-merge CI also passes.
+
+The next review candidate changes only `rtl/t425/core/t425_core.v`: 12
+whole-register selectors (54 sites, 44 expressions), plus unused serial SHL/SHR
+combinational results. Independent actual-source review found no blockers in
+width/default coverage, final-write order, old-value task dependencies or shift
+consumer dominance. Reversing both transformations reconstructs the baseline
+core. Private unused decoder results intentionally differ in serial mode.
+
+Matched XST default-profile trials use one XC7Z010CLG400-1 target with the
+parallel C012 and B008-style control, 4 KB RAM, no external memory, FPU/CPU
+observation off, test control on, T800 integer instructions and accurate timing
+on. The chosen combination reports 25,479 → 23,488 LUTs, 5,716 → 5,720 FFs,
+one RAMB36 and estimated period 23.580 → 23.161 ns. The four additional FFs
+are previously merged scheduler-return-state bits, as checked from EDIF.
+Quartus EP2C35F484C8 maps 28,093 → 28,034 LEs, same 5,718 FFs/32,768 RAM
+bits and same 28 normalised warnings. Input/settings hashes are unchanged.
+
+Seven same-profile XST trials cover baseline, serial shifts alone, address
+sharing, 13 selectors, their combination, removal of channel-address selection
+from that combination, and reset-first factoring. Address sharing (+1 LUT)
+and reset factoring lose to the chosen combination and are excluded. Savings
+interact; do not add isolated figures. There is no device/profile sweep,
+Vivado result, routed timing or fit claim. The winner remains 5,888 LUTs over
+the Zynq-7010 capacity. The tracked qualification record records all trials.
+
+Local qualification passes: 372 smoke tests, all 1,013 full regression tests
+with no skips (3,035.393 seconds), all 19 synthesis profiles, strict docs and
+diff checks. The frozen 518 executable inputs remain unchanged; the source
+hash is `862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf`.
+The tracked `docs/investigations/remaining-selection-qualification.json`
+records the exact source, settings, measured variants and evidence limits.
+
+Next steps: review this follow-up separately and inspect its hosted checks.
+Do not merge it or reuse baseline TVS results for its changed source. Fresh
+source-specific TVS remains a landing prerequisite; Vivado comparison is
+outstanding. Then investigate
+status-register per-field selection (53 writes, mostly partial), and unused
+generic result routing around serial long-shift/NORM, with one matched vendor
+benchmark before expanding qualification. The latter units already share the
+functional arithmetic; do not claim duplicate barrel/CLZ removal. Preserve
+count boundaries, reset, trace and timing padding. FPU pack/round/guard/sticky
+sharing needs separate enabled-FPU measurements and numerical/cycle proof;
+it contributes no area saving to this FPU-disabled board configuration.
+Do not repeat the prior automatic one-hot CPU trial: it increased area 8.3%.
+
+
+Read-only status audit: all 53 writes are in the main clocked process, with
+no task-local capture dependency. A bounded first experiment can select bit 3
+alone: 15 partial writes plus the four whole-word writes, six sources and Hold.
+Mirror each original whole-word write into the bit selector and retain the
+whole-word NBA so final bit priority remains explicit. Measure before extending
+to other fields: a three-bit control for one data bit could increase area.
+
+
+Read-only enabled-FPU audit identifies a smaller first probe before Pack/Round
+changes: `rtl/t805/fpu/t805_fp_arith.v` Dispatch selects aligned A+B, A-B or
+B-A for operations 0/1. Select operands and add/subtract mode before one result,
+leaving the original sign, exponent, Pack/Round and state assignments intact.
+Opcode 1 has already flipped the captured sign; preserve procedural unknown
+handling and zero-sign selection. Prove the actual work/sign block, check X/Z
+and mutation detection, then use one matched standalone enabled-unit XST pair.
+Proceed to numerical/completion-cycle, lifecycle and full acceptance only if
+area/timing justify it. No saving or correctness claim exists for this route;
+CAD may already share arithmetic. It cannot reduce the FPU-disabled T425 count.
