@@ -42,6 +42,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Same-edge datapath selection | Encode control priority with narrow blocking source IDs, default Hold0 and one final nonblocking destination case. Preserve original write order, reset/hold, old-value sampling and FP task-local ternary capture. IDs add no architectural state or instruction cycle. Keep link-bank priority per byte and storage retained/writeable through control reset; qualify vendor area and timing separately. |
 | Pointer selector portability | Extend same-edge selection to Wdesc, MOVE pointers and both priority queue heads/tails without arithmetic/cycle changes. Evaluate matched vendor QoR independently: the XST compact saving is 2,783 LUTs, while Quartus adds 47 LEs. Keep the trade-off explicit for review. |
+| Execution temporary selection | Apply same-edge source IDs only to whole-word destinations with unchanged priority, reset/hold and RHS sampling. Keep status bit/whole-word overlap outside this mechanical transformation. Preserve feature defaults and instruction cycles; qualify area and timing per vendor. |
 | Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
 | Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
@@ -5291,3 +5292,29 @@ concurrency. Quartus adds 47 mapped LEs (26,034 to 26,081), so retain this small
 vendor trade-off alongside the XST saving. Stack on PR18, keep the diff to
 pointer selection/provenance and do not merge automatically. FPU converter range-check sharing remains a separately
 measured future PR with its own numerical and timing qualification.
+
+### Execution temporary selection — qualified for review
+
+PR18 was merged at 694b59d6 after approval, with the merged tree identical to
+its qualified head. PR19 remains open for review and now targets main.
+This follow-up is based on PR19 and consolidates 186 writes across 13 whole-word
+registers: Oreg, latched opcode, Ereg, channel descriptor, instruction base,
+three padding snapshots, MOVE length and four MOVE2D cursors. Partial status
+writes are unchanged. Independent inverse expansion recovers the parent source
+exactly; no arithmetic, feature or cycle changes are part of this phase.
+
+Compact XST changes from 23,769 to 22,169 LUTs, retaining 5,337 registers and
+four RAMB18s; estimated period improves from 23.880 to 23.811 ns. The broader
+T800/accurate-timing profile changes from 28,443 to 25,481 LUTs, retaining
+5,716 registers/four RAMB18s, with 23.580 ns estimated period. Matched Quartus
+compact mapping changes from 26,081 to 25,784 LEs, with unchanged 5,403 registers
+and 32,768 RAM bits. These remain synthesis-only measurements above the Z7010
+limit; Vivado and physical timing remain unqualified.
+
+Required qualification passes 372 smoke checks, all 1,013 full regression tests
+(3,284.811 s; eight optional D7205A skips), all 19 generic synthesis profiles
+and strict docs. All 475 frozen executable inputs are unchanged. Full regression
+runs were serial, and other owned heavy compilers were paused during ISPY;
+deadlines and topology concurrency were unchanged. Publish for review stacked
+on PR19. The independent FPU range/sticky-helper gate is running separately;
+no other PR is authorised to merge here.

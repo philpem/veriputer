@@ -2171,6 +2171,17 @@ from 26,034 to 26,081 mapped LEs (+47, about 0.18%), with unchanged registers
 and block-memory bits. Keep this vendor trade-off explicit when selecting
 the final implementation; the XST saving is not a cross-vendor area claim.
 
+### Execution temporary selection
+
+The [temporary-selection record](investigations/temporary-selection-qualification.json)
+covers 186 sites across 13 whole-word execution/control/MOVE registers. Against
+the pointer-selection parent, compact XST changes from 23,769 to 22,169 LUTs
+and the broader instruction/timing setting from 28,443 to 25,481 LUTs.
+Estimated periods are 23.811 ns and 23.580 ns, respectively. Register and RAM
+counts are unchanged. Matched Quartus compact mapping changes from 26,081 to
+25,784 LEs, retaining 5,403 registers and 32,768 block-memory bits. The same
+benchmark and reproduction procedure apply; no routed fit is established.
+
 ## Frozen release qualification
 
 Run both profiles from a fresh checkout with an external unpacked suite:

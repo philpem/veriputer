@@ -337,6 +337,11 @@ queue head/tail registers use the same hold-by-default source selection.
 Their final cases retain old-value sampling when a scheduler or MOVE state
 updates several dependent registers on one edge.
 
+The operand prefix, latched opcode, E register, channel descriptor, instruction
+base, padding snapshots and MOVE length/cursors also select whole-word writes
+this way. Their dependent expressions still sample the previous values on the
+same edge. The status word retains its existing whole/partial-bit write logic.
+
 The link engine stores its eight reserved words in four byte banks. Each byte
 lane selects its write address and data before storage, with CPU, boot and DMA
 priority in that order. Unselected CPU byte lanes may accept a different
