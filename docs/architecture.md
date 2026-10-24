@@ -317,6 +317,27 @@ comparison checks the resulting instruction record:
 Interrupted moves follow the interrupted-move trace convention described below: resuming
 an already recorded move does not emit another instruction record.
 
+### Explicit write selection
+
+The A, B and C registers, instruction-fetch address and registered memory
+address/data outputs each have one final nonblocking writeback case. Original
+write sites select a narrow source ID using blocking assignments in the same
+clocked process. Every ID defaults to zero (hold), and the last selected source
+wins, including reset handling and late fetch adoption. No instruction cycle
+or pipeline stage is added.
+
+These IDs are temporary mux controls, not architectural registers or FSM
+states. Data expressions still read the values from before the clock edge.
+The FP memory-commit task captures its local indexed choice before returning;
+the ternary preserves four-state bit merging as well as ordinary binary input
+behaviour.
+
+The link engine stores its eight reserved words in four byte banks. Each byte
+lane selects its write address and data before storage, with CPU, boot and DMA
+priority in that order. Unselected CPU byte lanes may accept a different
+source's write to another word on the same edge. Reset retains the bank and
+does not gate these storage writes.
+
 ## Architectural state
 
 | Register | Meaning |

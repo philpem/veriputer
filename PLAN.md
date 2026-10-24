@@ -40,6 +40,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
+| Same-edge datapath selection | Encode control priority with narrow blocking source IDs, default Hold0 and one final nonblocking destination case. Preserve original write order, reset/hold, old-value sampling and FP task-local ternary capture. IDs add no architectural state or instruction cycle. Keep link-bank priority per byte and storage retained/writeable through control reset; qualify vendor area and timing separately. |
 | Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
 | Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
@@ -5226,3 +5227,41 @@ interface, one host link, 4 KB internal RAM and no external memory. Its
 XC7Z010CLG400 provides 17,600 LUTs; the 28K logic-cell label is not a LUT
 budget. The first compatibility-profile XST measurement is 39,187 LUTs, so
 further separately qualified logic optimisation is required.
+
+### Explicit write-selection optimisation — locally qualified
+
+The measured candidate keeps the existing binary FSM, instruction cycles and
+feature defaults. It encodes write choices before the A/B/C, fetch and memory
+address/data muxes, shares mutually exclusive secondary add/sub arithmetic,
+and arbitrates link-bank writes independently per byte. The FP task captures
+its indexed ternary before return; reset, hold and last-write priority remain
+unchanged. No microcoded sequencer or narrower architectural values are part
+of this change.
+
+Fixed XC7Z010 XST Area2 measurements reduce the compact T425/C012/subsystem
+profile from 34,107 to 26,552 LUTs, with 5,337 registers and four RAMB18 blocks.
+The broader T800/accurate-timing profile uses 31,305 LUTs and 5,716 registers.
+Both exceed the 17,600-LUT device limit; synthesis timing estimates and scoped
+proofs do not establish routed timing, whole-core equivalence or silicon
+qualification. PR17's RAM variant remains separate and unmerged.
+Matched compact-profile Quartus mapping changes from 28,512 to 26,034 LEs,
+retaining 32,768 RAM bits. No new fitting or timing result is claimed.
+
+Local qualification passes 372 smoke checks, all 1,013 full tests in
+606.727 seconds with eight optional D7205A skips, all 19 generic synthesis
+profiles, strict documentation and diff checks. All 475 executable source
+hashes remain unchanged during qualification. The initial simultaneous cold
+full runs each hit the ring3 180-second wall-clock limit; the isolated topology
+module and the subsequent serial full run pass with original deadlines,
+assertions and topology concurrency. Preserve failed-run evidence; no RTL
+failure or proven host-load cause follows from those timeouts alone.
+Public bank regressions pass on both original and refactored RTL. Six new
+Quartus 10199 warnings identify FP-only source arms pruned with the FPU off.
+Publish for review without automatic merging; Vivado and physical timing
+remain separate qualifications.
+
+Next: continue bounded scheduler/workspace/MOVE pointer selection experiments
+on a separate branch, and inspect FPU-enabled arithmetic/conversion hardware
+for shared shifters, normalization and rounding paths. Preserve numerical
+bits, FP_Error, completion/preemption ownership and latency in any future FPU
+PR. Microcoding remains a separately reviewed architectural option.

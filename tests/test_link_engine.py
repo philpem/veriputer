@@ -29,6 +29,9 @@ class TestLink(unittest.TestCase):
     def test_lanes(self):
         self.run_mode(["lanes"])
 
+    def test_register_bank_priority_initialisation_and_reset(self):
+        self.run_mode(["bank"])
+
     def test_completion(self):
         self.run_mode(["completion"])
 
