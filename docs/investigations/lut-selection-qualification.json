@@ -1,0 +1,152 @@
+{
+  "status": "Local smoke, full regression and synthesis qualification passed; review/Vivado/physical implementation are separate",
+  "base_commit": "5f538146918f0144412f48998dd5eced131d5674",
+  "tool": "Xilinx ISE14.7 XST Area level2",
+  "part": "xc7z010-clg400-1",
+  "top": "ebaz_t425",
+  "benchmark_source": "tb/ebaz_t425.v",
+  "profile": {
+    "description": "Parallel C012 host, B008 reset/analyse/error controls, 4KB internal RAM, no external memory, one connected host link; remaining link ports tied off",
+    "CLOCK_HZ": 50000000,
+    "INCLUDE_T800_OPS": 0,
+    "ACCURATE_INSTRUCTION_TIMING": 0,
+    "ENABLE_OBSERVATION": 0,
+    "INCLUDE_TEST_OPS": 1,
+    "INCLUDE_T805_FPU": 0,
+    "MEMORY_BACKEND": 2,
+    "INT_RAM_WORDS": 1024,
+    "SELF_TICK": 0,
+    "SYNC_TICK": 0,
+    "all_algorithm_selectors": 0
+  },
+  "broader_profile": "INCLUDE_T800_OPS=1 and ACCURATE_INSTRUCTION_TIMING=1; FPU remains disabled; no matched unchanged-main baseline for this profile",
+  "measurements": {
+    "baseline": {
+      "luts": 34107,
+      "ffs": 5337,
+      "ramb18": 4,
+      "ramb36": 0,
+      "estimated_minimum_period_ns": 21.277,
+      "errors": 0,
+      "core_sha256": "9f078ff33f5447ba0fbecd8f3fff4109cce583195e4ed4e4b0c924b8dc95aa94",
+      "engine_sha256": "d7504c55ad3e6b9733400810cf870912ec203fb360259f0b98da261ae73cc703",
+      "report_sha256": "c8ac6c275cf10bcd30d1baf79e4c22039454714a76aebaa410ea25118d558f18",
+      "netlist_sha256": "a092c6dc9e6099d59fb49d7d2bc53e6fe6a961855b0099faa09337b65055df13"
+    },
+    "memory-select": {
+      "luts": 30656,
+      "ffs": 5337,
+      "ramb18": 4,
+      "ramb36": 0,
+      "estimated_minimum_period_ns": 23.52,
+      "errors": 0,
+      "core_sha256": "1512a7de4fa56cfa0ef6c96f5567bf2e0e1aea057a8bb8888d2203beff42556e",
+      "engine_sha256": "d7504c55ad3e6b9733400810cf870912ec203fb360259f0b98da261ae73cc703",
+      "report_sha256": "075ee90d1823dfef4d18aaaab3cef6fdcf4b90b7e6ababec9516fec04df071b1",
+      "netlist_sha256": "576e4a9a2ee0b1ea20ad916081a0eec49611a21de19ddc8a86297936507028b3"
+    },
+    "best-bundle": {
+      "luts": 29509,
+      "ffs": 5337,
+      "ramb18": 4,
+      "ramb36": 0,
+      "estimated_minimum_period_ns": 23.746,
+      "errors": 0,
+      "core_sha256": "120865d1e656ad2d5d2da0d7c2bf9bc6eda82b317aa3e4d33f3988bdc49a408f",
+      "engine_sha256": "0e11902c2e39568936fd743860d61a7d7500f5b931ad80884c45fa12b01ff1ff",
+      "report_sha256": "eed459ab15925446350ba4935f5f46567addd74d95d621c7da989055978ff74c",
+      "netlist_sha256": "a9356fb89151ec9f661e3f43c707ffd4ccab8a658cebc499a76018e336268eae"
+    },
+    "extended-bundle": {
+      "luts": 26552,
+      "ffs": 5337,
+      "ramb18": 4,
+      "ramb36": 0,
+      "estimated_minimum_period_ns": 23.533,
+      "errors": 0,
+      "core_sha256": "9a066e90045de2921d447e1b817fa1e1a429c7baf86ce741950cc66fcbca8657",
+      "engine_sha256": "0e11902c2e39568936fd743860d61a7d7500f5b931ad80884c45fa12b01ff1ff",
+      "report_sha256": "538d6ed0f4cf5a9b3fc5007420e4976739435f0139b21ca48f1a6e55239f0f88",
+      "netlist_sha256": "932a624758b0609d900a17a1f885dd2a90802de3ded273ac38b9bd542f4eba71"
+    },
+    "extended-bundle-compatible": {
+      "luts": 31305,
+      "ffs": 5716,
+      "ramb18": 4,
+      "ramb36": 0,
+      "estimated_minimum_period_ns": 23.833,
+      "errors": 0,
+      "core_sha256": "9a066e90045de2921d447e1b817fa1e1a429c7baf86ce741950cc66fcbca8657",
+      "engine_sha256": "0e11902c2e39568936fd743860d61a7d7500f5b931ad80884c45fa12b01ff1ff",
+      "report_sha256": "d752af8fd619646381363728b6c5222dff85858984d0c0a2ba02e2198dbf76d6",
+      "netlist_sha256": "633e504deec6e29eb97e61f4f9a8799e328720ec1f00cbf78b4cb9c91fea002f"
+    }
+  },
+  "promoted_rtl_sha256": {
+    "rtl/t425/core/t425_core.v": "50fcd1521b950361ec2b21907588b2dd6906ab4a494b456ceabf96dea5a8eb28",
+    "rtl/t425/links/link_engine.v": "0e11902c2e39568936fd743860d61a7d7500f5b931ad80884c45fa12b01ff1ff"
+  },
+  "promotion_equivalence": "Only comments, local Verilator BLKSEQ annotations and trailing whitespace differ from measured extended-bundle; non-comment tokens match",
+  "validation": {
+    "focused_link_bank": "4 unittest methods PASS7.605s; all8 words, all16 masks, realboot andDMA concurrentCPU writes, crossaddresses,resetwrites andretention",
+    "prior_corpus": "All53 assembly trace/write programs PASS; rounding/unpacking, FPUmemory/link and8 instructiontiming/boot/control methods PASS",
+    "proofs": "Unconstrained sharedALU8op SAT, prioritycompression SAT, sourceextracted enginebank k1induction and3stepbounded PASS; wrongprioritymutantFAIL",
+    "independent_review": "Inverseexpansion of source selectors recovers original write conditions, RHSexpressions and order; nosemantic blocker found",
+    "whole_core_equivalence": "Not established; scoped checks do not prove all states/parameters/fourstate inputs",
+    "production_gates": {
+      "smoke_tests": 372,
+      "full_tests": 1013,
+      "optional_D7205A_skips": 8,
+      "full_seconds": 606.727,
+      "generic_synthesis_profiles": 19,
+      "source_manifest_files_unchanged": 475,
+      "strict_documentation": "passed; final metadata-only recheck before commit"
+    },
+    "ispy_timeout_history": {
+      "initial_cold_full_run": "one ring3 180s timeout;1013tests4609.042s,8optional skips",
+      "isolated_module": "all4tests PASS220.214s withoriginal180sdeadline",
+      "final_serial_full_run": "all1013tests PASS606.727s;8optional skips",
+      "changes": "No source, assertion, deadline, skip or internal topology-concurrency changes between these runs; do not infer proven host-load causation."
+    },
+    "reference_bank_regression": "All4new/existing link-engine tests alsoPASS against unchanged5f bank RTL8.954s"
+  },
+  "limits": [
+    "Synthesis only; no placed/routed timing, boardfit or Vivado qualification",
+    "Compact setting disables optional T800 group and accurate timing; no additional baselinefeatures removed by optimisation",
+    "Not aminimumarea floor; both measuredprofiles exceed17600LUTs",
+    "Main bytebankRAM retained; unmergedPR17 RAM variant excluded"
+  ],
+  "quartus": {
+    "tool": "Quartus13.0.1.23264bit",
+    "part": "EP2C35F484C8",
+    "scope": "Matched compactprofile analysis/synthesis only; nofit/timing",
+    "baseline_LE": 28512,
+    "candidate_LE": 26034,
+    "baseline_FF": 5402,
+    "candidate_FF": 5403,
+    "baseline_RAM_bits": 32768,
+    "candidate_RAM_bits": 32768,
+    "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+    "warnings": {
+      "baseline": 19,
+      "candidate": 25,
+      "additional_code": 10199,
+      "reason": "Six FP-only final writeback source arms are unreachable under INCLUDE_T805_FPU=0; corresponding source assignments are in gated FP handlers. Retain arms for enabled FPU profiles.",
+      "arms": [
+        "rd_addr=fp_decode_addr",
+        "rd_addr=fp_mem_addr_r+4",
+        "ram_waddr_o=fp_mem_addr_r+4",
+        "ram_wdata_o=FPSTNLI32/FA lowword",
+        "ram_wdata_o=FA highword",
+        "areg=fp_memory_a_source"
+      ]
+    }
+  },
+  "promoted_compact_xst": {
+    "luts": 26552,
+    "ffs": 5337,
+    "ramb18": 4,
+    "minimum_period_ns": 23.533,
+    "scope": "Reproduced using promoted RTL including lintannotations; samefixedprofile"
+  }
+}

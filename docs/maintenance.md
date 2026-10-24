@@ -716,6 +716,22 @@ and Markdown/JSON resource tables. `--output` changes the artefact directory;
 separate from the bounded BRAM gate in `scripts/check_fpga.py`. It does not
 run placement or routing and does not report physical maximum clock frequency.
 
+## Maintaining explicit write selection
+
+Keep the narrow write-source defaults at the start of the main clocked
+process and the destination's nonblocking case after every original write
+site. Source IDs are local labels: when adding a source, update its final case
+and check its width. Do not turn the architectural write into a blocking
+assignment, move it to another clock edge, or move a task-local expression
+outside its input's lifetime. Check late overrides, reset priority and held
+values when changing a write site.
+
+For link-bank changes, preserve priority independently for each byte lane,
+including writes to different word addresses. The public `bank` mode in
+`tb/tb_link_engine.cpp`, selected by `tests.test_link_engine`, checks masked CPU
+writes against real boot and DMA traffic, initialization and reset retention.
+The bank's reset-independent storage is intentional.
+
 ## Maintaining shifts and bit operations
 
 `SHIFT_ALGORITHM` also controls LSHL/LSHR. Their serial word-skip unit shares

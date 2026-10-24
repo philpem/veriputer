@@ -163,12 +163,9 @@ module link_engine (
     // and the boot receiver's peek/poke reaches them locally. Layout matches
     // the hard-channel numbering: hc 0..3 = LinkN Out (+0), hc 4..7 = LinkN
     // In (+16); idle is NotProcess.p (0x80000000).
-    reg [31:0] link_word [0:7];
-
-    integer lwi;
-    initial begin
-        for (lwi = 0; lwi < 8; lwi = lwi + 1) link_word[lwi] = 32'h80000000;
-    end
+    // Logical word view; actual storage is four independently arbitrated
+    // byte banks below. Read ports remain combinational and unchanged.
+    wire [31:0] link_word [0:7];
 
     assign reg_rdata_o = link_word[reg_hc_i];
 
@@ -650,19 +647,51 @@ module link_engine (
     wire        b_done  = b_low ? 1'b1 : mem_ready_i;
     wire [31:0] b_rdata = b_low ? b_local_rdata : mem_rdata_i;
 
-    // link-word register writes: CPU -> engine port first, then a boot poke,
-    // then a transport DMA write (FINDINGS F41).
-    integer lane;
-    always @(posedge clk_i) begin
-        for (lane = 0; lane < 4; lane = lane + 1) begin
-            if (reg_valid_i && reg_wr_i && reg_wbe_i[lane])
-                link_word[reg_hc_i][8*lane +: 8] <= reg_wdata_i[8*lane +: 8];
-            else if (boot_active && b_link && b_wr && b_wbe[lane])
-                link_word[b_a[4:2]][8*lane +: 8] <= b_wdata[8*lane +: 8];
-            else if (!boot_active && t_req && t_link && t_wr && t_ready && t_wbe[lane])
-                link_word[t_addr[4:2]][8*lane +: 8] <= t_wdata[8*lane +: 8];
+    // Select one write before each byte-wide bank. Priority is per lane:
+    // CPU, then boot, then DMA. Another lane may choose another source and
+    // word address on the same edge. Do not replace this with a word-wide mux.
+    // Bank writes deliberately have no reset guard, matching the old bank.
+    genvar link_lane, link_word_index;
+    generate
+        for (link_lane = 0; link_lane < 4; link_lane = link_lane + 1) begin : g_link_byte_bank
+            reg [7:0] mem [0:7];
+            integer init_word;
+            initial begin
+                for (init_word = 0; init_word < 8; init_word = init_word + 1)
+                    mem[init_word] = (link_lane == 3) ? 8'h80 : 8'h00;
+            end
+
+            reg write_enable;
+            reg [2:0] write_address;
+            reg [7:0] write_data;
+            always @* begin
+                write_enable = 1'b0;
+                write_address = 3'd0;
+                write_data = 8'd0;
+                if (reg_valid_i && reg_wr_i && reg_wbe_i[link_lane]) begin
+                    write_enable = 1'b1;
+                    write_address = reg_hc_i;
+                    write_data = reg_wdata_i[8*link_lane +: 8];
+                end else if (boot_active && b_link && b_wr && b_wbe[link_lane]) begin
+                    write_enable = 1'b1;
+                    write_address = b_a[4:2];
+                    write_data = b_wdata[8*link_lane +: 8];
+                end else if (!boot_active && t_req && t_link && t_wr && t_ready && t_wbe[link_lane]) begin
+                    write_enable = 1'b1;
+                    write_address = t_addr[4:2];
+                    write_data = t_wdata[8*link_lane +: 8];
+                end
+            end
+
+            always @(posedge clk_i) begin
+                if (write_enable) mem[write_address] <= write_data;
+            end
+
+            for (link_word_index = 0; link_word_index < 8; link_word_index = link_word_index + 1) begin : g_word_view
+                assign link_word[link_word_index][8*link_lane +: 8] = mem[link_word_index];
+            end
         end
-    end
+    endgenerate
 
     link_boot #(
         .MEM_START (32'h80000070)

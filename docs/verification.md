@@ -2090,6 +2090,74 @@ parameter-error module. Focused xc7 mapping at 0, 1, 29, 257, 1,001, 1,537 and
 4,097 words passed; their BRAM counts were respectively 0, 0, 1, 1, 1, 2 and 5.
 The mapping check stops before ABC and does not establish device fit or timing.
 
+## Compact FPGA write-selection measurements
+
+The synthesizable benchmark `tb/ebaz_t425.v` contains one T425, a parallel
+C012 host, subsystem reset/Analyse/Error controls, 4 KB RAM and no external
+memory. Unused physical link ports are tied off. It is a resource benchmark,
+not a board pinout or a complete LiteX system.
+
+The [qualification record](investigations/lut-selection-qualification.json)
+records source/report hashes and the two feature profiles. Fixed XC7Z010
+XST Area level 2 measurements reduce the compact profile from 34,107 to
+26,552 LUTs. It retains 5,337 registers and four RAMB18 blocks; its estimated
+minimum period is 23.533 ns versus 21.277 ns. With `INCLUDE_T800_OPS=1` and
+`ACCURATE_INSTRUCTION_TIMING=1`, the candidate uses 31,305 LUTs. The compact
+profile sets those two parameters to zero. Both profiles disable the dedicated
+T805 FPU and observation, and retain the existing algorithm defaults.
+
+The matched Quartus 13 compact-profile map uses 26,034 LEs versus 28,512
+for the baseline, retaining 32,768 block-memory bits. This is analysis and
+synthesis on EP2C35F484C8, without a new fit or timing run. Quartus reports
+six additional 10199 warnings for FP-only source-case arms pruned with the
+FPU disabled; enabled-FPU synthesis profiles retain those arms.
+
+These are synthesis estimates. Neither profile fits the XC7Z010's
+17,600-LUT budget, and no routed timing or Vivado result is implied. Scoped
+SAT/induction checks and corpus tests complement the required full regression;
+they do not establish whole-core equivalence across all states and parameters.
+
+To generate an XST project from a checkout, run Python 3 at its root:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import os
+from scripts.rtl_sources import sources_for
+root = Path.cwd()
+work = root / 'obj/compact-xst'
+work.mkdir(parents=True, exist_ok=True)
+sources = list(dict.fromkeys([
+    *sources_for('t425_top'), *sources_for('c012_parallel'),
+    root / 'tb/ebaz_t425.v',
+]))
+(work / 'design.prj').write_text(''.join(
+    'verilog work "' + os.path.relpath(path, work) + '"\n'
+    for path in sources))
+(work / 'design.xst').write_text('''run
+-ifn design.prj
+-ifmt mixed
+-ofn ebaz_t425.ngc
+-ofmt NGC
+-p xc7z010-clg400-1
+-top ebaz_t425
+-opt_mode Area
+-opt_level 2
+-iobuf NO
+-vlgincdir {../../rtl/t425}
+-generics {CLOCK_HZ=50000000 INCLUDE_T800_OPS=0 ACCURATE_INSTRUCTION_TIMING=0}
+''')
+PY
+```
+
+From `obj/compact-xst` in an ISE 14.7 environment, run
+`xst -ifn design.xst -ofn design.syr`. For the broader profile, set both
+instruction/timing parameters to one. Use separate work directories for
+baseline and candidate, and retain identical top, part, parameters and tool
+settings. The `CLOCK_HZ` generic sets the timer divider; it is not a clock
+timing constraint. Compare LUTs, registers, RAM primitives, diagnostics and
+estimated periods before placement and routing.
+
 ## Frozen release qualification
 
 Run both profiles from a fresh checkout with an external unpacked suite:
