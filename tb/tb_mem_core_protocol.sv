@@ -1,5 +1,7 @@
 // Exercise the public memory protocol; expected data comes from transactions,
 // never from the implementation's storage or private arbitration registers.
+// Separately check that the read-only simulation inspector reports the same
+// transaction-derived values, for either physical storage representation.
 module mem_core_protocol_case #(parameter integer Words = 29)(output reg done = 0);
     reg clk = 0, rst = 0;
     reg [31:0] aa = 0, ad = 0, ba = 0, bd = 0, fa = 0;
@@ -68,7 +70,10 @@ module mem_core_protocol_case #(parameter integer Words = 29)(output reg done = 
         input [31:0] address, expected;
         begin
             clear(); aa=address; af=1; a_known=1;
-            step(1,0,expected,0,0,0,0); idle();
+            step(1,0,expected,0,0,0,0);
+            if (dut.peek_word((address-First)>>2) !== expected)
+                $fatal(1,"words%0d A inspector data mismatch at%h",Words,address);
+            idle();
         end
     endtask
 
@@ -76,7 +81,10 @@ module mem_core_protocol_case #(parameter integer Words = 29)(output reg done = 
         input [31:0] address, expected;
         begin
             clear(); ba=address; br=1; b_known=1;
-            step(0,1,0,expected,0,1,0); idle();
+            step(0,1,0,expected,0,1,0);
+            if (dut.peek_word((address-First)>>2) !== expected)
+                $fatal(1,"words%0d B inspector data mismatch at%h",Words,address);
+            idle();
         end
     endtask
 
