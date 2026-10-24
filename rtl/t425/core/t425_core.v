@@ -3323,7 +3323,21 @@ module t425_core #(
     reg [5:0] wb_ram_waddr_o_src;
     reg [5:0] wb_ram_wdata_o_src;
 
+    reg [4:0] wdesc_ptr_src;
+    reg [2:0] mv_src_ptr_src;
+    reg [2:0] mv_dst_ptr_src;
+    reg [2:0] fptr0_ptr_src;
+    reg [2:0] fptr1_ptr_src;
+    reg [2:0] bptr0_ptr_src;
+    reg [2:0] bptr1_ptr_src;
     always @(posedge clk_i) begin
+        wdesc_ptr_src = 5'd0;
+        mv_src_ptr_src = 3'd0;
+        mv_dst_ptr_src = 3'd0;
+        fptr0_ptr_src = 3'd0;
+        fptr1_ptr_src = 3'd0;
+        bptr0_ptr_src = 3'd0;
+        bptr1_ptr_src = 3'd0;
         breg_wb_source = 5'd0;
         creg_wb_source = 5'd0;
         fetch_addr_wb_source = 5'd0;
@@ -3374,11 +3388,11 @@ module t425_core #(
             // workspace. Moving this assignment earlier changes bootstrap B.
             // BootFromROM entry follows t425.pdf table 3.3.
             if (soft_reset_active && link_boot_mode)
-                wdesc <= MEM_START | 32'h1;
+                wdesc_ptr_src = 5'd1;
             else if (bootfromrom_i)
-                wdesc <= MEM_START | 32'h1;
-            fptr0       <= NOT_PROCESS; bptr0 <= NOT_PROCESS;
-            fptr1       <= NOT_PROCESS; bptr1 <= NOT_PROCESS;
+                wdesc_ptr_src = 5'd1;
+            fptr0_ptr_src = 3'd1; bptr0_ptr_src = 3'd1;
+            fptr1_ptr_src = 3'd1; bptr1_ptr_src = 3'd1;
             status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;
             // Analyse-gated reset (t425.pdf 3.8): Error/HaltOnError (status_reg)
             // and EnableJ0Break are cleared at external reset unless Analyse
@@ -3461,8 +3475,8 @@ module t425_core #(
             exe_next     <= 32'h0;
             wb_rd_addr_src = 6'd1;
             mv_pad       <= 2'd0;
-            mv_src       <= 32'h0;
-            mv_dst       <= 32'h0;
+            mv_src_ptr_src = 3'd1;
+            mv_dst_ptr_src = 3'd1;
             mv_len       <= 32'h0;
             mv_resume    <= 1'b0;
             m2d_src      <= 32'h0;
@@ -3557,7 +3571,7 @@ module t425_core #(
                 // then enter the link poll with Wdesc = MemStart | low priority.
                 a_wb_source = 6'd4;
                 breg_wb_source = 5'd3;
-                wdesc <= MEM_START | 32'h1;
+                wdesc_ptr_src = 5'd1;
                 reset_boot_pending_r <= 1'b0;
                 state <= StFetch;
             end
@@ -3656,7 +3670,7 @@ module t425_core #(
                     fetch_addr_wb_source = 5'd4;
                     fetch_ibyte <= MEM_START[1:0];
                 end
-                wdesc <= boot_wptr_i | 32'h1;
+                wdesc_ptr_src = 5'd2;
                 creg_wb_source = 5'd2;   // C = the boot link's input channel (F12)
             end
             if (fp_aux_restore) begin
@@ -4128,7 +4142,7 @@ module t425_core #(
 
                                 // ajw: Wptr := Wptr + 4*op (via the descriptor)
                                 4'hB: begin
-                                    wdesc <= (wptr + (op_now << 2)) | {31'b0, pri};
+                                    wdesc_ptr_src = 5'd3;
                                     oreg <= 32'h0;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
@@ -4476,8 +4490,8 @@ module t425_core #(
                                         // length=0 / length<0 cases); only a
                                         // positive length sets MoveBit, making
                                         // the copy interruptible.
-                                        mv_src <= creg;
-                                        mv_dst <= breg;
+                                        mv_src_ptr_src = 3'd2;
+                                        mv_dst_ptr_src = 3'd2;
                                         mv_len <= (~areg[31] & |areg) ? areg : 32'h0;
                                         mv_resume <= 1'b0;
                                         status_reg[3] <= ~areg[31] & |areg;
@@ -4542,7 +4556,7 @@ module t425_core #(
                                     end else if (op_now == SEC_GAJW) begin
                                         // gajw: Wptr := A, A := old Wptr
                                         // (descriptor keeps the current priority)
-                                        wdesc <= areg | {31'b0, pri};
+                                        wdesc_ptr_src = 5'd4;
                                         a_wb_source = 6'd11;
                                         oreg <= 32'h0;
                                         insn_first <= 1'b1;
@@ -4623,9 +4637,8 @@ module t425_core #(
                                                     wb_ram_wdata_o_src = 6'd8;
                                                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                                 end
-                                                fptr0 <= (fptr0 == NOT_PROCESS) ?
-                                                         (areg & 32'hFFFFFFFE) : fptr0;
-                                                bptr0 <= areg & 32'hFFFFFFFE;
+                                                fptr0_ptr_src = 3'd2;
+                                                bptr0_ptr_src = 3'd2;
                                             end else begin
                                                 if (fptr1 != NOT_PROCESS) begin
                                                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
@@ -4634,9 +4647,8 @@ module t425_core #(
                                                     wb_ram_wdata_o_src = 6'd8;
                                                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                                 end
-                                                fptr1 <= (fptr1 == NOT_PROCESS) ?
-                                                         (areg & 32'hFFFFFFFE) : fptr1;
-                                                bptr1 <= areg & 32'hFFFFFFFE;
+                                                fptr1_ptr_src = 3'd2;
+                                                bptr1_ptr_src = 3'd2;
                                             end
                                         end else if (areg[0] == 1'b0) begin
                                             // preempt: save the running process, then
@@ -4648,7 +4660,7 @@ module t425_core #(
                                             state       <= StSaveW;
                                         end else if (wptr == NOT_PROCESS) begin
                                             // machine idle: take it directly
-                                            wdesc       <= areg;
+                                            wdesc_ptr_src = 5'd5;
                                             wb_rd_addr_src = 6'd11;
                                             act_from_op <= 1'b1;
                                             state       <= StActR;
@@ -4660,9 +4672,8 @@ module t425_core #(
                                                 wb_ram_wdata_o_src = 6'd8;
                                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                             end
-                                            fptr1 <= (fptr1 == NOT_PROCESS) ?
-                                                     (areg & 32'hFFFFFFFE) : fptr1;
-                                            bptr1 <= areg & 32'hFFFFFFFE;
+                                            fptr1_ptr_src = 3'd2;
+                                            bptr1_ptr_src = 3'd2;
                                         end
                                         if (!((wdesc[0] == 1'b1) && (areg[0] == 1'b0)) &&
                                             !((wdesc[0] == 1'b1) && (areg[0] == 1'b1) &&
@@ -5038,10 +5049,10 @@ module t425_core #(
                                         end
                                         // queue-pointer stores (F13): write the
                                         // selected front/back register from A
-                                        if (op_now == SEC_STHF)      fptr0 <= areg;
-                                        else if (op_now == SEC_STHB) bptr0 <= areg;
-                                        else if (op_now == SEC_STLF) fptr1 <= areg;
-                                        else if (op_now == SEC_STLB) bptr1 <= areg;
+                                        if (op_now == SEC_STHF)      fptr0_ptr_src = 3'd3;
+                                        else if (op_now == SEC_STHB) bptr0_ptr_src = 3'd3;
+                                        else if (op_now == SEC_STLF) fptr1_ptr_src = 3'd3;
+                                        else if (op_now == SEC_STLB) bptr1_ptr_src = 3'd3;
                                         // debugger/timer flags (tn61):
                                         // EnableJ0Break, per-priority timer
                                         // interrupt enables.
@@ -5130,7 +5141,7 @@ module t425_core #(
                             endp_fast_r <= 1'b0;
                             // last iteration continues the loop body:
                             // Wdesc := A | priority, Iptr := record Iptr
-                            wdesc       <= areg | {31'b0, pri};
+                            wdesc_ptr_src = 5'd4;
                             fetch_addr_wb_source = 5'd10;
                             fetch_ibyte <= body_rdata[1:0];
                             oreg <= 32'h0;
@@ -5249,7 +5260,7 @@ module t425_core #(
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
                         // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
-                        wdesc       <= (wptr + 32'd16) | {31'b0, pri};
+                        wdesc_ptr_src = 5'd6;
                         fetch_addr_wb_source = 5'd10;
                         fetch_ibyte <= body_rdata[1:0];
                         trace_a_o     <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
@@ -5747,8 +5758,8 @@ module t425_core #(
                         wb_ram_wdata_o_src = 6'd15;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ({24'h0, mv_byte} << (8 * mv_dst[1:0])) : 32'd0;
                         wr_be_r   <= 4'h1 << mv_dst[1:0];
-                        mv_src    <= mv_src + 32'd1;
-                        mv_dst    <= mv_dst + 32'd1;
+                        mv_src_ptr_src = 3'd3;
+                        mv_dst_ptr_src = 3'd3;
                         mv_len    <= mv_len - 32'd1;
                     end
                 end
@@ -5823,8 +5834,8 @@ module t425_core #(
                             state <= StM2dCopy;
                         end else state <= StMoveRd;
                     end else begin
-                        mv_src <= mv_src + 32'd4;
-                        mv_dst <= mv_dst + 32'd4;
+                        mv_src_ptr_src = 3'd4;
+                        mv_dst_ptr_src = 3'd4;
                         mv_len <= mv_len - 32'd4;
                         if (mv_len == 32'd4) begin
                             mv_pad <= 2'd2;
@@ -6075,9 +6086,8 @@ module t425_core #(
                         wb_ram_wdata_o_src = 6'd18;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wptr & 32'hFFFFFFFE) : 32'd0;
                     end
-                    fptr1 <= (fptr1 == NOT_PROCESS) ?
-                             (wptr & 32'hFFFFFFFE) : fptr1;
-                    bptr1 <= wptr & 32'hFFFFFFFE;
+                    fptr1_ptr_src = 3'd4;
+                    bptr1_ptr_src = 3'd4;
                     state <= StTsCommit;
                 end
 
@@ -6151,8 +6161,8 @@ module t425_core #(
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                             wb_ram_wdata_o_src = 6'd19;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                            mv_dst      <= body_rdata;      // dest = waiter ptr
-                            mv_src      <= creg;
+                            mv_dst_ptr_src = 3'd5;      // dest = waiter ptr
+                            mv_src_ptr_src = 3'd2;
                             mv_len      <= areg;
                             breg_wb_source = 5'd12;      // B := dest
                             ereg_r <= ch_desc;
@@ -6170,8 +6180,8 @@ module t425_core #(
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         wb_ram_wdata_o_src = 6'd19;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                        mv_src      <= body_rdata;          // src = peer ptr
-                        mv_dst      <= creg;
+                        mv_src_ptr_src = 3'd5;          // src = peer ptr
+                        mv_dst_ptr_src = 3'd6;
                         mv_len      <= areg;
                         breg_wb_source = 5'd1;                 // B := old C
                         creg_wb_source = 5'd15;          // C := source
@@ -6273,8 +6283,8 @@ module t425_core #(
                         wb_ram_wdata_o_src = 6'd15;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ({24'h0, mv_byte} << (8 * mv_dst[1:0])) : 32'd0;
                         wr_be_r   <= 4'h1 << mv_dst[1:0];
-                        mv_src    <= mv_src + 32'd1;
-                        mv_dst    <= mv_dst + 32'd1;
+                        mv_src_ptr_src = 3'd3;
+                        mv_dst_ptr_src = 3'd3;
                         mv_len    <= mv_len - 32'd1;
                     end
                 end
@@ -6294,9 +6304,8 @@ module t425_core #(
                                 wb_ram_wdata_o_src = 6'd22;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr0 <= (fptr0 == NOT_PROCESS) ?
-                                     (ch_desc & 32'hFFFFFFFE) : fptr0;
-                            bptr0 <= ch_desc & 32'hFFFFFFFE;
+                            fptr0_ptr_src = 3'd4;
+                            bptr0_ptr_src = 3'd4;
                         end else begin
                             if (fptr1 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
@@ -6305,9 +6314,8 @@ module t425_core #(
                                 wb_ram_wdata_o_src = 6'd22;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr1 <= (fptr1 == NOT_PROCESS) ?
-                                     (ch_desc & 32'hFFFFFFFE) : fptr1;
-                            bptr1 <= ch_desc & 32'hFFFFFFFE;
+                            fptr1_ptr_src = 3'd5;
+                            bptr1_ptr_src = 3'd5;
                         end
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
@@ -6335,7 +6343,7 @@ module t425_core #(
                         state        <= StSaveW;
                     end else begin
                         // machine low, low-pri peer, machine idle: activate
-                        wdesc       <= ch_desc;
+                        wdesc_ptr_src = 5'd7;
                         wb_rd_addr_src = 6'd21;
                         act_from_op <= 1'b1;
                         state       <= StActR;
@@ -6735,7 +6743,7 @@ module t425_core #(
                         wb_ram_wdata_o_src = 6'd21;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                         // adopt the saved context (priority stays the current one)
-                        wdesc       <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
+                        wdesc_ptr_src = 5'd8;
                         fetch_addr_wb_source = 5'd15;
                         fetch_ibyte <= brk_i[1:0];
                         oreg        <= 32'h0;
@@ -6834,9 +6842,8 @@ module t425_core #(
                                 wb_ram_wdata_o_src = 6'd22;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr0 <= (fptr0 == NOT_PROCESS) ?
-                                     (ch_desc & 32'hFFFFFFFE) : fptr0;
-                            bptr0 <= ch_desc & 32'hFFFFFFFE;
+                            fptr0_ptr_src = 3'd4;
+                            bptr0_ptr_src = 3'd4;
                         end else begin
                             if (fptr1 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
@@ -6845,9 +6852,8 @@ module t425_core #(
                                 wb_ram_wdata_o_src = 6'd22;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr1 <= (fptr1 == NOT_PROCESS) ?
-                                     (ch_desc & 32'hFFFFFFFE) : fptr1;
-                            bptr1 <= ch_desc & 32'hFFFFFFFE;
+                            fptr1_ptr_src = 3'd5;
+                            bptr1_ptr_src = 3'd5;
                         end
                         if (mv_resume) begin
                             mv_resume <= 1'b0;
@@ -6865,7 +6871,7 @@ module t425_core #(
                         save_cnt     <= 4'd0;
                         state        <= StSaveW;
                     end else begin
-                        wdesc       <= ch_desc;
+                        wdesc_ptr_src = 5'd7;
                         wb_rd_addr_src = 6'd21;
                         act_from_op <= 1'b0;
                         state       <= StActR;
@@ -6929,7 +6935,7 @@ module t425_core #(
                 // call: four pushes, then jump
                 StCallw: begin
                     if (call_idx == 2'd3) begin
-                        wdesc       <= (wptr - 32'd16) | {31'b0, pri};
+                        wdesc_ptr_src = 5'd9;
                         a_wb_source = 6'd18;
                         oreg <= 32'h0;
                         insn_first <= 1'b1;
@@ -6973,7 +6979,7 @@ module t425_core #(
                 StCallFast: begin
                     if (control_port_ok) begin
                         if (call_idx == 2'd3) begin
-                            wdesc <= (wptr - 32'd16) | {31'b0, pri};
+                            wdesc_ptr_src = 5'd9;
                             a_wb_source = 6'd18;
                             oreg <= 32'd0;
                             insn_first <= 1'b1;
@@ -7028,7 +7034,7 @@ module t425_core #(
                                 // halt. Its live instruction successor is
                                 // exe_next; do not reuse a service snapshot.
                                 halt_snapshot_valid_r <= 1'b0;
-                                wdesc <= NOT_PROCESS | 32'h1;   // idle descriptor
+                                wdesc_ptr_src = 5'd10;   // idle descriptor
                                 // idle: wait for timers/transport if pending
                                 sched_enter_idle((ten0_r | ten1_r | eng_busy_i |
                                           (event_waiting_r | event_enabled_r)) ?
@@ -7044,9 +7050,9 @@ module t425_core #(
                     snp_fast_r <= snp_record_read;
                     if (snp_front == snp_back) act_fast_r <= snp_record_read;
                     if (deq_level == 1'b0) begin
-                        wdesc <= fptr0;                     // descriptor | 0
+                        wdesc_ptr_src = 5'd11;                     // descriptor | 0
                         if (fptr0 == bptr0) begin
-                            fptr0   <= NOT_PROCESS;
+                            fptr0_ptr_src = 3'd1;
                             wb_rd_addr_src = 6'd25;
                             act_from_op <= 1'b0;
                             state   <= StActR;
@@ -7055,9 +7061,9 @@ module t425_core #(
                             state   <= StSnpDeq;
                         end
                     end else begin
-                        wdesc <= fptr1 | 32'h1;
+                        wdesc_ptr_src = 5'd12;
                         if (fptr1 == bptr1) begin
-                            fptr1   <= NOT_PROCESS;
+                            fptr1_ptr_src = 3'd1;
                             wb_rd_addr_src = 6'd27;
                             act_from_op <= 1'b0;
                             state   <= StActR;
@@ -7073,8 +7079,8 @@ module t425_core #(
                 StSnpDeq: begin
                     snp_fast_r <= 1'b0;
                     act_fast_r <= snp_record_read;
-                    if (deq_level == 1'b0) fptr0 <= body_rdata;
-                    else                   fptr1 <= body_rdata;
+                    if (deq_level == 1'b0) fptr0_ptr_src = 3'd5;
+                    else                   fptr1_ptr_src = 3'd6;
                     wb_rd_addr_src = 6'd29;
                     act_from_op <= 1'b0;
                     state       <= StActR;
@@ -7085,7 +7091,7 @@ module t425_core #(
                 StSnpRst: begin
                     if (fp_job_pending_r) state <= StSnpRst;
                     else begin
-                    wdesc <= body_rdata;
+                    wdesc_ptr_src = 5'd13;
                     if (body_rdata == (NOT_PROCESS | 32'h1)) begin
                         if (sched_live_r) sched_target_r <=
                             (fptr1 == NOT_PROCESS ? 6'd7 : (fptr1 == bptr1 ? 6'd14 : 6'd15)) +
@@ -7135,9 +7141,9 @@ module t425_core #(
                         4'd6: if (m2d_rst_r) m2d_col  <= body_rdata;
                               else           ereg_r   <= body_rdata;
                         4'd7: if (m2d_rst_r) m2d_src  <= body_rdata;
-                              else           mv_src   <= body_rdata;
+                              else           mv_src_ptr_src = 3'd5;
                         4'd8: if (m2d_rst_r) m2d_dst  <= body_rdata;
-                              else           mv_dst   <= body_rdata;
+                              else           mv_dst_ptr_src = 3'd5;
                         4'd9: if (m2d_rst_r) m2d_rows <= body_rdata;
                               else           mv_len   <= body_rdata;
                         default: ;
@@ -7254,7 +7260,7 @@ module t425_core #(
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
                         act_fast_r <= act_fast_read;
                         // nothing left to save: activate the newcomer
-                        wdesc       <= save_desc;
+                        wdesc_ptr_src = 5'd14;
                         timer_live_r <= 1'b0;
                         mv_resume <= 1'b0;
                         m2d_resume <= 1'b0;
@@ -7280,13 +7286,12 @@ module t425_core #(
                             wb_ram_wdata_o_src = 6'd8;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr0 <= (fptr0 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE)
-                                                        : fptr0;
-                        bptr0 <= areg & 32'hFFFFFFFE;
+                        fptr0_ptr_src = 3'd2;
+                        bptr0_ptr_src = 3'd2;
                     end else if (wptr == NOT_PROCESS) begin
                         // machine idle: take the child directly (unreachable
                         // while executing, kept for Run() fidelity)
-                        wdesc       <= areg | 32'h1;
+                        wdesc_ptr_src = 5'd15;
                         wb_rd_addr_src = 6'd11;
                         act_from_op <= 1'b1;
                         state       <= StActR;
@@ -7299,9 +7304,8 @@ module t425_core #(
                             wb_ram_wdata_o_src = 6'd8;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr1 <= (fptr1 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE)
-                                                        : fptr1;
-                        bptr1 <= areg & 32'hFFFFFFFE;
+                        fptr1_ptr_src = 3'd2;
+                        bptr1_ptr_src = 3'd2;
                     end
                     if (!((wdesc[0] == 1'b1) && (wptr == NOT_PROCESS))) begin
                         // enqueue paths commit here (the idle path is in
@@ -7477,7 +7481,7 @@ module t425_core #(
                         act_from_op <= 1'b0;
                         state       <= StSaveW;              // preempt
                     end else if (wptr == NOT_PROCESS) begin
-                        wdesc       <= tm_front | 32'h1;     // idle: take
+                        wdesc_ptr_src = 5'd16;     // idle: take
                         wb_rd_addr_src = 6'd37;
                         act_from_op <= 1'b0;
                         state       <= StActR;
@@ -7496,9 +7500,8 @@ module t425_core #(
                             wb_ram_wdata_o_src = 6'd30;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr0 <= (fptr0 == NOT_PROCESS) ?
-                                 (tm_front & 32'hFFFFFFFE) : fptr0;
-                        bptr0 <= tm_front & 32'hFFFFFFFE;
+                        fptr0_ptr_src = 3'd6;
+                        bptr0_ptr_src = 3'd5;
                     end else begin
                         if (fptr1 != NOT_PROCESS) begin
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
@@ -7507,9 +7510,8 @@ module t425_core #(
                             wb_ram_wdata_o_src = 6'd30;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr1 <= (fptr1 == NOT_PROCESS) ?
-                                 (tm_front & 32'hFFFFFFFE) : fptr1;
-                        bptr1 <= tm_front & 32'hFFFFFFFE;
+                        fptr1_ptr_src = 3'd7;
+                        bptr1_ptr_src = 3'd6;
                     end
                     // Resume the running process in place: continue the
                     // already-fetched word (see StEngDone). The fired process
@@ -8643,6 +8645,78 @@ module t425_core #(
             5'd14: fetch_addr <= pf_next_addr;
             5'd15: fetch_addr <= brk_i & 32'hFFFFFFFC;
             5'd16: fetch_addr <= altend_target & 32'hFFFFFFFC;
+            default: begin end
+        endcase
+        case (wdesc_ptr_src)
+            5'd1: wdesc <= MEM_START | 32'h1;
+            5'd2: wdesc <= boot_wptr_i | 32'h1;
+            5'd3: wdesc <= (wptr + (op_now << 2)) | {31'b0, pri};
+            5'd4: wdesc <= areg | {31'b0, pri};
+            5'd5: wdesc <= areg;
+            5'd6: wdesc <= (wptr + 32'd16) | {31'b0, pri};
+            5'd7: wdesc <= ch_desc;
+            5'd8: wdesc <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
+            5'd9: wdesc <= (wptr - 32'd16) | {31'b0, pri};
+            5'd10: wdesc <= NOT_PROCESS | 32'h1;
+            5'd11: wdesc <= fptr0;
+            5'd12: wdesc <= fptr1 | 32'h1;
+            5'd13: wdesc <= body_rdata;
+            5'd14: wdesc <= save_desc;
+            5'd15: wdesc <= areg | 32'h1;
+            5'd16: wdesc <= tm_front | 32'h1;
+            default: begin end
+        endcase
+        case (mv_src_ptr_src)
+            3'd1: mv_src <= 32'h0;
+            3'd2: mv_src <= creg;
+            3'd3: mv_src <= mv_src + 32'd1;
+            3'd4: mv_src <= mv_src + 32'd4;
+            3'd5: mv_src <= body_rdata;
+            default: begin end
+        endcase
+        case (mv_dst_ptr_src)
+            3'd1: mv_dst <= 32'h0;
+            3'd2: mv_dst <= breg;
+            3'd3: mv_dst <= mv_dst + 32'd1;
+            3'd4: mv_dst <= mv_dst + 32'd4;
+            3'd5: mv_dst <= body_rdata;
+            3'd6: mv_dst <= creg;
+            default: begin end
+        endcase
+        case (fptr0_ptr_src)
+            3'd1: fptr0 <= NOT_PROCESS;
+            3'd2: fptr0 <= (fptr0 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr0;
+            3'd3: fptr0 <= areg;
+            3'd4: fptr0 <= (fptr0 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr0;
+            3'd5: fptr0 <= body_rdata;
+            3'd6: fptr0 <= (fptr0 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr0;
+            default: begin end
+        endcase
+        case (fptr1_ptr_src)
+            3'd1: fptr1 <= NOT_PROCESS;
+            3'd2: fptr1 <= (fptr1 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr1;
+            3'd3: fptr1 <= areg;
+            3'd4: fptr1 <= (fptr1 == NOT_PROCESS) ? (wptr & 32'hFFFFFFFE) : fptr1;
+            3'd5: fptr1 <= (fptr1 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr1;
+            3'd6: fptr1 <= body_rdata;
+            3'd7: fptr1 <= (fptr1 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr1;
+            default: begin end
+        endcase
+        case (bptr0_ptr_src)
+            3'd1: bptr0 <= NOT_PROCESS;
+            3'd2: bptr0 <= areg & 32'hFFFFFFFE;
+            3'd3: bptr0 <= areg;
+            3'd4: bptr0 <= ch_desc & 32'hFFFFFFFE;
+            3'd5: bptr0 <= tm_front & 32'hFFFFFFFE;
+            default: begin end
+        endcase
+        case (bptr1_ptr_src)
+            3'd1: bptr1 <= NOT_PROCESS;
+            3'd2: bptr1 <= areg & 32'hFFFFFFFE;
+            3'd3: bptr1 <= areg;
+            3'd4: bptr1 <= wptr & 32'hFFFFFFFE;
+            3'd5: bptr1 <= ch_desc & 32'hFFFFFFFE;
+            3'd6: bptr1 <= tm_front & 32'hFFFFFFFE;
             default: begin end
         endcase
     end

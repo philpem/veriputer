@@ -2158,6 +2158,19 @@ settings. The `CLOCK_HZ` generic sets the timer divider; it is not a clock
 timing constraint. Compare LUTs, registers, RAM primitives, diagnostics and
 estimated periods before placement and routing.
 
+### Pointer-selection follow-up
+
+The [pointer qualification record](investigations/pointer-selection-qualification.json)
+covers the additional workspace descriptor, MOVE pointer and scheduler queue
+selectors. Against the preceding candidate, the compact result changes from
+26,552 to 23,769 LUTs, with unchanged registers and RAM. Estimated minimum
+period changes from 23.533 to 23.880 ns. With the broader instruction/timing
+settings, the result is 28,443 LUTs, 5,716 registers and 23.486 ns. The benchmark
+and reproduction commands above apply to both revisions. Quartus changes
+from 26,034 to 26,081 mapped LEs (+47, about 0.18%), with unchanged registers
+and block-memory bits. Keep this vendor trade-off explicit when selecting
+the final implementation; the XST saving is not a cross-vendor area claim.
+
 ## Frozen release qualification
 
 Run both profiles from a fresh checkout with an external unpacked suite:

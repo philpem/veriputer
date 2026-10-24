@@ -41,6 +41,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Same-edge datapath selection | Encode control priority with narrow blocking source IDs, default Hold0 and one final nonblocking destination case. Preserve original write order, reset/hold, old-value sampling and FP task-local ternary capture. IDs add no architectural state or instruction cycle. Keep link-bank priority per byte and storage retained/writeable through control reset; qualify vendor area and timing separately. |
+| Pointer selector portability | Extend same-edge selection to Wdesc, MOVE pointers and both priority queue heads/tails without arithmetic/cycle changes. Evaluate matched vendor QoR independently: the XST compact saving is 2,783 LUTs, while Quartus adds 47 LEs. Keep the trade-off explicit for review. |
 | Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
 | Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
@@ -5265,3 +5266,28 @@ on a separate branch, and inspect FPU-enabled arithmetic/conversion hardware
 for shared shifters, normalization and rounding paths. Preserve numerical
 bits, FP_Error, completion/preemption ownership and latency in any future FPU
 PR. Microcoding remains a separately reviewed architectural option.
+
+### Pointer write-selection follow-up — locally qualified
+
+Apply the same same-edge source selection to Wdesc, MOVE source/destination
+and both priorities' queue heads/tails: 73 original writes across seven
+registers. Inverse expansion recovers the preceding candidate's source
+conditions, expressions and ordering exactly. No arithmetic, feature,
+instruction cycle, reset or scheduling policy changes are included.
+
+Compact XST falls from 26,552 to 23,769 LUTs (2,783 fewer, 10.48%), retaining
+5,337 registers and four RAMB18 blocks. The estimated minimum period changes
+from 23.533 to 23.880 ns. The broader T800/accurate-timing candidate uses
+28,443 LUTs, 5,716 registers and an estimated 23.486 ns. These remain synthesis
+estimates above the XC7Z010 resource limit.
+
+Independent local qualification passes 372 smoke checks, all 1,013 full
+regression tests with eight optional D7205A skips, all 19 generic synthesis
+profiles, strict docs and independent inverse-source review. All 475 frozen
+executable input hashes are unchanged after stacking on the qualified parent.
+The initial concurrent cold gate hit the same ring3 180-second limit as the
+parent; the serial full rerun passes without changed deadlines or topology
+concurrency. Quartus adds 47 mapped LEs (26,034 to 26,081), so retain this small
+vendor trade-off alongside the XST saving. Stack on PR18, keep the diff to
+pointer selection/provenance and do not merge automatically. FPU converter range-check sharing remains a separately
+measured future PR with its own numerical and timing qualification.

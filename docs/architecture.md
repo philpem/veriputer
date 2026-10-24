@@ -332,6 +332,11 @@ The FP memory-commit task captures its local indexed choice before returning;
 the ternary preserves four-state bit merging as well as ordinary binary input
 behaviour.
 
+The workspace descriptor, MOVE source/destination and both priorities'
+queue head/tail registers use the same hold-by-default source selection.
+Their final cases retain old-value sampling when a scheduler or MOVE state
+updates several dependent registers on one edge.
+
 The link engine stores its eight reserved words in four byte banks. Each byte
 lane selects its write address and data before storage, with CPU, boot and DMA
 priority in that order. Unselected CPU byte lanes may accept a different
