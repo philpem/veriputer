@@ -176,11 +176,18 @@ verified with FuseSoC 2.4.7 and Edalize 0.6.8.
 
 ## Internal RAM portability
 
-Keep `mem_tdp_byte` in every source closure that includes `mem_core`. Its
-separate clocked port processes and unconditional WRITE_FIRST results allow
-Cyclone II M4K inference in Quartus II 13. Preserve public last-read holding
-in `mem_core` when changing the storage template. The controller excludes
-colliding writes and masks undefined raw read results from inactive ports.
+`mem_core` uses a shared 32-bit array with four byte write enables by default.
+ISE 14.7 can pack the default 4 KB storage into one RAMB36. Quartus II 13
+selects four `mem_tdp_byte` banks through its built-in `ALTERA_RESERVED_QIS`
+define; its inference does not accept the shared-array template. Keep
+`mem_tdp_byte` in every source closure that includes `mem_core`.
+
+Both storage forms use separate clocked port processes and unconditional
+WRITE_FIRST results. Preserve public last-read holding in `mem_core` when
+changing either template. The common controller excludes colliding writes
+and masks undefined raw read results from inactive ports. Zero initial
+contents, retention through reset, byte masks and response latency apply to
+both forms.
 
 Run `python3 scripts/check_quartus_ram.py` with Quartus on `PATH`, or select
 an existing image with `--docker-image`. This standalone mapping gate checks
@@ -192,6 +199,29 @@ Verilator inspectors call `peek_word(index)` to read storage on demand.
 Avoid reconstructing a full word array on every storage change: that creates
 simulation work proportional to RAM depth. The function is read-only, is
 excluded from hardware, and provides no image-loading path.
+
+### Comparing storage forms in Vivado
+
+Use the same PR revision, top module, part, parameters, constraints and
+synthesis settings for two clean builds:
+
+| Build | Verilog defines | Internal storage |
+|---|---|---|
+| Default | Leave `T425_RAM_BYTE_BANKS` undefined | One word-wide array |
+| Byte banks | Add `T425_RAM_BYTE_BANKS` to the existing defines | Four byte-wide banks |
+
+The override applies to every `mem_core` in the build. It tests whether the
+previous byte-bank implementation or the new word-wide form maps better in
+Vivado. Selection is by presence: defining `T425_RAM_BYTE_BANKS=0` still
+selects byte banks. Remove the define to restore word-wide storage. Quartus
+always selects byte banks, including when the override is absent.
+
+Record the Vivado version, source revision, effective defines and parameters,
+hierarchical LUT/register usage, RAMB18/RAMB36 counts and synthesis warnings.
+Compare RAM usage in the `mem_core` hierarchy as well as the complete design;
+whole-design LUT counts can include unrelated logic. Inference and simulation
+checks with ISE, Quartus, Yosys and Verilator do not establish which form
+Vivado will prefer. Vivado qualification remains pending.
 
 ## Parallel host adaptor maintenance
 
@@ -1039,3 +1069,24 @@ An actual grant blocks normal transfers and configuration loads independently
 of `dma_enable_i`; lowering admission permission cannot revoke ownership.
 A deadline coincident with an initial grant wins refresh priority. New debt
 during an existing grant remains pending until the external owner releases it.
+
+## Maintaining FPU helper optimisations
+
+Keep the exponent guards, signed nine-bit bound and caller positions 31/63
+consistent when changing integer checks. Preserve MinINT inclusion, positive
+exclusive bounds, fractional acceptance and post-rounding checks. In shift-jam,
+each selected fixed-distance stage must retain discarded information before
+the next shift. Numerical bits and completion cycles are separate assertions.
+
+Preserve both synthesis-exclusion guards on the simulation references and their
+unknown-input overrides. Run the manual four-state fixture from the repository
+root with Icarus and `vvp` on PATH:
+
+```sh
+python3 tests/fixtures/fp-helper-xz/check.py
+```
+
+It compiles the current modules, compares independent wide-math references and
+requires mismatches from unguarded synthesis-view negative controls. Temporary
+builds honour `TMPDIR`. The fixture is a manual supplement to the existing
+numerical and whole-core suites; it introduces no CI tool dependency or skip.

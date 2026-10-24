@@ -33,15 +33,20 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | T805 FPU gate and validation | INCLUDE_T805_FPU=0 preserves T425 defaults; enabling it selects T805 instruction exclusions and FP semantics and requires INCLUDE_T800_OPS=1. No DEVICE_PROFILE parameter or hybrid mode. DEVICE_ID remains independent. TVS2 qualifies integer memory effects; TVS1 T805G supplies numerical FP references. CPU/FPU concurrency needs independent fixtures. Contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | T805 FP state contract | Raw binary32/binary64 tagged stack, blocking CPU-owned memory, retained FP state through reset; constructor zeros are model conventions. Rounding selectors persist through integer operations; FP moves/controls reset RN. Indexed double uses A+8B, correcting ACWG appendix G against section 7.3 and TVS1 T805G. Undefined mismatched stores/unaligned operands reject explicitly. Contract: docs/design/t805-fpu-state.md |
+| FPU helper optimisation | Preserve raw results, error/rounding policy and request/completion cycles. Use bounded exact range comparisons and fixed-distance sticky-shift stages for hardware, retaining the original X/Z semantics through simulation-only references excluded by both SYNTHESIS and synthesis translation guards. Keep numerical, binary-helper and four-state checks separate. |
 | T805 numerical state | Exact integer implementation of binary32/binary64 arithmetic and conversions; hidden 53-bit NOROUND precision survives movement, sequences and auxiliary saves. Undefined-domain and observed-silicon policies are qualified in docs/design/t805-fpu-numerics.md. Core FSM uses eight bits with StFpuExec=128. |
 | T805 FP concurrency | One outstanding numerical job; integer CPU work proceeds after issue, following FP work interlocks. Completion is observed separately and associated with issuing CPU commit. Priority transitions wait for completion, save low FP context on low-to-high, preserve it across high-to-high, and restore on low resumption. Reset/START cancels pending jobs and invalidates auxiliary ownership while retaining architectural FP values. Timing is functional, not cycle-exact. |
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | Latch inference | Forbidden: Verilator LATCH diagnostics are fatal even with other nonfatal warnings; every generic synthesis profile explicitly rejects generic and mapped latch cells. Intentional-latch negative controls must fail both Makefile gates. |
+| Delayed PR landing | Superseding earlier review-only holds, qualify the combined RAM/pointer/temporary/FPU tree with required tests and external TVS before guarded landing. Keep Vivado mapping unverified and retain the RAM comparison switch. Measure later optimisations separately against landed main. |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
 | Same-edge datapath selection | Encode control priority with narrow blocking source IDs, default Hold0 and one final nonblocking destination case. Preserve original write order, reset/hold, old-value sampling and FP task-local ternary capture. IDs add no architectural state or instruction cycle. Keep link-bank priority per byte and storage retained/writeable through control reset; qualify vendor area and timing separately. |
-| Portable internal RAM inference | Four generic byte-wide true-dual-port banks use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
+| Pointer selector portability | Extend same-edge selection to Wdesc, MOVE pointers and both priority queue heads/tails without arithmetic/cycle changes. Evaluate matched vendor QoR independently: the XST compact saving is 2,783 LUTs, while Quartus adds 47 LEs. Keep the trade-off explicit for review. |
+| Execution temporary selection | Apply same-edge source IDs only to whole-word destinations with unchanged priority, reset/hold and RHS sampling. Keep status bit/whole-word overlap outside this mechanical transformation. Preserve feature defaults and instruction cycles; qualify area and timing per vendor. |
+
+| Portable internal RAM inference | Default to one generic word-wide array with byte write enables; Quartus selects four byte-wide banks using ALTERA_RESERVED_QIS. T425_RAM_BYTE_BANKS forces the bank form for Vivado comparison. Both use separate clocked port processes and unconditional WRITE_FIRST results. Preserve public last-read holding outside storage, unchanged response/collision timing, zero initial contents and retention through control reset. Keep mem_tdp_byte in every mem_core source closure. Verilator inspection uses read-only on-demand peek_word; no loader or hardware read port. Validate Cyclone II mapping separately from Xilinx inference. |
 | Compact FPGA integration budget | One T425 plus parallel C012, B008-style reset/Analyse/Error subsystem signals, one host link, internal RAM and no external memory. Preserve T425-equivalent functionality. XC7Z010CLG400 has 17,600 LUTs; the 28K logic-cell label is not a LUT budget. Measure area on this integration separately from the full hardware wrapper. |
 | Simulation | Verilator + C++ harness + Python/Make regression runner; DVSIM time-boxed spike only (adopt if it beats the simple runner) |
 | Static HDL cache scope | Audited HDL-only fixtures may hash explicit listed sources plus literal include closure; validate Verilator dependencies before publication. Reject unsupported options, symlink lookup and injected native inputs; other fixtures retain conservative repository scope. |
@@ -5265,3 +5270,201 @@ on a separate branch, and inspect FPU-enabled arithmetic/conversion hardware
 for shared shifters, normalization and rounding paths. Preserve numerical
 bits, FP_Error, completion/preemption ownership and latency in any future FPU
 PR. Microcoding remains a separately reviewed architectural option.
+
+### Pointer write-selection follow-up — locally qualified
+
+Apply the same same-edge source selection to Wdesc, MOVE source/destination
+and both priorities' queue heads/tails: 73 original writes across seven
+registers. Inverse expansion recovers the preceding candidate's source
+conditions, expressions and ordering exactly. No arithmetic, feature,
+instruction cycle, reset or scheduling policy changes are included.
+
+Compact XST falls from 26,552 to 23,769 LUTs (2,783 fewer, 10.48%), retaining
+5,337 registers and four RAMB18 blocks. The estimated minimum period changes
+from 23.533 to 23.880 ns. The broader T800/accurate-timing candidate uses
+28,443 LUTs, 5,716 registers and an estimated 23.486 ns. These remain synthesis
+estimates above the XC7Z010 resource limit.
+
+Independent local qualification passes 372 smoke checks, all 1,013 full
+regression tests with eight optional D7205A skips, all 19 generic synthesis
+profiles, strict docs and independent inverse-source review. All 475 frozen
+executable input hashes are unchanged after stacking on the qualified parent.
+The initial concurrent cold gate hit the same ring3 180-second limit as the
+parent; the serial full rerun passes without changed deadlines or topology
+concurrency. Quartus adds 47 mapped LEs (26,034 to 26,081), so retain this small
+vendor trade-off alongside the XST saving. Stack on PR18, keep the diff to
+pointer selection/provenance and do not merge automatically. FPU converter range-check sharing remains a separately
+measured future PR with its own numerical and timing qualification.
+
+### Execution temporary selection — qualified for review
+
+PR18 was merged at 694b59d6 after approval, with the merged tree identical to
+its qualified head. PR19 remains open for review and now targets main.
+This follow-up is based on PR19 and consolidates 186 writes across 13 whole-word
+registers: Oreg, latched operand, Ereg, channel descriptor, instruction base,
+three padding snapshots, MOVE length and four MOVE2D cursors. Partial status
+writes are unchanged. Independent inverse expansion recovers the parent source
+exactly; no arithmetic, feature or cycle changes are part of this phase.
+
+Compact XST changes from 23,769 to 22,169 LUTs, retaining 5,337 registers and
+four RAMB18s; estimated period improves from 23.880 to 23.811 ns. The broader
+T800/accurate-timing profile changes from 28,443 to 25,481 LUTs, retaining
+5,716 registers/four RAMB18s, with 23.580 ns estimated period. Matched Quartus
+compact mapping changes from 26,081 to 25,784 LEs, with unchanged 5,403 registers
+and 32,768 RAM bits. These remain synthesis-only measurements above the Z7010
+limit; Vivado and physical timing remain unqualified.
+
+Required qualification passes 372 smoke checks, all 1,013 full regression tests
+(3,284.811 s; eight optional D7205A skips), all 19 generic synthesis profiles
+and strict docs. All 475 frozen executable inputs are unchanged. Full regression
+runs were serial, and other owned heavy compilers were paused during ISPY;
+deadlines and topology concurrency were unchanged. Publish for review stacked
+on PR19. The independent FPU range/sticky-helper gate is running separately;
+no other PR is authorised to merge here.
+### FPU range and sticky helpers — qualified for review
+
+This independent PR is based on main after approved PR18 merge 694b59d6;
+PR17 and PR19 remain open for review. It changes two combinational helpers:
+integer-bound checking compares the significand with a bounded power of two,
+and shift-jam uses fixed-distance stages which retain discarded bits in bit0.
+Callers, FP stack/shadows, error/rounding policies and sequential state/cycles
+are unchanged. Existing binary helper SAT proofs cover arbitrary operands and
+control widths; the arithmetic fixture also matches results and completion
+cycles across all 65,160 transactions.
+
+Four-state review found that the optimized bodies alone can hide unknown
+inputs. Simulation-only original helpers now handle any X/Z argument; both
+SYNTHESIS and synthesis translate_off/on exclude those paths from hardware.
+The tracked manual Icarus fixture compiles actual modules, passes 148,810
+directed vectors and has non-vacuous synthesis-view negative controls. It
+adds no CI dependency or unittest skip. This is directed coverage, not an
+exhaustive four-state proof.
+
+Standalone XST arithmetic changes from 6,656 to 5,943 LUTs with unchanged
+1,441 FF and 16.277 ns estimated period. Converter changes from 4,023 to
+3,437 LUTs, zero registers, with estimated combinational delay increasing
+from 40.296 to 41.361 ns. Matched Quartus maps arithmetic 8,477 to 7,222 LEs
+(1,449 FF) and converter 3,755 to 3,403 LEs (zero FF). These are enabled-unit
+measurements; do not add them to FPU-disabled CPU totals or infer whole-core
+fit/timing. Vivado and physical timing remain unqualified.
+
+Required qualification passes 372 smoke checks, all 1,013 full regression tests
+(2,497.214 s; eight optional D7205A skips), all 19 generic synthesis profiles
+and strict docs. All 479 frozen executable inputs are unchanged. Independent
+review found no blocker. Publish for review against main; do not merge.
+CPU temporary selection is qualified as PR20, stacked on open PR19. This full
+regression ran after the CPU gate with original ISPY deadlines/concurrency.
+Fresh full external T805 packet replay is not part of this helper qualification;
+prior frozen release records retain their original source hashes. Next work may
+examine further numerical sharing; low-win call-site jam sharing stays deferred.
+
+
+Next core area experiments: in `rtl/t425/core/t425_core.v`, first make the
+`SHIFT_ALGORITHM` distinction explicit around the combinational SHL/SHR
+expressions. Establish that serial `StShift` bypasses both direct and padded
+commit, retain `sec_known`, and check full unsigned counts, exact latency and
+reset cancellation with `test_shift_core` / `test_shift`. Then try selecting
+Wptr/Areg before primary effective-address addition, preserving LDLP/AJW and
+A-relative opcodes 3/5/E; qualify fast/routed loads/stores, self-modification
+and prefetch. These are unmeasured candidates, not resource-saving claims.
+PC concatenation is deferred until alignment of every IBASE adoption source is
+proved; `mem_xaddr` can also carry unaligned data addresses.
+
+For a future FPU experiment, inspect the final packing logic in
+`rtl/t805/fpu/t805_fp_arith.v`: `round_mask`, `discarded`, `rounded_sig` and
+the half-way threshold currently express separate wide operations. Prototype
+one staged shift/guard/sticky network, proving exact behavior for every shift
+range, tie-to-even/directed rounding mode and subnormal/overflow boundary.
+The converter has analogous rounding paths. Preserve the existing sequential
+states and result/FP_Error/completion cycles, and measure enabled units before
+proposing another PR. No savings are claimed for these unmeasured routes.
+
+
+### Word-wide Xilinx RAM follow-up — Vivado comparison pending (2026-10-23)
+
+Implemented on `fix/word-wide-xilinx-ram`; publish for review and leave the PR
+unmerged. `mem_core.v` defaults to a shared 32-bit array with byte enables and
+selects the existing four byte banks automatically under Quartus through
+`ALTERA_RESERVED_QIS`. The presence-based `T425_RAM_BYTE_BANKS` build define
+forces the bank form for an otherwise matched Vivado comparison. The common
+arbitration, held-read outputs, reset retention, response timing and read-only
+`peek_word` interface are preserved. No top-level parameter or source-list
+change is required.
+
+The integrated standalone 1024-word `mem_core` maps in ISE 14.7
+(`XC7A100TCSG324-1`, Speed, level 1, no I/O buffers) to one RAMB36E1,
+110 LUTs and 69 registers. There are zero errors and six warnings for unused
+address bits. The previous bank implementation used four RAMB18E1 blocks
+with the same LUT/register counts. Quartus 13.0sp1 maps the automatic bank
+path on EP2C35F484C8 to 32,768 memory bits, 113 LEs and 69 registers. These
+are standalone mapping results without placement, timing or a full-core
+resource claim. No full-core vendor builds or target sweeps were run.
+
+Public-port and inspector checks pass for default word storage, forced banks
+and automatic Quartus selection, at depths 3/29/257/1024. They cover all byte
+masks, simultaneous independent writes, collisions/retries, read holding and
+latency, reset retention and write suppression. Required local smoke checks
+passed (372 tests), and the full regression passed (1,012 tests with eight
+optional D7205A skips). All 19 generic synthesis profiles and the strict
+documentation build passed.
+Independent RTL, test and documentation review found no blockers.
+
+Next: use the two clean-build configurations in
+`docs/maintenance.md` at the same PR revision, part, top, parameters,
+constraints and synthesis settings. Record Vivado version, effective defines,
+hierarchical LUT/register/RAMB18/RAMB36 counts and warnings before selecting
+the final storage form or merging. Vivado itself remains untested; ISE results
+do not establish its preferred implementation. No further vendor builds are
+queued for this follow-up.
+
+
+### Delayed PR integration qualification — done (2026-10-24)
+
+The latest instruction authorises landing delayed PRs if tests and TVS pass,
+superseding earlier review-only holds in the historical phases above. This
+integration combines PR17 word RAM, PR19 pointer selection, PR20 temporary
+selection and PR21 FPU helpers. Production changes have disjoint file scopes;
+only PLAN append/decision conflicts require reconciliation. Keep both RAM
+backend choices and qualify the combined executable tree, with source hashes
+recorded before the integration commit. Vivado mapping remains unverified.
+
+Run smoke, full regression, all 19 generic synthesis profiles, strict docs and
+full external TVS1 integer stock/fast, T805G integer/FP, and ordered TVS2 for
+T425C and FPU-enabled T805G. Use direct TVS runners: the older release wrapper's
+provenance source inventory is stale and needs a separate repair. Preserve
+packet comparisons, timeouts and ISPY concurrency. Run full regressions serially
+and pause other owned heavy compilers during ISPY. Land the passing combined tree through one integration merge, preserving
+all original PR heads as ancestors. Verify resulting executable files against
+the frozen qualification inputs, then investigate serial-shift pruning and effective
+address adder sharing on resulting main. Use one XST benchmark with its default instruction and timing settings for
+initial measurements and add vendor qualification only for promising changes.
+
+
+Qualification environment note: the first combined regression attempt was
+stopped after two occam setup errors. The image entrypoint installed the
+D7205 wrappers and `t4lnx64` but omitted the `t4` command alias they invoke.
+Adding that alias inside the container restored `build_occam.sh compute`.
+The complete rerun passes all 1,013 tests in 1,005.225 seconds with no skips;
+all 19 synthesis profiles pass. No product source, assertion or deadline
+changed during this repair. Full external TVS passes on the same frozen inputs.
+
+
+Combined acceptance is complete: T425A TVS1 stock and fast each pass all
+54 cases and 3,179,360 packets. T805G passes all 481 cases and 4,680,928
+packets, including all 432 FP cases / 1,819,648 packets / 74,821,120 bytes.
+Ordered TVS2 passes all 690 snapshots per identity, including FPU-enabled
+T805G; every 512-byte snapshot is unmasked. Independent checks confirm full
+inventories, raw output hashes, consumption/session metadata, configurations,
+simulator binaries, all 518 frozen input files and 3,929 corpus files.
+The tracked `docs/investigations/optimisation-integration-qualification.json`
+records the exact component heads and source hashes. The bare capture revision
+is 283c8986 with source_dirty=true because the integrated source was tested
+before its commit; the frozen hashes identify the qualified content.
+
+Finish strict docs/diff checks, preserve all four original PR heads as ancestors
+of one integration PR, wait for its required hosted checks, and land with an
+exact-head guard. Verify resulting main against the frozen inputs. Next,
+measure the isolated serial-shift, primary-address and remaining whole-register
+selector candidates on the same default instruction/timing XST benchmark.
+New optimisation PRs remain for review. The older automatic one-hot CPU trial
+increased LUTs by 8.3%, so it is not the first area experiment to repeat.

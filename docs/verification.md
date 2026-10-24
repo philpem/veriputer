@@ -2158,6 +2158,75 @@ settings. The `CLOCK_HZ` generic sets the timer divider; it is not a clock
 timing constraint. Compare LUTs, registers, RAM primitives, diagnostics and
 estimated periods before placement and routing.
 
+### Pointer-selection follow-up
+
+The [pointer qualification record](investigations/pointer-selection-qualification.json)
+covers the additional workspace descriptor, MOVE pointer and scheduler queue
+selectors. Against the preceding candidate, the compact result changes from
+26,552 to 23,769 LUTs, with unchanged registers and RAM. Estimated minimum
+period changes from 23.533 to 23.880 ns. With the broader instruction/timing
+settings, the result is 28,443 LUTs, 5,716 registers and 23.486 ns. The benchmark
+and reproduction commands above apply to both revisions. Quartus changes
+from 26,034 to 26,081 mapped LEs (+47, about 0.18%), with unchanged registers
+and block-memory bits. Keep this vendor trade-off explicit when selecting
+the final implementation; the XST saving is not a cross-vendor area claim.
+
+### Execution temporary selection
+
+The [temporary-selection record](investigations/temporary-selection-qualification.json)
+covers 186 sites across 13 whole-word execution/control/MOVE registers. Against
+the pointer-selection parent, compact XST changes from 23,769 to 22,169 LUTs
+and the broader instruction/timing setting from 28,443 to 25,481 LUTs.
+Estimated periods are 23.811 ns and 23.580 ns, respectively. Register and RAM
+counts are unchanged. Matched Quartus compact mapping changes from 26,081 to
+25,784 LEs, retaining 5,403 registers and 32,768 block-memory bits. The same
+benchmark and reproduction procedure apply; no routed fit is established.
+
+### Combined optimisation qualification
+
+The [integration record](investigations/optimisation-integration-qualification.json)
+qualifies the combined RAM, pointer, temporary and FPU helper changes. All
+1,013 regression tests pass without skips, along with 372 smoke checks and
+19 generic synthesis profiles. T425A TVS1 stock and fast each pass all 54
+cases. T805G passes all 481 integer/FP cases, including all 432 FP cases and
+1,819,648 FP packets. Ordered TVS2 passes all 690 unmasked 512-byte snapshots
+for each identity, with the FPU enabled for T805G.
+
+Independent checks match actual output bytes to frozen references, validate
+full consumption and ordered-session metadata, and check simulator binaries,
+configuration and source hashes. The record identifies the staged integration
+by frozen hashes: its capture revision predates the integration commit and
+`source_dirty` is true. Historical component records retain their original
+source and measurement scope. These results establish reference/simulation
+acceptance, without a new combined FPGA resource or routed-timing result.
+
+Use fresh output directories and the direct runners to reproduce this matrix:
+
+```sh
+TVS_CORPUS=/path/to/unpacked/tvs
+TVS_OUTPUT=sim/build/optimisation-integration-tvs
+python3 scripts/run_tvs1.py --tvs-dir "$TVS_CORPUS" --reference t425a \
+  --device-id T425A --sample 0 --workers 3 --accurate-instruction-timing 1 \
+  --output-dir "$TVS_OUTPUT/stock"
+python3 scripts/run_tvs1.py --tvs-dir "$TVS_CORPUS" --reference t425a \
+  --device-id T425A --sample 0 --workers 3 --accurate-instruction-timing 1 \
+  --mul-algorithm dsp --div-algorithm four-bit --shift-algorithm barrel \
+  --norm-algorithm parallel --bitcnt-algorithm parallel \
+  --move2d-algorithm fast --crc-algorithm parallel --output-dir "$TVS_OUTPUT/fast"
+python3 scripts/run_tvs1.py --tvs-dir "$TVS_CORPUS" --reference t805g \
+  --device-id T805G --t805-fpu --sample 0 --workers 3 \
+  --accurate-instruction-timing 0 --output-dir "$TVS_OUTPUT/t805g"
+python3 scripts/run_tvs2.py --tvs-dir "$TVS_CORPUS" --reference t425c \
+  --device-id T425C --workers 1 --output-dir "$TVS_OUTPUT/tvs2-t425c"
+python3 scripts/run_tvs2.py --tvs-dir "$TVS_CORPUS" --reference t805g \
+  --device-id T805G --t805-fpu --workers 1 --output-dir "$TVS_OUTPUT/tvs2-t805g"
+```
+
+These runs use the default 20-clock external microsecond tick. TVS2 retains
+its persistent production ordering and default cycle/recovery limits. The
+older release wrapper's provenance source inventory needs updating; the direct
+runners and retained manifests provide this qualification's evidence.
+
 ## Frozen release qualification
 
 Run both profiles from a fresh checkout with an external unpacked suite:
@@ -2781,3 +2850,43 @@ T805 compatibility remain separately stated claims. The
 [numerical contract](design/t805-fpu-numerics.md) records the observed NaN,
 floor-store and no-round conventions without turning them into general IEEE
 requirements.
+
+### FPU helper implementation qualification
+
+The [helper qualification record](investigations/fpu-helper-qualification.json)
+separates binary function proofs, numerical/cycle comparisons, four-state
+simulation and vendor unit measurements. Existing `tests.test_fp_convert` and
+`tests.test_fp_arith` check exact numerical results. The standalone arithmetic
+comparison retained all 65,160 transactions and matched results, error/quotient
+outputs and completion-cycle counts.
+
+The manual Icarus command below compiles actual current modules, checks X/Z
+against independent legacy references, and requires non-vacuous mismatches
+from freshly synthesis-preprocessed negative controls:
+
+```sh
+python3 tests/fixtures/fp-helper-xz/check.py
+```
+
+The directed run checks 112,646 range and 36,164 jam vectors. It preserves the
+original unknown-input behaviour; it is not exhaustive four-state equivalence.
+With Yosys on PATH, reproduce the exhaustive binary helper proofs against the
+actual current helper bodies and independent wide-math references:
+
+```sh
+python3 tests/fixtures/fp-helper-xz/prove_binary.py
+```
+
+The binary helper proofs cover arbitrary significands/exponents/sign at actual
+bound positions 31/63, and arbitrary 128-bit data/signed 15-bit shift amounts.
+Full CPU/FPU regression separately covers memory, ownership and preemption.
+
+Standalone enabled-unit XST arithmetic LUTs change from 6,656 to 5,943 and
+converter LUTs from 4,023 to 3,437. Registers are unchanged. Arithmetic's
+estimated period remains 16.277 ns; converter combinational delay changes
+from 40.296 to 41.361 ns. Quartus maps arithmetic from 8,477 to 7,222 LEs and
+converter from 3,755 to 3,403 LEs, without a fit/timing run. These unit savings
+are not an integrated-core resource or routed-clock claim. Prior external
+reference-packet qualification records remain pinned to their original source;
+a later [combined integration qualification](investigations/optimisation-integration-qualification.json)
+adds fresh full packet replay for the integrated source.

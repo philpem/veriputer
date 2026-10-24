@@ -1,0 +1,93 @@
+{
+  "status": "Qualified for review; not merged",
+  "base_commit": "510d49db09f1d0f09f564ea60cc24bd3b8411922",
+  "base_pr": "https://github.com/philpem/veriputer/pull/19",
+  "scope": {
+    "registers": [
+      "oreg",
+      "exe_op",
+      "ereg_r",
+      "ch_desc",
+      "ibase",
+      "pad_a_r",
+      "pad_b_r",
+      "pad_c_r",
+      "mv_len",
+      "m2d_src",
+      "m2d_dst",
+      "m2d_col",
+      "m2d_rows"
+    ],
+    "sites": 186,
+    "method": "Same-edge source IDs and final NBAs; exact inverse source-token reconstruction",
+    "excluded": "Partial status writes, arithmetic, features and cycles",
+    "selector_widths": {
+      "oreg": 3,
+      "exe_op": 2,
+      "ereg_r": 3,
+      "ch_desc": 3,
+      "ibase": 3,
+      "pad_a_r": 3,
+      "pad_b_r": 3,
+      "pad_c_r": 3,
+      "mv_len": 3,
+      "m2d_src": 3,
+      "m2d_dst": 3,
+      "m2d_col": 3,
+      "m2d_rows": 2
+    }
+  },
+  "benchmark": "tb/ebaz_t425.v",
+  "xst": {
+    "part": "xc7z010-clg400-1",
+    "settings": "ISE 14.7, -opt_mode Area -opt_level 2 -iobuf NO",
+    "compact": {
+      "T800": 0,
+      "accurate": 0,
+      "baseline_LUT": 23769,
+      "candidate_LUT": 22169,
+      "FF": 5337,
+      "RAMB18": 4,
+      "baseline_period_ns": 23.88,
+      "candidate_period_ns": 23.811
+    },
+    "broader": {
+      "T800": 1,
+      "accurate": 1,
+      "baseline_LUT": 28443,
+      "candidate_LUT": 25481,
+      "FF": 5716,
+      "RAMB18": 4,
+      "baseline_period_ns": 23.486,
+      "candidate_period_ns": 23.58
+    },
+    "common": "INCLUDE_T805_FPU=0, ENABLE_OBSERVATION=0, INCLUDE_TEST_OPS=1, INT_RAM_WORDS=1024, algorithms=0; one host link, no external memory"
+  },
+  "quartus": {
+    "part": "EP2C35F484C8",
+    "tool": "Quartus II 13.0.1.232, 64-bit",
+    "scope": "compact map-only",
+    "baseline_LE": 26081,
+    "candidate_LE": 25784,
+    "FF": 5403,
+    "RAM_bits": 32768
+  },
+  "source_sha256": "be1d923e1dddcc0b76925565ce7f4296b5095cbe45c16cb4b9c3c7ad984e9400",
+  "validation": {
+    "focused_corpus": "All 53 assembly programs PASS in 109.857 s",
+    "independent_review": "All 186 writes inverse-expanded to exact parent tokens; selector widths, reset/START, old-value sampling, task scope and partial-write exclusion checked",
+    "required_gates": {
+      "smoke": "372 tests PASS",
+      "full_regression": "1,013 tests PASS in 3284.811 s; eight optional D7205A skips",
+      "generic_synthesis": "All 19 profiles PASS",
+      "strict_docs": "PASS",
+      "frozen_executable_inputs": 475,
+      "verification_image": "sha256:e1a1325ec45d7aa71653384a6dfc806ab8a67e68cd0216b69c603405a02eeaa6"
+    },
+    "scheduling": "Full regressions serial; other owned heavy compilers paused during ISPY; original deadlines and topology concurrency unchanged"
+  },
+  "limits": [
+    "Synthesis estimates only; no board fit, routed timing or Vivado measurement",
+    "Still exceeds the 17,600 LUT budget"
+  ]
+}

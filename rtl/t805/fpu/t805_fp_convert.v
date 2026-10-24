@@ -36,7 +36,10 @@ module t805_fp_convert (
     // inputs this is the signed range check. ACWG requires integral check
     // operands; accepting positive fractional values above MaxINT but below
     // the exclusive bound follows T805G TVS CHKI32 DB packet 80.
-    function outside_integer;
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    // Preserve the original four-state helper for simulation inputs with X/Z.
+    function outside_integer_simulation;
         input [63:0] sig;
         input integer exp2;
         input negative;
@@ -45,19 +48,51 @@ module t805_fp_convert (
         begin
             limit_value = 128'd1 << sign_position;
             if (sig == 0) begin
-                outside_integer = 1'b0;
+                outside_integer_simulation = 1'b0;
             end else if (exp2 >= 0) begin
-                if (exp2 > 63) outside_integer = 1'b1;
+                if (exp2 > 63) outside_integer_simulation = 1'b1;
                 else begin
                     scaled = {64'd0, sig} << exp2;
-                    outside_integer = negative ? scaled > limit_value : scaled >= limit_value;
+                    outside_integer_simulation = negative ? scaled > limit_value : scaled >= limit_value;
                 end
             end else if (exp2 < -64) begin
-                outside_integer = 1'b0;
+                outside_integer_simulation = 1'b0;
             end else begin
                 scaled = limit_value << (-exp2);
-                outside_integer = negative ? {64'd0, sig} > scaled : {64'd0, sig} >= scaled;
+                outside_integer_simulation = negative ? {64'd0, sig} > scaled : {64'd0, sig} >= scaled;
             end
+        end
+    endfunction
+    // synthesis translate_on
+`endif
+
+    function outside_integer;
+        input [63:0] sig;
+        input integer exp2;
+        input negative;
+        input integer sign_position;
+        reg signed [8:0] bound_power;
+        reg [63:0] limit_value;
+        begin
+            // Callers use sign positions 31 or 63. After the exponent
+            // guards, their bound powers lie in [-32, 127]. Compare the
+            // unscaled significand against the exact power-of-two limit.
+            bound_power = sign_position[8:0] - exp2[8:0];
+            limit_value = 64'd1 << bound_power[5:0];
+            if (sig == 0) outside_integer = 1'b0;
+            else if (exp2 > 63) outside_integer = 1'b1;
+            else if (exp2 < -64) outside_integer = 1'b0;
+            else if (bound_power < 0) outside_integer = 1'b1;
+            else if (bound_power >= 64) outside_integer = 1'b0;
+            else outside_integer = negative ? sig > limit_value : sig >= limit_value;
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // The optimized body above applies to binary inputs. An unknown
+            // input must retain the original helper's exact X/Z behaviour.
+            if ((^{sig, exp2, negative, sign_position}) === 1'bx)
+                outside_integer = outside_integer_simulation(sig, exp2, negative, sign_position);
+            // synthesis translate_on
+`endif
         end
     endfunction
 
