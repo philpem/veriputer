@@ -207,6 +207,24 @@ See [Verification](verification.md#t805-fpu-numerical-execution-and-overlap) for
 focused checks and qualification against the full corpus, and the
 [FPU plan](design/t805-fpu-plan.md) for remaining device-level work.
 
+#### FPU range and sticky helpers
+
+Integer-bound checks compare the unscaled significand against an exact power
+of two. After the unchanged exponent guards, the supported 32/64-bit bounds
+need only a signed nine-bit power and a 64-bit limit. The negative bound is
+inclusive; the positive bound is exclusive.
+
+Shift-jam uses seven fixed-distance stages. Each selected stage puts any
+nonzero discarded bits into bit zero before a later stage shifts again.
+This preserves rounding information while avoiding a second wide variable
+shift solely for sticky reduction. Job sequencing and completion cycles are
+unchanged.
+
+For four-state simulation, unknown helper inputs select the original wide
+mathematical operations. These reference functions are excluded from hardware
+with both `SYNTHESIS` and synthesis translation guards. They preserve X/Z
+propagation without adding FPGA datapath logic.
+
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit

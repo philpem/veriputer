@@ -124,15 +124,55 @@ module t805_fp_arith (
 
     // Jam every discarded nonzero bit into the low bit. Three extra bits
     // suffice for rounding aligned addition, including opposite signs.
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    // Preserve the original four-state helper for simulation inputs with X/Z.
+    function [127:0] shift_jam_simulation;
+        input [127:0] value;
+        input signed [14:0] amount;
+        begin
+            if (amount <= 0) shift_jam_simulation = value;
+            else if (amount >= 128) shift_jam_simulation = {127'd0, |value};
+            else begin
+                shift_jam_simulation = (value >> amount) | {127'd0, |(value << (128 - amount))};
+            end
+        end
+    endfunction
+    // synthesis translate_on
+`endif
+
     function [127:0] shift_jam;
         input [127:0] value;
         input signed [14:0] amount;
+        reg [127:0] shifted;
+        reg sticky;
+        integer stage;
         begin
             if (amount <= 0) shift_jam = value;
             else if (amount >= 128) shift_jam = {127'd0, |value};
             else begin
-                shift_jam = (value >> amount) | {127'd0, |(value << (128 - amount))};
+                // Constant-distance stages combine the shift and sticky
+                // reduction. Each selected stage retains all discarded
+                // information in bit zero for subsequent stages.
+                shifted = value;
+                sticky = 1'b0;
+                for (stage = 0; stage < 7; stage = stage + 1) begin
+                    if (amount[stage]) begin
+                        sticky = |(shifted << (128 - (1 << stage)));
+                        shifted = shifted >> (1 << stage);
+                        shifted[0] = shifted[0] | sticky;
+                    end
+                end
+                shift_jam = shifted;
             end
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // The optimized body above applies to binary inputs. An unknown
+            // input must retain the original helper's exact X/Z behaviour.
+            if ((^{value, amount}) === 1'bx)
+                shift_jam = shift_jam_simulation(value, amount);
+            // synthesis translate_on
+`endif
         end
     endfunction
 

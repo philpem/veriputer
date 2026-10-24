@@ -33,6 +33,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | T805 FPU gate and validation | INCLUDE_T805_FPU=0 preserves T425 defaults; enabling it selects T805 instruction exclusions and FP semantics and requires INCLUDE_T800_OPS=1. No DEVICE_PROFILE parameter or hybrid mode. DEVICE_ID remains independent. TVS2 qualifies integer memory effects; TVS1 T805G supplies numerical FP references. CPU/FPU concurrency needs independent fixtures. Contract: docs/design/t805-fpu-plan.md |
 | TVS2 host lifecycle | Follow the verified published Brüstle tools: ordinary Reset before each tboldr load; -a substitutes Analyse; normal Peek/Poke do not request Reset. Preserve sequential processor/RAM context and drain Poke before resetting. Real Link Reset captures live Iptr/Wdesc into A/B once on release; cold I/W values are unspecified. Record inspected release and historical capture-version limits in qualification metadata |
 | T805 FP state contract | Raw binary32/binary64 tagged stack, blocking CPU-owned memory, retained FP state through reset; constructor zeros are model conventions. Rounding selectors persist through integer operations; FP moves/controls reset RN. Indexed double uses A+8B, correcting ACWG appendix G against section 7.3 and TVS1 T805G. Undefined mismatched stores/unaligned operands reject explicitly. Contract: docs/design/t805-fpu-state.md |
+| FPU helper optimisation | Preserve raw results, error/rounding policy and request/completion cycles. Use bounded exact range comparisons and fixed-distance sticky-shift stages for hardware, retaining the original X/Z semantics through simulation-only references excluded by both SYNTHESIS and synthesis translation guards. Keep numerical, binary-helper and four-state checks separate. |
 | T805 numerical state | Exact integer implementation of binary32/binary64 arithmetic and conversions; hidden 53-bit NOROUND precision survives movement, sequences and auxiliary saves. Undefined-domain and observed-silicon policies are qualified in docs/design/t805-fpu-numerics.md. Core FSM uses eight bits with StFpuExec=128. |
 | T805 FP concurrency | One outstanding numerical job; integer CPU work proceeds after issue, following FP work interlocks. Completion is observed separately and associated with issuing CPU commit. Priority transitions wait for completion, save low FP context on low-to-high, preserve it across high-to-high, and restore on low resumption. Reset/START cancels pending jobs and invalidates auxiliary ownership while retaining architectural FP values. Timing is functional, not cycle-exact. |
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
@@ -5265,3 +5266,61 @@ on a separate branch, and inspect FPU-enabled arithmetic/conversion hardware
 for shared shifters, normalization and rounding paths. Preserve numerical
 bits, FP_Error, completion/preemption ownership and latency in any future FPU
 PR. Microcoding remains a separately reviewed architectural option.
+
+### FPU range and sticky helpers — qualified for review
+
+This independent PR is based on main after approved PR18 merge 694b59d6;
+PR17 and PR19 remain open for review. It changes two combinational helpers:
+integer-bound checking compares the significand with a bounded power of two,
+and shift-jam uses fixed-distance stages which retain discarded bits in bit0.
+Callers, FP stack/shadows, error/rounding policies and sequential state/cycles
+are unchanged. Existing binary helper SAT proofs cover arbitrary operands and
+control widths; the arithmetic fixture also matches results and completion
+cycles across all 65,160 transactions.
+
+Four-state review found that the optimized bodies alone can hide unknown
+inputs. Simulation-only original helpers now handle any X/Z argument; both
+SYNTHESIS and synthesis translate_off/on exclude those paths from hardware.
+The tracked manual Icarus fixture compiles actual modules, passes 148,810
+directed vectors and has non-vacuous synthesis-view negative controls. It
+adds no CI dependency or unittest skip. This is directed coverage, not an
+exhaustive four-state proof.
+
+Standalone XST arithmetic changes from 6,656 to 5,943 LUTs with unchanged
+1,441 FF and 16.277 ns estimated period. Converter changes from 4,023 to
+3,437 LUTs, zero registers, with estimated combinational delay increasing
+from 40.296 to 41.361 ns. Matched Quartus maps arithmetic 8,477 to 7,222 LEs
+(1,449 FF) and converter 3,755 to 3,403 LEs (zero FF). These are enabled-unit
+measurements; do not add them to FPU-disabled CPU totals or infer whole-core
+fit/timing. Vivado and physical timing remain unqualified.
+
+Required qualification passes 372 smoke checks, all 1,013 full regression tests
+(2,497.214 s; eight optional D7205A skips), all 19 generic synthesis profiles
+and strict docs. All 479 frozen executable inputs are unchanged. Independent
+review found no blocker. Publish for review against main; do not merge.
+CPU temporary selection is qualified as PR20, stacked on open PR19. This full
+regression ran after the CPU gate with original ISPY deadlines/concurrency.
+Fresh full external T805 packet replay is not part of this helper qualification;
+prior frozen release records retain their original source hashes. Next work may
+examine further numerical sharing; low-win call-site jam sharing stays deferred.
+
+
+Next core area experiments: in `rtl/t425/core/t425_core.v`, first make the
+`SHIFT_ALGORITHM` distinction explicit around the combinational SHL/SHR
+expressions. Establish that serial `StShift` bypasses both direct and padded
+commit, retain `sec_known`, and check full unsigned counts, exact latency and
+reset cancellation with `test_shift_core` / `test_shift`. Then try selecting
+Wptr/Areg before primary effective-address addition, preserving LDLP/AJW and
+A-relative opcodes 3/5/E; qualify fast/routed loads/stores, self-modification
+and prefetch. These are unmeasured candidates, not resource-saving claims.
+PC concatenation is deferred until alignment of every IBASE adoption source is
+proved; `mem_xaddr` can also carry unaligned data addresses.
+
+For a future FPU experiment, inspect the final packing logic in
+`rtl/t805/fpu/t805_fp_arith.v`: `round_mask`, `discarded`, `rounded_sig` and
+the half-way threshold currently express separate wide operations. Prototype
+one staged shift/guard/sticky network, proving exact behavior for every shift
+range, tie-to-even/directed rounding mode and subnormal/overflow boundary.
+The converter has analogous rounding paths. Preserve the existing sequential
+states and result/FP_Error/completion cycles, and measure enabled units before
+proposing another PR. No savings are claimed for these unmeasured routes.

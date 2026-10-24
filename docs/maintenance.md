@@ -1039,3 +1039,24 @@ An actual grant blocks normal transfers and configuration loads independently
 of `dma_enable_i`; lowering admission permission cannot revoke ownership.
 A deadline coincident with an initial grant wins refresh priority. New debt
 during an existing grant remains pending until the external owner releases it.
+
+## Maintaining FPU helper optimisations
+
+Keep the exponent guards, signed nine-bit bound and caller positions 31/63
+consistent when changing integer checks. Preserve MinINT inclusion, positive
+exclusive bounds, fractional acceptance and post-rounding checks. In shift-jam,
+each selected fixed-distance stage must retain discarded information before
+the next shift. Numerical bits and completion cycles are separate assertions.
+
+Preserve both synthesis-exclusion guards on the simulation references and their
+unknown-input overrides. Run the manual four-state fixture from the repository
+root with Icarus and `vvp` on PATH:
+
+```sh
+python3 tests/fixtures/fp-helper-xz/check.py
+```
+
+It compiles the current modules, compares independent wide-math references and
+requires mismatches from unguarded synthesis-view negative controls. Temporary
+builds honour `TMPDIR`. The fixture is a manual supplement to the existing
+numerical and whole-core suites; it introduces no CI tool dependency or skip.
