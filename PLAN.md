@@ -5298,7 +5298,7 @@ measured future PR with its own numerical and timing qualification.
 PR18 was merged at 694b59d6 after approval, with the merged tree identical to
 its qualified head. PR19 remains open for review and now targets main.
 This follow-up is based on PR19 and consolidates 186 writes across 13 whole-word
-registers: Oreg, latched opcode, Ereg, channel descriptor, instruction base,
+registers: Oreg, latched operand, Ereg, channel descriptor, instruction base,
 three padding snapshots, MOVE length and four MOVE2D cursors. Partial status
 writes are unchanged. Independent inverse expansion recovers the parent source
 exactly; no arithmetic, feature or cycle changes are part of this phase.
