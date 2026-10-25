@@ -225,6 +225,29 @@ mathematical operations. These reference functions are excluded from hardware
 with both `SYNTHESIS` and synthesis translation guards. They preserve X/Z
 propagation without adding FPGA datapath logic.
 
+#### FPU arithmetic selection and rounding
+
+Finite add/subtract selects aligned operands and an add/subtract control before
+a common 128-bit modular result. The captured sign already incorporates the
+subtraction opcode. The original procedural guard order, result sign and
+exponent selection remain intact, including cancellation and unknown inputs.
+This changes combinational selection without adding a clocked stage.
+
+The rounding increment uses the guard bit, lower sticky bits and retained LSB
+from the original work value, before the final significand increment:
+
+| Format | Guard | Sticky | Retained LSB |
+| --- | --- | --- | --- |
+| Binary64 | `work_q[2]` | reduction of `work_q[1:0]` | `work_q[3]` |
+| Binary32 | `work_q[31]` | reduction of `work_q[30:0]` | `work_q[32]` |
+
+Nearest-even increments when the guard is set and either sticky or retained LSB
+is set. Directed rounding uses the same discarded-bit inexactness and sign;
+the other mode/default retains zero increment. The precision-dependent right
+shift, final increment, Pack/Round states, error/quotient outputs and completion
+cycles are unchanged. Unknown arguments use the original wide rounding
+expression in simulation, excluded by both hardware guards described above.
+
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit

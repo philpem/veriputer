@@ -23,6 +23,16 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- Optimisation includes enabled-FPU area and timing on larger platforms, as
+  well as the compact T425 target. Measure unit and integrated effects
+  separately; retain instruction availability, cycle counts and FP ownership.
+  Dispatch selection and guard/sticky rounding change combinational logic
+  only. Actual-source manual proofs validate widths/callers and keep the
+  original four-state rounding expression outside hardware. New arithmetic
+  source requires fresh full regression and TVS acceptance before publication
+  as a qualified review change; older source acceptance does not transfer.
+
+
 | Decision | Choice |
 |---|---|
 | CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. Production core/public-top observation defaults are zero; trace-consuming simulation fixtures explicitly enable it. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
@@ -5468,3 +5478,80 @@ measure the isolated serial-shift, primary-address and remaining whole-register
 selector candidates on the same default instruction/timing XST benchmark.
 New optimisation PRs remain for review. The older automatic one-hot CPU trial
 increased LUTs by 8.3%, so it is not the first area experiment to repeat.
+
+
+## Broader FPU arithmetic optimisation — review-ready; acceptance verification in progress
+
+The delayed PR batch landed through #22 at main
+`9e6629030e38afc50da4c4ddb29784ff5ffdff28`, with full local/TVS and hosted
+acceptance. PR #23 remains a separate draft for further core write selection;
+this arithmetic branch is based directly on main and has no dependency on it.
+
+The selected arithmetic source is
+`f2f7dfdfbd50c44249a84007e7cdb88f65e95d8fb7207fbc63bdc49e9c528f17`.
+It combines same-edge Dispatch add/subtract selection with a bounded rounding
+increment. The original captured signs, exponent, right shift, final increment,
+Pack/Round clocks, lifecycle and all completion outputs remain unchanged.
+Independent review reconstructs main by reversing both changes. Actual-source
+binary proofs, directed X/Z checks and deliberate carry/LSB/guard mutations
+pass. The seven-file manual fixture under `tests/fixtures/fpu-datapath/`
+checks types and caller bindings, including an unsigned-128 declaration guard
+and five parser negatives. Fresh comparison of all 65,160 original arithmetic
+transactions matches numerical outputs and completion cycles exactly.
+
+One standalone XST target/profile gives 5,943 baseline LUTs, 5,879 for Dispatch
+only, 5,904 for rounding only and 5,833 combined. All retain 1,441 FFs. Baseline
+and Dispatch-only estimated period is 16.277 ns; either rounding variant gives
+15.839 ns. Quartus maps the selected combination from 7,222 to 7,083 LEs,
+retaining 1,449 FFs. Source/settings/image hashes are frozen; isolated savings
+are not additive. One FPU-enabled Artix-100T integration pair changes 39,141
+into 39,037 LUTs with 8,991 FFs and one RAMB36, retaining its 71.856 ns estimate.
+The integrated converter/store path remains the speed bottleneck; no full-core
+speedup, routed timing or fit is claimed.
+
+Integer probes against PR #23's default XST profile also have results:
+status bit 3 gives 23,412 LUTs / 23.686 ns; serial long-shift/NORM generic
+routing gives 23,322 / 23.618 ns; combining both gives 23,457 / 23.178 ns.
+The baseline is 23,488 / 23.161 ns. The first two regain four merged registers;
+the combination retains baseline registers. The individual probes have inverse
+checks and their own directed/focused checks; the status probe also has binary priority checks. The combined
+prototype has inverse and vendor measurement only. None has full
+regression/TVS acceptance. Retain them as measured area/timing tradeoffs rather
+than assuming their isolated gains combine or promoting a new default.
+
+Final arithmetic qualification used 525 frozen source/proof inputs. All 372
+smoke checks and all 1,013 full-regression tests pass, with no skips; the full
+regression took 660.308 seconds. All 19 generic synthesis profiles pass. The
+source-specific TVS1 stock/fast/full T805G and ordered TVS2 pipeline for both
+identities has completed with exit status zero. Independent verification confirms all case inventories, complete input
+consumption, byte-exact unmasked output hashes, configurations, binary
+identities and the 3,929-file corpus. TVS1 stock/fast each pass 54 cases and
+3,179,360 packets; T805G passes all 481 cases and 4,680,928 packets, including
+432 FP cases. Ordered TVS2 passes all 690 cases for each identity.
+The earlier short Dispatch-only broad run was stopped as superseded and supplies
+no acceptance for this selected source.
+
+The first complete arithmetic regression reached all 1,013 tests but had 31
+AF_UNIX path-length errors from a deeply nested TMPDIR, with no assertion
+failures. A shorter ZFS scratch path repaired the environment. All 16 transport
+module tests passed separately, and the complete rerun above passed on the same
+525 frozen inputs without assertion or deadline changes.
+
+Next steps: finish strict documentation and diff checks, then publish
+an unmerged arithmetic review PR and inspect hosted CI. Keep subsequent
+converter source and acceptance separate from this arithmetic qualification.
+
+The rejected store probe measured 39,789 LUTs / 73.121 ns against the arithmetic
+baseline 39,037 / 71.856. Its new endpoint still traverses the general converter.
+A separate bounded converter-parts prototype now gives 2,574 standalone LUTs
+instead of 3,437, with combinational delay 42.281 instead of 41.361 ns. On the
+same FPU-enabled Artix integration it gives 38,116 LUTs / 70.528 ns, retaining
+8,991 FFs and one RAMB36. It needs its own full qualification and review PR;
+it is not part of the frozen arithmetic source or acceptance. The converter
+candidate is `5ea4b2d06f6da4066cd2cff0c4090252a0efe95b2b417aecb39cd2dd9812cdf1`;
+retain core `be1d923e` and arithmetic `f2f7dfdf` for its matched comparisons.
+Only the converter changes. Next, independently review its actual-source
+positive-count helper and raw-unpack caller proofs, complete numerical checks,
+and run fresh full gates and TVS acceptance before proposing its own review PR.
+The rejected fixed-store prototype supplies no implementation or acceptance
+claim for that candidate.

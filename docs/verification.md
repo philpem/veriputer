@@ -2890,3 +2890,85 @@ are not an integrated-core resource or routed-clock claim. Prior external
 reference-packet qualification records remain pinned to their original source;
 a later [combined integration qualification](investigations/optimisation-integration-qualification.json)
 adds fresh full packet replay for the integrated source.
+
+### FPU arithmetic datapath qualification
+
+The [datapath qualification record](investigations/fpu-datapath-qualification.json)
+separates Dispatch operand selection, rounding-decision proofs, finite numerical
+and completion-cycle comparisons, and matched vendor measurements. The manual
+fixtures extract the actual current RTL and validate caller/type bindings.
+Independent references retain the original procedural arithmetic. Parser
+negatives and arithmetic mutants check that the comparisons are non-vacuous.
+
+With Icarus Verilog and `vvp` on PATH, run the directed four-state checks:
+
+```sh
+python3 tests/fixtures/fpu-datapath/check.py
+```
+
+With Yosys on PATH, prove the hardware-view binary leaf comparisons:
+
+```sh
+python3 tests/fixtures/fpu-datapath/prove_binary.py
+```
+
+Both commands accept `--output-dir` for a fresh directory outside the checkout;
+the default uses a temporary directory. They check combinational leaves, with
+arbitrary aligned 128-bit operands and signed exponents for Dispatch, and
+arbitrary 128-bit work/control inputs for the rounding decision. They do not
+prove sequential or whole-core equivalence. Directed X/Z checks preserve the
+original unknown-input behaviour without claiming exhaustive four-state proof.
+
+The unchanged arithmetic fixture checks 65,160 transactions against the exact
+numerical oracle. A separate baseline/candidate comparison also matches every
+result, error, quotient and completion-cycle field. Capture, busy/done and
+reset-cancellation checks remain enabled.
+
+Matched standalone XST runs of the arithmetic unit on XC7Z010CLG400-1 change
+from 5,943 to 5,833 LUTs, retaining 1,441 registers; estimated period changes
+from 16.277 to 15.839 ns. Quartus analysis/synthesis for EP2C35F484C8 changes
+7,222 to 7,083 LEs, retaining 1,449 registers. Standalone XST's 116 warnings
+are unchanged; Quartus has 11 warnings instead of 14, removing three
+signed-shift diagnostics without adding warnings.
+
+One matched FPU-enabled Artix-100T integration uses the parallel C012/B008-style
+benchmark with 4 KB RAM, default integer algorithms/timing and no external
+memory. It changes 39,141 to 39,037 LUTs, retaining 8,991 registers and one
+RAMB36. Its estimated period remains 71.856 ns. The standalone timing gain
+does not establish a faster complete core: the integrated worst path passes
+through the general converter into store data. These are synthesis estimates;
+no routed timing or board-fit result is claimed. FPU-disabled area is separate.
+Integrated XST warnings change from 1,166 to 1,198: 32 additional constant-zero
+trimming messages for disabled `trace_a_o` bits, and four existing observation
+nodes moving between the same trimming categories. No new warning class appears.
+
+A same-Artix control with only the FPU gate disabled gives 31.697 ns, compared
+with 71.856 ns enabled. Device ID 16, core revision and other settings remain
+fixed in this control. Earlier approximately 23 ns T425 estimates used a Zynq
+part and another core revision; they are not a before/after comparison here.
+
+Final local qualification passes all 372 smoke checks, all 1,013 regression
+tests with no skips, and all 19 generic synthesis profiles. The full regression
+took 660.308 seconds. Qualification uses a short ZFS scratch `TMPDIR` for
+Unix-socket tests: the first full attempt had 31 socket-path-length errors with
+a deeply nested directory. Shortening that path repaired the environment;
+all 16 transport-module tests and the complete regression then passed on the
+same 525 frozen source/proof inputs without assertion or deadline changes.
+
+The source-specific TVS1 stock/fast/full T805G and ordered TVS2 pipeline for
+both identities completed with exit status zero. Independent acceptance
+verification confirms the inventories, complete consumption, byte-exact unmasked
+outputs, configurations, simulator binaries and the 3,929-file corpus. TVS1
+stock/fast each pass 54 cases and 3,179,360 packets; T805G passes 481 cases and
+4,680,928 packets, including 432 FP cases. Ordered TVS2 passes 690 cases for
+each identity. Earlier integration packet results apply to their own source hashes
+and are not transferred to this changed implementation.
+
+A separate converter-parts candidate has a matched measurement of 38,116 LUTs
+and 70.528 ns on the same FPU-enabled Artix integration, versus this arithmetic
+source's 39,037 LUTs and 71.856 ns, retaining 8,991 registers and one RAMB36.
+Its standalone converter uses 2,574 rather than 3,437 LUTs, with combinational
+delay increasing from 41.361 to 42.281 ns. These measurements concern a later
+converter source, which still requires its own full qualification. The rejected
+fixed-store prototype measured 39,789 LUTs and 73.121 ns on the same integrated
+profile. Neither prototype forms part of the arithmetic source or its acceptance.
