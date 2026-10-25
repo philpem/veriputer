@@ -27,6 +27,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 |---|---|
 | CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. Production core/public-top observation defaults are zero; trace-consuming simulation fixtures explicitly enable it. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
+| FPGA comparisons | Routine exact Virtex-6 XC6VLX365T-1FF1156 and generic Cyclone V 5CGXFC7C7F23C8 under Quartus II 13.0sp1; Zynq capacity/Vivado checks are conditional. Use one fixed T425 profile per pair: accurate timing, no FPU, 4 KB RAM and parallel C012 host. Pin baseline inputs and timing scope. Installed family breadth is independent of benchmark breadth; keep historical Artix/Cyclone II identities. See the [comparison policy](docs/maintenance.md#fpga-comparison-policy). |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
 | Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
@@ -5468,3 +5469,21 @@ measure the isolated serial-shift, primary-address and remaining whole-register
 selector candidates on the same default instruction/timing XST benchmark.
 New optimisation PRs remain for review. The older automatic one-hot CPU trial
 increased LUTs by 8.3%, so it is not the first area experiment to repeat.
+
+
+### FPGA comparison policy — documented (2026-10-25)
+
+The maintenance guide defines a small routine Virtex-6/Cyclone V matrix,
+conditional compact/Vivado checks and a fixed T425 integration profile.
+Pair provenance includes source/parameters, exact part, tool/image,
+constraints, seed and effort. Synthesis, routed internal timing and board I/O
+closure remain distinct; generic tool-pin fits are authorised, with external
+I/O timing limits reported. Compare useful cycles/IPC as well as clock estimates.
+
+The initial matched Cyclone V baseline/timer/bank device fits are complete;
+all fit but miss the requested 50 MHz clock. Timer lookahead improves area and
+worst-corner Fmax; its functional/TVS qualification and a combined-candidate
+comparison remain in progress. Keep those source-bound records separate from
+installed device inventory and counter smoke. Next: qualify the winning RTL
+for review and retain this small matrix. This policy introduces no RTL, test,
+wrapper or build changes and launches no additional device sweep.
