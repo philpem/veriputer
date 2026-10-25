@@ -5480,7 +5480,7 @@ one-hot CPU trial increased LUTs by 8.3%, so it is not the first area experiment
 to repeat.
 
 
-## Remaining write-selection optimisation — done (local qualification; review pending)
+## Remaining write-selection optimisation — done (source-specific qualification; review ready)
 
 PRs #17, #19, #20 and #21 landed together through #22 after the combined
 smoke/full/generic gates, complete external TVS1/TVS2 replay and hosted checks.
@@ -5518,10 +5518,21 @@ hash is `862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf`.
 The tracked `docs/investigations/remaining-selection-qualification.json`
 records the exact source, settings, measured variants and evidence limits.
 
-Next steps: review this follow-up separately and inspect its hosted checks.
-Do not merge it or reuse baseline TVS results for its changed source. Fresh
-source-specific TVS remains a landing prerequisite; Vivado comparison is
-outstanding. Then investigate
+Fresh source-specific external TVS now passes all five full profiles, captured
+at clean revision `4922f76567869df52d2632f91fb192ceb55648a2` (`source_dirty=false`).
+The independent verifier checks 518 frozen functional inputs and 3,929 corpus
+files, exact executable/configuration identities, complete inventories and
+unmasked byte equality. TVS1 stock and fast T425A each pass 54 cases and
+3,179,360 packets; T805G passes 481 cases and 4,680,928 packets, including
+432 FP cases and 1,819,648 packets. Both ordered TVS2 sessions pass all 690
+cases. Earlier main TVS results remain separate; none were transferred.
+Hosted checks also pass. This documentation-only follow-up preserves the
+captured clean-source metadata and changes no functional input; it does not
+rerun RTL gates.
+
+Next steps: PR23 is ready for review. Publish the qualification documentation,
+check its hosted result and keep the PR unmerged for review. Vivado comparison
+and physical fit remain separate work. Subsequent investigations may consider
 status-register per-field selection (53 writes, mostly partial), and unused
 generic result routing around serial long-shift/NORM, with one matched vendor
 benchmark before expanding qualification. The latter units already share the

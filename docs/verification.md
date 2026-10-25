@@ -2915,9 +2915,19 @@ Matched Quartus 13.0.1 analysis/synthesis on EP2C35F484C8 reports
 complete with zero errors and the same 28 warnings after source-line numbers
 are normalised. Four compilation processors are requested in both runs.
 
-The record separates this source's smoke, full regression and 19 generic
-synthesis checks from the full external TVS acceptance of its baseline,
-[main integration](investigations/optimisation-integration-qualification.json).
-Fresh external TVS replay is still required before landing this follow-up;
-the earlier packet results do not qualify the changed source. Vivado area
-comparison is also outstanding.
+The record includes 372 smoke checks, 1,013 regression tests without skips,
+19 generic synthesis profiles and passed hosted checks. Fresh external TVS
+acceptance is pinned to clean revision
+`4922f76567869df52d2632f91fb192ceb55648a2`, with 518 frozen functional inputs
+and 3,929 corpus files. Its independent verifier checks exact source,
+executable, configuration and inventory identities, full packet consumption,
+unmasked byte equality and ordered TVS2 session metadata.
+
+TVS1 stock and fast T425A each pass all 54 cases and 3,179,360 packets;
+T805G passes 481 cases and 4,680,928 packets, including 432 FP cases and
+1,819,648 packets. TVS2 T425C and T805G each pass all 690 ordered cases.
+The earlier [main integration acceptance](investigations/optimisation-integration-qualification.json)
+remains pinned to its own source; its packet results were not transferred.
+This documentation-only follow-up preserves the replay's clean-source capture
+and changes no functional inputs. Vivado comparison and physical fit remain
+separate qualifications.
