@@ -96,6 +96,68 @@ module t805_fp_convert (
         end
     endfunction
 
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    function [65:0] right_shift_parts_simulation;
+        input [63:0] value;
+        input integer amount;
+        reg [63:0] shifted;
+        reg sim_guard, sim_sticky;
+        integer bit_index;
+        begin
+            shifted = amount >= 64 ? 64'd0 : value >> amount;
+            sim_guard = amount <= 64 ? value[amount-1] : 1'b0;
+            sim_sticky = 1'b0;
+            for (bit_index = 0; bit_index < 64; bit_index = bit_index + 1)
+                if (bit_index < amount-1) sim_sticky = sim_sticky | value[bit_index];
+            right_shift_parts_simulation = {shifted, sim_guard, sim_sticky};
+        end
+    endfunction
+    // synthesis translate_on
+`endif
+
+    // Positive right shifts return full64 data, guard and sticky together.
+    // The first caller negates an unpacked exponent in [-1074, 972]; the
+    // second has an explicit positive-count guard. Nonpositive counts are
+    // outside this hardware helper's private domain, not a new left shift.
+    function [65:0] right_shift_parts;
+        input [63:0] value;
+        input integer amount;
+        reg [65:0] shifted;
+        reg sticky;
+        integer stage;
+        begin
+            shifted = 66'd0;
+            sticky = 1'b0;
+            stage = 0;
+            right_shift_parts = 66'd0;
+            if (amount > 64) begin
+                right_shift_parts = {64'd0, 1'b0, |value};
+            end else if (amount == 64) begin
+                right_shift_parts = {64'd0, value[63], |value[62:0]};
+            end else if (amount > 0) begin
+                shifted = {value, 2'b00};
+                sticky = 1'b0;
+                for (stage = 0; stage < 6; stage = stage + 1) begin
+                    if (amount[stage]) begin
+                        sticky = |(shifted << (66 - (1 << stage)));
+                        shifted = shifted >> (1 << stage);
+                        shifted[0] = shifted[0] | sticky;
+                    end
+                end
+                right_shift_parts = shifted;
+            end
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // Preserve original X/Z extraction and invalid-private-call
+            // behaviour without adding the legacy datapath to hardware.
+            if (((^{value, amount}) === 1'bx) || (amount <= 0))
+                right_shift_parts = right_shift_parts_simulation(value, amount);
+            // synthesis translate_on
+`endif
+        end
+    endfunction
+
     always @* begin
         source_fraction = numeric_double ? 52 : 23;
         source_bias = numeric_double ? 1023 : 127;
@@ -192,11 +254,7 @@ module t805_fp_convert (
             end else if ((op_i == Integral || op_i == RoundCheck32) && exponent2 < 0) begin
                 // Round to an integer first, retaining the original zero sign.
                 shift_count = -exponent2;
-                rounded = shift_count >= 64 ? 64'd0 : significand >> shift_count;
-                guard_bit = shift_count <= 64 ? significand[shift_count-1] : 1'b0;
-                sticky_bit = 1'b0;
-                for (i = 0; i < 64; i = i + 1)
-                    if (i < shift_count-1) sticky_bit = sticky_bit | significand[i];
+                {rounded, guard_bit, sticky_bit} = right_shift_parts(significand, shift_count);
                 inexact = guard_bit || sticky_bit;
                 increment = (round_i == 2'd0 && guard_bit && (sticky_bit || rounded[0])) ||
                             (round_i == 2'd2 && !sign_value && inexact) ||
@@ -222,10 +280,7 @@ module t805_fp_convert (
             guard_bit = 1'b0;
             sticky_bit = 1'b0;
             if (shift_count > 0) begin
-                rounded = shift_count >= 64 ? 64'd0 : significand >> shift_count;
-                guard_bit = shift_count <= 64 ? significand[shift_count-1] : 1'b0;
-                for (i = 0; i < 64; i = i + 1)
-                    if (i < shift_count-1) sticky_bit = sticky_bit | significand[i];
+                {rounded, guard_bit, sticky_bit} = right_shift_parts(significand, shift_count);
             end else begin
                 rounded = significand << (-shift_count);
             end

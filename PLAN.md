@@ -23,6 +23,13 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- Package qualified arithmetic/converter changes in separate review PRs.
+  Keep any bounded shared-ALU or microsequenced-family prototype isolated,
+  with its own source, cycle/behaviour contract, measurements and acceptance;
+  do not infer gains from isolated probes. An isolated prototype may proceed
+  alongside existing qualification and separately handled Vivado exploration.
+
+
 - Optimisation includes enabled-FPU area and timing on larger platforms, as
   well as the compact T425 target. Measure unit and integrated effects
   separately; retain instruction availability, cycle counts and FP ownership.
@@ -5537,21 +5544,64 @@ failures. A shorter ZFS scratch path repaired the environment. All 16 transport
 module tests passed separately, and the complete rerun above passed on the same
 525 frozen inputs without assertion or deadline changes.
 
-Next steps: finish strict documentation and diff checks, then publish
-an unmerged arithmetic review PR and inspect hosted CI. Keep subsequent
-converter source and acceptance separate from this arithmetic qualification.
+Arithmetic is published for review as PR #24 at `bd66ca98`. Keep its hosted
+review and any subsequent converter source/acceptance separate; neither PR
+has automatic merge authorisation.
 
 The rejected store probe measured 39,789 LUTs / 73.121 ns against the arithmetic
 baseline 39,037 / 71.856. Its new endpoint still traverses the general converter.
-A separate bounded converter-parts prototype now gives 2,574 standalone LUTs
-instead of 3,437, with combinational delay 42.281 instead of 41.361 ns. On the
-same FPU-enabled Artix integration it gives 38,116 LUTs / 70.528 ns, retaining
-8,991 FFs and one RAMB36. It needs its own full qualification and review PR;
-it is not part of the frozen arithmetic source or acceptance. The converter
-candidate is `5ea4b2d06f6da4066cd2cff0c4090252a0efe95b2b417aecb39cd2dd9812cdf1`;
-retain core `be1d923e` and arithmetic `f2f7dfdf` for its matched comparisons.
-Only the converter changes. Next, independently review its actual-source
-positive-count helper and raw-unpack caller proofs, complete numerical checks,
-and run fresh full gates and TVS acceptance before proposing its own review PR.
-The rejected fixed-store prototype supplies no implementation or acceptance
-claim for that candidate.
+The initial converter-parts probe and its 38,116-LUT integrated result are
+superseded by the final source and qualification below. The rejected fixed-store
+prototype supplies no implementation or acceptance for that change.
+
+## Converter right-shift parts — qualified, review-ready
+
+This branch is stacked on arithmetic PR #24, commit
+`bd66ca98208bc49f189029b105c0f7a00900850f`. Converter source
+`401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a`
+changes two positive right-shift extraction sites. Core `be1d923e` and
+arithmetic `f2f7dfdf` remain unchanged. Function-local defaults and simulation
+local names are final; no clocked state, left-shift path, rounding/range/error
+policy or interface timing changes.
+
+Actual-source helper equivalence holds for arbitrary unsigned64 values and
+positive signed32 counts through INT_MAX, comparing complete rounded64,
+guard and sticky outputs. Actual raw unpack gives exponent bounds
+[-1074,972], excludes INT_MIN and makes first-caller negation positive<=1074;
+the second caller retains its positive guard. Eight parser/type/binding
+negatives reject; both arithmetic mutants produce SAT counterexamples.
+Directed X/Z checks pass 36,479 vectors, including 45 nonpositive private
+simulation-only cases. Nonpositive hardware equivalence is not claimed.
+Eight numerical tests compare all 39,842 transactions with the exact oracle
+and unchanged baseline. Manual fixtures are under
+`tests/fixtures/fpu-converter-parts/`.
+
+Final paired XST unit use is 3,437→2,574 LUTs with zero registers;
+maximum combinational delay increases 41.361→42.281 ns. Quartus gives
+3,403→3,190 LEs with zero registers and 12→10 warnings, removing two
+signed-shift diagnostics without additions. The matched FPU-enabled Artix
+integration gives 39,037→38,134 LUTs, 8,991 FFs and one RAMB36,
+and estimated period 71.856→70.528 ns. This is a 903-LUT integrated saving,
+not the earlier probe's 921. Unit and integrated paths/profiles remain
+separate. No routed timing, fit or FPU-disabled additive saving is claimed.
+
+All 531 frozen source/proof inputs pass 372 smoke tests, 1,013 full tests
+without skips in 2,421.486 seconds, and 19 generic synthesis profiles.
+The earlier simulation-local shadowing syntax/lint failure is archived;
+final qualification omits no required gate. Fresh TVS1 stock/fast/full T805G
+and ordered TVS2 for T425C/T805G all pass. Independent acceptance verification
+checks complete distinct inventories, consumption, byte-exact unmasked
+outputs, configurations/executable identities and all frozen source/corpus
+hashes. The tracked `docs/investigations/fpu-converter-qualification.json`
+contains those profiles and paired synthesis provenance. Capture is on parent
+`bd66ca98` with source_dirty=true because the converter was qualified before
+its commit; frozen content identifies the accepted implementation. Parent
+acceptance is not transferred.
+
+Next: finish documentation/diff checks, publish the stacked converter PR for
+review, inspect hosted CI and leave it unmerged. Keep a bounded shared-ALU/
+microsequenced-family prototype in a separate worktree; it may proceed
+alongside pre-existing qualification and separately handled Vivado work.
+Define its operation family and cycle/behaviour contract, measure one matched
+baseline/candidate pair and retain only justified gains. Keep its full
+acceptance separate.

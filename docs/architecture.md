@@ -248,6 +248,30 @@ shift, final increment, Pack/Round states, error/quotient outputs and completion
 cycles are unchanged. Unknown arguments use the original wide rounding
 expression in simulation, excluded by both hardware guards described above.
 
+#### Converter right-shift parts
+
+The converter obtains a full 64-bit shifted value, guard bit and sticky bit
+from the private `right_shift_parts` helper. For positive counts below 64,
+a 66-bit staged shift carries the data and guard while accumulating shifted-out
+bits into sticky. Count 64 returns zero data, the original top bit as guard
+and the reduction of the remaining bits as sticky. Larger positive counts
+return zero data and guard, with sticky equal to the reduction of the value.
+The complete shifted result is retained.
+
+The hardware contract covers positive signed 32-bit counts. Integral and
+RoundCheck32 negate a negative unpacked exponent, whose bound is `[-1074, 972]`
+for arbitrary raw visible and hidden-shadow encodings, tags and operation
+values. Its negation at this caller is positive and at most 1074. The packing
+caller retains an explicit `shift_count > 0` guard; nonpositive packing shifts
+keep the existing left-shift path.
+
+Unknown arguments and nonpositive private calls use the original extraction
+expression in simulation, excluded from hardware by both `SYNTHESIS` and
+synthesis translation guards. Nonpositive calls have no hardware-equivalence
+claim. Function-local defaults keep temporary values defined on every path;
+they add no clocked state. Conversion formats, rounding and range/error
+policies, and interface timing remain unchanged.
+
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit
