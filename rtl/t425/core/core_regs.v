@@ -60,20 +60,25 @@ module core_regs (
     assign cpu_rdata_o = r[cidx];
     assign eng_rdata_o = r[eidx];
 
-    always @(posedge clk_i) begin
-        if (cpu_we_i) begin
-            if (cpu_wbe_i[0]) r[cidx][7:0]   <= cpu_wdata_i[7:0];
-            if (cpu_wbe_i[1]) r[cidx][15:8]  <= cpu_wdata_i[15:8];
-            if (cpu_wbe_i[2]) r[cidx][23:16] <= cpu_wdata_i[23:16];
-            if (cpu_wbe_i[3]) r[cidx][31:24] <= cpu_wdata_i[31:24];
+    // Each stored byte has one explicit arbitration point. Distinct words
+    // can still accept both ports on the same edge; only a colliding lane
+    // gives the engine priority. Keep the exact20-word asynchronous bank.
+    genvar word_index, byte_lane;
+    generate
+        for (word_index = 0; word_index < NWORD; word_index = word_index + 1) begin : g_word
+            localparam [4:0] WordIndex = word_index[4:0];
+            wire cpu_word = cpu_we_i && (cidx == WordIndex);
+            wire eng_word = eng_we_i && (eidx == WordIndex);
+            for (byte_lane = 0; byte_lane < 4; byte_lane = byte_lane + 1) begin : g_byte
+                always @(posedge clk_i) begin
+                    if (eng_word && eng_wbe_i[byte_lane])
+                        r[word_index][8*byte_lane +: 8] <= eng_wdata_i[8*byte_lane +: 8];
+                    else if (cpu_word && cpu_wbe_i[byte_lane])
+                        r[word_index][8*byte_lane +: 8] <= cpu_wdata_i[8*byte_lane +: 8];
+                end
+            end
         end
-        if (eng_we_i) begin
-            if (eng_wbe_i[0]) r[eidx][7:0]   <= eng_wdata_i[7:0];
-            if (eng_wbe_i[1]) r[eidx][15:8]  <= eng_wdata_i[15:8];
-            if (eng_wbe_i[2]) r[eidx][23:16] <= eng_wdata_i[23:16];
-            if (eng_wbe_i[3]) r[eidx][31:24] <= eng_wdata_i[31:24];
-        end
-    end
+    endgenerate
 
 endmodule
 
