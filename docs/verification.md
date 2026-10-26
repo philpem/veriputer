@@ -2890,3 +2890,24 @@ are not an integrated-core resource or routed-clock claim. Prior external
 reference-packet qualification records remain pinned to their original source;
 a later [combined integration qualification](investigations/optimisation-integration-qualification.json)
 adds fresh full packet replay for the integrated source.
+
+
+### Same-edge timer deadline lookahead
+
+Timer expiry uses a same-edge lookahead instead of placing a clock increment before the deadline subtraction. For `d = now - deadline`, computed modulo 2^32, the existing inclusive predicate is `!d[31]`. The helper evaluates `(~d[31]) ^ (increment & (&d[30:0]))`, where increment is the original one-bit in-flight tick. Both sign transitions, `0x7fffffff → 0x80000000` and `0xffffffff → 0`, are covered. TIN still queues literal deadline plus one; there is no extra `+1`, cached queue-head decision or interrupt pipeline. No architectural state or instruction cycle is added.
+
+When an argument contains X/Z, simulation uses the original arithmetic and `deadline_reached` expression. Both `SYNTHESIS` and `synthesis translate_off/on` exclude that fallback from hardware. Scoped binary and four-state checks are recorded separately from whole-core regression and external packet replay in the [qualification record](investigations/timer-lookahead-qualification.json).
+
+The tracked regressions cover rollover, preservation of the remaining queue-head deadline, high-priority timer/Event interruption and resumption, reset invalidation and exact instruction timing:
+
+```sh
+PYTHONPATH=tools python3 -m unittest -v \
+    tests.test_timer_rollover tests.test_timer_delete_deadline \
+    tests.test_timer_resume tests.test_instruction_timing
+```
+
+The physical benchmark uses tracked `tb/ebaz_t425.v`, explicitly overriding `INCLUDE_T800_OPS=0` and retaining `ACCURATE_INSTRUCTION_TIMING=1`, `CLOCK_HZ=50000000`, one parallel C012 host link, B008-style reset/Analyse/Error control, 1,024 RAM words, no external memory, FPU/observation disabled, test instructions enabled and all algorithm selectors zero. `SELF_TICK=0`, `SYNC_TICK=0` and `MEMORY_BACKEND=2`; the wrapper supplies ticks from its `CLOCK_HZ/1 MHz` divider. A fixed 20 ns internal clock and tool-assigned pins are used; there is no external I/O delay budget or board/PCIe qualification.
+
+A single matched ISE 14.7 fit on XC6VLX365T-1FF1156 changes 24,835 → 24,617 LUTs, 5,573 → 5,587 flip-flops and routed minimum period 27.419 → 22.406 ns. A matched Quartus II 13.0sp1 seed-1 fit on 5CGXFC7C7F23C8 changes 13,680 → 13,568 ALMs and worst restricted Fmax across the two slow corners from 25.74 → 28.18 MHz. Memory remains one RAMB36 on Virtex-6 and 33,024 bits/eight M10Ks on Cyclone V. These improvements are measured within each device; LUT and ALM counts are not interchangeable. Both fail the 20 ns / 50 MHz requirement, and no seed variability has been measured. Physical register-count differences do not imply new architectural state.
+
+The first partial full-gate attempt was aborted while compiler processes stalled consuming generated precompiled headers. It is excluded from acceptance. The retry disables PCH consumption only with `MAKEFLAGS='VK_PCH_I_FAST= VK_PCH_I_SLOW='`; generated source still includes its header text. Tool binaries, RTL, proofs, corpus, assertions, test deadlines, skips and coverage are unchanged. No filesystem/kernel root cause is established by this workaround. The fresh retry passed 372 smoke tests, 1,013 full-suite tests without skips, all 19 generic synthesis profiles and all five full TVS suites. TVS1 stock and accelerated T425A each cover 54 cases and 3,179,360 input packets; T805G covers 481 cases and 4,680,928 packets, including 432 numerical FP cases. Each ordered TVS2 T425C/T805G session covers 690 cases. The independent verifier confirmed source and executable identities, effective parameters, complete inventories and consumption, and unmasked byte-exact output. These checks qualify functional behaviour separately from the physical measurements.
