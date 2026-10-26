@@ -39,6 +39,7 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Chip | T425 first; the FPU gate selects the T805 feature set. Qualify instruction semantics, CPU/FPU concurrency, timing and physical interfaces separately; enabling the gate alone does not establish complete T805 compatibility |
 | Latch inference | Forbidden: Verilator LATCH diagnostics are fatal even with other nonfatal warnings; every generic synthesis profile explicitly rejects generic and mapped latch cells. Intentional-latch negative controls must fail both Makefile gates. |
 | Delayed PR landing | Superseding earlier review-only holds, qualify the combined RAM/pointer/temporary/FPU tree with required tests and external TVS before guarded landing. Keep Vivado mapping unverified and retain the RAM comparison switch. Measure later optimisations separately against landed main. |
+| Same-edge timer expiry | Compute the modulo clock/deadline difference before applying the current one-bit tick lookahead. Preserve both sign transitions, the original simulation X/Z fallback, queued TIN literal-plus-one policy and all interrupt guards. Add no architectural state, pipeline or instruction cycle. Qualify source-specific behavior and physical QoR separately. |
 | RTL language | Verilog-2001 (works with ISE 14.7, Quartus II 13.0sp1, Verilator, Yosys) |
 | Generated build output | Verilator model builds live under ignored top-level `obj/<top-or-profile>/`, preserving configuration-specific cache names. Traces/reports remain under `sim/build/`; clean removes both and legacy root `obj_dir*` directories. |
 | RTL source structure | Group T425 core, arithmetic, memory, links and wrappers under `rtl/t425/`; independent adaptors in `rtl/adapters/`, simulation tops in `rtl/simulation/`. Keep existing module names and include directory; explicit source inventories govern runners and evidence hashes |
@@ -5468,3 +5469,14 @@ measure the isolated serial-shift, primary-address and remaining whole-register
 selector candidates on the same default instruction/timing XST benchmark.
 New optimisation PRs remain for review. The older automatic one-hot CPU trial
 increased LUTs by 8.3%, so it is not the first area experiment to repeat.
+
+
+## Portable timer deadline lookahead — complete, review pending
+
+Only `rtl/t425/core/t425_core.v` changes from main `9e6629030e38afc50da4c4ddb29784ff5ffdff28`; qualified core SHA-256 is `10d2e84e727a72f533b2739fcb540e5178e3df0d3bb98de7bd6875b87507b419`. The helper accounts for the current tick after modulo deadline subtraction, preserving both sign transitions, simulation X/Z behaviour, queued TIN deadline-plus-one policy, guards and instruction cycles.
+
+Matched single fits of the T425/C012/B008 benchmark improve Virtex-6 XC6VLX365T-1FF1156 from 24,835 to 24,617 LUTs and 27.419 to 22.406 ns minimum period. Cyclone V 5CGXFC7C7F23C8 changes from 13,680 to 13,568 ALMs and 25.74 to 28.18 MHz worst slow-corner restricted Fmax. Both miss the 20 ns constraint. Pins are tool-assigned, external I/O is unbudgeted and no board closure or seed robustness is claimed. The full fixed profile and within-device results are in `docs/verification.md`.
+
+Fresh qualification passed 372 smoke tests, 1,013 full-suite tests without skips, all 19 generic synthesis profiles, three complete TVS1 profiles and both ordered TVS2 profiles. The independent verifier checked all 518 frozen functional inputs, 3,929 corpus files, actual executables, effective parameters, full input consumption and unmasked byte-exact outputs. Record: `docs/investigations/timer-lookahead-qualification.json`. The earlier partial run was aborted during compiler PCH consumption and contributes no acceptance; the successful retry used only the documented compiler `MAKEFLAGS` override.
+
+Next steps: review this standalone timer PR; do not merge automatically. Keep the register-bank change separate and stacked on this commit, with its own complete qualification. Its combined fit improves Virtex-6 further but has a small Cyclone V trade-off. Retain Virtex-6 and Cyclone V as the routine comparative targets, with conditional Zynq/Vivado checks. Two later, unmeasured timing routes are a precisely maintained upper-OREG decode class and isolating completed-read selection from speculative request selection. Prove state invariants and transaction ownership before implementing either; preserve cycles, prefetch, reset and byte-collision semantics. The bounded DSP and FPU multiply-sum probes did not provide integrated gains and remain deferred.
