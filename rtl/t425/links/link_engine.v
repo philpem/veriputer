@@ -98,6 +98,10 @@ module link_engine (
     input  wire [31:0] reg_wdata_i,
     input  wire [3:0]  reg_wbe_i,
     output wire [31:0] reg_rdata_o,
+    // Private asynchronous view for an already-owned CPU transfer. It
+    // shares storage with the live read and has no request/write side effects.
+    input  wire [2:0]  completion_hc_i,
+    output wire [31:0] completion_rdata_o,
     // engine -> core: the boot receiver's peek/poke of the core bank
     // (#20..#6F) is routed out through this port.
     output wire        core_reg_we_o,
@@ -168,6 +172,7 @@ module link_engine (
     wire [31:0] link_word [0:7];
 
     assign reg_rdata_o = link_word[reg_hc_i];
+    assign completion_rdata_o = link_word[completion_hc_i];
 
     // ------------------------------------------------------------------
     // flat link ports into arrays

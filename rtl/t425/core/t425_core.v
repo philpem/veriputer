@@ -298,6 +298,9 @@ module t425_core #(
     output wire [3:0]  cpu_eng_wbe_o,
     output wire [31:0] cpu_eng_wdata_o,
     input  wire [31:0] cpu_eng_rdata_i,
+    // Read-only link-bank completion view; original request pins stay live.
+    output wire [2:0]  cpu_eng_completion_hc_o,
+    input  wire [31:0] cpu_eng_completion_rdata_i,
     // engine -> core: the engine's boot peek/poke of #20..#6F reaches the
     // core bank through this port.
     input  wire        eng_reg_we_i,
@@ -2632,7 +2635,7 @@ module t425_core #(
     wire [31:0] completion_bank_addr = sched_bank_read ? rd_addr : mem_xaddr;
     wire [31:0] completion_core_rdata;
     wire [31:0] completion_reg_rdata = is_link_adr(mem_xaddr) ?
-        cpu_eng_rdata_i : completion_core_rdata;
+        cpu_eng_completion_rdata_i : completion_core_rdata;
     wire [31:0] completion_rdata = pending_low ? completion_reg_rdata :
         (pending_int ? (pending_fetch ? fetch_ram_rdata_i : cpu_ram_rdata_i) :
          mem_rdata_i);
@@ -3233,6 +3236,7 @@ module t425_core #(
     assign cpu_eng_valid_o = x_req && is_link_adr(x_addr);
     assign cpu_eng_wr_o    = x_wr;
     assign cpu_eng_hc_o    = x_addr[4:2];
+    assign cpu_eng_completion_hc_o = mem_xaddr[4:2];
     assign cpu_eng_wbe_o   = x_wbe;
     assign cpu_eng_wdata_o = x_wdata;
 

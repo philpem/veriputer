@@ -128,6 +128,8 @@ t425_core #(.ENABLE_OBSERVATION(1), .INT_RAM_WORDS(0)) core (
     .cpu_eng_wbe_o(cpu_eng_wbe_o),
     .cpu_eng_wdata_o(cpu_eng_wdata_o),
     .cpu_eng_rdata_i(cpu_eng_rdata_i),
+    .cpu_eng_completion_hc_o(),
+    .cpu_eng_completion_rdata_i(cpu_eng_rdata_i),
     .eng_reg_we_i(1'h0),
     .eng_reg_addr_i(32'h80000020),
     .eng_reg_wbe_i(4'h0),
