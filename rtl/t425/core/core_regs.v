@@ -35,6 +35,12 @@ module core_regs (
     input  wire [31:0] cpu_wdata_i,
     output wire [31:0] cpu_rdata_o,
 
+    // Private completion view of the same storage; no writes or state.
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [31:0] completion_addr_i,
+    /* verilator lint_on UNUSEDSIGNAL */
+    output wire [31:0] completion_rdata_o,
+
     // engine port (#20..#6F); combinational read, synchronous write
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire [31:0] eng_addr_i,
@@ -56,9 +62,11 @@ module core_regs (
 
     wire [4:0] cidx = cpu_addr_i[6:2] - 5'd8;
     wire [4:0] eidx = eng_addr_i[6:2] - 5'd8;
+    wire [4:0] ridx = completion_addr_i[6:2] - 5'd8;
 
     assign cpu_rdata_o = r[cidx];
     assign eng_rdata_o = r[eidx];
+    assign completion_rdata_o = r[ridx];
 
     always @(posedge clk_i) begin
         if (cpu_we_i) begin

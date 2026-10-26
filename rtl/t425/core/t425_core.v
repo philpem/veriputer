@@ -941,12 +941,21 @@ module t425_core #(
     // value comes straight from the coupled port (a fire-and-forget read has
     // no sequencer transfer, so rdata_xfer would select the wrong source).
     wire        fast_ld_wait = (state == StRead) && fast_ld_r;
-    wire [31:0] body_rdata = (((state == StRead) && endp_fast_r) ||
+    // Fetch keeps its original live-request view, including unusual private
+    // boot-control combinations. Architectural consumers below use the owned
+    // transaction view; their consuming steps cannot precede the request edge.
+    wire [31:0] fetch_body_rdata = (((state == StRead) && endp_fast_r) ||
                              ((state == StSnpDeq) && snp_fast_r)) ? cpu_ram_rdata_i :
                              ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
                              sched_bank_read ? core_rdata :
                              fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : rdata_xfer);
+    wire [31:0] body_rdata = (((state == StRead) && endp_fast_r) ||
+                             ((state == StSnpDeq) && snp_fast_r)) ? cpu_ram_rdata_i :
+                             ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
+                             sched_bank_read ? completion_core_rdata :
+                             fast_ld_wait ? cpu_ram_rdata_i :
+                             (mem_rdone ? mem_rdata_r : completion_rdata);
 
     // ------------------------------------------------------------------
     // decode-time wires (values for the byte being decoded now)
@@ -2615,6 +2624,19 @@ module t425_core #(
                              (x_int ? (x_fetch ? fetch_ram_rdata_i : cpu_ram_rdata_i)
                                     : mem_rdata_i);
 
+    // Completion-only data view: address and fetch classification belong to
+    // the registered transfer, not speculative request acceptance. The bank
+    // tap is read-only; the original CPU/engine ports retain all request,
+    // write, collision and old-value behaviour. Scheduler fast reads have no
+    // sequenced transfer, so select their explicit address separately.
+    wire [31:0] completion_bank_addr = sched_bank_read ? rd_addr : mem_xaddr;
+    wire [31:0] completion_core_rdata;
+    wire [31:0] completion_reg_rdata = is_link_adr(mem_xaddr) ?
+        cpu_eng_rdata_i : completion_core_rdata;
+    wire [31:0] completion_rdata = pending_low ? completion_reg_rdata :
+        (pending_int ? (pending_fetch ? fetch_ram_rdata_i : cpu_ram_rdata_i) :
+         mem_rdata_i);
+
     // the FSM body runs on a cycle with no memory work, or on the cycle that
     // completes the last transfer of a step. A background prefetch (mem_pf)
     // does NOT gate the body: decode continues while it drains, and a
@@ -3223,6 +3245,8 @@ module t425_core #(
         .cpu_wbe_i  (sched_bank_save ? 4'hF : x_wbe),
         .cpu_wdata_i(sched_bank_save ? sched_save_data : x_wdata),
         .cpu_rdata_o(core_rdata),
+        .completion_addr_i(completion_bank_addr),
+        .completion_rdata_o(completion_core_rdata),
         .eng_addr_i (eng_reg_addr_i),
         .eng_we_i   (eng_reg_we_i),
         .eng_wbe_i  (eng_reg_wbe_i),
@@ -3795,7 +3819,7 @@ module t425_core #(
                                     !eng_pend1_valid_i;
                         mem_busy <= 1'b0;
                     end else begin
-                        mem_rdata_r <= rdata_xfer;
+                        mem_rdata_r <= completion_rdata;
                         mem_rdone   <= 1'b1;
                         if (mem_wr_pend) mem_gap    <= 1'b1;
                         else             mem_busy   <= 1'b0;
@@ -3898,7 +3922,7 @@ module t425_core #(
                         // stale architectural read data before the ready edge.
                         state <= StFetch;
                     end else begin
-                        ireg  <= body_rdata;
+                        ireg  <= fetch_body_rdata;
                         iword_dirty_r <= 1'b0;
                         ibase_tmp_src = 3'd4;
                         ibyte <= fetch_ibyte;

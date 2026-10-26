@@ -1048,6 +1048,22 @@ selection from completion and remove the virtual-timer/prefetch dependency
 cycle found by the flattened FPGA check. They add no state or transfer cycle;
 the native backend retains its two-edge request/response protocol.
 
+Foreground completion data also uses the pending transfer's registered source
+classification. A private asynchronous read-only port observes the same
+20-word core register bank, addressed by `mem_xaddr` or the explicit scheduler
+fast-read address. The original CPU/engine ports, writes, byte priority and
+retained storage are unchanged. Coupled fast loads retain their existing data
+overrides. StFetch and speculative capture/adoption retain the original live
+data view, including unusual direct-core boot-control combinations. This
+separates data routing without adding a pipeline or memory-handshake cycle.
+
+An idle `!mem_rdone` does not prove foreground ownership: a prefetch can
+complete with both busy and rdone clear. Other architectural consumers use a
+busy transaction, a captured word or an explicit fast-read path; `arch_start`
+blocks an unowned `rd_act` until its request edge. The link-register input
+retains its original read view, so this separation does not remove every
+live-request timing dependency.
+
 
 Fetch suppression requires a matching outstanding speculative transfer or a
 valid buffered word. Branch and sequential wait markers can survive the
