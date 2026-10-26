@@ -448,6 +448,10 @@ module t425_top #(
         .testchan_dbuff_i(testchan_dbuff)
     );
 
+`ifdef ALTERA_RESERVED_QIS
+    // Keep the link bank's logic from later RAM reconstruction.
+    (* altera_attribute = "-name INFER_RAMS_FROM_RAW_LOGIC OFF" *)
+`endif
     link_engine engine (
         .clk_i      (clk_i),
         .analyse_i  (analyse_i),
