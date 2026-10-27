@@ -2384,7 +2384,18 @@ module t425_core #(
         is_link_adr = ((a - LINK_PAGE_BASE) < 32'h20);
     endfunction
     function is_core_adr(input [31:0] a);   // #20..#6F inclusive
-        is_core_adr = ((a - CORE_PAGE_BASE) < 32'h50);
+        begin
+            // Match every byte in the fixed window, including unaligned ones.
+            is_core_adr = (a[31:7] == 25'h1000000) && (a[6] || a[5]) &&
+                          !(a[6] && a[5] && a[4]);
+            // Keep the original four-state arithmetic/compare behavior.
+            // synthesis translate_off
+`ifndef SYNTHESIS
+            if ((^a) === 1'bx)
+                is_core_adr = ((a - CORE_PAGE_BASE) < 32'h50);
+`endif
+            // synthesis translate_on
+        end
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 

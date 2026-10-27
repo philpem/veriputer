@@ -3000,3 +3000,50 @@ A separate experiment distributed prefetch-word comparisons ahead of the origina
 Under the same 20 ns constraint, Virtex-6 changed from 24,827 to 24,999 LUTs and 19.972 to 19.954 ns; Cyclone V changed from 13,582 to 13,673 ALMs and 31.62 to 31.52 MHz. Memory and DSP use were unchanged. These single fits show no useful gain for this profile, so the RTL remains a parked experiment. They do not establish the maximum achievable frequency under a tighter constraint or a combined result with the link-bank tap.
 
 The [parked-probe record](investigations/prefetch-hit-probe.json) identifies its source, physical measurements and limited checks; it is not release qualification.
+
+### Parent placement characterisation and bounded clock search
+
+The separate [parent characterisation record](investigations/core-window-parent-characterisation.json) describes three selected observations per platform on the qualified PR31-equivalent hardware. Reused observations are explicitly labelled; they are not fabricated fresh runs or a statistical population.
+
+| Platform / constraint | Observed Fmax range | Median |
+| --- | ---: | ---: |
+| XC6VLX365T-1FF1156 / 18 ns | 55.568–55.608 MHz | 55.605 MHz |
+| 5CGXFC7C7F23C8 / 20 ns | 37.59–40.62 MHz | 38.45 MHz |
+
+All three Virtex-6 observations close 18 ns; the three Cyclone V observations miss 20 ns. The Cyclone V range divided by its median is 7.88%, describing these selected results rather than confidence bounds. The evidence record retains the original extraction failures and separate successful report-only repairs; original physical checkpoints are unchanged.
+
+The allowed two parent tightening attempts, both at MAP cost table 3, close 17 ns and 16 ns with observed routed minimum periods 16.992 ns and 15.993 ns (58.851 and 62.527 MHz). The bounded budget is exhausted without a failing ceiling. This does not establish maximum attainable Fmax or robust 62.5 MHz deployment: margins are only 8/7 ps, functional CLOCK_HZ remains 50 MHz, and board/external-I/O timing is unqualified. The candidate comparison uses the selected 16 ns/cost-3 parent; parent tightening results remain separate.
+
+### Fixed core-window decoder experiment
+
+On exact PR31 `2c3d9f91a31ac7ddf24d2e5dc2f525a66fa5ec41`, the only functional source change is `is_core_adr`: a bit predicate replaces the fixed subtraction/comparison for every byte in `0x80000020..0x8000006f`. Unaligned addresses remain accepted. Any-address-X/Z simulation retains the exact original comparator. All five call sites, their guards, the link decoder and all other RTL source bytes are unchanged; no state, ownership, port or cycle changes.
+
+Actual-source binary SAT covers all 32 address bits without prefix, alignment or transaction assumptions. The four modes are XST/Quartus macros with explicit SYNTHESIS and with `-nosynthesis` isolating pragma-only exclusion. Review closed the initial Yosys implicit-SYNTHESIS coverage gap; an independent replay checked the corrected views using pinned-image Yosys 0.52 and host Icarus 12.0. Each of three simulation modes repeats 4,959 distinct vectors: 2,005 binary and 2,954 X/Z, including all 80 accepted bytes and X/Z at every bit. Boundary mutants yield `0x80000020`/`0x80000070`; fallback-guard inversion fails 1,702 examples. These are leaf equivalence/source-inverse proofs and finite four-state tests, not whole-core induction. Fresh qualification passed 372 smoke tests, 1,013 regression tests with zero skips, 19 synthesis profiles and all five complete TVS profiles. The final verifier checked 518 functional inputs, 3,929 reference corpus files, actual executable/configuration identities, complete input consumption and unmasked byte-exact outputs. Results are recorded in [core-window qualification](investigations/core-window-decoder-qualification.json).
+
+The current completed Cyclone V 5CGXFC7C7F23C8 result uses Quartus 13.0sp1 with the accurate T425/C012/B008 benchmark, 1,024 RAM words, no external memory, T800/FPU/observation off, algorithm selectors zero and functional CLOCK_HZ=50000000. It retains the same four user M10Ks and 20 ns internal-clock constraint. Tool-assigned pins have no external-I/O timing budget.
+
+| Cyclone V metric | PR31 selected parent | Decoder candidate |
+| --- | ---: | ---: |
+| Fitted ALMs | 14,043 | 13,803 |
+| Registers | 5,560 | 5,562 |
+| M10Ks | 4 | 4 |
+| Worst reported restricted Fmax | 40.62 MHz | 41.79 MHz |
+| Worst setup slack against 20 ns | −4.617 ns | −3.931 ns |
+
+The single candidate fit uses 240 fewer ALMs and two more registers. Its 2.88% modelled clock change is smaller than the three-parent-observation range/median of 7.88%; those denominators differ, and this is not a significance test. Candidate placement variability is unmeasured and 50 MHz remains unmet. The authoritative warning comparison includes both normal and Critical Warning messages and normalises only HDL source line numbers. It finds no added messages; parent-only 169244 disappears in this placement, but 169085 (28 pins without exact locations) and 332148 (timing requirements not met) remain. Overall warning sets are therefore not identical. No board, electrical, external-I/O or PCIe qualification follows.
+
+The matched ISE 14.7 comparison uses XC6VLX365T-1FF1156 at the independently selected 16 ns/cost-3 settings. Both staged 41-source inventories differ only at the core; CLI/profile checks retain CLOCK_HZ=50000000, T800 off and accurate timing on. Candidate synthesis is fresh, and XST/project/UCF settings match the selected parent.
+
+| Virtex-6 metric | PR31 selected parent | Decoder candidate |
+| --- | ---: | ---: |
+| MAP LUTs | 25,551 | 24,877 |
+| Flip-flops | 5,590 | 5,570 |
+| Slice register sites | 5,741 | 5,721 |
+| Occupied slices | 8,896 | 7,431 |
+| RAMB36 / DSPs | 1 / 0 | 1 / 0 |
+| Routed minimum period | 15.993 ns | 15.971 ns |
+| Reported Fmax | 62.527356 MHz | 62.613487 MHz |
+
+The candidate saves 674 mapped LUTs (2.64%) and 20 flip-flops and 20 slice register sites. Both reports have zero constrained setup, hold and component-switching errors. The 0.138% clock point difference is not a robust speed gain; single-fit margin is only 29 ps against 16 ns. Neither occupied-slice packing nor internal timing establishes board closure. V6 warning class counts remain unchanged; four existing disabled-observation nodes exchange trimming categories, MAP/PAR retain Security 42/43/44, and neither primary TRCE report has a WARNING entry.
+
+Actual path audits cover the V6 constrained top 20 and C5's 20 setup/20 hold paths at all four corners. The old named decoder family is absent only from those reported samples. V6 now reports timer/deadline control into shared write-address selection and M2D range/ownership into bank writes among its limiting paths. C5 retains scheduler completion/read selection and later arithmetic; its slow 85°C worst path has 37 levels, so simpler source decode does not mean every path became shorter. Source aliases do not prove instruction sensitisation or justify a false path. Independent final physical review finds no blocking evidence discrepancy. Enabled-FPU PPA and external-I/O/PCIe/board timing remain unqualified. Full functional qualification includes 54 stock and 54 fast T425 TVS1 cases, all 481 T805G cases including 432 FP cases, and both 690-snapshot ordered TVS2 sessions. The T425 TVS1 profiles use accurate timing; T805G TVS1 uses ACCURATE_INSTRUCTION_TIMING=0. These functional results do not establish FPU-enabled physical performance.
