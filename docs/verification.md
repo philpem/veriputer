@@ -2931,3 +2931,36 @@ Virtex-6 routed Fmax increases by 12.2% for 210 mapped LUTs and 11 FF; its repor
 Fresh source-specific qualification passed 372 smoke tests, 1,013 full tests without skips, all 19 generic synthesis profiles and all five full TVS suites. TVS1 stock and accelerated T425A each cover 54 cases and 3,179,360 input packets; T805G covers 481 cases and 4,680,928 packets, including 432 numerical FP cases. Each ordered TVS2 T425C/T805G session covers 690 cases. The independent verifier confirmed all 518 functional inputs and 3,929 corpus files, actual executables, effective parameters, complete inventories and input consumption, and unmasked byte-exact outputs.
 
 An initial container startup failed before any gate because its bootstrap referenced an obsolete work area. The corrected bootstrap passed an actual mounted-container environment check before the fresh successful run. No source, assertion, deadline, skip or coverage was changed; the startup failure contributes no acceptance. The compiler-only `MAKEFLAGS='VK_PCH_I_FAST= VK_PCH_I_SLOW='` workaround established during timer qualification remains in use.
+
+
+### Owned link-bank completion view
+
+Building on completion PR #29, the core selects its architectural link-page completion data through a private read-only engine port indexed by the registered transaction address. The original live read and request pins remain unchanged. The eight-word bank retains CPU/boot/DMA priority separately for each byte lane, its original MinInt initialisation, writes during reset, and pre-edge old-data behavior. StFetch, raw request/prefetch consumers and the inherited core-bank tap are unchanged. Held bank draft #28 is excluded.
+
+Binary leaf checks cover owned completion equality and all 256 bank next-state bits; directed checks report 2,009 bank comparisons and 1,600 mux comparisons. The inherited consumer audit remains source-bound. The proof uses the fixed 4 KB window, and mux X/Z checks have known ownership controls. Neither whole-core induction nor arbitrary inactive-value equivalence is claimed. Fresh regression and complete TVS replay, including enabled-FPU functional profiles, passed independently as recorded in [link qualification](investigations/link-completion-qualification.json); enabled-FPU physical performance is unmeasured.
+
+The baseline is exact **unmerged PR #29**, commit `f40dab41129e0d217aac0b981c8b72424640121e`, rather than main or the earlier timer-only core. The physical comparison keeps all 41 benchmark sources/settings matched apart from the three hardware changes. Tracked `tb/ebaz_t425.v` supplies the accurate T425/C012/B008 profile with 1,024 RAM words, no external memory, FPU/T800/observation off, test operations on, algorithm selectors zero, SELF_TICK/SYNC_TICK zero, MEMORY_BACKEND 2 and CLOCK_HZ=50000000. Both flows use a 20 ns internal-clock constraint and tool-assigned 2.5 V pins without external I/O delay budgets.
+
+| Target | PR #29 baseline | Link completion candidate |
+| --- | --- | --- |
+| XC6VLX365T-1FF1156, ISE 14.7 | 24,827 LUTs; 5,598 FF; 19.972 ns | 25,555 LUTs; 5,590 FF; 19.945 ns |
+| 5CGXFC7C7F23C8, Quartus 13.0sp1 | 13,582 ALMs; 5,606 registers; 31.62 MHz | 13,946 ALMs; 5,665 registers; 39.49 MHz |
+
+Virtex-6 adds 728 LUTs for only 0.14% routed Fmax gain. Its report has zero setup/hold errors with 55 ps margin against 20 ns; one fit does not establish robust closure. Cyclone V gains 24.9% in minimum restricted Fmax for 364 ALMs and 59 registers, but still misses 50 MHz. Its user RAM remains four M10Ks; the new read duplicates four tiny link banks, increasing link M10Ks from four to eight and total reported block-memory bits from 33,024 to 33,280. Architectural memory capacity is unchanged. Virtex-6 stays at one RAMB36; both use zero DSPs.
+
+These 20 ns-constrained fits do not establish the fastest achievable clock under tighter constraints. These are single fits with no seed-variability estimate, board/PCIe qualification, LUT/ALM conversion or assumed combination gain with the separate M2D experiment. Review should weigh the Cyclone V clock improvement against memory use and the weak Virtex-6 trade-off. No implementation-policy change follows automatically from these measurements.
+
+Fresh qualification passed 372 smoke tests, 1,013 full tests without skips and all 19 generic synthesis profiles. TVS1 stock and accelerated T425A each passed 54 cases and 3,179,360 input packets. T805G passed all 481 cases and 4,680,928 packets, including all 432 FP cases. Ordered TVS2 T425C and FPU-enabled T805G each passed all 690 snapshots. The independent verifier checked all 518 functional inputs and 3,929 corpus files, actual executable/configuration identities, full inventories and consumption, and unmasked byte-exact outputs. No earlier PR outcome contributes acceptance for this source. The established compiler-only PCH-consumption override remains in use.
+
+The Quartus map reports add four instances of warning 276020: pass-through logic preserves read-during-write behaviour for the four new tiny link-memory replicas. The warning count rises from four to eight. The fitter RAM inventory independently identifies the same four additional 8 × 8 instances. Removing that logic or allowing unspecified read-during-write behaviour is outside this change.
+
+ISE adds four Xst:387 warnings on the unchanged user-RAM `b_byte_we` nets, stating that a KEEP property may hinder timing optimisation. No explicit KEEP attribute was found in the tracked RTL or project/constraint files. The origin and a safe inference-preserving remedy remain unverified; this candidate changes no RAM write equations or constraints in response to the warning.
+
+
+### Parked prefetch comparison probe
+
+A separate experiment distributed prefetch-word comparisons ahead of the original priority address muxes, including the nested control-address selection. It preserved the original expression for unknown simulation selectors. Both hardware-view leaf proofs, priority and X/Z negative controls, 7,273 directed cases and 24 focused tests passed. It was measured independently against PR #29; it is excluded from the link-completion source and has not received full regression or TVS qualification.
+
+Under the same 20 ns constraint, Virtex-6 changed from 24,827 to 24,999 LUTs and 19.972 to 19.954 ns; Cyclone V changed from 13,582 to 13,673 ALMs and 31.62 to 31.52 MHz. Memory and DSP use were unchanged. These single fits show no useful gain for this profile, so the RTL remains a parked experiment. They do not establish the maximum achievable frequency under a tighter constraint or a combined result with the link-bank tap.
+
+The [parked-probe record](investigations/prefetch-hit-probe.json) identifies its source, physical measurements and limited checks; it is not release qualification.

@@ -140,6 +140,7 @@ link_engine u (
     .reg_wbe_i(reg_wbe_i),
 `endif
     .reg_rdata_o(reg_rdata_o),
+    .completion_hc_i(reg_hc_i), .completion_rdata_o(),
     .core_reg_we_o(core_reg_we_o),
     .core_reg_addr_o(core_reg_addr_o),
     .core_reg_wbe_o(core_reg_wbe_o),

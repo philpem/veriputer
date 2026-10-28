@@ -232,6 +232,8 @@ module t425_top #(
     wire [3:0]  cpu_eng_wbe;
     wire [2:0]  cpu_eng_hc;
     wire [31:0] cpu_eng_wdata, cpu_eng_rdata;
+    wire [2:0] cpu_eng_completion_hc;
+    wire [31:0] cpu_eng_completion_rdata;
     wire        eng_reg_we;
     wire [31:0] eng_reg_addr, eng_reg_wdata, eng_reg_rdata;
     wire [3:0]  eng_reg_wbe;
@@ -432,6 +434,8 @@ module t425_top #(
         .cpu_eng_wbe_o  (cpu_eng_wbe),
         .cpu_eng_wdata_o(cpu_eng_wdata),
         .cpu_eng_rdata_i(cpu_eng_rdata),
+        .cpu_eng_completion_hc_o(cpu_eng_completion_hc),
+        .cpu_eng_completion_rdata_i(cpu_eng_completion_rdata),
         .eng_reg_we_i   (eng_reg_we),
         .eng_reg_addr_i (eng_reg_addr),
         .eng_reg_wbe_i  (eng_reg_wbe),
@@ -480,6 +484,8 @@ module t425_top #(
         .reg_hc_i    (cpu_eng_hc),
         .reg_wdata_i (cpu_eng_wdata),
         .reg_rdata_o (cpu_eng_rdata),
+        .completion_hc_i(cpu_eng_completion_hc),
+        .completion_rdata_o(cpu_eng_completion_rdata),
         .core_reg_we_o   (eng_reg_we),
         .core_reg_addr_o (eng_reg_addr),
         .core_reg_wbe_o  (eng_reg_wbe),

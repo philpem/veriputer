@@ -1060,9 +1060,26 @@ separates data routing without adding a pipeline or memory-handshake cycle.
 An idle `!mem_rdone` does not prove foreground ownership: a prefetch can
 complete with both busy and rdone clear. Other architectural consumers use a
 busy transaction, a captured word or an explicit fast-read path; `arch_start`
-blocks an unowned `rd_act` until its request edge. The link-register input
-retains its original read view, so this separation does not remove every
-live-request timing dependency.
+blocks an unowned `rd_act` until its request edge. The original live
+link-register input remains available to request and fetch paths;
+architectural completion uses the dedicated view below.
+
+The engine also exposes a private asynchronous link-bank completion view.
+`cpu_eng_completion_hc_o` carries `mem_xaddr[4:2]` from the core;
+`t425_top` connects it to `link_engine.completion_hc_i` and returns
+`completion_rdata_o` to `cpu_eng_completion_rdata_i`. Architectural link-page
+completion uses this data. The live CPU register index and read value still
+serve the original request and fetch paths. Direct-core protocol fixtures
+connect both data inputs to their existing synthetic endpoint; standalone
+engine fixtures explicitly bind the unused tap.
+
+Both views read the same eight words before a simultaneous write. The
+original per-byte CPU, boot and DMA arbitration, initial MinInt contents,
+writes during reset and subsequent updated values remain unchanged. The
+new view adds no request, state or transfer cycle. Physical synthesis may
+replicate the bank for another read port: the measured Cyclone V fit uses
+four additional M10Ks. This cost and the limited Virtex-6 gain are recorded
+in the verification comparison.
 
 
 Fetch suppression requires a matching outstanding speculative transfer or a

@@ -35,6 +35,7 @@ module link_rearm_ack_dut (
         .pend1_valid_o(), .pend1_hc_o(), .pend1_tok_o(),
         .reg_valid_i(1'b0), .reg_wr_i(1'b0), .reg_hc_i(3'd0),
         .reg_wbe_i(4'd0), .reg_wdata_i(32'd0), .reg_rdata_o(),
+        .completion_hc_i(3'd0), .completion_rdata_o(),
         .core_reg_we_o(), .core_reg_addr_o(), .core_reg_wbe_o(),
         .core_reg_wdata_o(), .core_reg_rdata_i(32'd0),
         .cs_sel_i(3'd0), .cs_push_i(32'd0), .cs_we_i(1'b0), .cs_dbuff_o(),
