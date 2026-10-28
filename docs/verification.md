@@ -3666,7 +3666,13 @@ screens saved roughly 1–2.5% of V6 LUTs but occupied roughly 6–19% more slic
 with mixed or adverse C5 clock results. Physical register duplication changes
 the critical path for only 42 ps at extra area. Together these results make
 further nearby selector rewrites a poor expected return on qualification
-effort. Keep rejected sources parked, held PRs held and established defaults.
+effort. Keep rejected sources parked and established defaults. Repository
+close-out subsequently closed PRs [#23](https://github.com/philpem/veriputer/pull/23),
+[#28](https://github.com/philpem/veriputer/pull/28) and
+[#34](https://github.com/philpem/veriputer/pull/34) without merging, retaining
+their source-specific qualification records. No further optimisation is queued;
+the next code-review, cleanup and documentation pass starts with a plan for
+review before implementation.
 
 This is a practical stopping point for the measured profile, rather than an
 absolute frequency ceiling. Timing-driven fits target 16 ns; clustering near
