@@ -171,19 +171,39 @@ checkpoint outputs byte-identical to baseline. V6 saved 249 LUTs but occupied
 unchanged. No full qualification or production code PR is justified by this
 pair. Preserve all three independent sources and their original evidence.
 
-Next: the existing early scheduler-bank tap proposal remains unimplemented.
-A bounded first experiment may remove only `ecmd_can_step` from the private
-completion-bank address selector, leaving real request/port ownership and
-`body_en` unchanged. Keep reset, busy, armed-write, restore-state and full
-core-window checks. Busy response capture runs outside `body_en`, so command
-stall does not justify removing busy ownership or redirecting registered
-`mem_xaddr`. Prove actual response capture, all consuming writeback/FP/Analyse
-edges, command-blocked request start and subsequent busy response, arbitrary
-bank/engine writes and exact X/Z fallback before focused tests or measurement.
-Do not transfer the local B-register proof to this global tap change. This is
-a previously proposed route, with no measured gain or frequency-ceiling claim.
-Primary address-adder sharing was already tested without a gain; do not rerun
-that identical proposal as new. Board/alternate-target work remains separate.
+The early private scheduler-bank tap screen is complete and parked. Core
+`273664c8` removed only command permission from the private completion-address
+selector, retaining busy/reset/write/state/window checks and all real request
+ownership. Compositional bank/sequencer/guarded-consumer proofs and the
+53-scenario focused screen passed, but V6 occupied slices rose 13.82% at
+62.520 MHz and C5 fell 41.79→39.36 MHz (−5.81%) for six fewer ALMs. Keep this
+source uncommitted; no full qualification or code PR is justified. See
+`docs/verification.md` for the evidence scope.
+
+The unchanged-netlist MAP register-duplication comparison is complete. Both
+explicit off/on roles reused the same accepted NGC, with fresh NGDBuild and
+unchanged V6 part, 16 ns, cost 3 and effort. Off reproduced 24,877 LUTs,
+7,431 slices and 15.971 ns (62.613 MHz). On added 13 registers and 239 LUTs,
+used 7,469 slices and reached 15.929 ns (62.779 MHz), with zero timing errors.
+The PSR confirms actual replication and global/logic optimisation and retiming
+off. The 42 ps single-point improvement (+0.264% Fmax) costs 0.96% more LUTs
+and 0.51% more occupied slices. Retain this as an optional experiment; keep
+the established implementation settings. No repeatability, board closure,
+frequency ceiling, enabled-FPU or new C5 result is established. No XST or RTL
+changed, and this result must not be combined with rejected bank-tap source.
+
+Next bounded physical route: compare MAP `-lc auto` with the newly measured
+explicit-duplication-off control, preserving NGC, part, 16 ns, cost 3 and all
+other settings. MAP's documented default is `-lc off`; XST has already produced
+3,316 dual-output LUTs, so do not claim that existing combining is absent or
+predict savings. Inspect actual O5/O6 use, native LUT/slice counts and routed
+timing. One candidate suffices; reuse the unchanged control rather than repeat
+it. Do not combine with duplication-on or start a setting/target sweep before
+an independent result. This route is unimplemented and unmeasured.
+
+The separate CPU RAM address priority-mux proposal remains unimplemented and
+has low expected area leverage in the 4 KB profile, where only ten address
+bits survive. Board/alternate-target work remains separate.
 
 ## Current FPU integration — COMPLETE: qualified implementation (2026-10-28)
 
@@ -223,7 +243,8 @@ merging it. Do not transfer this FPU run's acceptance to another source.
 The later ENDP eligibility screen is parked; its source, limits and physical
 results are recorded above and in `docs/verification.md`. The independent
 store/prefetch and scheduler B-register response screens are also parked.
-The bounded private bank-tap proposal above is the next unimplemented route. Report-only C5 detail from
+The bank-tap screen above is now parked; the unchanged-netlist MAP profile
+comparison above is complete, with LUT combining the next bounded proposal. Report-only C5 detail from
 PR34 remains a structural observation, not an exact source-assignment or
 reachability proof for another candidate.
 
