@@ -3617,8 +3617,67 @@ remains unbudgeted.
 No production source or tool default changed. The unchanged-source compiled
 netlist comparison required no new full regression or TVS run; it establishes
 an implementation-profile result, with no new enabled-FPU or Altera measurement.
-A separate MAP LUT-combining probe remains unmeasured. The documented MAP
-default is `-lc off`, with `auto` balancing compression and performance
-(Xilinx, 2013, [UG628 v14.7, pp. 90–91](https://docs.amd.com/api/khub/documents/OxIb6JgZldFkcqM0jPOm9A/content)).
-Compare it independently with the explicit-off control before combining
-settings; the existing design already uses 3,316 dual-output LUTs.
+
+### Final MAP LUT-combining screen and campaign stopping point
+
+The final isolated physical screen adds only MAP `-lc auto` to the accepted
+compiled design, retaining explicit register duplication off. The completed
+explicit-off control above is reused; the candidate has fresh NGDBuild, MAP,
+PAR and TRCE with the same NGC, archived sources, part, 16 ns, cost 3 and effort.
+There is no fresh XST or RTL change. MAP documents `-lc off` as its default,
+with `auto` balancing compression and performance (Xilinx, 2013,
+[UG628 v14.7, pp. 90–91](https://docs.amd.com/api/khub/documents/OxIb6JgZldFkcqM0jPOm9A/content)).
+The control already contains 3,316 dual-output LUTs.
+
+| Metric | Control | MAP combining auto |
+| --- | ---: | ---: |
+| Mapped LUTs | 24,877 | 24,652 |
+| Logic LUTs | 24,783 | 24,584 |
+| LUTs using both O5 and O6 | 3,316 | 3,515 |
+| Occupied slices | 7,431 | 7,438 |
+| Flip-flops | 5,570 | 5,570 |
+| Slice register sites | 5,721 | 5,820 |
+| Unique control sets | 179 | 179 |
+| Routed minimum period | 15.971 ns | 15.949 ns |
+| Fmax point | 62.613 MHz | 62.700 MHz |
+| Margin at 16 ns | 29 ps | 51 ps |
+
+All four stages and the actual container exited zero, without an out-of-memory
+termination. Both reports have zero setup, hold and switching errors, one
+RAMB36 and zero DSPs; existing warning classes remain unchanged. The candidate
+saves 225 mapped LUTs (0.90%) but uses seven more slices (+0.094%). The extra
+99 register sites are AND/OR logic, not flip-flops. The 199 additional
+dual-output LUTs correspond to the reported logic-LUT reduction; the remaining
+26 saved LUTs are route-throughs. No PSR was produced, so these counts do not
+identify individual transformed source expressions.
+
+The 22 ps period improvement is +0.138% Fmax at this single fixed-constraint
+point. Its worst reported path now runs from a core-bank flip-flop to an
+A-register flip-flop, with seventeen logic levels. These optimised aliases do
+not prove an executable instruction or exact source assignment. Retain the
+established settings; the small result does not establish repeatability or
+justify combining options. C5 sources and options remain unchanged; no new C5
+or enabled-FPU measurement follows. The unchanged compiled-design experiment
+requires no new full regression or TVS qualification.
+
+After reviewing the completed final result, the requested independent Astra
+review agrees with ending the incremental campaign. The four recent RTL
+screens saved roughly 1–2.5% of V6 LUTs but occupied roughly 6–19% more slices,
+with mixed or adverse C5 clock results. Physical register duplication changes
+the critical path for only 42 ps at extra area. Together these results make
+further nearby selector rewrites a poor expected return on qualification
+effort. Keep rejected sources parked, held PRs held and established defaults.
+
+This is a practical stopping point for the measured profile, rather than an
+absolute frequency ceiling. Timing-driven fits target 16 ns; clustering near
+that constraint does not show the tightest achievable period. The control's
+worst path has 25 logic levels and 78.5% routing delay, and duplication moves
+the worst path into a different cone. The reports do not identify a single
+remaining local rewrite with a demonstrated substantial gain. No further
+fit, constraint/seed sweep or RTL probe is scheduled.
+
+Microcoding, added pipeline boundaries or a revised cycle schedule would be
+separate architectural work with new compatibility obligations. Vivado and
+board integration remain separate work; external I/O is still unbudgeted.
+The retained C5 result still misses 50 MHz. These FPU-disabled measurements
+establish no enabled-FPU physical result.
