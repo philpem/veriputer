@@ -159,20 +159,31 @@ slices rose 5.92% and Fmax fell 62.613→62.523 MHz; C5 grew 26 ALMs and fell
 41.79→40.63 MHz. This is an adverse Altera effect, not a portable win. RAM
 inference remains unchanged. Full qualification was deliberately not run.
 
-The active independent screen (`5e3ba45a`) specialises only the B-register restore source in
-`StSnpRstN`/save slot 3: a known owned scheduler-bank read selects
-`completion_core_rdata`; other or unknown ownership keeps the existing
-`body_rdata` source. Preserve request/address/port ownership, all architectural
-cycles and last-write priority. Prove actual consuming edges and four-state
-fallback before focused saved-MOVE/safety/MOVE2D tests and matched V6/C5 PPA.
+The independent B-register restore-source screen (`5e3ba45a`) is also parked.
+Only `StSnpRstN`/save slot 3 gained a known-owned-bank operand selecting
+`completion_core_rdata`; other or unknown ownership kept `body_rdata`.
 The local consuming-edge proof passed both hardware views and four abstract
 negative witnesses, plus 694 finite checks/436 X/Z cases. Smoke passed 372;
-three focused methods passed 58 scenarios in 76.887 s, with 24 saved-MOVE
-checkpoint outputs byte-identical to baseline. One matched V6/C5 physical pair
-is now running. Collect and review native area, packing, RAM and timing before
-considering full qualification. Do not combine this source with either parked
-probe or the held PRs. Primary address-adder sharing was
-already tested without a gain; do not rerun that identical proposal as new.
+three focused methods passed 58 scenarios in 76.887 s, with all 24 saved-MOVE
+checkpoint outputs byte-identical to baseline. V6 saved 249 LUTs but occupied
+19.02% more slices at 62.566 MHz, versus 62.613 MHz. C5 added 67 ALMs with
+41.78 MHz versus 41.79 MHz. RAM inference and existing warning classes remain
+unchanged. No full qualification or production code PR is justified by this
+pair. Preserve all three independent sources and their original evidence.
+
+Next: the existing early scheduler-bank tap proposal remains unimplemented.
+A bounded first experiment may remove only `ecmd_can_step` from the private
+completion-bank address selector, leaving real request/port ownership and
+`body_en` unchanged. Keep reset, busy, armed-write, restore-state and full
+core-window checks. Busy response capture runs outside `body_en`, so command
+stall does not justify removing busy ownership or redirecting registered
+`mem_xaddr`. Prove actual response capture, all consuming writeback/FP/Analyse
+edges, command-blocked request start and subsequent busy response, arbitrary
+bank/engine writes and exact X/Z fallback before focused tests or measurement.
+Do not transfer the local B-register proof to this global tap change. This is
+a previously proposed route, with no measured gain or frequency-ceiling claim.
+Primary address-adder sharing was already tested without a gain; do not rerun
+that identical proposal as new. Board/alternate-target work remains separate.
 
 ## Current FPU integration — COMPLETE: qualified implementation (2026-10-28)
 
@@ -211,8 +222,8 @@ merging it. Do not transfer this FPU run's acceptance to another source.
 
 The later ENDP eligibility screen is parked; its source, limits and physical
 results are recorded above and in `docs/verification.md`. The independent
-store/prefetch comparison is also parked; scheduler B-register response
-specialisation is the active screen. Report-only C5 detail from
+store/prefetch and scheduler B-register response screens are also parked.
+The bounded private bank-tap proposal above is the next unimplemented route. Report-only C5 detail from
 PR34 remains a structural observation, not an exact source-assignment or
 reachability proof for another candidate.
 

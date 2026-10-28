@@ -3411,15 +3411,17 @@ A second independent probe on main `4c35fc31` specialised the same-word
 comparison used by fast-store prefetch for the default 1024-word internal RAM.
 Candidate core SHA-256 was
 `b2c16158f56438f8683c278ff480a104c3a75c069b5f79aaef6743fa7604460b`.
-For a store already inside that window, compare the prefetch address's upper
-prefix against `0x80000`, the ten word-index bits against the store, and require
-zero low address bits. Prefetch addresses remain arbitrary, including external
-and unaligned values. Other geometries and unknown addresses retain the original
+For a store already inside that window, the words are equal only when the
+prefetch prefix is `0x80000`, its ten word-index bits match the store, and its
+low address bits are zero. Prefetch eligibility uses the negation of that
+equality: external and unaligned prefetch addresses remain different words.
+Prefetch addresses remain arbitrary. Other geometries and unknown addresses retain the original
 full-width comparison; original range, ownership and state guards are unchanged.
 
 Source-bound checks passed in explicit-SYNTHESIS and pragma-only hardware
-views. Four mutations of the upper-prefix/low-bit predicates were observable
-at the actual prefetch-issue consumers. Finite full-arithmetic simulation
+views. Two mutations of the upper-prefix/low-bit predicates produced four
+counterexamples across the two hardware views at actual prefetch-issue
+consumers. Finite full-arithmetic simulation
 passed 1,405 checks, including 362 X/Z cases. A separate derived-address leaf
 passed 131 checks, with 42 negative-control differences and two forced fallback
 witnesses. Those leaf witnesses do not establish upstream four-state
@@ -3454,3 +3456,55 @@ unchanged initialisation bytes and no DSPs. V6 reports zero timing errors;
 C5 still misses 50 MHz and has +0.159 ns worst hold slack. These results
 demonstrate why LUT counts alone and a single vendor are insufficient gates.
 They do not establish a performance ceiling or board I/O timing closure.
+
+
+### Scheduler B-register restore-source screening — parked
+
+A third independent probe on main `4c35fc31`, core SHA-256
+`5e3ba45addd8e4731ca790017ecf6f601f057262e0eb8090a0098d6ceaa450a7`,
+changed only the saved-B restore selection and its final writeback case.
+In `StSnpRstN`/save slot 3, procedural known-true `sched_bank_read` selected
+new source 17, `completion_core_rdata`; other or unknown ownership retained
+source 12, `body_rdata`. Every other source-12 consumer, address, request,
+port owner and architectural cycle stayed unchanged.
+
+Source-bound local next-BREG/address/ownership equivalence passed in both
+hardware views. Two mutants tested in both views produced four next-BREG
+counterexamples: forcing direct bank data on a routed restore and using the
+external live response instead of the owned bank word. These are abstract
+local-action witnesses, not whole-CPU reachable traces. The check does not
+model unchanged other-state/task BREG writes or storage/response history.
+Common data cutpoints do not imply distinct bank words at identical addresses.
+Finite simulation passed 694 checks, including 436 X/Z vectors.
+
+Smoke passed 372 tests. Three focused methods passed 58 scenarios in 76.887 s:
+24 saved-MOVE checkpoints, 32 scheduler safety cases and two real event/link
+MOVE2D resumes. The two new baseline methods passed in 59.172 s; the exact-source
+safety baseline was revalidated and reused. All 24 baseline/candidate saved-MOVE
+checkpoint outputs were byte-identical, including their cycle counts. Timing
+modes and an external MOVE source do not establish routed scheduler-bank
+restore coverage; that fallback remains within the local proof's stated scope.
+Existing assertions, deadlines and skip rules were unchanged.
+
+Using the same independent T425 profile and retained parent as above:
+
+| Metric | Retained parent | Restore probe |
+| --- | ---: | ---: |
+| V6 mapped LUTs | 24,877 | 24,628 |
+| V6 occupied slices | 7,431 | 8,844 |
+| V6 Fmax point | 62.613 MHz | 62.566 MHz |
+| V6 margin at 16 ns | 29 ps | 17 ps |
+| C5 fitted ALMs | 13,803 | 13,870 |
+| C5 worst restricted Fmax | 41.79 MHz | 41.78 MHz |
+| C5 worst setup slack at 20 ns | −3.931 ns | −3.933 ns |
+
+Park the source uncommitted. V6 saves 249 LUTs but occupies 19.02% more slices
+without a clock improvement. C5 adds 67 ALMs with essentially unchanged speed
+at displayed precision. V6 has zero reported timing errors; C5 still misses
+50 MHz, with +0.139 ns worst hold slack. RAM/MIF contents, block counts and
+zero-DSP use remain unchanged. Existing warning classes remain. V6 control
+sets rise from 179 to 180, while sites lost to control restrictions fall from
+486 to 466; those aggregates do not establish the packing cause. No full
+regression, nineteen-profile synthesis or five-suite TVS qualification was run
+for this rejected probe. The single physical points establish neither a
+frequency ceiling nor board I/O closure.
