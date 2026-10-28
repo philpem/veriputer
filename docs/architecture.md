@@ -1074,6 +1074,20 @@ overrides. StFetch and speculative capture/adoption retain the original live
 data view, including unusual direct-core boot-control combinations. This
 separates data routing without adding a pipeline or memory-handshake cycle.
 
+The fixed core-register window accepts every byte address from
+`0x80000020` through `0x8000006f`, including unaligned accesses. Its binary
+decoder checks the fixed high address prefix and the low window bits rather
+than subtracting the base. The link-page decoder, user-RAM bounds and all
+five consuming qualifications remain unchanged. This function is independent
+of `INT_RAM_WORDS`; it adds no state, port or memory/instruction cycle.
+
+For a simulation address containing any X or Z, the decoder evaluates the
+exact original unsigned subtraction/comparison. The fallback is excluded
+from hardware by both the synthesis pragma and SYNTHESIS guard. Unknown
+low bits retain the original comparator's behaviour even though binary
+bits 1:0 do not affect membership. Bounded function verification is separate
+from full-core functional qualification and physical timing evidence.
+
 An idle `!mem_rdone` does not prove foreground ownership: a prefetch can
 complete with both busy and rdone clear. Other architectural consumers use a
 busy transaction, a captured word or an explicit fast-read path; `arch_start`
