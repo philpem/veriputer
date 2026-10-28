@@ -23,6 +23,10 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- The next pass begins with a scoped plan for code review, cleanup and
+  documentation work, presented for review before implementation starts.
+  Repository close-out below does not start that pass or restart optimisation.
+
 - End the current incremental FPGA optimisation campaign after the final isolated
   MAP LUT-combining measurement and the requested independent Astra review.
   The review supports a practical stopping point for these small changes; fixed
@@ -216,13 +220,41 @@ show diminishing returns and competing critical paths. This is a practical
 stopping point, not a proven absolute frequency ceiling: the fits were driven
 towards 16 ns, and external I/O remains unbudgeted. Retain production core
 `53cdd4b2`, the qualified FPU integration and the established implementation
-profile. Keep rejected probes parked and PRs #23, #28 and #34 held. No further
+profile. Keep rejected probes parked; PRs #23, #28 and #34 are closed without
+merging, as recorded below. No further
 RTL probe, physical-setting combination, tighter-clock or seed sweep is
 scheduled. Microcoding or pipeline/cycle redesign requires a separate decision.
 
 The separate CPU RAM address priority-mux proposal remains unimplemented and
 has low expected area leverage in the 4 KB profile, where only ten address
 bits survive. Board/alternate-target work remains separate.
+
+## Repository close-out — COMPLETE (2026-10-28)
+
+The three remaining optimisation PRs are closed without merging after
+independent disposition review:
+
+- [PR #23](https://github.com/philpem/veriputer/pull/23): the current-platform
+  rebase increases V6 LUTs for a marginal clock point and reduces C5 Fmax.
+- [PR #28](https://github.com/philpem/veriputer/pull/28): the qualified bank
+  result belongs to the older timer parent; its vendor trade-off does not
+  establish a gain on the current completion/read implementation.
+- [PR #34](https://github.com/philpem/veriputer/pull/34): full regression,
+  synthesis and all five TVS suites passed, but the measured slice/clock
+  trade-off does not justify adoption.
+
+Their immutable source-specific records and PR histories remain available.
+This closure supersedes earlier held/draft status entries, preserving those
+entries as historical decisions. No open issues required closure. Obsolete
+branch refs were archived before removal; existing research worktrees,
+uncommitted files and measurement evidence were retained. The original dirty
+user checkout and its branch remain separate from the clean main checkout.
+Production RTL and implementation defaults are unchanged.
+
+**Next pass: planning only.** Prepare and review the scope, priorities,
+deliverables and validation strategy for code review, cleanup and documentation
+before starting changes. No cleanup implementation, documentation overhaul,
+new optimisation or architectural redesign is scheduled by this close-out.
 
 ## Current FPU integration — COMPLETE: qualified implementation (2026-10-28)
 
