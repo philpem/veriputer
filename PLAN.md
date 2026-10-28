@@ -23,6 +23,14 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- End the current incremental FPGA optimisation campaign after the final isolated
+  MAP LUT-combining measurement and the requested independent Astra review.
+  The review supports a practical stopping point for these small changes; fixed
+  timing constraints do not establish an absolute performance ceiling. Retain
+  qualified production RTL and established implementation settings unless a
+  separately reviewed result justifies a change. Do not restart parked probes,
+  start a setting/target sweep or begin a microcoded redesign automatically.
+
 - Keep arithmetic/converter qualification records source-specific. Their
   current integration has fresh combined acceptance; later sources require
   their own qualification before publication.
@@ -192,14 +200,25 @@ the established implementation settings. No repeatability, board closure,
 frequency ceiling, enabled-FPU or new C5 result is established. No XST or RTL
 changed, and this result must not be combined with rejected bank-tap source.
 
-Next bounded physical route: compare MAP `-lc auto` with the newly measured
-explicit-duplication-off control, preserving NGC, part, 16 ns, cost 3 and all
-other settings. MAP's documented default is `-lc off`; XST has already produced
-3,316 dual-output LUTs, so do not claim that existing combining is absent or
-predict savings. Inspect actual O5/O6 use, native LUT/slice counts and routed
-timing. One candidate suffices; reuse the unchanged control rather than repeat
-it. Do not combine with duplication-on or start a setting/target sweep before
-an independent result. This route is unimplemented and unmeasured.
+The final isolated MAP `-lc auto` screen is complete. It reused the completed
+explicit-duplication-off control and unchanged accepted NGC, part, 16 ns,
+cost 3 and all other settings. All four stages and the container exited zero,
+with no timing errors. Auto uses 24,652 LUTs, 7,438 slices and 5,570 flip-flops,
+with 15.949 ns (62.700 MHz) and 51 ps margin. Against the control it saves
+225 LUTs (0.90%), adds seven slices and 99 AND/OR register sites, and improves
+the period by 22 ps (+0.138% Fmax). Dual-output LUTs rise from 3,316 to 3,515.
+This marginal single-fit result leaves established settings unchanged; no
+RTL, enabled-FPU or C5 result changes.
+
+The requested independent Astra review agrees with ending this incremental
+campaign after the final screen. Recent local rewrites and physical settings
+show diminishing returns and competing critical paths. This is a practical
+stopping point, not a proven absolute frequency ceiling: the fits were driven
+towards 16 ns, and external I/O remains unbudgeted. Retain production core
+`53cdd4b2`, the qualified FPU integration and the established implementation
+profile. Keep rejected probes parked and PRs #23, #28 and #34 held. No further
+RTL probe, physical-setting combination, tighter-clock or seed sweep is
+scheduled. Microcoding or pipeline/cycle redesign requires a separate decision.
 
 The separate CPU RAM address priority-mux proposal remains unimplemented and
 has low expected area leverage in the 4 KB profile, where only ten address
@@ -244,7 +263,9 @@ The later ENDP eligibility screen is parked; its source, limits and physical
 results are recorded above and in `docs/verification.md`. The independent
 store/prefetch and scheduler B-register response screens are also parked.
 The bank-tap screen above is now parked; the unchanged-netlist MAP profile
-comparison above is complete, with LUT combining the next bounded proposal. Report-only C5 detail from
+comparison above is complete. The final isolated LUT-combining measurement
+and Astra stopping-point review close this incremental campaign; no further
+probe is scheduled. Report-only C5 detail from
 PR34 remains a structural observation, not an exact source-assignment or
 reachability proof for another candidate.
 
