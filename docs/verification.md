@@ -2957,6 +2957,42 @@ The Quartus map reports add four instances of warning 276020: pass-through logic
 ISE adds four Xst:387 warnings on the unchanged user-RAM `b_byte_we` nets, stating that a KEEP property may hinder timing optimisation. No explicit KEEP attribute was found in the tracked RTL or project/constraint files. The origin and a safe inference-preserving remedy remain unverified; this candidate changes no RAM write equations or constraints in response to the warning.
 
 
+### Quartus tiny-link-bank mapping
+
+On exact PR #30 (`3916b5a23aecf0fb9ad3d27ef500ba6f15bedf21`), Quartus mapped the eight-word link bank to eight tiny 8×8 M10Ks, in addition to four user-RAM M10Ks. An array-local `ramstyle="logic"` request plus `INFER_RAMS_FROM_RAW_LOGIC OFF` on the existing explicit engine instance removes the eight link RAM instances. Actual synthesis keeps global raw-RAM recognition On and preserves all four sibling user-RAM banks with identical parameters. The earlier array-only and per-bit-option attempts remained synthesis-only mapping negatives; no fit or acceptance result is transferred from them.
+
+The two metadata-bearing files have complete source inverses and identical SIM/XST functional tokens. Quartus views differ only by the guarded assignments. Bound reused byte-state/completion proofs and fresh directed checks preserve the original initialisation, write priority, old-edge data and cycle behaviour. Each Quartus macro mode repeats 2,009 bank comparisons and 1,600 inherited mux comparisons. This is neither whole-core induction nor 7,218 distinct vectors; inherited fixed 4 KB and known-control mux X/Z limits remain explicit. Fresh full regression and TVS acceptance are recorded independently in [Quartus link-bank qualification](investigations/quartus-link-bank-qualification.json).
+
+The matched physical profile is the accurate T425/C012/B008 benchmark: one host link, 1,024 RAM words, no external memory, FPU/T800/observation off, test operations on, all algorithm selectors zero, SELF_TICK/SYNC_TICK zero, MEMORY_BACKEND 2 and CLOCK_HZ=50000000. Forty-one hardware source inputs are matched apart from the two metadata files. Quartus 13.0sp1 uses a 20 ns internal clock and tool-assigned 2.5 V pins, with no external-I/O delay budget.
+
+| 5CGXFC7C7F23C8 metric | PR #30 | Logic-bank candidate |
+| --- | ---: | ---: |
+| Fitted ALMs | 13,946 | 14,043 |
+| Registers | 5,665 | 5,560 |
+| M10Ks | 12 | 4 |
+| Block-memory bits | 33,280 | 32,768 |
+| Worst reported restricted Fmax | 39.49 MHz | 40.62 MHz |
+| Worst setup slack against 20 ns | −5.321 ns | −4.617 ns |
+
+Eight M10Ks are freed at a cost of 97 fitted ALMs; the fit uses 105 fewer registers. User memory capacity remains unchanged. The candidate still misses 50 MHz and retains timing-requirements Critical Warning 332148. The new fit adds Critical Warning 169244 for the tool-assigned bank 5B single-ended/bidirectional output count alongside dedicated differential outputs. Existing incomplete/unassigned-pin diagnostics remain. Board pins, external timing and PCIe operation are unqualified. The disappearance of eight map warnings 276020 does not mean there are no new flow warnings.
+
+The optional LUT-only ALM breakdown is excluded: audit found the collector's prefix regexp matched a combined LUT/register row. Headline fitted ALM/register totals were checked against the raw reports. No new Virtex-6 physical result is attributed to this Quartus-only policy, and enabled-FPU physical performance is unmeasured. No detailed Cyclone V setup-path breakdown was captured, so no logic-versus-routing cause is claimed. These are single fixed-settings fits, without seed-variability or cross-family guarantees.
+
+Fresh source-specific qualification passed 372 smoke tests, 1,013 full regression tests with no skips and all 19 synthesis profiles. Stock and accelerated T425A TVS1 each passed 54 cases / 3,179,360 input packets; T805G passed 481 cases / 4,680,928 packets, including all 432 floating-point cases. Ordered T425C and FPU-enabled T805G TVS2 each passed 690 unmasked snapshots. The final verifier checked all 518 functional inputs, 3,929 corpus files, actual configurations and executables, complete consumption and byte-exact outputs. The established compiler-only PCH-consumption override remains recorded separately from RTL behaviour.
+
+### Separate Virtex-6 constraint headroom study
+
+A separate matched ISE 14.7 study reused the PR #29 and PR #30 synthesis netlists for XC6VLX365T-1FF1156 and tightened the internal period constraint to 18 ns. The functional benchmark parameter CLOCK_HZ remained 50000000. This study evaluates the antecedent link-completion change; it is not a physical measurement of the Quartus-only bank policy.
+
+| Routed minimum period | PR #29 | PR #30 |
+| --- | ---: | ---: |
+| Earlier 20 ns-constrained fit | 19.972 ns | 19.945 ns |
+| Separate 18 ns-constrained fit | 23.262 ns | 17.984 ns |
+
+The 18 ns PR #30 report has zero setup/hold errors and only 16 ps margin; PR #29 misses with 5,737 reported setup errors. The baseline became worse under the tighter constraint, so these single fits do not establish a robust percentage speedup, the fastest achievable clock or a 55.6 MHz deployment claim. Tool-assigned pins, absent external-I/O budgets and board/PCIe qualification limits still apply. No gain is assumed to compose with another implementation change.
+
+The study used fresh translate/MAP/PAR/TRCE stages from source-bound, previously qualified XST netlists. Device, seed and effort were matched; only the physical period constraint changed. At 18 ns, PR #29 used 24,821 LUTs and 5,598 FF; PR #30 used 25,525 LUTs and 5,590 FF. Both retained one RAMB36 and zero DSPs. Full hashes and stage outcomes are preserved in the separate antecedent-study section of the [qualification record](investigations/quartus-link-bank-qualification.json).
+
 ### Parked prefetch comparison probe
 
 A separate experiment distributed prefetch-word comparisons ahead of the original priority address muxes, including the nested control-address selection. It preserved the original expression for unknown simulation selectors. Both hardware-view leaf proofs, priority and X/Z negative controls, 7,273 directed cases and 24 focused tests passed. It was measured independently against PR #29; it is excluded from the link-completion source and has not received full regression or TVS qualification.

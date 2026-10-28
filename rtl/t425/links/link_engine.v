@@ -659,6 +659,10 @@ module link_engine (
     genvar link_lane, link_word_index;
     generate
         for (link_lane = 0; link_lane < 4; link_lane = link_lane + 1) begin : g_link_byte_bank
+`ifdef ALTERA_RESERVED_QIS
+            // Keep this tiny multi-read bank out of dedicated block RAM.
+            (* ramstyle = "logic" *)
+`endif
             reg [7:0] mem [0:7];
             integer init_word;
             initial begin

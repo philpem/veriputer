@@ -549,6 +549,23 @@ tokens, an occupied buffer and active DMA exclude this path; retained boot
 bytes use their existing capture path. This removes the separate write-launch
 clock without adding buffering or extending a transport pass.
 
+For Quartus, the tiny link-register byte arrays request ordinary logic with
+`ramstyle="logic"`. The existing `link_engine engine` instance in `t425_top`
+also disables `INFER_RAMS_FROM_RAW_LOGIC`, preventing the later recognizer
+from rebuilding those arrays as dedicated RAM. The option applies to that
+explicit instance, rather than the module definition or project. Global RAM
+recognition remains enabled, and the sibling `mem_core bram` user-RAM
+instance keeps its original inference settings and parameters.
+
+Both assignments are guarded by `ALTERA_RESERVED_QIS`. Other tools receive
+the original functional tokens and inferred-memory default. The live and
+registered-completion views still read the same eight words, with unchanged
+initial MinInt values, per-byte CPU/boot/DMA write priority, reset retention
+and pre-edge read data. No state, transfer or instruction cycle is added.
+The measured resource and clock trade-off is recorded in the verification
+comparison; the policy does not establish a board clock or an outcome for
+other device families or future memories added to the engine hierarchy.
+
 ## The harness contract
 
 The top level exposes two observation channels that the C++ harness records:
