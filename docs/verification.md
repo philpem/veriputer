@@ -3336,3 +3336,121 @@ as FPU0 hardware-equivalent references: no fresh fit, identical vendor output
 or post-route equivalence is claimed. Current enabled-FPU physical performance
 on V6/C5 is unmeasured. Historical unit/Artix estimates retain their original
 profiles and cannot be added to default T425 savings.
+
+### ENDP eligibility screening — parked
+
+This research probe demonstrates screening before full qualification. Baseline
+main `4c35fc31` has core SHA-256 `53cdd4b2d743e5b2c5de2aa632ab2aa81aaaeac6f046d7fd0d24375dc0502fc9`.
+The uncommitted ENDP-only core was
+`445840f42ccf0d7f68e2d91c878e0d5d762c0b0294242790aab7c373141ae8f3`;
+it contains neither held PR34 routing nor PR28 bank changes.
+
+Only the `endp_decode_read` consumer replaces general scheduler eligibility
+with an ENDP-specific predicate. It retains accurate-mode/secondary-opcode,
+clean-status, PC/next-PC, engine/port, A/A+4 and own-front/sentinel/range checks.
+General `sched_arm`, every other caller, address arithmetic, state updates and
+RAM arbitration are unchanged. Unknown opcode simulation uses the exact old
+composite expression outside hardware. A full-source inverse restored the
+baseline bytes.
+
+The source-bound binary check passed in explicit-SYNTHESIS and pragma-only
+views. Independent A+4 and own-front-minus8 mutations produced four actual
+captured-flag/fast-read consumer counterexamples. Finite simulation passed
+1,555 vectors, including 530 X/Z cases and two forced fallback witnesses.
+Typed shared cutpoints and an arbitrary common accepted-ENDP enable bound
+these checks: they are not whole-CPU induction, exhaustive four-state coverage,
+RAM-content/latency proof or complete capture-state induction.
+
+Smoke passed 372 tests. The alias, Analyse/reset/stall and fetch-coherence
+methods listed in the [screening policy](maintenance.md#screen-before-full-qualification)
+passed on baseline and candidate: 36 alias rows, 32 safety scenarios and three
+store-position programs. All alias rows were byte-identical, including
+accepted-opcode→commit and →successor intervals. Baseline runtime was 53.543 s;
+candidate runtime was 69.383 s. These figures measure the selected tests,
+including their build behaviour, not the full regression.
+
+One matched physical point per platform retained the existing parts/grades,
+images and settings. The T425/C012/B008 profile uses accurate timing, 4 KB,
+no external memory and T800/FPU/observation disabled. The PR32 physical parent
+is retained as an FPU0 hardware-equivalent reference: current main differs only
+in two numerical units proven absent in that hierarchy. No fresh baseline fit
+or current enabled-FPU measurement is claimed.
+
+| Metric | Retained parent | ENDP probe |
+| --- | ---: | ---: |
+| V6 mapped LUTs | 24,877 | 24,252 |
+| V6 occupied slices | 7,431 | 8,488 |
+| V6 Fmax point | 62.613 MHz | 62.555 MHz |
+| V6 margin at 16 ns | 29 ps | 14 ps |
+| C5 fitted ALMs | 13,803 | 13,885 |
+| C5 worst restricted Fmax | 41.79 MHz | 42.91 MHz |
+| C5 worst setup slack at 20 ns | −3.931 ns | −3.303 ns |
+
+V6 uses 625 fewer LUTs but 14.22% more slices without a clock improvement.
+C5 costs 82 ALMs (+0.59%) for a 2.68% single-fit clock point and still fails
+50 MHz; its worst hold slack is +0.166 ns. RAM remains one RAMB36 on V6 and
+four 1024×8 M10Ks/32,768 bits on C5, with zero DSPs and unchanged MIF bytes.
+V6 reports no setup/hold/switching errors. Existing warning classes and C5
+Critical Warnings remain; they are not a clean-warning or board-timing result.
+The V6 control-set count remains 179, so an increase in that count does not
+explain the poorer packing. The actual packing cause is unresolved.
+
+Park the probe without production adoption or a code PR. Its results do not
+justify the full qualification cost: no full 1,013-test regression, nineteen
+profile synthesis campaign or five-suite TVS acceptance was run for this
+source. The unchanged required landing gates remain available for a worthwhile
+finalist. Single-fit points do not establish robustness, a frequency ceiling
+or board I/O closure. Raw reports and hashes remain retained as experiment
+evidence; the conclusions above do not depend on transferring acceptance from
+another source.
+
+
+### Store/prefetch comparison screening — parked
+
+A second independent probe on main `4c35fc31` specialised the same-word
+comparison used by fast-store prefetch for the default 1024-word internal RAM.
+Candidate core SHA-256 was
+`b2c16158f56438f8683c278ff480a104c3a75c069b5f79aaef6743fa7604460b`.
+For a store already inside that window, compare the prefetch address's upper
+prefix against `0x80000`, the ten word-index bits against the store, and require
+zero low address bits. Prefetch addresses remain arbitrary, including external
+and unaligned values. Other geometries and unknown addresses retain the original
+full-width comparison; original range, ownership and state guards are unchanged.
+
+Source-bound checks passed in explicit-SYNTHESIS and pragma-only hardware
+views. Four mutations of the upper-prefix/low-bit predicates were observable
+at the actual prefetch-issue consumers. Finite full-arithmetic simulation
+passed 1,405 checks, including 362 X/Z cases. A separate derived-address leaf
+passed 131 checks, with 42 negative-control differences and two forced fallback
+witnesses. Those leaf witnesses do not establish upstream four-state
+reachability. Typed shared controls and a derived symbolic geometry bound the
+proof; it is not whole-CPU induction or exhaustive four-state verification.
+
+Smoke passed 372 tests. The three ENDP-screen methods plus
+`tests.test_native_store_order.NativeStoreOrdering.test_word_store_waits_for_prefetch`
+passed in 79.208 s, including the nondefault zero-internal-RAM fallback and
+reset/store/prefetch ordering checks. The existing exact-source baseline
+screen was revalidated; all 36 candidate alias rows were byte-identical.
+No full regression, nineteen-profile synthesis or five-suite TVS acceptance
+was run for this research source.
+
+The parts, grades, constraints, retained FPU0 reference and profile are the
+same as the preceding ENDP comparison. Each probe is independent:
+
+| Metric | Retained parent | Prefetch probe |
+| --- | ---: | ---: |
+| V6 mapped LUTs | 24,877 | 24,367 |
+| V6 occupied slices | 7,431 | 7,871 |
+| V6 Fmax point | 62.613 MHz | 62.523 MHz |
+| V6 margin at 16 ns | 29 ps | 6 ps |
+| C5 fitted ALMs | 13,803 | 13,829 |
+| C5 worst restricted Fmax | 41.79 MHz | 40.63 MHz |
+| C5 worst setup slack at 20 ns | −3.931 ns | −4.612 ns |
+
+Park the probe. V6's 510 fewer LUTs come with 5.92% more occupied slices and
+no clock gain; C5 costs 26 more ALMs and loses 2.78% Fmax at this single fit
+point. RAM remains one RAMB36 on V6 and four M10Ks/32,768 bits on C5, with
+unchanged initialisation bytes and no DSPs. V6 reports zero timing errors;
+C5 still misses 50 MHz and has +0.159 ns worst hold slack. These results
+demonstrate why LUT counts alone and a single vendor are insufficient gates.
+They do not establish a performance ceiling or board I/O timing closure.

@@ -120,6 +120,60 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte. Output valid/data must remain independent of combinational ACK; save only offers still unacknowledged on the producer's stopping edge |
 | Parallel receive optimisation | On `experiment/link-transfer-bubbles`, capture a fresh byte and launch its write on one permitted step. ACK remains tied to memory retirement; no extra receive buffering or consume chaining. Retained boot bytes preserve their existing path. |
 
+## Optimisation screening workflow — COMPLETE (2026-10-28)
+
+Uncommitted experiments use source-bound proofs and negative controls, smoke,
+explicit affected-consumer tests and one matched V6/C5 physical pair before
+full qualification. Reject poor PPA probes without another full regression,
+synthesis and TVS campaign. Required production-code commit and final landing
+gates remain unchanged; run them once on a worthwhile frozen source, retaining
+functional byte identities through documentation/publication changes.
+
+The quick selector ignores uncommitted edits, so the ENDP screen names its three
+scheduler/coherence methods explicitly. Scenario and cycle coverage matters
+more than method count; broad matrices and unrelated numerical packets are
+deferred. The documented commands preserve assertions, timeouts and skip rules.
+
+Virtex-6 remains the actual performance target. Cyclone V checks for adverse
+Altera effects against its own fixed baseline, using native resource units.
+Parts, fabric grades, timing models and constraints are explicit in maintenance;
+raw cross-family Fmax is not a calibrated family comparison. Board and alternate
+target research is separate from this optimisation work.
+
+PR23/28 remain held. PR34 is fully qualified but remains a draft because lower
+V6 LUT use comes with worse packing and only 5 ps margin. The ENDP research
+probe specialises only the early-read `sched_arm` consumer in `t425_core.v`,
+retaining general scheduler logic, request ownership, RAM arbitration and
+architectural cycles. Candidate `445840f4` passed bounded source/consumer
+proofs, smoke and the three-method screen, including exact 36-row baseline
+cycle comparison. The completed physical pair saved 625 V6 LUTs but increased
+occupied slices by 14.22%, with Fmax 62.613→62.555 MHz. C5 cost 82 ALMs for
+41.79→42.91 MHz, still failing 50 MHz. Park this source uncommitted; full
+qualification was deliberately not run. See the screening example in
+`docs/verification.md` for scope and limitations.
+
+The separate default-geometry store/prefetch comparison (`b2c16158`) also passed
+bounded proofs, 372 smoke tests and four focused methods (79.208 s), preserving
+all 36 baseline alias rows. Park it uncommitted: V6 LUTs fell 510, but occupied
+slices rose 5.92% and Fmax fell 62.613→62.523 MHz; C5 grew 26 ALMs and fell
+41.79→40.63 MHz. This is an adverse Altera effect, not a portable win. RAM
+inference remains unchanged. Full qualification was deliberately not run.
+
+The active independent screen (`5e3ba45a`) specialises only the B-register restore source in
+`StSnpRstN`/save slot 3: a known owned scheduler-bank read selects
+`completion_core_rdata`; other or unknown ownership keeps the existing
+`body_rdata` source. Preserve request/address/port ownership, all architectural
+cycles and last-write priority. Prove actual consuming edges and four-state
+fallback before focused saved-MOVE/safety/MOVE2D tests and matched V6/C5 PPA.
+The local consuming-edge proof passed both hardware views and four abstract
+negative witnesses, plus 694 finite checks/436 X/Z cases. Smoke passed 372;
+three focused methods passed 58 scenarios in 76.887 s, with 24 saved-MOVE
+checkpoint outputs byte-identical to baseline. One matched V6/C5 physical pair
+is now running. Collect and review native area, packing, RAM and timing before
+considering full qualification. Do not combine this source with either parked
+probe or the held PRs. Primary address-adder sharing was
+already tested without a gain; do not rerun that identical proposal as new.
+
 ## Current FPU integration — COMPLETE: qualified implementation (2026-10-28)
 
 PR29–32 are merged at `629d9f4176ba956f93adfc30aab7d1f6bf527f61`;
@@ -147,24 +201,20 @@ FPU-enabled V6/C5 physical performance is unmeasured. Retained PR32 FPU0
 physical references are hardware-equivalent only; historical unit/Artix
 figures are not additive or current-platform gains.
 
-Land this integration under the user's approval only after final documentation,
-root review and exact-head hosted CI checks, superseding PR24/25/26 and
-preserving the useful comparison policy. Keep PR23/28 held.
+The FPU integration landed through PR33 at main `4c35fc31`, with exact qualified
+tree identity. PR and post-merge hosted CI passed. PR24/25 are superseded and
+PR26's useful policy is integrated; PR23/28 stay held.
 
-Next: continue the separate Boolean `sec_routes` experiment. It is implemented
-and has fresh bounded proofs and paired fits; its full qualification is
-running independently. Its mixed packing/clock result warrants an unmerged
-review PR, without a merge recommendation. Do not transfer this FPU run's
-acceptance to that source.
+The separate Boolean `sec_routes` experiment completed its own full qualification
+and is published as draft PR34. Its mixed packing/clock result does not justify
+merging it. Do not transfer this FPU run's acceptance to another source.
 
-The next bounded route is ENDP early-read eligibility in `t425_core.v`:
-specialise its `sched_arm && (op_now == SEC_ENDP)` consumer while retaining
-general scheduler eligibility, reset/START/dec_op_ok/body_en guards and all
-RAM arbitration. Prove the actual request, captured `endp_fast_r`, subsequent
-consumption and both RAM-port collision/acceptance outputs for arbitrary
-competing requests, wraparound and X/Z fallback before changing source.
-The proposal is unimplemented and unmeasured; retain all architectural cycles.
-Candidate C5 internal path detail is required before selecting a C5 cone.
+The later ENDP eligibility screen is parked; its source, limits and physical
+results are recorded above and in `docs/verification.md`. The independent
+store/prefetch comparison is also parked; scheduler B-register response
+specialisation is the active screen. Report-only C5 detail from
+PR34 remains a structural observation, not an exact source-assignment or
+reachability proof for another candidate.
 
 ## 3. Reference corpus
 
