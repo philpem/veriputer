@@ -1,0 +1,446 @@
+{
+  "status": "Local qualification complete; review only; no automatic merge",
+  "parent": {
+    "PR": 24,
+    "commit": "bd66ca98208bc49f189029b105c0f7a00900850f"
+  },
+  "converter_sha256": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a",
+  "baseline_converter_sha256": "24dc2e283ee873ff9831a3e4367906c7ee330094f03a57af42054f5369778157",
+  "scope": "Replace two private positive right-shift extraction groups with complete rounded64/guard/sticky helper; unchanged left shifts, rounding/range/error policy, core/arithmetic and interface timing. Function-local defaults remove incomplete-local warnings; simulation-local rename avoids shadowing.",
+  "proofs": {
+    "binary": {
+      "source": "rtl/t805/fpu/t805_fp_convert.v",
+      "source_sha256": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a",
+      "parser_negative_controls": 8,
+      "reference_sha256": {
+        "reference.vh": "923921339353ffd48a5fa0a3c16e3545c63b0dde3d8b95e875b1af43e128a19a",
+        "caller_context.vh": "c5715a3154d86ce7d5e4a546056029db78d1aae06e8b1f44b6053e23a5927b37"
+      },
+      "proofs": {
+        "parts_miter": "PASS",
+        "caller_miter": "PASS",
+        "boundary_mutant": "COUNTEREXAMPLE",
+        "offset_mutant": "COUNTEREXAMPLE"
+      },
+      "scope": "Hardware-view full rounded64/guard/sticky equivalence for arbitrary value64 and all positive signed32 counts. Actual raw visible/shadow64/tag/op4 unpack yields exponent[-1074,972], excludesINT_MIN; first caller negation positive<=1074, second caller literal positive guard validated. No finite/normal assumption; no hardware claim for nonpositive calls or sequential/whole-converter equivalence.",
+      "source_unchanged": true
+    },
+    "directed_four_state": {
+      "source": "rtl/t805/fpu/t805_fp_convert.v",
+      "source_sha256": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a",
+      "parser_negative_controls": 8,
+      "reference_sha256": {
+        "reference.vh": "923921339353ffd48a5fa0a3c16e3545c63b0dde3d8b95e875b1af43e128a19a",
+        "caller_context.vh": "c5715a3154d86ce7d5e4a546056029db78d1aae06e8b1f44b6053e23a5927b37"
+      },
+      "checks": {
+        "vectors": 36479,
+        "positive_binary": 144,
+        "nonpositive_sim_only": 45,
+        "unknown": 36290,
+        "boundary_mutant": 3,
+        "offset_mutant": 49,
+        "unguarded": 17903
+      },
+      "scope": "Directed case-equality checks including X/Z and nonpositive private calls through simulation fallback. Not exhaustive X/Z; no hardware equivalence claim for nonpositive counts.",
+      "source_unchanged": true
+    },
+    "numerical": {
+      "success": true,
+      "tests": 8,
+      "total_transactions": 39842,
+      "comparisons": [
+        {
+          "vectors": 5235,
+          "input_sha256": "2bae3f87cd37d981a159a52c8be4a5afe8451b850211bc4394a7027f9b1e023d",
+          "output_sha256": "bb5de54996a0671b9b6024baeb688b26a0bcfc878c2551517a8c562215783cd3"
+        },
+        {
+          "vectors": 6976,
+          "input_sha256": "533516ce33e05153f94b429d4dbaa8f70013c401d2dc07e6ef631092c5389907",
+          "output_sha256": "9a593af4f12bb88074239160095031851a02809a7834d74560a9e33d4136822b"
+        },
+        {
+          "vectors": 1728,
+          "input_sha256": "2bbeed777eab11886f7dd235b3adf244e990b5c92a7c880567ed0cac2464ad0a",
+          "output_sha256": "395c5213724733640ea628bc04cffca2e2203dcbd90cfa2eea50e81cc4d03033"
+        },
+        {
+          "vectors": 13952,
+          "input_sha256": "fa17123a1c93f05b78d69d3fd5f3de2b4b5a7785965c36f158f42e1e6109e69b",
+          "output_sha256": "2b05a4bfc1030fc8b95cc93c3ee694e60280c6b89a1272cb481836c047f0d634"
+        },
+        {
+          "vectors": 1968,
+          "input_sha256": "91354773cc9516f0657252a8ebba2f7c2078e24df85cc334c4738e66f5f5b665",
+          "output_sha256": "3ff3945ec9103a34f0123bd207cf3fc9abf93a3e0506f89ced473d16a000a69b"
+        },
+        {
+          "vectors": 32,
+          "input_sha256": "7b6d91516e5467f924285adda88a6222090af8cf2128f63153a323a3bf9db51b",
+          "output_sha256": "f861647ba3f1ac134a6c0244dd53b895b7ac0c78c369fc1cdb8326d06afb0d74"
+        },
+        {
+          "vectors": 9795,
+          "input_sha256": "cc7d286af6298ba17374e209ca3312f98a39c1c9d19baecc29a9b5db03cd5c8d",
+          "output_sha256": "31921fd852d90c47628c558605174f9f477e0e24183cea8371e594434908dede"
+        },
+        {
+          "vectors": 156,
+          "input_sha256": "8112bdc1b69f9c9d93bf9a09260e3c110bed25edf4bc392def3144d3e6898599",
+          "output_sha256": "7e13804be60b015b62d558e6634f5542f548e6108437cf638c0e94429d374b9b"
+        }
+      ],
+      "scope": "All original converter fixture calls retain exact oracle assertions and compare complete result64/error output against unchanged baseline; converter has no clocked state."
+    },
+    "author_results_sha256": "3dac43caa3f4b8dde588a54e72aaad05a1474edfaf2f9c9c34045ae9fa40391e",
+    "limits": "Hardware helper proof applies only to positive signed32 counts1..INT_MAX and arbitrary unsigned64 values. Actual raw-unpack bound[-1074,972] excludesINT_MIN; first caller negation positive<=1074, second has literal positive guard. Directed X/Z includes nonpositive simulation-only compatibility, not hardware equality for those counts. No sequential/whole-converter formal claim."
+  },
+  "measurements": {
+    "converter-baseline": {
+      "LUT": 3437,
+      "FF": 0,
+      "maximum_combinational_delay_ns": 41.361,
+      "inputs": {
+        "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+        "part": "xc7z010-clg400-1",
+        "top": "t805_fp_convert",
+        "source_sha256": {
+          "t805_fp_convert.v": "24dc2e283ee873ff9831a3e4367906c7ee330094f03a57af42054f5369778157"
+        },
+        "settings_sha256": "4dae824897ff891f2e05bfb323f92b76a3611e03cd08a9027a2c3273290e8641",
+        "project_sha256": "3609b15e385a12b26f3c4ccd9d238e97de3c0f8166309254fce8bb7a8ffc8162",
+        "scope": "Standalone unchanged full general-converter interface; all ports retained, Area2/iobufNO"
+      },
+      "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+      "report_sha256": "24ef2eb680af46dfe0558a71f1290e5172428ea9349fedd59487fbdfc62b7443",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "64bb05b4122701204edc42999d30f4c7103c34e5b1bcf573a768d4f51e9c92fb",
+      "launch_record_sha256": "08e9f723da019d532e61a0ebe6475e768fc6da63a4915d3e79c436cf0ad5ac48"
+    },
+    "converter-final": {
+      "LUT": 2574,
+      "FF": 0,
+      "maximum_combinational_delay_ns": 42.281,
+      "inputs": {
+        "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+        "part": "xc7z010-clg400-1",
+        "top": "t805_fp_convert",
+        "source_sha256": {
+          "t805_fp_convert.v": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a"
+        },
+        "settings_sha256": "4dae824897ff891f2e05bfb323f92b76a3611e03cd08a9027a2c3273290e8641",
+        "project_sha256": "3609b15e385a12b26f3c4ccd9d238e97de3c0f8166309254fce8bb7a8ffc8162",
+        "scope": "Standalone unchanged full general-converter interface; all ports retained, Area2/iobufNO"
+      },
+      "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+      "report_sha256": "df344568aa53438c6cc9f5d104c23f391e1ff814869f343e491e91115f6329e8",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "8bc2a3ededca55dd0253562efa72793a28609cd7fbf6ce8e624d39af0a72112b",
+      "launch_record_sha256": "b0a5e5bf7eeff20404b22db699b54816c865c84d5fed363a2e2e2bdbe5048ec9"
+    },
+    "quartus-converter-baseline": {
+      "LE": 3403,
+      "FF": 0,
+      "inputs": {
+        "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+        "part": "EP2C35F484C8",
+        "top": "t805_fp_convert",
+        "processors": 4,
+        "source_sha256": "24dc2e283ee873ff9831a3e4367906c7ee330094f03a57af42054f5369778157",
+        "settings_sha256": "5c850cfa87eb0ac26957c78533a199c5f3c58d793dffbe7f87cfbd769bd013aa"
+      },
+      "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+      "report_sha256": "b161074228818a65dad15cca22f968382a8e791f5e8c2543df86ff9ef37c5d18",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "6dbbf2c6d5144427341eb35e52b9e196b11dc717e49a5447af4ac62a056981af",
+      "launch_record_sha256": "bb87abbce6139212d2a1b55e2654635535069588280bffb8a46a24846b860ef6"
+    },
+    "quartus-converter-final": {
+      "LE": 3190,
+      "FF": 0,
+      "inputs": {
+        "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+        "part": "EP2C35F484C8",
+        "top": "t805_fp_convert",
+        "processors": 4,
+        "source_sha256": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a",
+        "settings_sha256": "5c850cfa87eb0ac26957c78533a199c5f3c58d793dffbe7f87cfbd769bd013aa"
+      },
+      "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+      "report_sha256": "d94007dec78fd373b5512b146a43619f81b87baa5e4b85182d6de6fa5d0df347",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "5a0b6e939a2f5b3a09f80237a3b75d13dfefdb3659976216ea26df9320f9934f",
+      "launch_record_sha256": "699d64fb076a995d38f1cacf34b863dc664e637f0793f79085f9ae2089bfcca4"
+    },
+    "integrated-fpu-combined": {
+      "LUT": 39037,
+      "FF": 8991,
+      "RAMB36": 1,
+      "estimated_period_ns": 71.856,
+      "inputs": {
+        "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+        "part": "xc7a100t-csg324-1",
+        "top": "ebaz_t805",
+        "profile": "Derived tb/ebaz_t425 integration, DEVICE_ID16/FPU1, T8001/accurate1/OBS0/TEST1, CLOCK_HZ50MHz, all algorithms0,4KB RAM,one parallel C012+B008-style control,no external memory",
+        "source_sha256": {
+          "rtl/t805/fpu/t805_fp_convert.v": "24dc2e283ee873ff9831a3e4367906c7ee330094f03a57af42054f5369778157",
+          "rtl/t805/fpu/t805_fp_arith.v": "f2f7dfdfbd50c44249a84007e7cdb88f65e95d8fb7207fbc63bdc49e9c528f17",
+          "rtl/t425/core/t425_core.v": "be1d923e1dddcc0b76925565ce7f4296b5095cbe45c16cb4b9c3c7ad984e9400",
+          "ebaz_t805.v": "6cefcf7ed0921b0e9341e321f476f3292d07b4b391c4083100eeccb1fc33502f"
+        },
+        "settings_sha256": "d19c6f6003cb0bc0725a221f10b236a2cf8706d6f618ea6d8c267a7369252742",
+        "project_sha256": "9a646e9680076eb678c62fa988801b415fd097d5495ddc75ccee3f6d4a381146",
+        "scope": "Matched synthesis only; no routed frequency or fit claim.",
+        "other_sources": "Full input manifest identified by inputs_manifest_sha256; matched profile retains remaining sources."
+      },
+      "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+      "report_sha256": "d95f48b98d24161b9a88fac82a129a4f95c7f8be500ca49d9389100edf022d89",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "f498c6d7886fb70f4b761fc4857f2a79372be0e5e12bcdcb696a1d98e65b7328",
+      "launch_record_sha256": "07f1173882262316f88a6fdd25f7c3b1aa91481df277dba3c2998b6eb0e8b7af"
+    },
+    "integrated-converter-final": {
+      "LUT": 38134,
+      "FF": 8991,
+      "RAMB36": 1,
+      "estimated_period_ns": 70.528,
+      "inputs": {
+        "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+        "part": "xc7a100t-csg324-1",
+        "top": "ebaz_t805",
+        "profile": "Derived tb/ebaz_t425 integration, DEVICE_ID16/FPU1, T8001/accurate1/OBS0/TEST1, CLOCK_HZ50MHz, all algorithms0,4KB RAM,one parallel C012+B008-style control,no external memory",
+        "source_sha256": {
+          "rtl/t805/fpu/t805_fp_convert.v": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a",
+          "rtl/t805/fpu/t805_fp_arith.v": "f2f7dfdfbd50c44249a84007e7cdb88f65e95d8fb7207fbc63bdc49e9c528f17",
+          "rtl/t425/core/t425_core.v": "be1d923e1dddcc0b76925565ce7f4296b5095cbe45c16cb4b9c3c7ad984e9400",
+          "ebaz_t805.v": "6cefcf7ed0921b0e9341e321f476f3292d07b4b391c4083100eeccb1fc33502f"
+        },
+        "settings_sha256": "d19c6f6003cb0bc0725a221f10b236a2cf8706d6f618ea6d8c267a7369252742",
+        "project_sha256": "9a646e9680076eb678c62fa988801b415fd097d5495ddc75ccee3f6d4a381146",
+        "scope": "Matched synthesis only; no routed frequency or fit claim.",
+        "matched_baseline": "integrated-fpu-combined",
+        "other_sources": "Full input manifest identified by inputs_manifest_sha256; matched profile retains remaining sources."
+      },
+      "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+      "report_sha256": "b69d19613ece80ed4acddcce5149047497f09b8693395825439541532ef416f3",
+      "exit_code": 0,
+      "inputs_manifest_sha256": "4346d71b79f6cf04beaa9a6aeead7ad66a89a2fd77c49d0a3e6caea7181d547e",
+      "launch_record_sha256": "ff81851e2d54371b60b8b803f739ee9fe30a064407df7d0e18eac941d5821635"
+    }
+  },
+  "measurement_profiles": {
+    "standalone_XST": "ISE14.7 Area2/iobufNO, xc7z010-clg400-1, top t805_fp_convert, all general-converter interface ports retained. Maximum combinational delay, not core period.",
+    "standalone_Quartus": "Quartus13.0.1 Build232 SP1 Web64bit, EP2C35F484C8, top t805_fp_convert, Analysis/synthesis only, no fitter/timing result.",
+    "integrated_XST": "ISE14.7 Area2/iobufNO, xc7a100t-csg324-1, derived tracked tb/ebaz_t425.v renamed ebaz_t805 with DEVICE_ID16/FPU1, T8001/accurate1/OBS0/TEST1, CLOCK_HZ50MHz, all algorithms0,4KB RAM,one parallel C012+B008-style control,no external memory. No supplied timing constraints.",
+    "conclusion": "903 integrated LUTs saved;8991FF/oneRAMB36 unchanged; estimated period71.856->70.528ns. Standalone maxcombin delay worsens41.361->42.281ns. No routed/Vivado/fit or FPU-disabled additive-saving claim."
+  },
+  "warning_comparisons": {
+    "converter-final": {
+      "before": 0,
+      "after": 0,
+      "new_warning_class": false,
+      "detail": "No warnings before or after."
+    },
+    "quartus-converter-final": {
+      "before": 12,
+      "after": 10,
+      "new_warning_class": false,
+      "detail": "Two10764 signed-shift warnings removed; none added."
+    },
+    "integrated-converter-final": {
+      "before": 1198,
+      "after": 1166,
+      "new_warning_class": false,
+      "detail": "32 disabled trace_a_o constant-zero trimming diagnostics removed; four existing write/trace observation nodes exchange1710/1895 trimming categories."
+    }
+  },
+  "qualification": {
+    "capture_revision": "bd66ca98208bc49f189029b105c0f7a00900850f",
+    "source_dirty": true,
+    "explanation": "Qualified before converter commit on arithmetic parent;531 frozen content hashes identify actual source/proof inputs, not bare parent revision.",
+    "frozen_inputs": 531,
+    "frozen_inputs_manifest_sha256": "8e840a9513a6e9fdd27f76734013d846ae4f14982332c79b68721e78fdb4b416",
+    "frozen_corpus_manifest_sha256": "e42b9ab915a41316b7996e2d347ff0f7a9399311ff58f62477584ed9108ef98d",
+    "verification_image": "sha256:e1a1325ec45d7aa71653384a6dfc806ab8a67e68cd0216b69c603405a02eeaa6",
+    "gates": {
+      "smoke": {
+        "command": "make smoke",
+        "exit_code": 0,
+        "status": "passed",
+        "log_sha256": "f15d94b321c07facc81af80b895c2f1c881fe76896bd75158ba2306ff2f04137",
+        "tests": 372,
+        "seconds": 2.783,
+        "skips": 0
+      },
+      "test": {
+        "command": "make test",
+        "exit_code": 0,
+        "status": "passed",
+        "log_sha256": "0e467d1cfe6200db2c3b11354e68dcc13fd9c28fabb9c9d70deb3fe237b6e895",
+        "tests": 1013,
+        "seconds": 2421.486,
+        "skips": 0
+      },
+      "synth": {
+        "command": "make synth-check",
+        "exit_code": 0,
+        "status": "passed",
+        "log_sha256": "c3e793b895e82b63625c4111c19c2aed10bcf6a0f747d14bf607954e8485c9ef",
+        "profiles": 19
+      }
+    },
+    "external_TVS": {
+      "tvs1-stock": {
+        "cases": 54,
+        "input_packets": 3179360,
+        "output_bytes": 50923600,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 0,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 0,
+          "DIV_ALGORITHM": 0,
+          "SHIFT_ALGORITHM": 0,
+          "NORM_ALGORITHM": 0,
+          "MOVE2D_ALGORITHM": 0,
+          "CRC_ALGORITHM": 0,
+          "BITCNT_ALGORITHM": 0,
+          "ACCURATE_INSTRUCTION_TIMING": 1
+        },
+        "executable_sha256": "0594e6feda266eaf3ac1c5b2abd488664bfd626ab92484537238a45ea21c0dbf",
+        "manifest_sha256": "d8812fdfff0194da18f9335ebceb3014e87553d959ed96c7b5a44424bd0ac6b9",
+        "sources_match_frozen": true
+      },
+      "tvs1-fast": {
+        "cases": 54,
+        "input_packets": 3179360,
+        "output_bytes": 50923600,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 0,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 2,
+          "DIV_ALGORITHM": 2,
+          "SHIFT_ALGORITHM": 1,
+          "NORM_ALGORITHM": 1,
+          "MOVE2D_ALGORITHM": 1,
+          "CRC_ALGORITHM": 1,
+          "BITCNT_ALGORITHM": 1,
+          "ACCURATE_INSTRUCTION_TIMING": 1
+        },
+        "executable_sha256": "1bec6f45a66d7925a3ad84e0ceb7e14e31ce00e1c914582276e1f7dadbe19317",
+        "manifest_sha256": "d8812fdfff0194da18f9335ebceb3014e87553d959ed96c7b5a44424bd0ac6b9",
+        "sources_match_frozen": true
+      },
+      "tvs1-t805g": {
+        "cases": 481,
+        "input_packets": 4680928,
+        "output_bytes": 120655440,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 16,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 1,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 0,
+          "DIV_ALGORITHM": 0,
+          "SHIFT_ALGORITHM": 0,
+          "NORM_ALGORITHM": 0,
+          "MOVE2D_ALGORITHM": 0,
+          "CRC_ALGORITHM": 0,
+          "BITCNT_ALGORITHM": 0,
+          "ACCURATE_INSTRUCTION_TIMING": 0
+        },
+        "executable_sha256": "a943c467bb6cb06f3e8857346d1f2d6dd21d6bacff34dc46d6c2fb4da938a0f7",
+        "manifest_sha256": "1af2ed20e23930bcc4f4058746a1fc239d63b6ffa7c536b9e7c4399c9b7be7cc",
+        "sources_match_frozen": true,
+        "FP_subset": {
+          "cases": 432,
+          "input_packets": 1819648,
+          "output_bytes": 74821120
+        }
+      },
+      "tvs2-t425c": {
+        "cases": 690,
+        "input_packets": null,
+        "output_bytes": 353280,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "DEVICE_ID": 2
+        },
+        "executable_sha256": "389fa60334f82e33d002e1fac06c725a6a1acfdb98acb5e9df8ddba6a9687cf4",
+        "manifest_sha256": "23e8167a9708c2cab89ec58b83b5d43f2893b0081ade4bd4ecd35c9b65cb91a5",
+        "sources_match_frozen": true
+      },
+      "tvs2-t805g": {
+        "cases": 690,
+        "input_packets": null,
+        "output_bytes": 353280,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 1,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "DEVICE_ID": 16
+        },
+        "executable_sha256": "1c85b00360a4bde62bc9c26ab3e6b98f50d011bedd2ebd5df3b9ccef3fddbd44",
+        "manifest_sha256": "51c7aaa58ca8d82522814f36b34b1f89f52a537c70556e07aa86a390fedd7d16",
+        "sources_match_frozen": true
+      },
+      "frozen_input_files": 531,
+      "frozen_corpus_files": 3929
+    },
+    "acceptance_verifier_sha256": "b10b81a2130336d7beb4dd4aa94d15e040f6eaafbe21bb0761928f10400a1749",
+    "verified_acceptance_sha256": "f6f35bfd391f2e58a83be6121238dc525c65444d5a62e655c69d31d3f9b06715",
+    "verification_log_sha256": "f6f35bfd391f2e58a83be6121238dc525c65444d5a62e655c69d31d3f9b06715",
+    "independent_verification": "Verifier returned0; complete distinct inventories, full consumption, raw byte-exact unmasked outputs, source/build/executable/configuration and corpus identities checked. Fresh results on this converter source; no parent packet acceptance transferred.",
+    "historical_attempt": "An earlier syntax/lint attempt failed because simulation helper local names shadowed module registers. Its logs were archived separately; final source renames only those locals and completes all required gates without skips."
+  },
+  "reproduction": {
+    "manual_XZ": "python3 tests/fixtures/fpu-converter-parts/check.py",
+    "manual_binary": "python3 tests/fixtures/fpu-converter-parts/prove_binary.py",
+    "numerical": "PYTHONPATH=tools python3 -m unittest tests.test_fp_convert -v",
+    "TVS_requirements": "External TVS corpus and documented compiler/emulator dependencies; run existing scripts/run_tvs1.py and scripts/run_tvs2.py with profiles below; output/corpus directories are caller-supplied.",
+    "TVS_profiles": [
+      "python3 scripts/run_tvs1.py --tvs-dir \"$TVS_DIR\" --sample 0 --workers 3 --clk-mhz 20 --reference t425a --device-id T425A --accurate-instruction-timing 1 --output-dir \"$CONVERTER_OUT/tvs1-stock\"",
+      "python3 scripts/run_tvs1.py --tvs-dir \"$TVS_DIR\" --sample 0 --workers 3 --clk-mhz 20 --reference t425a --device-id T425A --accurate-instruction-timing 1 --mul-algorithm dsp --div-algorithm four-bit --shift-algorithm barrel --norm-algorithm parallel --bitcnt-algorithm parallel --move2d-algorithm fast --crc-algorithm parallel --output-dir \"$CONVERTER_OUT/tvs1-fast\"",
+      "python3 scripts/run_tvs1.py --tvs-dir \"$TVS_DIR\" --sample 0 --workers 3 --clk-mhz 20 --reference t805g --device-id T805G --t805-fpu --accurate-instruction-timing 0 --output-dir \"$CONVERTER_OUT/tvs1-t805g\"",
+      "python3 scripts/run_tvs2.py --tvs-dir \"$TVS_DIR\" --workers 1 --reference t425c --device-id T425C --output-dir \"$CONVERTER_OUT/tvs2-t425c\"",
+      "python3 scripts/run_tvs2.py --tvs-dir \"$TVS_DIR\" --workers 1 --reference t805g --device-id T805G --t805-fpu --output-dir \"$CONVERTER_OUT/tvs2-t805g\""
+    ]
+  },
+  "limits": [
+    "No sequential or exhaustive four-state formal claim; nonpositive helper calls are simulation-only compatibility.",
+    "Measurements are synthesis estimates; unit delay worsens while this integrated estimate improves. No routed, Vivado, fit or FPU-disabled additive-saving claim.",
+    "Earlier converter probes and rejected fixed-store source supply no acceptance for final4019.",
+    "Current PR remains for review without automatic merge; later shared-ALU/microsequenced work has separate source and acceptance."
+  ]
+}

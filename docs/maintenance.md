@@ -174,6 +174,81 @@ list. The `lint` target elaborates `t425_top`; the `synth` target checks
 `t425_hw` and Xilinx RAM inference before full logic mapping. Packaging was
 verified with FuseSoC 2.4.7 and Edalize 0.6.8.
 
+## FPGA comparison policy
+
+
+Use a small device matrix and one relevant functional profile per matched
+baseline/candidate pair. Installed device-family coverage and the 19 generic
+synthesis profiles serve separate purposes; neither requires a whole-core
+vendor build for every supported family or parameter combination.
+
+| Role | Part and tool | Use |
+| --- | --- | --- |
+| Primary performance target | XC6VLX365T-1FF1156, ISE 14.7 | Routine internal-clock area and timing comparisons |
+| Altera reference | Generic 5CGXFC7C7F23C8, Quartus II 13.0sp1 | Matched area/inference and fitted timing comparisons; board ownership is not assumed |
+| Conditional compact target | XC7Z010CLG400-1, ISE or separately qualified Vivado | Capacity checkpoints for plausible compact implementations and Vivado hand-off |
+
+Retain historical Artix-100T and Cyclone II results with their original source
+and profile identities. Repeat them to resolve a specific comparison, rather
+than expanding routine full-core sweeps. Installed part data and counter
+smoke results qualify toolchain setup; processor fit and timing require their
+own controlled comparisons.
+
+The routine profile is one T425-equivalent core with accurate instruction
+timing, 1,024 words (4 KB) of internal RAM, one parallel C012 host,
+B008-style reset/Analyse/Error controls and no external memory. Disable the
+optional T800 instructions, FPU and observation. Keep the default algorithm
+selectors at zero. For `tb/ebaz_t425.v`, explicitly set `INCLUDE_T800_OPS=0`
+and `ACCURATE_INSTRUCTION_TIMING=1`; its current defaults enable T800
+instructions. Keep `CLOCK_HZ=50000000` and record the wrapper's
+`SELF_TICK=0`, `SYNC_TICK=0` and `INCLUDE_TEST_OPS=1` settings. `CLOCK_HZ`
+sets the tick divider; declare a separate timing constraint for `clk_i`. The
+wrapper hardwires FPU disable, so enabled-FPU experiments require separately specified
+tops and profile records. Keep standalone unit and integrated results separate.
+
+Cache a baseline only by the complete source/wrapper and parameter hashes,
+exact part, tool/image digest, constraints, seed and optimisation effort.
+Change one implementation at a time and keep other pair inputs fixed. Report
+resources, warnings and percentage deltas within each vendor/device/profile;
+LEs, ALMs and Xilinx LUTs are not interchangeable capacity units. A modest
+logic increase can be worthwhile when useful throughput improves.
+
+Distinguish synthesis estimates, routed internal-clock timing and board timing.
+Generic fits may use declared arbitrary/tool-selected pins. External I/O paths
+without input/output timing budgets remain unconstrained; report them and make
+no board-interface closure claim. Record whether the requested clock constraint
+was met, even when routing exits successfully. Use controlled constraints,
+seed and effort for finalists, adding fixed seeds if a small gain needs checking.
+
+Evaluate cycles per useful operation and clock frequency together: useful
+throughput is frequency multiplied by useful IPC. Preserve or explicitly state
+changes to instruction timing and stalls. Do not predict multicore deployment
+by dividing total device resources by one-core use; qualify the actual composed
+top and its shared infrastructure separately.
+
+The [parent characterisation](investigations/core-window-parent-characterisation.json)
+records a bounded example of placement and tighter-constraint checks. Preserve
+the unchanged 50 MHz functional profile separately from 16/17/18 ns headroom
+constraints. Small single-fit clock differences do not establish robust speed
+gains or a deployment frequency. A completed bounded attempt budget does not
+authorise another target, seed or constraint sweep.
+
+A historical area win on a different device or older core does not establish
+value on current main. Preserve a negative current-platform result, hold the
+candidate when its trade-off is unsuitable, and keep its old qualification
+record unchanged. In particular, PR23's current selector probe remains held;
+the separate PR24/25 FPU proposal needs fresh combined acceptance on the
+unchanged PR32 core. Its enabled-FPU physical performance is unmeasured.
+
+Before publishing a changed RTL combination as qualified, complete the required
+smoke/full/synthesis gates and all five source-specific full TVS profiles, with
+independent source, executable, configuration, inventory, consumption and
+unmasked byte-output verification. Keep assertions, deadlines and zero-skip
+requirements unchanged. Run full regressions serially and protect ISPY from
+competing owned compiler/CAD jobs; do not pause unrelated sessions. Exact module
+reuse preserves implementation identity but does not transfer whole-core
+acceptance. Apply strict documentation and diff checks to the final prose.
+
 ## Internal RAM portability
 
 `mem_core` uses a shared 32-bit array with four byte write enables by default.

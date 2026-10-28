@@ -1,0 +1,466 @@
+{
+  "status": "Local smoke/full/19-profile synthesis, hosted CI and fresh source-specific full TVS passed; review ready; Vivado and physical fit remain separate",
+  "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+  "scope": {
+    "file": "rtl/t425/core/t425_core.v",
+    "core_sha256": "862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf",
+    "source_selection": {
+      "selector_widths": {
+        "ireg": 3,
+        "insn_pc": 2,
+        "exe_next": 2,
+        "analyse_iptr_r": 3,
+        "analyse_wdesc_r": 2,
+        "sched_iptr_r": 2,
+        "sched_wdesc_r": 2,
+        "save_desc": 3,
+        "ins_time": 3,
+        "ins_prev_addr": 3,
+        "ins_subsequent": 2,
+        "del_prev": 3
+      },
+      "original_NBA_sites": 54,
+      "distinct_destination_RHS_choices": 44,
+      "hold": 0,
+      "priority": "Defaults before reset; final NBAs after all original logic including late fetch adoption. Original conditions and write order retained.",
+      "dependencies": "Moved RHS use stable old module state; sched_emit_retirement emit argument is only a guard. Eleven untimed main-process calls.",
+      "excluded": "hard_chan_addr, mixed whole/partial status writes, architectural state/cycle/default changes"
+    },
+    "serial_SHL_SHR": "Generic sec_a/SHR datapaths unused by serial dispatch are guarded out. Dedicated iterative commit/pad/trace paths, full count, sec_known/sec_err and nonserial expressions retained.",
+    "proof_limits": "Independent actual-source inverse reconstruction and control/dependency audit; no exhaustive whole-core formal or four-state equivalence. Private unused serial decoder result intentionally differs."
+  },
+  "benchmark": {
+    "source": "tb/ebaz_t425.v",
+    "description": "One parallel C012, B008-style synchronous reset/analyse/error, one host link; other links tied off; no external memory",
+    "parameters": {
+      "CLOCK_HZ": 50000000,
+      "DEVICE_ID": 0,
+      "INT_RAM_WORDS": 1024,
+      "MEMORY_BACKEND": 2,
+      "SELF_TICK": 0,
+      "SYNC_TICK": 0,
+      "INCLUDE_T800_OPS": 1,
+      "ACCURATE_INSTRUCTION_TIMING": 1,
+      "ENABLE_OBSERVATION": 0,
+      "INCLUDE_TEST_OPS": 1,
+      "INCLUDE_T805_FPU": 0,
+      "all_algorithm_selectors": 0
+    }
+  },
+  "xst": {
+    "base_commit": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+    "profile": "tb/ebaz_t425 defaults: T8001, accurate1, FPU0 OBS0 TEST1, algorithms0, RAM1024, one parallel C012, no ext memory",
+    "part": "xc7z010-clg400-1",
+    "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+    "settings": "ISE14.7 Area2, iobufNO",
+    "project_sha256": "3a3aadcf53ceec15958f31674522eaffe60930d05127ddca33702fa7209fccb3",
+    "settings_sha256": "c08897b9e1468d785c4fa87e4a6030d62101594dbc529b5f5fce87f21c720830",
+    "results": {
+      "baseline": {
+        "core_sha256": "be1d923e1dddcc0b76925565ce7f4296b5095cbe45c16cb4b9c3c7ad984e9400",
+        "report_sha256": "f40226c31c9f5c0f76644952ce97a708a98895ab197a713d9b36e32abb94212b",
+        "LUT": 25479,
+        "FF": 5716,
+        "period_ns": 23.58,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "serial-shift": {
+        "core_sha256": "c5f3f5d3e1c5a24391e433e927231daa9b01a88387315a9d32beee56ed4e317b",
+        "report_sha256": "6c3a3e9f9e4b10d0f05f05de53f20be46733acea2a19c869dcbaee46af6abd92",
+        "LUT": 25346,
+        "FF": 5716,
+        "period_ns": 23.746,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "address-sharing": {
+        "core_sha256": "feeae292e2ef1c66e08864fc2e42e1554ca800d5b9250f967f694b24c2383b2e",
+        "report_sha256": "2e30515fa83c46408cfe035be0cebd43c951b4647a4b70e176e01c60e1b21572",
+        "LUT": 25480,
+        "FF": 5716,
+        "period_ns": 23.767,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "remaining-selectors": {
+        "core_sha256": "d7462c64fbc11f269894a254d698c50fe90d64d56b7b93ee8d93e2028c30a30c",
+        "report_sha256": "6b18ec7e5b3171c626a73ea887d8d5c27ed5adbd3cb8766242b682801e8a7214",
+        "LUT": 23585,
+        "FF": 5719,
+        "period_ns": 23.871,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "combined": {
+        "core_sha256": "103f4e65ce15c5fe637b0571a2830799ee5039b7e6ac196c0b4890dd30367309",
+        "report_sha256": "ef114431c7e520df18b7a4f5d11b724b26e11a144301289038a78285fc84786f",
+        "LUT": 23615,
+        "FF": 5723,
+        "period_ns": 23.352,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "combined-no-channel": {
+        "core_sha256": "862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf",
+        "report_sha256": "6b47943551c2e7edb2af31b3574774a0a0b0ba546f32c7c711e2d8d9d3430ccb",
+        "LUT": 23488,
+        "FF": 5720,
+        "period_ns": 23.161,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      },
+      "reset-first": {
+        "core_sha256": "06e2e3aabad8ea57e35aff3c3e6fed6e9fb0582fea9d7183ba21f8bca69fc230",
+        "report_sha256": "c2d66031a86f9cff15add3cae527509d8ce230c79d679648bebb143f6ca15280",
+        "LUT": 23700,
+        "FF": 5719,
+        "period_ns": 23.722,
+        "RAMB36": 1,
+        "exit_code": 0,
+        "input_hashes_unchanged": true,
+        "warning_count": 1120
+      }
+    },
+    "selected": "combined-no-channel",
+    "limits": "XST synthesis estimates; over device capacity. No place/route or Vivado qualification."
+  },
+  "xst_FF_attribution": {
+    "added_instances": [
+      "sched_resume_next_r[0]",
+      "sched_resume_next_r[3]",
+      "sched_resume_next_r[4]",
+      "sched_resume_next_r[5]"
+    ],
+    "removed_instances": [],
+    "finding": "Baseline removes these as equivalent to bit1 and bit6 respectively; selected candidate retains them. Same architectural registers and initial inference counts. No selector FFs or latches in EDIF.",
+    "limit": "Observed later register-merging difference; no claim about the internal CAD-pass cause."
+  },
+  "xst_warnings": {
+    "baseline": 1120,
+    "candidate": 1120,
+    "differences": "Same count. Link3 i_pri_0 unconnected warning changes from constant-pushing 1898 to node2677; area ratio warning changes 186 to 171. Overcapacity warning remains."
+  },
+  "quartus": {
+    "part": "EP2C35F484C8",
+    "image": "sha256:db4789d33091cf8dfdae758884c32c12285590b0c0aa9d6c0e15e96d8d0ff469",
+    "version": "13.0.1 Build232 SP1 Web Edition, 64-bit",
+    "flow": "quartus_map analysis and synthesis only; no fit or timing run",
+    "processors": 4,
+    "baseline": {
+      "exit_code": 0,
+      "input_hashes_unchanged": true,
+      "summary": {
+        "Analysis & Synthesis Status": "Successful - Sat Oct 24 22:21:30 2026",
+        "Quartus II 64-Bit Version": "13.0.1 Build 232 06/12/2013 SP 1 SJ Web Edition",
+        "Revision Name": "design",
+        "Top-level Entity Name": "ebaz_t425",
+        "Family": "Cyclone II",
+        "Total logic elements": "28,093",
+        "Total combinational functions": "27,078",
+        "Dedicated logic registers": "5,718",
+        "Total registers": "5718",
+        "Total pins": "28",
+        "Total virtual pins": "0",
+        "Total memory bits": "32,768",
+        "Embedded Multiplier 9-bit elements": "0",
+        "Total PLLs": "0"
+      },
+      "warning_count": 28,
+      "error_count": 0
+    },
+    "candidate": {
+      "exit_code": 0,
+      "input_hashes_unchanged": true,
+      "summary": {
+        "Analysis & Synthesis Status": "Successful - Sat Oct 24 22:20:57 2026",
+        "Quartus II 64-Bit Version": "13.0.1 Build 232 06/12/2013 SP 1 SJ Web Edition",
+        "Revision Name": "design",
+        "Top-level Entity Name": "ebaz_t425",
+        "Family": "Cyclone II",
+        "Total logic elements": "28,034",
+        "Total combinational functions": "27,019",
+        "Dedicated logic registers": "5,718",
+        "Total registers": "5718",
+        "Total pins": "28",
+        "Total virtual pins": "0",
+        "Total memory bits": "32,768",
+        "Embedded Multiplier 9-bit elements": "0",
+        "Total PLLs": "0"
+      },
+      "warning_count": 28,
+      "error_count": 0
+    },
+    "warnings": "Identical warning multisets after source-line normalisation; no new classes",
+    "results_sha256": "d6a1c08d5b8d58f5ce01ace31b5c65fb98e4732c4c65f5f70528d07cfb5016ad"
+  },
+  "local_qualification": {
+    "verification_image": "sha256:e1a1325ec45d7aa71653384a6dfc806ab8a67e68cd0216b69c603405a02eeaa6",
+    "frozen_input_count": 518,
+    "frozen_manifest_sha256": "5191693512f63e6592be5fa5f18c306c1658ccd0fd928007b03e33d1fa10d845",
+    "frozen_inputs_unchanged": true,
+    "capture_revision": "9e6629030e38afc50da4c4ddb29784ff5ffdff28",
+    "source_dirty": true,
+    "gates": {
+      "smoke": {
+        "command": "make smoke",
+        "status": "passed",
+        "log_sha256": "58b15fd8af33aa49633bb571557971182fdae533010cf8ccf5fd6caec238bca7",
+        "exit_code": 0,
+        "tests": 372,
+        "seconds": 2.812,
+        "skips": 0
+      },
+      "test": {
+        "command": "make test",
+        "status": "passed",
+        "log_sha256": "111652d8ceeea504627a63effb9a7c5999f6dfc7612fef8b174db02963c56834",
+        "exit_code": 0,
+        "tests": 1013,
+        "seconds": 3035.393,
+        "skips": 0
+      },
+      "synth": {
+        "command": "make synth-check",
+        "status": "passed",
+        "log_sha256": "c3e793b895e82b63625c4111c19c2aed10bcf6a0f747d14bf607954e8485c9ef",
+        "exit_code": 0,
+        "passed_profiles": [
+          "yosys t425_top synth-check OK",
+          "yosys t425_core (T805 FPU, observation enabled) synth-check OK",
+          "yosys t425_hw native memory synth-check OK",
+          "yosys standalone mem_t425bus default periodic refresh synth-check OK",
+          "yosys mem_t425bus fastest preset0 periodic refresh synth-check OK",
+          "yosys mem_t425bus preset8 early SRAM refresh-disabled synth-check OK",
+          "yosys mem_t425bus custom18-ClockIn early zero-strobe odd-E synth-check OK",
+          "yosys standalone mem_t425_bridge synth-check OK",
+          "yosys t425_memory PINS runtime configuration synth-check OK",
+          "yosys t425_memory_top PINS composed hardware synth-check OK",
+          "yosys t425_memory direct preset8 SRAM synth-check OK",
+          "yosys t425_top (OBSERVATION=1, T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=0, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK",
+          "yosys t425_top (OBSERVATION=1, T800=1, TEST_OPS=0, SHIFT_ALGORITHM=1, NORM_ALGORITHM=1, BITCNT_ALGORITHM=1, MOVE2D_ALGORITHM=1, CRC_ALGORITHM=1, MUL_ALGORITHM=1, DIV_ALGORITHM=1, SELF_TICK=0, ACCURATE_INSTRUCTION_TIMING=1) synth-check OK",
+          "yosys c011_serial (MODE 1) synth-check OK",
+          "yosys c012 (MODE 2) synth-check OK",
+          "yosys c012_parallel synth-check OK",
+          "yosys t425_crc (serial) synth-check OK",
+          "yosys t425_div (DIV_ALGORITHM=2) synth-check OK",
+          "yosys t425_mul (inferred DSP pipeline) synth-check OK"
+        ]
+      }
+    },
+    "independent_review_sha256": "43860897d0e61e4864d808c688b674a22c5415367693d4b4a073c333e83fb281",
+    "ISPY": "Own synthesis paused during ISPY and resumed afterwards; assertions/deadlines unchanged.",
+    "environment": "Container entrypoint installs D7205/emulator; t4 alias to t4lnx64 created before tests to enable compiler-backed checks."
+  },
+  "external_TVS": {
+    "status": "PASSED: five fresh full profiles on this changed source; exact source/configuration/binary/corpus identities independently verified",
+    "capture_revision": "4922f76567869df52d2632f91fb192ceb55648a2",
+    "source_dirty": false,
+    "verification_image": "sha256:e1a1325ec45d7aa71653384a6dfc806ab8a67e68cd0216b69c603405a02eeaa6",
+    "frozen_input_count": 518,
+    "frozen_manifest_sha256": "c99c38b338ac4325824f4eee9a3b4d2061a80d1a99cd29e909577c2a8fde5126",
+    "frozen_corpus_files": 3929,
+    "frozen_corpus_manifest_sha256": "e42b9ab915a41316b7996e2d347ff0f7a9399311ff58f62477584ed9108ef98d",
+    "source_hashes": {
+      "rtl/t425/core/t425_core.v": "862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf",
+      "rtl/t805/fpu/t805_fp_arith.v": "a85d62c0c7b553e185d98f949a7f194386e43a93c93dfae0a7ce2e806d58066b",
+      "rtl/t805/fpu/t805_fp_convert.v": "24dc2e283ee873ff9831a3e4367906c7ee330094f03a57af42054f5369778157"
+    },
+    "verification_exit_code": 0,
+    "verification_log_sha256": "1769c1c6dabdabf849e05ed2e26f8e6316d6e0f67c7753bae94e74dcf7e2dad7",
+    "verified_acceptance_sha256": "1769c1c6dabdabf849e05ed2e26f8e6316d6e0f67c7753bae94e74dcf7e2dad7",
+    "verifier_sha256": "5f770756ea99d59ed208ce70432791221d4304ddd208f4fb8b752bcbffe0fb1a",
+    "checks": [
+      "All frozen functional input and corpus hashes unchanged.",
+      "Exact reference case inventories, actual executable hashes, build-source hashes and parameter/configuration identities.",
+      "Full unmasked byte equality and complete TVS1 packet consumption; actual-output/program/reference/input/recovery hashes verified.",
+      "TVS2 full ordered TBOLDR 1.1 session, original run/max/recovery cycles and output metadata."
+    ],
+    "profiles": {
+      "tvs1-stock": {
+        "cases": 54,
+        "input_packets": 3179360,
+        "output_bytes": 50923600,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 0,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 0,
+          "DIV_ALGORITHM": 0,
+          "SHIFT_ALGORITHM": 0,
+          "NORM_ALGORITHM": 0,
+          "MOVE2D_ALGORITHM": 0,
+          "CRC_ALGORITHM": 0,
+          "BITCNT_ALGORITHM": 0,
+          "ACCURATE_INSTRUCTION_TIMING": 1
+        },
+        "executable_sha256": "76204cd544b91d700d7bdac703d6182396471d20acf662a941c4389874b10d43",
+        "manifest_sha256": "d8812fdfff0194da18f9335ebceb3014e87553d959ed96c7b5a44424bd0ac6b9",
+        "sources_match_frozen": true,
+        "report_sha256": "e49cbb92bc171fbe5f96ebcb5f9db6ddd52d54592d818566c84d71c6ccabada0",
+        "configuration_sha256": "a9e59b01fac2413e92d6079dc2e4aa72302cdfda2615441191faa49d123a1976",
+        "sample": 0,
+        "workers": 3,
+        "clk_mhz": 20,
+        "full_input_consumption_verified": true
+      },
+      "tvs1-fast": {
+        "cases": 54,
+        "input_packets": 3179360,
+        "output_bytes": 50923600,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 0,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 2,
+          "DIV_ALGORITHM": 2,
+          "SHIFT_ALGORITHM": 1,
+          "NORM_ALGORITHM": 1,
+          "MOVE2D_ALGORITHM": 1,
+          "CRC_ALGORITHM": 1,
+          "BITCNT_ALGORITHM": 1,
+          "ACCURATE_INSTRUCTION_TIMING": 1
+        },
+        "executable_sha256": "754d08cb7561905e912618734395fcae9ff84beff047f2f3cdfd0fb72c55e89c",
+        "manifest_sha256": "d8812fdfff0194da18f9335ebceb3014e87553d959ed96c7b5a44424bd0ac6b9",
+        "sources_match_frozen": true,
+        "report_sha256": "679de0702977977835afa3b4030fc59ba1a393cb9ec72fb9d85d701add668fc3",
+        "configuration_sha256": "93db097a91fd1e97aa428e0ba9571a18c3c62f7c55ce68d395e7698bd912a481",
+        "sample": 0,
+        "workers": 3,
+        "clk_mhz": 20,
+        "full_input_consumption_verified": true
+      },
+      "tvs1-t805g": {
+        "cases": 481,
+        "input_packets": 4680928,
+        "output_bytes": 120655440,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "DEVICE_ID": 16,
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 1,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "MUL_ALGORITHM": 0,
+          "DIV_ALGORITHM": 0,
+          "SHIFT_ALGORITHM": 0,
+          "NORM_ALGORITHM": 0,
+          "MOVE2D_ALGORITHM": 0,
+          "CRC_ALGORITHM": 0,
+          "BITCNT_ALGORITHM": 0,
+          "ACCURATE_INSTRUCTION_TIMING": 0
+        },
+        "executable_sha256": "3e76aacb283aaf81527b6eff0a6e456d7d0dfa6a8bcdfa11150b5c8ee2739ba8",
+        "manifest_sha256": "1af2ed20e23930bcc4f4058746a1fc239d63b6ffa7c536b9e7c4399c9b7be7cc",
+        "sources_match_frozen": true,
+        "report_sha256": "dd7248192a3917512e6f6f26062ed4271a03fdaff27e3f00b9ae251f124ef5b0",
+        "configuration_sha256": "840fb5a502bd2f40fa5b47837b2c2bf693b72f4391574ff4c6e3345a4da99968",
+        "FP_subset": {
+          "cases": 432,
+          "input_packets": 1819648,
+          "output_bytes": 74821120
+        },
+        "sample": 0,
+        "workers": 3,
+        "clk_mhz": 20,
+        "full_input_consumption_verified": true
+      },
+      "tvs2-t425c": {
+        "cases": 690,
+        "input_packets": null,
+        "output_bytes": 353280,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 0,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "DEVICE_ID": 2
+        },
+        "executable_sha256": "f1bcb061547dd897a685699ddefa8773b3017c37e60a9b83c604b2bd3666be26",
+        "manifest_sha256": "23e8167a9708c2cab89ec58b83b5d43f2893b0081ade4bd4ecd35c9b65cb91a5",
+        "sources_match_frozen": true,
+        "report_sha256": "1e05d365b2d9d86bfce79a59d83f69cefbaddebc73d0a1a6c2ed893fa38c835c",
+        "execution_mode": "ordered_tboldr_1_1_session",
+        "effective_workers": 1,
+        "clk_mhz": 20,
+        "run_cycles": 1000000,
+        "max_cycles": 10000000,
+        "recovery_wait_cycles": 4000000,
+        "ordered_session_metadata_verified": true
+      },
+      "tvs2-t805g": {
+        "cases": 690,
+        "input_packets": null,
+        "output_bytes": 353280,
+        "all_byte_exact_unmasked": true,
+        "parameters": {
+          "ENABLE_OBSERVATION": 1,
+          "INCLUDE_T800_OPS": 1,
+          "INCLUDE_T805_FPU": 1,
+          "INCLUDE_TEST_OPS": 1,
+          "INT_RAM_WORDS": 1024,
+          "SELF_TICK": 0,
+          "SYNC_TICK": 0,
+          "DEVICE_ID": 16
+        },
+        "executable_sha256": "65dd34e77d9e436ec77e527e310921e6bdcb8fa870c9fe79a4aa4501497099fd",
+        "manifest_sha256": "51c7aaa58ca8d82522814f36b34b1f89f52a537c70556e07aa86a390fedd7d16",
+        "sources_match_frozen": true,
+        "report_sha256": "8b8b95945f2c60a31bb02b288a763f8c0ff24e74102106da62c8ec35a140f33b",
+        "execution_mode": "ordered_tboldr_1_1_session",
+        "effective_workers": 1,
+        "clk_mhz": 20,
+        "run_cycles": 1000000,
+        "max_cycles": 10000000,
+        "recovery_wait_cycles": 4000000,
+        "ordered_session_metadata_verified": true
+      }
+    },
+    "baseline_record": "optimisation-integration-qualification.json",
+    "baseline_scope": "Earlier main TVS acceptance remains pinned to its own source; no baseline packet results were transferred.",
+    "documentation_followup": "Replay captured clean revision 4922f765 before this documentation-only update. Local gates retain their original precommit capture above. Functional inputs remain unchanged; this update does not rerun or relabel RTL gates."
+  },
+  "limits": [
+    "Unmerged review candidate; no automatic merge requested.",
+    "No Vivado, placement/routing or board-fit result.",
+    "Selected XST result exceeds XC7Z010 LUT capacity by 5888; estimated period is not routed timing.",
+    "T805 FPU is disabled in area benchmark; no claim of FPU area improvement.",
+    "Other trial sources were experiments; no full regression claim for discarded variants."
+  ],
+  "hosted_CI": {
+    "status": "passed",
+    "scope": "PR23 hosted checks passed before this documentation-only qualification follow-up; final documentation commit checks are separate."
+  }
+}

@@ -225,6 +225,60 @@ mathematical operations. These reference functions are excluded from hardware
 with both `SYNTHESIS` and synthesis translation guards. They preserve X/Z
 propagation without adding FPGA datapath logic.
 
+#### FPU arithmetic selection and rounding
+
+Finite add/subtract selects aligned operands and an add/subtract control before
+a common 128-bit modular result. The captured sign already incorporates the
+subtraction opcode. The original procedural guard order, result sign and
+exponent selection remain intact, including cancellation and unknown inputs.
+This changes combinational selection without adding a clocked stage.
+
+The rounding increment uses the guard bit, lower sticky bits and retained LSB
+from the original work value, before the final significand increment:
+
+| Format | Guard | Sticky | Retained LSB |
+| --- | --- | --- | --- |
+| Binary64 | `work_q[2]` | reduction of `work_q[1:0]` | `work_q[3]` |
+| Binary32 | `work_q[31]` | reduction of `work_q[30:0]` | `work_q[32]` |
+
+Nearest-even increments when the guard is set and either sticky or retained LSB
+is set. Directed rounding uses the same discarded-bit inexactness and sign;
+the other mode/default retains zero increment. The precision-dependent right
+shift, final increment, Pack/Round states, error/quotient outputs and completion
+cycles are unchanged. Unknown arguments use the original wide rounding
+expression in simulation, excluded by both hardware guards described above.
+
+#### Converter right-shift parts
+
+The converter obtains a full 64-bit shifted value, guard bit and sticky bit
+from the private `right_shift_parts` helper. For positive counts below 64,
+a 66-bit staged shift carries the data and guard while accumulating shifted-out
+bits into sticky. Count 64 returns zero data, the original top bit as guard
+and the reduction of the remaining bits as sticky. Larger positive counts
+return zero data and guard, with sticky equal to the reduction of the value.
+The complete shifted result is retained.
+
+The hardware contract covers positive signed 32-bit counts. Integral and
+RoundCheck32 negate a negative unpacked exponent, whose bound is `[-1074, 972]`
+for arbitrary raw visible and hidden-shadow encodings, tags and operation
+values. Its negation at this caller is positive and at most 1074. The packing
+caller retains an explicit `shift_count > 0` guard; nonpositive packing shifts
+keep the existing left-shift path.
+
+Unknown arguments and nonpositive private calls use the original extraction
+expression in simulation, excluded from hardware by both `SYNTHESIS` and
+synthesis translation guards. Nonpositive calls have no hardware-equivalence
+claim. Function-local defaults keep temporary values defined on every path;
+they add no clocked state. Conversion formats, rounding and range/error
+policies, and interface timing remain unchanged.
+
+The source-specific qualification history for these implementations is recorded
+in [verification](verification.md#historical-selector-and-fpu-qualification).
+Fresh acceptance of their combined integration with the later PR32 core passed
+full regression, synthesis and all five TVS profiles. See the
+[current integration record](investigations/fpu-current-integration-qualification.json).
+Current enabled-FPU Virtex-6/Cyclone V physical performance is unmeasured.
+
 ### Software floating point support
 
 `ldinf` (#71) pushes the IEEE 754 single-precision positive-infinity bit
@@ -358,7 +412,13 @@ updates several dependent registers on one edge.
 The operand prefix, latched operand, E register, channel descriptor, instruction
 base, padding snapshots and MOVE length/cursors also select whole-word writes
 this way. Their dependent expressions still sample the previous values on the
-same edge. The status word retains its existing whole/partial-bit write logic.
+same edge. The further instruction-word/PC, Analyse/scheduler and timer-list
+selector bundle from held PR23 is not part of the current core. The current
+serial SHL/SHR decoder also retains its existing generic expressions; the
+proposed duplicate-result pruning remains held with that bundle. Its
+[historical qualification](investigations/remaining-selection-qualification.json)
+and [current portable probe](investigations/current-selector-portability-probe.json)
+are separate evidence.
 
 The link engine stores its eight reserved words in four byte banks. Each byte
 lane selects its write address and data before storage, with CPU, boot and DMA
