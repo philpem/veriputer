@@ -3508,3 +3508,117 @@ sets rise from 179 to 180, while sites lost to control restrictions fall from
 regression, nineteen-profile synthesis or five-suite TVS qualification was run
 for this rejected probe. The single physical points establish neither a
 frequency ceiling nor board I/O closure.
+
+
+### Early private scheduler-bank tap screening — parked
+
+Core SHA-256 `273664c84af651de9b5669159aa755134eb211dd214f4cd162d1a49a6a5fa66d`
+was an independent probe on main `0e22b91`. It changed only the private
+`completion_bank_addr` selector: retain reset, busy, armed-write, restore-state
+and full core-window checks while omitting command permission from the peek.
+The real `sched_bank_read`, request, port ownership and body-enable equations
+stayed unchanged. Unknown controls, state or addresses used the original
+selector under both hardware-exclusion styles. No state or cycle was added.
+
+Two hardware views passed compositional equivalence for the actual 20-word
+bank and local memory-sequencer action, with guarded main/FP/Analyse data
+obligations. Two mutants in both views produced four counterexamples at
+actual captured-response/request outputs. The busy guard matters: a response
+can be captured while the FSM is stalled. An independent source review supplied
+the consumer-closure argument. Common FP decode, prefetch, save-data and backend
+cutpoints and earlier common updates remain outside the extracted action;
+this is not whole-CPU induction or an exhaustive four-state proof.
+
+Finite simulation passed 209 checks, including 164 X/Z vectors. Assertions
+covered blocked request→busy response→command release, a simultaneous engine
+write and pre-edge read, fresh-bank consumption, captured-response forwarding
+through a read/write gap, prefetch and pending-work reset/START cancellation.
+All 16 engine byte enables passed an independent same-word priority oracle.
+
+Smoke passed 372 tests. Four unchanged methods passed 53 scenarios in 83.782 s:
+24 saved-MOVE checkpoints, 20 interrupted-timer/reset/Analyse cases, eight
+delayed reset/perform commands and one FPU-enabled timer-preemption program.
+All 24 saved-MOVE checkpoint outputs were byte-identical to the revalidated
+baseline, including cycle counts. The command tests do not directly assert
+the exact blocked-restore overlap; the compositional temporal check supplies
+that bounded evidence.
+
+The same T425 profile and retained FPU0 hardware-equivalent references used
+for the preceding screens give these independent physical points:
+
+| Metric | Retained parent | Private bank-tap probe |
+| --- | ---: | ---: |
+| V6 mapped LUTs | 24,877 | 24,384 |
+| V6 occupied slices | 7,431 | 8,458 |
+| V6 Fmax point | 62.613 MHz | 62.520 MHz |
+| V6 margin at 16 ns | 29 ps | 5 ps |
+| C5 fitted ALMs | 13,803 | 13,797 |
+| C5 worst restricted Fmax | 41.79 MHz | 39.36 MHz |
+| C5 worst setup slack at 20 ns | −3.931 ns | −5.404 ns |
+
+Park the probe uncommitted. V6 saves 493 LUTs but occupies 13.82% more slices
+without a clock gain. C5 saves six ALMs while losing 5.81% Fmax at this fit
+point. RAM/MIF contents remain unchanged: one RAMB36 or four M10Ks/32,768 bits,
+with zero DSPs. V6 reports zero timing errors; C5 still misses 50 MHz, with
++0.152 ns worst hold slack. Existing warning classes remain. No full
+regression, nineteen-profile synthesis or five-suite TVS qualification was
+run for this rejected source. The FPU-enabled test is a correctness witness;
+these physical figures cover the FPU-disabled T425 profile.
+
+### ISE physical register-duplication comparison — measured
+
+MAP can duplicate registers during timing-driven placement; global
+optimisation disables this separate option (Xilinx, 2013,
+[UG628 v14.7, pp. 89 and 94–97](https://docs.amd.com/api/khub/documents/OxIb6JgZldFkcqM0jPOm9A/content)).
+The option description does not state an omitted CLI duplication default. Use an
+explicit off/on comparison to isolate the setting instead of assigning an
+assumed off value to the historical implicit profile.
+
+Both roles reuse the same accepted FPU0 NGC and 41 archived sources, with
+fresh NGDBuild and unchanged V6 part, 16 ns constraint, MAP cost 3/high effort
+and PAR high effort/two workers. Only `-register_duplication off` versus `on`
+differs. No fresh XST, HDL change, retiming, global optimisation or inherited
+NGD/NCD/PCF is involved. The archived numerical units differ from current main
+only in the two units proven absent in this FPU0 hierarchy. C5 sources and
+options stay unchanged; no new Altera or enabled-FPU result follows.
+
+The explicit-off run reproduced the retained implicit profile's map and timing
+figures. This is a fresh control point; it does not prove a universal default
+for omitted options. Both four-stage runs and their containers exited zero.
+
+| Metric | Explicit off | Explicit on |
+| --- | ---: | ---: |
+| Mapped LUTs | 24,877 | 25,116 |
+| Occupied slices | 7,431 | 7,469 |
+| Flip-flops | 5,570 | 5,583 |
+| Slice register sites | 5,721 | 5,734 |
+| Unique control sets | 179 | 183 |
+| Routed minimum period | 15.971 ns | 15.929 ns |
+| Fmax point | 62.613 MHz | 62.779 MHz |
+| Margin at 16 ns | 29 ps | 71 ps |
+
+The on-run PSR reports 13 registers and 239 LUTs added by replication, with
+252 distinct fanout-optimisation detail rows. Global optimisation, retiming,
+equivalent-register removal, logic optimisation and clock gating are off;
+timing-driven placement and register duplication are on. The added register
+names cover `ibyte[0]`/`ibyte[1]`; the LUT families include mux, shift/opcode,
+bank-index, prefetch and request controls. These optimised names are report
+identities, not proof of an executable instruction or exact source assignment.
+
+The observed 42 ps period reduction is +0.264% Fmax, costing 0.96% more LUTs,
+13 additional flip-flops and 0.51% more occupied slices. Retain the profile as
+an optional experiment; this single point does not justify changing the
+established settings. Both reports have zero setup/hold/switching errors,
+one RAMB36 and zero DSPs. The option changed the netlist as intended, but a
+small gain at a fixed timing-driven constraint does not establish placement
+repeatability, tighter-clock closure or a performance ceiling. External I/O
+remains unbudgeted.
+
+No production source or tool default changed. The unchanged-source compiled
+netlist comparison required no new full regression or TVS run; it establishes
+an implementation-profile result, with no new enabled-FPU or Altera measurement.
+A separate MAP LUT-combining probe remains unmeasured. The documented MAP
+default is `-lc off`, with `auto` balancing compression and performance
+(Xilinx, 2013, [UG628 v14.7, pp. 90–91](https://docs.amd.com/api/khub/documents/OxIb6JgZldFkcqM0jPOm9A/content)).
+Compare it independently with the explicit-off control before combining
+settings; the existing design already uses 3,316 dual-output LUTs.
