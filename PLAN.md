@@ -23,10 +23,29 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 
 ## 2. Locked decisions
 
+- Keep arithmetic/converter qualification records source-specific. Their
+  current integration has fresh combined acceptance; later sources require
+  their own qualification before publication.
+  Keep bounded shared-ALU or microsequenced-family prototypes isolated, with
+  their own source, cycle/behaviour contract, measurements and acceptance;
+  do not infer gains from isolated probes or separately handled Vivado work.
+
+
+- Optimisation includes enabled-FPU area and timing on larger platforms, as
+  well as the compact T425 target. Measure unit and integrated effects
+  separately; retain instruction availability, cycle counts and FP ownership.
+  Dispatch selection and guard/sticky rounding change combinational logic
+  only. Actual-source manual proofs validate widths/callers and keep the
+  original four-state rounding expression outside hardware. New arithmetic
+  source requires fresh full regression and TVS acceptance before publication
+  as a qualified review change; older source acceptance does not transfer.
+
+
 | Decision | Choice |
 |---|---|
 | CPU harness boot and observation | CPU programs enter through simulation ROM on the native memory interface or real parallel-link boot into internal RAM; setup executes as instructions. On-chip core links remain parallel. Remove preload consumers before deleting their interfaces, then decouple functional retirement from simulation observation. One qualified PR per approved phase. FP ownership indices include startup; payload caps do not renumber them. Public CPU preload and injected-entry ports are removed in PR7. PR9 makes observation optional and retires the superseded synthetic tb_stub; retain mem_ext until its active zero-read compatibility consumers migrate. Production core/public-top observation defaults are zero; trace-consuming simulation fixtures explicitly enable it. BootFromROM is sampled on synchronous reset/START and retained during execution for both CPU and receiver. |
 | Direct parallel host link | C012 register/interrupt interface over common-clock core byte lanes; shared reset, held TX, host-read-completion RX ACK and continuous-valid boot replies. Board controls and asynchronous bus adaptation remain external. |
+| FPGA comparisons | Routine exact Virtex-6 XC6VLX365T-1FF1156 and generic Cyclone V 5CGXFC7C7F23C8 under Quartus II 13.0sp1; Zynq capacity/Vivado checks are conditional. Use one fixed T425 profile per pair: accurate timing, no FPU, 4 KB RAM and parallel C012 host. Pin baseline inputs and timing scope. Installed family breadth is independent of benchmark breadth; keep historical Artix/Cyclone II identities. See the [comparison policy](docs/maintenance.md#fpga-comparison-policy). |
 | Approach | Clean-room, instruction-accurate; documented bus-cycle & link timing; microcode ROMs used only as cross-reference (never in RTL — Inmos IP) |
 | Device identity reporting | DEVICE_ID is independently configurable; shared symbolic constants define family allocations and inspected ISPY names. Preserve core/model default 0 and TVS2 default 2. ID selection changes LDDEVID only; it does not emulate a silicon stepping or enable an FPU. Internal microword STEP compatibility remains outside the instruction-FSM contract. Evidence and scope: docs/design/device-identity.md |
 | Identity recommendation | Prefer generic T32 0xFFFFFFC4 (-60), conditional on intended bootloader and FPU/toolset qualification. Secondary IDs are allocation maxima: 9 without FPU, 19 with FPU (user choice); these do not claim manufactured J steppings. Keep 2/16 for T425C/T805G reference comparisons and existing defaults pending qualification. See docs/design/device-identity.md. |
@@ -100,6 +119,52 @@ pin-exact TRAM replacement (nice-to-have, Phase 6).
 | Current instruction-word stores | Reload unconsumed bytes after an aliasing CPU store; preserve consumed prefixes and one store commit. This enforces project per-byte fetch parity, not measured silicon self-modification timing |
 | Offered link outputs | The parallel API has no capture/cancellation indication. Preserve every offered byte through software reset or boot handover until ACK; its old ACK cannot retire a new producer byte. Output valid/data must remain independent of combinational ACK; save only offers still unacknowledged on the producer's stopping edge |
 | Parallel receive optimisation | On `experiment/link-transfer-bubbles`, capture a fresh byte and launch its write on one permitted step. ACK remains tied to memory retirement; no extra receive buffering or consume chaining. Retained boot bytes preserve their existing path. |
+
+## Current FPU integration — COMPLETE: qualified implementation (2026-10-28)
+
+PR29–32 are merged at `629d9f4176ba956f93adfc30aab7d1f6bf527f61`;
+hosted CI run 40676956376 passed. This integration adds the exact PR24
+arithmetic and PR25 converter modules and their thirteen optional manual
+fixtures. The qualified PR32 core remains byte-identical (`53cdd4b2`).
+PR23 and PR28 remain held; the extra selectors and serial pruning are excluded.
+
+Fresh source-specific acceptance passed 372 smoke tests, 1,013 full tests
+without skips, all nineteen synthesis profiles and five complete TVS suites.
+TVS1 passed 54 stock, 54 fast and 481 T805G cases, including all 432 FP
+schemas and 1,819,648 FP input packets. Ordered TVS2 passed 690 snapshots
+per identity. Final verification checked all 531 functional inputs, 3,929
+corpus files, actual simulator binaries/configurations, complete consumption
+and raw byte-exact unmasked outputs. Fresh proof inputs and runners are
+separately frozen (71 and ten). The raw capture remains `629d9f4` with
+`source_dirty=true`; later merge ancestry does not relabel that capture.
+Record: `docs/investigations/fpu-current-integration-qualification.json`.
+
+The current selector probe remains held: V6 adds 587 LUTs for only a 0.088%
+clock point, while C5 saves 152 ALMs but falls 41.79→39.63 MHz. That source
+has bounded proofs/eight focused tests but no new full TVS acceptance.
+Its record and original historical qualification remain separate. Current
+FPU-enabled V6/C5 physical performance is unmeasured. Retained PR32 FPU0
+physical references are hardware-equivalent only; historical unit/Artix
+figures are not additive or current-platform gains.
+
+Land this integration under the user's approval only after final documentation,
+root review and exact-head hosted CI checks, superseding PR24/25/26 and
+preserving the useful comparison policy. Keep PR23/28 held.
+
+Next: continue the separate Boolean `sec_routes` experiment. It is implemented
+and has fresh bounded proofs and paired fits; its full qualification is
+running independently. Its mixed packing/clock result warrants an unmerged
+review PR, without a merge recommendation. Do not transfer this FPU run's
+acceptance to that source.
+
+The next bounded route is ENDP early-read eligibility in `t425_core.v`:
+specialise its `sched_arm && (op_now == SEC_ENDP)` consumer while retaining
+general scheduler eligibility, reset/START/dec_op_ok/body_en guards and all
+RAM arbitration. Prove the actual request, captured `endp_fast_r`, subsequent
+consumption and both RAM-port collision/acceptance outputs for arbitrary
+competing requests, wraparound and X/Z fallback before changing source.
+The proposal is unimplemented and unmeasured; retain all architectural cycles.
+Candidate C5 internal path detail is required before selecting a C5 cone.
 
 ## 3. Reference corpus
 
@@ -5486,7 +5551,7 @@ Fresh qualification passed 372 smoke tests, 1,013 full-suite tests without skips
 Timer PR #27 merged as `e52077f33b4521fe382b164e17910c0dc52ec5ea`; its tree is identical to qualified timer commit `10931c872718699be542b2cd30fe373fe1dd3892`. Bank PR #28 remains held as a draft. Retain matched Virtex-6/Cyclone V comparisons and keep new optimisations for review. The bounded DSP and FPU multiply-sum probes remain deferred. The completion-data phase below records the next qualified implementation.
 
 
-## Foreground read completion — complete, review pending
+## Foreground read completion — complete, merged
 
 Based on merged timer main `e52077f33b4521fe382b164e17910c0dc52ec5ea`. Qualified source SHA-256: core `cf0a03b6362edce0e60260925a55b1e1dc2a3d799f5d1c764488ed3f9f656dd8`, bank `89e10a0b8ae924ae76f28d1e8a2985310c535b1fc73159e1de31fa474c0d0a7c`. The bank change adds only a private asynchronous read port; original CPU/engine write arbitration is retained, excluding held draft PR #28. Foreground capture and non-fetch data consumers use registered transaction classification; StFetch and speculative data paths retain their original view. No architectural state or instruction/handshake cycle is added.
 
@@ -5494,18 +5559,18 @@ Matched single fits against timer-only improve Virtex-6 from 22.406 to 19.972 ns
 
 Fresh qualification passed 372 smoke tests, 1,013 full tests without skips, all 19 synthesis profiles and all five complete TVS suites. Independent verification checked source/corpus/executable/configuration identities, full inventories and consumption, and unmasked byte-exact outputs. Bounded source/control proofs, bank next-state proof, negative controls and 2,433 directed bank/mux comparisons remain separately scoped to the fixed 4 KB window and known ownership controls; whole-core induction is not claimed. Record: `docs/investigations/completion-read-qualification.json`. An initial bootstrap path failure occurred before any gate and is excluded from acceptance.
 
-PR #29 remains open for review with passing hosted quick checks. The separate link-bank and prefetch comparisons below follow its exact source; neither includes held bank PR #28.
+PR #29 is merged; its source-specific qualification and hosted checks passed. The separate link-bank and prefetch comparisons below follow its exact source; neither includes held bank PR #28.
 
 
-## Private link-bank completion — complete, review pending
+## Private link-bank completion — complete, merged
 
-Based on exact unmerged PR #29 `f40dab41129e0d217aac0b981c8b72424640121e`. Qualified core SHA-256 `e467d92c58a5e3de8da1daad35012b95cc2c4c4284fbbb874ac946d8087aae69`, engine `135b676e0e935fcf2982e1888ee7fdaeea03eb047219586a244461cd354e305e`, top `4060f4b3dce297a380b24630530292a9d66791a3922b30d5ddc85fdbbee6213b`. The nine-file change adds a private asynchronous engine-bank read, registered-address core connection and explicit bindings in six direct harnesses. Original writes, per-byte CPU/boot/DMA priority, initial/retained state, live/fetch views and cycles remain unchanged.
+At capture, based on exact PR #29 (now merged) `f40dab41129e0d217aac0b981c8b72424640121e`. Qualified core SHA-256 `e467d92c58a5e3de8da1daad35012b95cc2c4c4284fbbb874ac946d8087aae69`, engine `135b676e0e935fcf2982e1888ee7fdaeea03eb047219586a244461cd354e305e`, top `4060f4b3dce297a380b24630530292a9d66791a3922b30d5ddc85fdbbee6213b`. The nine-file change adds a private asynchronous engine-bank read, registered-address core connection and explicit bindings in six direct harnesses. Original writes, per-byte CPU/boot/DMA priority, initial/retained state, live/fetch views and cycles remain unchanged.
 
 Matched single fits change Virtex-6 24,827→25,555 LUTs, 5,598→5,590 FF and 19.972→19.945 ns: only 0.14% Fmax gain for 728 LUTs. Cyclone V changes 13,582→13,946 ALMs, 5,606→5,665 registers and 31.62→39.49 MHz worst restricted Fmax: 24.9% faster for 364 ALMs. Four additional tiny link-memory replicas increase M10Ks 8→12 and reported bits 33,024→33,280; user RAM remains four M10Ks. V6 stays at one RAMB36 and both use zero DSPs. V6 has zero reported setup/hold errors with only 55 ps margin; C5 still misses 50 MHz. These 20 ns-constrained, arbitrary-pin fits have no external I/O budget, board/seed-robustness claim or enabled-FPU PPA.
 
 Fresh qualification passed 372 smoke tests, 1,013 full tests without skips, all 19 synthesis profiles and all five complete TVS suites, including all 432 T805G FP cases and both 690-snapshot ordered TVS2 sessions. Independent verification checked all 518 functional inputs, 3,929 corpus files, executable/configuration identities, complete inventories and consumption, and unmasked byte-exact outputs. Bounded ownership/bank proofs and 3,609 directed bank/mux comparisons remain separately scoped; whole-core induction is not claimed. Record: `docs/investigations/link-completion-qualification.json`. No prior PR acceptance is transferred.
 
-Review the stacked PR on PR #29; do not merge automatically. Keep bank #28 held. The initial 20 ns fits leave the V6 area/clock trade-off and extra C5 M10Ks for review; the tighter matched comparison and C5 mapping policy below provide subsequent evidence. Those single fits still do not establish maximum frequency or seed robustness.
+PR #30 is merged on PR #29. Keep bank #28 held. The initial 20 ns fits leave the V6 area/clock trade-off and extra C5 M10Ks for review; the tighter matched comparison and C5 mapping policy below provide subsequent evidence. Those single fits still do not establish maximum frequency or seed robustness.
 
 The Quartus logic-mapping experiment and tighter matched Virtex-6 study are complete below. They preserve user RAM, Xilinx defaults and defined read-during-write behaviour. Another unimplemented timing route may reuse the existing private core-bank completion tap for an early scheduler-restore operand/status view. Keep actual `sched_bank_read`, `use_rd_addr`, `body_en` and command ownership unchanged: a routed request may still start while command-blocked. Prove consuming-edge equality, busy capture, all global/helper/FP/source-ID consumers and X/Z fallback before retargeting any tap. No fourth read port or gain is assumed. Opcode caching remains separately measured/parked on the older timer baseline; no composition benefit follows.
 
@@ -5514,9 +5579,9 @@ The Quartus logic-mapping experiment and tighter matched Virtex-6 study are comp
 A separate exact-PR29 prototype preserved the original priority and four-state behaviour while selecting precomputed address-match bits. Both hardware SAT views, source/consumer-fragment checks, negative controls, 7,273 directed cases and 24 focused tests passed. Under the fixed 20 ns profile, V6 gained only 18 ps (0.09%) for 172 LUTs; C5 lost 0.32% Fmax for 91 ALMs. It is excluded from the implementation and has no full regression/TVS acceptance or RTL PR. Record: `docs/investigations/prefetch-hit-probe.json`. Retain it as research; do not infer a maximum-frequency or combined-route result from these single fits.
 
 
-## Quartus tiny-link-bank mapping and Virtex-6 headroom — complete, review pending
+## Quartus tiny-link-bank mapping and Virtex-6 headroom — complete, merged
 
-Based on exact unmerged PR #30 `3916b5a23aecf0fb9ad3d27ef500ba6f15bedf21`. Only two metadata additions change executable source: the engine byte-array `ramstyle="logic"` and `INFER_RAMS_FROM_RAW_LOGIC OFF` on the existing explicit engine instance, both guarded by `ALTERA_RESERVED_QIS`. SIM/XST functional tokens remain identical. Actual Quartus synthesis confirms global recognition On and four unchanged sibling user-RAM banks; all eight tiny link RAM instances disappear. The first two array/per-bit placements remained synthesis-only negatives and contribute no fit or functional acceptance. Preserve initialisation, per-byte arbitration, old-edge data, reset retention and all cycles.
+At capture, based on exact PR #30 (now merged) `3916b5a23aecf0fb9ad3d27ef500ba6f15bedf21`. Only two metadata additions change executable source: the engine byte-array `ramstyle="logic"` and `INFER_RAMS_FROM_RAW_LOGIC OFF` on the existing explicit engine instance, both guarded by `ALTERA_RESERVED_QIS`. SIM/XST functional tokens remain identical. Actual Quartus synthesis confirms global recognition On and four unchanged sibling user-RAM banks; all eight tiny link RAM instances disappear. The first two array/per-bit placements remained synthesis-only negatives and contribute no fit or functional acceptance. Preserve initialisation, per-byte arbitration, old-edge data, reset retention and all cycles.
 
 The matched Cyclone V fit changes 13,946→14,043 ALMs, 5,665→5,560 registers, 12→4 M10Ks and 39.49→40.62 MHz worst restricted Fmax. It saves eight M10Ks for 97 ALMs and still misses 50 MHz (−4.617 ns setup). All eight link RAM pass-through warnings disappear; new fit warning 169244 concerns arbitrary bank 5B output-pin placement. Board pins and external timing remain unqualified. An optional collector LUT-only breakdown matched a broader row and is excluded from publication; raw headline totals were independently checked. Detailed C5 critical-path endpoints were not captured, so no cone attribution follows.
 
@@ -5524,11 +5589,11 @@ The separate PR29/PR30 V6 comparison uses an 18 ns physical constraint, unchange
 
 Fresh qualification passed 372 smoke tests, 1,013 full tests with zero skips, all 19 synthesis profiles and all five full TVS profiles. These include 54 stock and 54 fast T425A cases, 481 T805G cases including 432 FP cases, and 690 ordered TVS2 snapshots per identity. The final verifier confirmed 518 functional inputs, 3,929 corpus files, actual configurations/executables, complete consumption and unmasked byte-exact outputs. Record: `docs/investigations/quartus-link-bank-qualification.json`. Metadata/preprocessor/bank checks and inherited proofs remain separately scoped; no whole-core induction is claimed.
 
-Next steps: review the stacked PR on PR #30; no automatic merge. PR #29/#30 remain open, bank #28 stays held and timer #27 is merged. For later C5 timing work, capture detailed setup paths before selecting a cone. The early scheduler-restore view remains an unimplemented route: preserve actual ownership guards and prove consuming-edge equality, busy capture and all global/helper/FP consumers before a source change. Keep enabled-FPU PPA and bounded DSP/FPU arithmetic probes separate; no combination benefit or further target/seed sweep is assumed. Revisit the engine-instance RAM option if larger memories enter that hierarchy.
+PR #29–32 and timer #27 are merged; bank #28 stays held. For later C5 timing work, capture detailed setup paths before selecting a cone. The early scheduler-restore view remains an unimplemented route: preserve actual ownership guards and prove consuming-edge equality, busy capture and all global/helper/FP consumers before a source change. Keep enabled-FPU PPA and bounded DSP/FPU arithmetic probes separate; no combination benefit or further target/seed sweep is assumed. Revisit the engine-instance RAM option if larger memories enter that hierarchy.
 
-## Fixed core-window decoder and timing characterisation — complete, review pending
+## Fixed core-window decoder and timing characterisation — complete, merged
 
-Based on exact unmerged PR #31 `2c3d9f91a31ac7ddf24d2e5dc2f525a66fa5ec41`. Only `is_core_adr` in `rtl/t425/core/t425_core.v` changes: replace the fixed subtraction/comparison with a binary bit predicate. Every byte, including unaligned addresses, and the exact original X/Z simulation fallback are preserved. All five consumers, guards, link decoding, state and instruction/memory cycles remain unchanged. Qualified core SHA-256: `53cdd4b2d743e5b2c5de2aa632ab2aa81aaaeac6f046d7fd0d24375dc0502fc9`.
+At capture, based on exact PR #31 (now merged) `2c3d9f91a31ac7ddf24d2e5dc2f525a66fa5ec41`. Only `is_core_adr` in `rtl/t425/core/t425_core.v` changes: replace the fixed subtraction/comparison with a binary bit predicate. Every byte, including unaligned addresses, and the exact original X/Z simulation fallback are preserved. All five consumers, guards, link decoding, state and instruction/memory cycles remain unchanged. Qualified core SHA-256: `53cdd4b2d743e5b2c5de2aa632ab2aa81aaaeac6f046d7fd0d24375dc0502fc9`.
 
 Three selected parent observations give Virtex-6 55.568–55.608 MHz at 18 ns and Cyclone V 37.59–40.62 MHz at 20 ns. Only V6 met the predeclared consistency/closure gate for two tighter fits: both 17 ns and 16 ns passed, reporting 58.851 and 62.527 MHz. The attempt budget ended without a failing ceiling. These are constraint-only parent results, not decoder gains or robust deployment clocks. CLOCK_HZ remains 50 MHz. Record: `docs/investigations/core-window-parent-characterisation.json`.
 
@@ -5536,4 +5601,80 @@ The matched 16 ns/cost-3 V6 candidate saves 674 MAP LUTs (25,551→24,877), 20 f
 
 Source-extracted all-32-bit SAT, four corrected synthesis views, source inverse/five-consumer checks and three repeats of 4,959 directed vectors passed independently. Pragma-only Yosys views explicitly use `-nosynthesis`; leaf binary equivalence and finite X/Z checks remain separate from full-core validation. Fresh qualification passed 372 smoke tests, 1,013 full tests with zero skips, 19 synthesis profiles and all five full TVS profiles. These include all 432 T805G FP cases and both 690-snapshot ordered TVS2 sessions. Final verification checked 518 functional inputs, 3,929 corpus files, 68 proof inputs, eight runners, actual executable/configuration identities, full consumption and unmasked byte-exact outputs. Record: `docs/investigations/core-window-decoder-qualification.json`. No prior gate outcome is transferred.
 
-Next steps: review the stacked decoder PR on PR #31; do not merge automatically. Keep bank #28 held and enabled-FPU PPA separate. Actual candidate path samples now point to V6 timer/deadline and MOVE2D ownership into bank addresses, and C5 completion/read/opcode selection. The next bounded proposal is to separate `sec_routes`' Boolean `(timed_sec_target > 1)` from numeric timing arithmetic in `rtl/t425/core/t425_core.v`. Retain numeric targets, capture, StPad, all ownership/prefetch guards and cycles literally; first prove arbitrary full-width opcode/A/Error and relevant timing/T800/shifter parameters, illegal opcodes and original X/Z fallback, then actual consuming decisions. No implementation or gain is assumed. A broader timer-address rewrite needs its own priority/consumer audit. No additional target/seed sweep is authorised by these results.
+PR #32 is merged on PR #31. Keep bank #28 and selector #23 held, and enabled-FPU PPA separate. Actual candidate path samples now point to V6 timer/deadline and MOVE2D ownership into bank addresses, and C5 completion/read/opcode selection. The next bounded proposal is to separate `sec_routes`' Boolean `(timed_sec_target > 1)` from numeric timing arithmetic in `rtl/t425/core/t425_core.v`. Retain numeric targets, capture, StPad, all ownership/prefetch guards and cycles literally; first prove arbitrary full-width opcode/A/Error and relevant timing/T800/shifter parameters, illegal opcodes and original X/Z fallback, then actual consuming decisions. No implementation or gain is assumed. A broader timer-address rewrite needs its own priority/consumer audit. No additional target/seed sweep is authorised by these results.
+
+## Imported selector/FPU phases — historical source-specific records
+
+The following phases import useful implementation and acceptance history from
+PR23/24/25. Their original qualification JSONs are immutable historical
+captures, not the current combined result. The current integration phase
+above governs landing and next steps.
+
+### PR23 remaining write selection — historical qualification complete, held
+
+This implementation is not adopted on current main. Its current portable
+probe is recorded separately; no full current selector TVS acceptance is claimed.
+
+The original core `862a13f21cbd066973829a6ec64394e79f3ed37d0ecbc26e987a7c02f706eedf`
+adds 12 whole-register selectors (54 sites, 44 expressions) and omits unused
+generic SHL/SHR results only in serial mode. Final writeback retains late
+fetch priority, old-value task sampling, full counts, reset, trace and padding.
+The channel address and mixed whole/partial status writes remain unchanged.
+
+Historical default-profile XC7Z010 XST use changes 25,479→23,488 LUTs and
+5,716→5,720 FFs, with one RAMB36 and estimated period 23.580→23.161 ns.
+Quartus EP2C35 maps 28,093→28,034 LEs with unchanged registers/RAM bits.
+These are original synthesis estimates, not later V6/C5 or combined results.
+Fresh acceptance for that source passed 372 smoke tests, 1,013 full tests,
+19 synthesis profiles and five complete TVS profiles, with clean capture
+`4922f76567869df52d2632f91fb192ceb55648a2`. Record imported unchanged from
+`868c621`: `docs/investigations/remaining-selection-qualification.json`.
+
+### PR24 FPU arithmetic — original qualification complete
+
+Arithmetic source `f2f7dfdfbd50c44249a84007e7cdb88f65e95d8fb7207fbc63bdc49e9c528f17`
+selects aligned operands/add-subtract mode before a common 128-bit result
+and bounds the rounding-increment decision using guard/sticky/retained LSB.
+Captured sign/exponent, original procedural X/Z behaviour, final increment,
+Pack/Round clocks, lifecycle and outputs remain intact. Tracked manual
+fixtures validate actual source types/callers with independent references
+and nonvacuous parser/arithmetic negatives. Numerical comparison retained
+all 65,160 transactions and exact completion cycles.
+
+Historical unit XST changes 5,943→5,833 LUTs with 1,441 FFs; estimated period
+16.277→15.839 ns. Quartus maps 7,222→7,083 LEs with 1,449 FFs. One original
+FPU-enabled Artix pair changes 39,141→39,037 LUTs, retaining 8,991 FFs and
+one RAMB36 with the same 71.856 ns estimate. No routed or combined clock
+gain follows. Original fresh regression/synthesis and all five TVS profiles
+passed on 525 frozen inputs. Record imported unchanged from `bd66ca9`:
+`docs/investigations/fpu-datapath-qualification.json`. The earlier long-TMPDIR
+socket failures remain archived as failed environment attempts, not passes.
+
+### PR25 converter right-shift parts — original qualification complete
+
+Converter source `401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a`
+shares complete rounded64/guard/sticky extraction for positive signed32
+counts at two callers. Actual unpack bounds are [-1074,972]; original
+left-shift, rounding/range/error policy and lifecycle remain unchanged.
+Unknown arguments/nonpositive private simulation calls use the original
+expression, with no nonpositive hardware-equivalence claim.
+
+Historical converter XST changes 3,437→2,574 LUTs with zero registers and
+combinational delay 41.361→42.281 ns; Quartus changes 3,403→3,190 LEs. The
+final original FPU-enabled Artix pair changes 39,037→38,134 LUTs, retaining
+8,991 FFs and one RAMB36, with estimate 71.856→70.528 ns. The earlier
+38,116-LUT prototype is superseded. Fresh original qualification passed
+372 smoke, 1,013 full tests without skips, 19 synthesis profiles and all five
+complete TVS profiles on 531 frozen inputs. Record imported unchanged from
+`045e73d`: `docs/investigations/fpu-converter-qualification.json`. Its capture
+is arithmetic parent `bd66ca98` with source_dirty=true; hashes identify the
+converter content tested before commit. No parent acceptance is transferred.
+
+### Comparison policy — integrated documentation
+
+The durable policy from PR26 is retained in `docs/maintenance.md`, with its
+small V6/C5 routine matrix, conditional compact/Vivado checks, source-bound
+pair settings, useful IPC and explicit constrained/unconstrained timing scope.
+The obsolete initial timer-qualification next step is not imported as current
+status. Subsequent parent-characterisation and decoder records retain their
+own constraints and limits. No new sweep or combined qualification is implied.

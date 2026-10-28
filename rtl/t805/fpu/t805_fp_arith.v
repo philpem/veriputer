@@ -176,10 +176,74 @@ module t805_fp_arith (
         end
     endfunction
 
+    // Select one same-edge magnitude operation before the arithmetic result.
+    // Keep procedural guard order identical to Dispatch, including X/Z
+    // fall-through. Captured sign_a_q already includes subtraction's sign flip.
+    reg [127:0] dispatch_left, dispatch_right;
+    reg dispatch_subtract;
+    wire [127:0] dispatch_result = dispatch_left +
+        (dispatch_right ^ {128{dispatch_subtract}}) + {127'd0, dispatch_subtract};
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    // Keep the original wide comparison for any X/Z simulation argument.
+    function round_increment_simulation;
+        input [127:0] value;
+        input is_double;
+        input [1:0] mode;
+        input negative;
+        integer shift;
+        reg [127:0] mask, discarded_bits, significand;
+        begin
+            shift = is_double ? 3 : 32;
+            mask = (128'd1 << shift) - 1'b1;
+            discarded_bits = value & mask;
+            significand = value >> shift;
+            round_increment_simulation = 1'b0;
+            case (mode)
+                2'd0: round_increment_simulation =
+                    (discarded_bits > (128'd1 << (shift - 1))) ||
+                    ((discarded_bits == (128'd1 << (shift - 1))) && significand[0]);
+                2'd2: round_increment_simulation = (|discarded_bits) && !negative;
+                2'd3: round_increment_simulation = (|discarded_bits) && negative;
+                default: begin end
+            endcase
+        end
+    endfunction
+    // synthesis translate_on
+`endif
+
+    // Only the guard bit, lower sticky bits and retained LSB decide rounding.
+    // Keep the precision-dependent right shift and all Pack/Round sequencing.
+    function round_increment;
+        input [127:0] value;
+        input is_double;
+        input [1:0] mode;
+        input negative;
+        reg guard_bit, sticky_bit, retained_odd, inexact;
+        begin
+            guard_bit = is_double ? value[2] : value[31];
+            sticky_bit = is_double ? (|value[1:0]) : (|value[30:0]);
+            retained_odd = is_double ? value[3] : value[32];
+            inexact = guard_bit || sticky_bit;
+            round_increment = 1'b0;
+            case (mode)
+                2'd0: round_increment = guard_bit && (sticky_bit || retained_odd);
+                2'd2: round_increment = inexact && !negative;
+                2'd3: round_increment = inexact && negative;
+                default: begin end
+            endcase
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            if ((^{value, is_double, mode, negative}) === 1'bx)
+                round_increment = round_increment_simulation(value, is_double, mode, negative);
+            // synthesis translate_on
+`endif
+        end
+    endfunction
+
     reg [127:0] aligned_a, aligned_b, rounded_sig;
     reg [53:0] trial_remainder;
     reg [108:0] next_quotient;
-    reg [127:0] round_mask, discarded;
     reg increment;
     reg signed [14:0] leading_exp, minimum_exp, maximum_exp;
     reg [10:0] exponent_field;
@@ -198,6 +262,19 @@ module t805_fp_arith (
             aligned_a = shift_jam(aligned_a, exp_b_q - exp_a_q);
         else
             aligned_b = shift_jam(aligned_b, exp_a_q - exp_b_q);
+        if (sign_a_q == sign_b_q) begin
+            dispatch_left = aligned_a;
+            dispatch_right = aligned_b;
+            dispatch_subtract = 1'b0;
+        end else if (aligned_a > aligned_b) begin
+            dispatch_left = aligned_a;
+            dispatch_right = aligned_b;
+            dispatch_subtract = 1'b1;
+        end else begin
+            dispatch_left = aligned_b;
+            dispatch_right = aligned_a;
+            dispatch_subtract = 1'b1;
+        end
         trial_remainder = {remainder_q, dividend_q[108]};
         next_quotient = quotient_q << 1;
         if (trial_remainder >= {1'b0, sig_a_q}) begin
@@ -224,17 +301,8 @@ module t805_fp_arith (
         minimum_exp = double_q ? -15'sd1022 : -15'sd126;
         maximum_exp = double_q ? 15'sd1023 : 15'sd127;
         round_shift = double_q ? 3 : 32;
-        round_mask = (128'd1 << round_shift) - 1'b1;
-        discarded = work_q & round_mask;
         rounded_sig = work_q >> round_shift;
-        increment = 1'b0;
-        case (round_q)
-            2'd0: increment = (discarded > (128'd1 << (round_shift - 1))) ||
-                    ((discarded == (128'd1 << (round_shift - 1))) && rounded_sig[0]);
-            2'd2: increment = (|discarded) && !sign_q;
-            2'd3: increment = (|discarded) && sign_q;
-            default: begin end
-        endcase
+        increment = round_increment(work_q, double_q, round_q, sign_q);
         rounded_sig = rounded_sig + {127'd0, increment};
         leading_exp = exp_q + 15'sd55;
         if (double_q ? rounded_sig[53] : rounded_sig[24]) begin
@@ -322,13 +390,13 @@ module t805_fp_arith (
                         0, 1: begin
                             exp_q <= ((exp_a_q > exp_b_q) ? exp_a_q : exp_b_q) - 15'sd55;
                             if (sign_a_q == sign_b_q) begin
-                                work_q <= aligned_a + aligned_b;
+                                work_q <= dispatch_result;
                                 sign_q <= sign_a_q;
                             end else if (aligned_a > aligned_b) begin
-                                work_q <= aligned_a - aligned_b;
+                                work_q <= dispatch_result;
                                 sign_q <= sign_a_q;
                             end else begin
-                                work_q <= aligned_b - aligned_a;
+                                work_q <= dispatch_result;
                                 sign_q <= (aligned_a == aligned_b) ? (round_q == 3) : sign_b_q;
                             end
                         end

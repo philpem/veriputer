@@ -1,0 +1,288 @@
+{
+  "status": "HELD_NOT_ADOPTED",
+  "decision": "Keep PR23 held after the current matched portable trade-off; retain qualified PR32 core unchanged for the separate FPU proposal.",
+  "base_revision": "629d9f4176ba956f93adfc30aab7d1f6bf527f61",
+  "source": {
+    "base_core_sha256": "53cdd4b2d743e5b2c5de2aa632ab2aa81aaaeac6f046d7fd0d24375dc0502fc9",
+    "candidate_rtl_sha256": {
+      "rtl/t425/core/t425_core.v": "d3abffa3474eeaa1256f39979054995bf147ef6d38e368da29f3b6674bce83f3",
+      "rtl/t805/fpu/t805_fp_arith.v": "f2f7dfdfbd50c44249a84007e7cdb88f65e95d8fb7207fbc63bdc49e9c528f17",
+      "rtl/t805/fpu/t805_fp_convert.v": "401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a"
+    },
+    "scope": "PR23 selectors/serial pruning integrated with PR24/25 FPU bytes on current main; default physical profile disables FPU. FPU-only worktree does not include this core.",
+    "functional_changes": "12 selectors,54 sites,44 choices; fetch source4 preserved as fetch_body_rdata; two private serial shift guards.",
+    "source_inventory_files": 41,
+    "source_inventory_sha256": "5810bcce3038d9d243093e03e8f459584906a88c4a3940ded7e822e87329acdc"
+  },
+  "profile": "Unchanged PR32 T425+C012+B008,4KB,noextmem,FPU/T800/OBSoff,accurate1,CLOCK_HZ50M;V6period16ns/cost3;C5period20ns/seed1;tool-assigned I/O/unbudgeted external delays",
+  "physical": {
+    "virtex6": {
+      "status": "PHYSICAL_COMPLETE",
+      "part": "xc6vlx365t-1ff1156",
+      "image": "sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3",
+      "stage_exit_codes": {
+        "synth": 0,
+        "translate": 0,
+        "map": 0,
+        "route": 0,
+        "timing": 0
+      },
+      "baseline_metrics": {
+        "mapped_luts": 24877,
+        "slice_register_sites": 5721,
+        "flip_flops": 5570,
+        "occupied_slices": 7431,
+        "ramb36": 1,
+        "dsps": 0,
+        "period_ns": 16,
+        "routed_minimum_period_ns": 15.971,
+        "routed_fmax_mhz": 62.61348694508797,
+        "reported_errors": {
+          "total": 0,
+          "setup": 0,
+          "hold": 0,
+          "component_switching": 0
+        },
+        "meets_constraint": true
+      },
+      "candidate_metrics": {
+        "mapped_luts": 25464,
+        "slice_register_sites": 5715,
+        "flip_flops": 5564,
+        "occupied_slices": 8973,
+        "ramb36": 1,
+        "dsps": 0,
+        "period_ns": 16,
+        "routed_minimum_period_ns": 15.957,
+        "routed_fmax_mhz": 62.668421382465375,
+        "reported_errors": {
+          "total": 0,
+          "setup": 0,
+          "hold": 0,
+          "component_switching": 0
+        },
+        "meets_constraint": true
+      },
+      "collector_record_sha256": "2512975972da5dba227d9a1a1559fb04faa426e51296221af05787830a45ac61",
+      "inputs_sha256": "2f1c0c3b624e5de1d8b7640c78d3650ad54a9a18708f18a2bfa697173a4d4639",
+      "source_settings": "Matched source freeze and settings; baseline checkpoint reused with recorded qualified provenance.",
+      "report_and_checkpoint_sha256": {
+        "design.syr": "6bfab3d97a7115628bfeea404e116cd20ab8b971b532a9f6c59721b8918165f4",
+        "design.ngc": "3d06992921a5e458932e6b13ef9d7b99e15507bb5b4fcf9671de5188e2045308",
+        "design.ngd": "d28f58c02607e78386ae5cb2939e9730775d08fb4440f948daa6e5b2bc5573bb",
+        "design_map.ncd": "c4a277fc7adb3d03f9ba8131f12d0d4b52b4cb5556eb01af8ac4b0b96ca9fc27",
+        "design_routed.ncd": "dfaed307d8bc12711601b75d462f3ce75ee2727c4c68425801bf01c46e48db08",
+        "design.pcf": "496de6bd207e28cd18f7c84007cab6ebd14ffe34180cae16d2fd95874f1574d0",
+        "design_map.mrp": "61c66784830b63c1d96b04620c1af23857a6d31b1ba0b08d75353b514ae9483e",
+        "design_routed.par": "098299f987fd1fda66d53e43edeaefaeb7071e2a6e5e6ccddfba287955317f13",
+        "design.twr": "d182692199316bffa1b8b5ff0fb0b9a7eca341582364e1e38ea343041a512c2c",
+        "stages.jsonl": "630ae55e61d4bccdaf59a561b2caf71c4653742968b55ad8b04a5bf76f89270d"
+      },
+      "delta": {
+        "mapped_luts": 587,
+        "flip_flops": -6,
+        "occupied_slices": 1542,
+        "routed_minimum_period_ns": -0.014,
+        "routed_fmax_percent": 0.08773578993546138
+      }
+    },
+    "cyclonev": {
+      "status": "PHYSICAL_COMPLETE",
+      "part": "5CGXFC7C7F23C8",
+      "image": "sha256:7ecda9fbb86ea6fbdfa77c3d785be181a722830a03b0d9c4900f390bc69a14b6",
+      "stage_exit_codes": {
+        "setup": 0,
+        "synth": 0,
+        "fit": 0,
+        "timing": 0
+      },
+      "baseline_metrics": {
+        "resources": {
+          "fitted_alms": 13803,
+          "registers": 5562,
+          "block_memory_bits": 32768,
+          "dsps": 0,
+          "m10k_blocks": 4
+        },
+        "fmax_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Fmax Summary",
+            "fmax_mhz": 41.79,
+            "restricted_fmax_mhz": 41.79
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Fmax Summary",
+            "fmax_mhz": 41.96,
+            "restricted_fmax_mhz": 41.96
+          }
+        ],
+        "setup_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Setup Summary",
+            "slack_ns": -3.931,
+            "endpoint_tns_ns": -2676.888
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Setup Summary",
+            "slack_ns": -3.833,
+            "endpoint_tns_ns": -2454.339
+          },
+          {
+            "corner": "Fast 1100mV 85C Model Setup Summary",
+            "slack_ns": 8.663,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 0C Model Setup Summary",
+            "slack_ns": 9.882,
+            "endpoint_tns_ns": 0.0
+          }
+        ],
+        "hold_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Hold Summary",
+            "slack_ns": 0.351,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Hold Summary",
+            "slack_ns": 0.349,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 85C Model Hold Summary",
+            "slack_ns": 0.156,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 0C Model Hold Summary",
+            "slack_ns": 0.141,
+            "endpoint_tns_ns": 0.0
+          }
+        ],
+        "worst_reported_fmax_mhz": 41.79,
+        "worst_setup_slack_ns": -3.931,
+        "worst_hold_slack_ns": 0.141,
+        "meets_20ns": false
+      },
+      "candidate_metrics": {
+        "resources": {
+          "fitted_alms": 13651,
+          "registers": 5562,
+          "block_memory_bits": 32768,
+          "dsps": 0,
+          "m10k_blocks": 4
+        },
+        "fmax_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Fmax Summary",
+            "fmax_mhz": 39.71,
+            "restricted_fmax_mhz": 39.71
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Fmax Summary",
+            "fmax_mhz": 39.63,
+            "restricted_fmax_mhz": 39.63
+          }
+        ],
+        "setup_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Setup Summary",
+            "slack_ns": -5.182,
+            "endpoint_tns_ns": -3837.812
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Setup Summary",
+            "slack_ns": -5.233,
+            "endpoint_tns_ns": -3516.125
+          },
+          {
+            "corner": "Fast 1100mV 85C Model Setup Summary",
+            "slack_ns": 8.213,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 0C Model Setup Summary",
+            "slack_ns": 9.557,
+            "endpoint_tns_ns": 0.0
+          }
+        ],
+        "hold_corners": [
+          {
+            "corner": "Slow 1100mV 85C Model Hold Summary",
+            "slack_ns": 0.4,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Slow 1100mV 0C Model Hold Summary",
+            "slack_ns": 0.389,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 85C Model Hold Summary",
+            "slack_ns": 0.177,
+            "endpoint_tns_ns": 0.0
+          },
+          {
+            "corner": "Fast 1100mV 0C Model Hold Summary",
+            "slack_ns": 0.168,
+            "endpoint_tns_ns": 0.0
+          }
+        ],
+        "worst_reported_fmax_mhz": 39.63,
+        "worst_setup_slack_ns": -5.233,
+        "worst_hold_slack_ns": 0.168,
+        "meets_20ns": false
+      },
+      "collector_record_sha256": "f49c59be10d6c36ce751a52950b9b6f059eae0d7a5b40345d833dcf25fd0300c",
+      "inputs_sha256": "452b0c62f4d2cf88e6bf5019e38ee1e0b068f67cc9a17c9ee578bc6374fb04bb",
+      "source_settings": "Matched source freeze and settings; baseline checkpoint reused with recorded qualified provenance.",
+      "report_and_checkpoint_sha256": {
+        "output_files/design.map.rpt": "207a8db339d1e40bd0366a9f1163837c204ab181e75281800981da29fc93a1a0",
+        "output_files/design.map.summary": "1501ff88a022dd7fa2ea8ffed0b318e791c4e6811d2d53d039bcb21574732c00",
+        "output_files/design.fit.rpt": "6a28850a71759d15ed95fc3ab9f26e2ebdce503ab3405f4d2d872313e38a1973",
+        "output_files/design.fit.summary": "d897219233e1e5a54bd74c0f6340d5cbbe092e8784feaa139d67dd7965d77212",
+        "output_files/design.sta.rpt": "2e151ba514930cf0cf29d2378641445ce0864ee176aa3b3605c3e72d2fefb037",
+        "db/design.map.cdb": "f8afdcf253405617c2ec6e17056a0d6ea6b7c63ebf98073b8f300ad1fee680b1",
+        "db/design.map.hdb": "f163162230df9ed6cfe6d5df55bdbc7025016859c2793484b84c0f6f37dbdc26",
+        "db/design.cmp.cdb": "a88a779d9680694ae19c8c10dc1bfe8b70716d159d7874843a504b176716f77b",
+        "db/design.cmp.hdb": "4f683afbe5d95a380c365472f1a665e1854ed3d7a9b94be1c5db681dca6f1425",
+        "stages.jsonl": "b9be094594f6f4af32110209605f20f50285c0f4ad1c459acf4510e76eaa77b1"
+      },
+      "delta": {
+        "fitted_alms": -152,
+        "registers": 0,
+        "restricted_fmax_percent": -5.168700646087576,
+        "worst_setup_slack_ns": -1.302
+      }
+    }
+  },
+  "bounded_validation": {
+    "source_proof_status": "PASS_ROOT_REVIEWED_INTEGRATION",
+    "root_proof_manifest_sha256": "40559c3735d5ca82708c3f740ad18d7e0dd0c9eb3e5e6d18bc8d85d5c431088d",
+    "source_inverse": "Reconstructs qualified PR32 core exactly; source-ID/site binding and stale-fetch negative passed. Bounded structural/leaf evidence, not whole-core equivalence.",
+    "focused_retry": {
+      "tests": 8,
+      "status": "PASS",
+      "exit_code": 0,
+      "log_sha256": "e14f365561fa51aa482584838a9ff716a3349464a81b90d3a36d3b588617a488",
+      "exit_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "current_full_regression": "NOT_RUN",
+    "current_full_synthesis_gate": "NOT_RUN",
+    "current_full_TVS": "NOT_RUN",
+    "separate_FPU_only_acceptance": "PENDING"
+  },
+  "provenance": {
+    "physical_freeze_sha256": "8ce81bdcbca629c32ee85795109647121788df05fbda0f2a78672a818b021851",
+    "physical_helper_sha256": "a30c2a285e17dd214c57cc6c26c8cbe513b3d1b954e00f7a7d3bf938bb2aaf34"
+  },
+  "limits": [
+    "Single fit per platform, no seed robustness or statistical significance claim.",
+    "Default T425 FPU-disabled hardware measurements cannot establish FPU-enabled gains.",
+    "Virtex6 timing meets16ns with43ps margin; no deployment/board/PCIe clock claim.",
+    "CycloneV still fails20ns/50MHz; positive hold slack does not repair setup failure.",
+    "Historical PR23 Zynq/EP2C results remain unchanged in their separate record.",
+    "No full current selector TVS acceptance or adoption; warning inventory is not curated here."
+  ]
+}
