@@ -182,11 +182,39 @@ baseline/candidate pair. Installed device-family coverage and the 19 generic
 synthesis profiles serve separate purposes; neither requires a whole-core
 vendor build for every supported family or parameter combination.
 
-| Role | Part and tool | Use |
-| --- | --- | --- |
-| Primary performance target | XC6VLX365T-1FF1156, ISE 14.7 | Routine internal-clock area and timing comparisons |
-| Altera reference | Generic 5CGXFC7C7F23C8, Quartus II 13.0sp1 | Matched area/inference and fitted timing comparisons; board ownership is not assumed |
-| Conditional compact target | XC7Z010CLG400-1, ISE or separately qualified Vivado | Capacity checkpoints for plausible compact implementations and Vivado hand-off |
+| Role | Part and tool | Fabric grade | Use |
+| --- | --- | --- | --- |
+| Primary performance target | XC6VLX365T-1FF1156, ISE 14.7 | Commercial -1 | Routine internal-clock area and timing comparisons |
+| Altera portability control | Generic 5CGXFC7C7F23C8, Quartus II 13.0sp1 | Commercial C8 | Detect adverse Altera area/inference/timing effects; board ownership is not assumed |
+| Conditional compact target | XC7Z010CLG400-1, ISE or separately qualified Vivado | -1 | Capacity checkpoints for plausible compact implementations and Vivado hand-off |
+
+Hold part, speed grade and implementation settings fixed within each before/after
+pair. Xilinx -1 and Altera C8 are not equivalent performance units. The 7
+immediately before F23 in the Cyclone V part number is a transceiver grade;
+the final C8 specifies fabric timing. The C7 member code identifies density. This benchmark does not use the transceivers (Altera, n.d.,
+[Cyclone V ordering information](https://cdrdv2-public.intel.com/666729/cv_51001-683694-666729.pdf)
+and Altera, 2025, [device datasheet](https://docs.altera.com/r/docs/683801/current/cyclone-v-device-datasheet/cyclone-v-device-datasheet?contentId=AmtrMticvXFSX9~_nWivLQ)).
+
+Use these platforms as independent engineering controls, not an equal-class
+family-performance contest. Virtex-6 is a performance-oriented 40 nm family;
+Cyclone V targets cost and power on 28LP (Xilinx, 2015,
+[DS150, p. 1](https://docs.amd.com/api/khub/documents/lQIMkz9EbNKvrHsjwRDEpA/content);
+Altera, n.d., [Cyclone V overview](https://www.altera.com/products/fpga/cyclone-v)).
+The retained Virtex-6 parent uses 16 ns and MAP cost table 3; the Cyclone V
+parent uses 20 ns and seed 1. These different timing-driven placement targets
+also limit raw cross-family Fmax comparisons. Report gains and regressions
+against each platform's own matched baseline. Do not credit changes in clock
+constraint, placement cost or seed to an RTL rewrite.
+
+Use actual timing-model corners. The retained V6 report uses commercial -1
+production speed model 1.17; C5 uses final slow/fast 1100 mV models at 0°C and
+85°C. Xilinx's specifications represent worst-case voltage/temperature, rather
+than typical room-temperature measurements (Xilinx, 2014,
+[DS152, p. 1](https://docs.amd.com/api/khub/documents/GRRaI1PYC72hSlTsT66Dig/content)).
+Neither report is a board I/O timing qualification. Future deployment choices
+should prioritise total board/programmer/tool cost, availability and native
+capacity with integration headroom; benchmark-class similarity alone does not
+make a device a suitable hobbyist target.
 
 Retain historical Artix-100T and Cyclone II results with their original source
 and profile identities. Repeat them to resolve a specific comparison, rather
@@ -237,8 +265,48 @@ A historical area win on a different device or older core does not establish
 value on current main. Preserve a negative current-platform result, hold the
 candidate when its trade-off is unsuitable, and keep its old qualification
 record unchanged. In particular, PR23's current selector probe remains held;
-the separate PR24/25 FPU proposal needs fresh combined acceptance on the
-unchanged PR32 core. Its enabled-FPU physical performance is unmeasured.
+PR24/25 FPU work and the comparison policy landed through PR33 after fresh
+combined qualification on the unchanged PR32 core. PR34 remains an unmerged
+routing experiment with mixed packing/clock results. Current enabled-FPU
+physical performance is unmeasured.
+
+### Screen before full qualification
+
+For an isolated uncommitted optimisation, use this order:
+
+1. Prove the changed expression and actual consumers with source-bound types,
+   boundary cases and meaningful negative controls. State the proof limits.
+2. Run smoke and named tests that discriminate the changed behaviour. Preserve
+   assertions, timeouts and skip handling; compare consuming-edge/cycle results
+   against a valid matched baseline where timing is part of the contract.
+3. Measure one matched candidate on each relevant platform. Stop a poor probe
+   here; it does not need the full regression or TVS campaigns.
+4. Promote only a worthwhile candidate to the complete frozen-source gates
+   below. These establish landing acceptance, separately from screening.
+
+For example, an ENDP eligibility-only probe can start with the existing alias,
+Analyse/reset/stall and store/prefetch-coherence methods:
+
+```sh
+T='tests.test_scheduler_alias.TestSchedulerAlias.test_code_aliases_use_current_memory_and_preserve_ordered_writes tests.test_scheduler_safety.TestSchedulerSafety.test_analyse_reset_and_long_stall tests.test_fetch_coherence.TestRtl.test_store_on_prefetch_completion'
+export T
+make smoke
+make test-one
+```
+
+This is three methods with many scenarios, not full scheduler coverage. Empty
+and other-priority queues, general scheduler matrices and unrelated numerical
+packet suites remain deferred. Broaden the screen if the actual diff changes
+storage, arbitration, other instructions or FP ownership. Passing a screen is
+not full qualification. The automatic quick selector uses a committed Git diff
+and cannot see an uncommitted probe; select its tests explicitly. Pass `T` through
+the environment when preserving a cache-compatible `MAKEFLAGS` matters.
+
+Use completed content-addressed executables only when their source, tool and
+build-environment fingerprints validate. Changed core bytes must produce a new
+key. Some scheduler fixtures still build directly, so do not claim cache reuse
+for them or substitute old baseline binaries. Never copy private headers,
+archives or object trees across source variants.
 
 Before publishing a changed RTL combination as qualified, complete the required
 smoke/full/synthesis gates and all five source-specific full TVS profiles, with

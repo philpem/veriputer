@@ -88,6 +88,26 @@ Note: `make synth-check` deliberately covers only modules that go to hardware
 are checked by `make lint` only; they are not silicon. If a change is
 golden-model-only, `make test` still guards the corpus — run it anyway.
 
+### Uncommitted optimisation screens
+
+Screen an isolated, uncommitted optimisation before spending a full qualification
+run on it: source-bound proofs with negative controls, smoke and the smallest
+meaningful tests for the changed consumers, then one matched physical comparison
+per relevant platform. Record scenario counts and coverage limits; keep existing
+assertions, deadlines and zero-skip expectations. Reject an unsuitable probe
+without running the full regression, synthesis matrix or TVS packet suites.
+Partial screening must not be labelled full qualification or used to commit
+production RTL under an exception to the code-change gates above.
+
+Only worthwhile finalists receive the required frozen-source full qualification
+and landing checks described in `docs/maintenance.md`. Run those once on final
+functional content. Reuse valid exact-source baseline/cache evidence; do not
+repeat hardware gates for prose-only edits or a verified byte-identical source
+transfer to a new publication parent. Keep the original capture identity.
+For dirty probes select explicit test names: the quick selector compares Git
+commits and does not include uncommitted edits. Count scenarios, not just Python
+methods, when choosing a small screen.
+
 ## Engineering rules
 
 - **Reference-first:** every instruction's behaviour comes from the
