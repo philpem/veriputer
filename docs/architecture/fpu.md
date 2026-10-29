@@ -46,13 +46,23 @@ returning their CPU-visible result. Completion can update FP state while the
 CPU is held for memory startup or an observation drain.
 
 Scheduler activation and restore conservatively wait for an outstanding job
-before changing FP ownership. Low-to-high activation copies values, tags,
+before changing FP ownership. Preemption of a running low-priority process
+copies values, tags,
 rounding, FP_Error, hidden no-round bits and sequence continuation state into
 an internal auxiliary bank. High-to-high dispatch leaves that saved low bank
 intact; actual low resumption restores it. Ordinary process switches do not
 save a per-process FP stack, and FP_Error can carry to the next process
 (Inmos, 1988, sections 7.10 and 9.5.2). This implementation preserves the
 required state but does not claim the T805's exact interrupt-cycle profile.
+
+A blocked low-priority process is not an interrupted owner. If a high-priority
+process starts while the CPU is idle, no low FP auxiliary context is created.
+Software must spill live FP values before a potentially blocking operation
+and reload or initialise FP state when it resumes
+([SGS-Thomson Microelectronics, 1996b](../reference.md#inmos-t805), section 3,
+printed page 7). The OUT/Event regression in
+`tests/test_observation_equivalence.py` exercises this valid spill/reload
+pattern as well as true preemption of a computing process.
 
 FP registers and controls have no reset initialisation. Deterministic model
 constructor values are not hardware guarantees. Warm reset and software START

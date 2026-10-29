@@ -106,7 +106,7 @@ def fp_cancellation(rom):
 CANDIDATE_CASES=(move_timer(False),move_timer(True),reset_retention(),
                  fp_cancellation(False),fp_cancellation(True))
 
-def event_fp_context():
+def event_fp_context(blocking_output=False):
     # Compute the known low bank before RUNP saves it. A separate high
     # announcer sends READY while the high receiver is already EventWaiting;
     # the host therefore needs no clock delay or private execution observation.
@@ -120,14 +120,21 @@ def event_fp_context():
     source+=f'ldc {high}\nrunp\n'
     source+='fpldzerosn\nfpldzerosn\nfpldzerosn\n'
     source+=f'ldc {DATA}\nfpldnlsn\n'+entry(0x23)
-    source+='fpldzerosn\nfpadd\n'+f'ldc {announcer}\nrunp\n'
+    source+='fpldzerosn\nfpadd\n'
+    if blocking_output:
+        # A blocking OUT may reschedule: spill the live value and explicitly
+        # rebuild FP state on return, before using that value again.
+        source+=f'ldc {RESULT}\nfpstnlsn\n'+output(RESULT+12,1)
+        source+=initialise_high('sn',6)+entry(0x23)+f'ldc {RESULT}\nfpldnlsn\n'
+    else:
+        source+=f'ldc {announcer}\nrunp\n'
     source+=f'low_numeric: ldc {flag}\nldnl 0\neqc 0\ncj low_resumed\nfpldzerosn\nfpadd\nj low_numeric\n'
     source+='low_resumed:\n'+entry(4)+f'fpint\nldc {RESULT}\nfpstnlsn\nfptesterr\nldc {RESULT+4}\nstnl 0\n'
     source+=output(RESULT,12)+'stopp\nhigh_receiver:\n'+initialise_high('db',6)
     source+=f'ldc {receive}\nldc 0x80000020\nldc 1\nin\n'
     source+=initialise_high('db',6)+store(flag,1)+'stopp\n'
     source+='high_announcer:\n'+output(RESULT+12,1)+'stopp\n'
-    return Scenario('event-fp-context',False,bytes(65536),
+    return Scenario('event-after-blocking-output' if blocking_output else 'event-fp-context',False,bytes(65536),
                     build_link_image(assemble(source)[0]).stream,b'',
                     bytes.fromhex('e10000803f0000000001000000'),'event',assembly=(('body',source),))
 
@@ -173,3 +180,6 @@ def analyse_snapshot(rom):
                     expected,'analyse',assembly=assembly)
 
 CANDIDATE_CASES=CANDIDATE_CASES+(analyse_snapshot(False),analyse_snapshot(True))
+
+# The OUT/idle/Event boundary needs a spill/reload, unlike true preemption.
+CANDIDATE_CASES=CANDIDATE_CASES+(event_fp_context(blocking_output=True),)

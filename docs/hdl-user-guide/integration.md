@@ -70,7 +70,9 @@ does not silently act as a no-op. Enable `INCLUDE_T800_OPS` if your application
 or verification firmware uses that group, even when targeting the T425.
 
 The raw `t425_core` also exposes `DEVICE_ID`, default zero, for `lddevid` and
-`VIRTUAL_TICK`, default one, for the timer policy. Public wrappers pass
+`VIRTUAL_TICK`, default one, for the timer and execution policy. The
+[policy table](../architecture/core.md#execution-policies) describes its copy,
+transport and timer-walk dependencies. Public wrappers pass
 `DEVICE_ID` through and set `VIRTUAL_TICK` from `SELF_TICK`. Named identity
 constants live in `rtl/t425/t425_device_ids.vh`; the simulation and TVS runners
 accept names such as `--device-id T425C` as well as numeric values. Selecting
