@@ -31,7 +31,7 @@ PROFILES={
 MATRIX={
     'integer-external':(0,1,2,6),
     'integer-virtual-accurate':(0,1,7),
-    'fp-external-sync':(3,4,5),
+    'fp-external-sync':(3,4,5,8),
 }
 
 
@@ -134,7 +134,7 @@ class PublicObservationEquivalence(unittest.TestCase):
         self.run_indices((3,4))
 
     def test_event_fp_bank_restoration(self):
-        self.run_indices((5,))
+        self.run_indices((5,8))
 
     def test_analyse_raw_link_and_rom_snapshot(self):
         self.run_indices((6,7))

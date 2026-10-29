@@ -622,6 +622,34 @@ confirm all negative-bound inputs.
 
 ## Repository reading errors
 
+### FP context after a blocking output
+
+**Source:** [SGS-Thomson Microelectronics (1996b)](reference.md#inmos-t805),
+section 3, printed page 7. Ordinary rescheduling does not save the FP stack;
+preemption of a running low-priority process saves its state inside the FPU.
+
+**Original reading:** the issue 39 reproducer expected a low FP value to survive
+a blocking OUT followed by high-priority Event activation. The golden model
+saved an auxiliary FP bank even when the current descriptor was NotProcess,
+which made that expectation appear to be a required RTL behaviour.
+
+**Correction:** an idle CPU has no interrupted low FP owner. The model creates
+an auxiliary bank only for a running low process and restores it only to a
+real saved descriptor. This matches the existing RTL guards. Software spills
+live values before blocking and rebuilds FP state after rescheduling. The
+reported fatal error was the project's precision-mismatch rejection after
+using an unpreserved bank; this is not evidence of a silicon exception rule.
+
+**Discriminating evidence:** `tests/test_fp_preemption.py` checks activation
+from idle without creating an auxiliary owner, alongside existing active-low
+preemption checks. `tests/observation_programs.py` supplies a public OUT/Event
+witness which spills and reloads its value and initialises its FP controls.
+The original unspilled program remains attached to
+[issue 39](https://github.com/philpem/veriputer/issues/39) as evidence of the
+unsupported expectation. This corrects the repository's interpretation, not
+the published source.
+
+
 ### ALT notification workspace offset
 
 [Brüstle (n.d.)](reference.md#inmos-t414-microcode), `HandleChannelRequest`,

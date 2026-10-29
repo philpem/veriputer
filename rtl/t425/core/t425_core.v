@@ -94,13 +94,14 @@ module t425_core #(
     // the fast mode (tick_i = tmr_step_o) and a SoC whose tick is divided from
     // clk_i both belong here, and synchronising them would add latency.
     parameter integer SYNC_TICK = 0,
-    // INT_RAM_WORDS (F52): size in 32-bit words of the internal user-RAM
-    // window that the coupled port A serves, [MEM_START, MEM_START +
-    // INT_RAM_WORDS*4 - 0x70). 0 = no user RAM (all internal addresses fall
-    // through to the external memif).
+    // Virtual execution uses byte-copy checkpoints, drains transport to
+    // quiescence and keeps timer walks atomic. Real-time policy enables
+    // aligned copies, bounded transport bursts and resumable timer walks.
     parameter integer VIRTUAL_TICK = 1,
     // Simulation observers opt in; production defaults omit trace metadata.
     parameter integer ENABLE_OBSERVATION = 0,
+    // Internal RAM depth in words, including the reserved low-page span.
+    // Zero routes all user-memory addresses to the external interface.
     parameter integer INT_RAM_WORDS = 1024
 )(
     input  wire        clk_i,
@@ -325,6 +326,13 @@ module t425_core #(
 
     `include "t425_algorithms.vh"
     `include "t425_device_ids.vh"
+
+    // Compile-time policy choices retain the public VIRTUAL_TICK interface.
+    // Keep their different purposes visible at each consuming path.
+    localparam TRANSPORT_BOUNDED = (VIRTUAL_TICK == 0);
+    localparam COPY_WORDS_ENABLED = (VIRTUAL_TICK == 0);
+    localparam TIMER_WALK_INTERRUPTIBLE = (VIRTUAL_TICK == 0);
+
 
     // Architectural retirement drives clocks, Analyse and deferred scheduler
     // completion. Public trace ports observe the same registers without an
@@ -754,18 +762,18 @@ module t425_core #(
     reg [2:0] pump_count_r;
     reg pump_credit_r;
     wire pump_required = eng_pump_active_i &&
-        ((VIRTUAL_TICK != 0) || !pump_credit_r);
+        (!TRANSPORT_BOUNDED || !pump_credit_r);
     // Account for the pulse consumed on this edge before arming another.
     wire [3:0] pump_count_eff = {1'b0, pump_count_r} + {3'b0, eng_step_o};
     wire hi_service_due =
         (ten0_r && tint_en0_r && deadline_reached_tick(clk0_r, tnext0_r, tick_s)) ||
         (eng_pend0_valid_i && eng_pend0_tok_i != ENG_EVT_FALSE) ||
         (event_pending && !event_pri_r);
-    wire pump_budget_left = (VIRTUAL_TICK != 0) ||
+    wire pump_budget_left = !TRANSPORT_BOUNDED ||
         ((pump_count_eff < 4'd4) && !hi_service_due);
     // eng_step_o is registered: its previous pulse may start a new beat on
     // this edge. Do not yield until that pulse and the full DMA pass retire.
-    wire pump_yield = (VIRTUAL_TICK == 0) && !pump_budget_left &&
+    wire pump_yield = TRANSPORT_BOUNDED && !pump_budget_left &&
         eng_dma_idle_i && !eng_step_o;
     wire       ecmd_can_step = !ecmd_wait_r || eng_cmd_done_i;
     reg        ecmd_valid;
@@ -947,15 +955,17 @@ module t425_core #(
     // Fetch keeps its original live-request view, including unusual private
     // boot-control combinations. Architectural consumers below use the owned
     // transaction view; their consuming steps cannot precede the request edge.
-    wire [31:0] fetch_body_rdata = (((state == StRead) && endp_fast_r) ||
-                             ((state == StSnpDeq) && snp_fast_r)) ? cpu_ram_rdata_i :
-                             ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
+    // All fixed-latency port-A completion bypasses share this predicate.
+    // Fetch retains its live view; execution uses registered ownership.
+    wire scheduler_ram_bypass = ((state == StRead) && endp_fast_r) ||
+                               ((state == StSnpDeq) && snp_fast_r) ||
+                               ((state == StActR) && act_fast_r);
+    wire body_ram_bypass = scheduler_ram_bypass || (!sched_bank_read && fast_ld_wait);
+    wire [31:0] fetch_body_rdata = scheduler_ram_bypass ? cpu_ram_rdata_i :
                              sched_bank_read ? core_rdata :
                              fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : rdata_xfer);
-    wire [31:0] body_rdata = (((state == StRead) && endp_fast_r) ||
-                             ((state == StSnpDeq) && snp_fast_r)) ? cpu_ram_rdata_i :
-                             ((state == StActR) && act_fast_r) ? cpu_ram_rdata_i :
+    wire [31:0] body_rdata = scheduler_ram_bypass ? cpu_ram_rdata_i :
                              sched_bank_read ? completion_core_rdata :
                              fast_ld_wait ? cpu_ram_rdata_i :
                              (mem_rdone ? mem_rdata_r : completion_rdata);
@@ -1049,7 +1059,7 @@ module t425_core #(
         begin
             src_end = {1'b0, src} + {1'b0, count};
             dst_end = {1'b0, dst} + {1'b0, count};
-            move_word_ok = (VIRTUAL_TICK == 0) && !count[31] &&
+            move_word_ok = COPY_WORDS_ENABLED && !count[31] &&
                 (count != 32'd0) && (count[1:0] == 2'd0) &&
                 (src[1:0] == 2'd0) && (dst[1:0] == 2'd0) &&
                 (src >= MEM_START) && (dst >= MEM_START) &&
@@ -2449,6 +2459,16 @@ module t425_core #(
     wire [32:0] adc_sum = {areg[31], areg} + {op_now[31], op_now};
     wire        adc_ovf = adc_sum[32] != adc_sum[31];
 
+    // The last functional control override is sequential word adoption.
+    // body_en remains the enclosing step gate.
+    wire sequential_fetch_adopt = (((state == StDecode) && dec_op_ok && dec_reg_only && !dec_store) ||
+                  dec_mem_seq || store_bd_adopt) &&
+                (ibyte == 2'd3) &&
+                ((pf_valid && (pf_addr == pf_next_addr)) ||
+                 (mem_busy && mem_pf && ready_xfer && (mem_xaddr == pf_next_addr))) &&
+                !eng_pump_active_i && !eng_busy_i &&
+                !eng_pend0_valid_i && !eng_pend1_valid_i;
+
     // ---- optional tick synchroniser (SYNC_TICK) --------------------------
     // tick_i may be an asynchronous 1us tick from another clock domain. Two
     // flip-flops bring it into clk_i, and a rising-edge detect turns the
@@ -2660,10 +2680,11 @@ module t425_core #(
     // sequencer cannot start a second transfer); only the architectural
     // transfer participates in body_en.
     wire arch_start = !rst_i && !mem_busy && (rd_act || wr_act);
+    wire architectural_read_complete = read_phase && ready_xfer && !mem_wr_pend && !mem_pf;
+    wire architectural_write_complete = write_phase && ready_xfer && !mem_pf;
     wire body_en = ecmd_can_step && (((!mem_busy || (mem_busy && mem_pf && !(rd_act || wr_act))) &&
-                    !arch_start) ||
-                   (read_phase  && ready_xfer && !mem_wr_pend && !mem_pf) ||
-                   (write_phase && ready_xfer && !mem_pf));
+                    !arch_start) || architectural_read_complete || architectural_write_complete);
+    wire decode_byte_accept = !rst_i && !start_rst_r && body_en && dec_op_ok;
 
     // Core quantum pulse (Phase 7). Combinationally asserted for exactly the
     // cycles that advance the timer clocks: a committed instruction (the
@@ -3046,8 +3067,8 @@ module t425_core #(
     task fp_issue_commit;
         input pop_integer;
         begin
-            if (pop_integer) begin a_wb_source = 6'd1; breg_wb_source = 5'd1; end
-            oreg_tmp_src = 3'd1;
+            if (pop_integer) begin a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg; end
+            oreg_tmp_src = OregSrcFpClear;
             insn_first <= 1'b1;
             fp_mem_second_r <= 1'b0;
             retire_valid_r <= 1'b1;
@@ -3058,7 +3079,7 @@ module t425_core #(
             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
             ibyte <= ibyte + 2'd1;
             if (ibyte == 2'd3) begin
-                fetch_addr_wb_source = 5'd1; fetch_ibyte <= 2'd0; state <= StFetch;
+                fetch_addr_wb_source = FetchSrcNextWord; fetch_ibyte <= 2'd0; state <= StFetch;
             end else state <= StDecode;
         end
     endtask
@@ -3066,10 +3087,10 @@ module t425_core #(
         input indexed;
         begin
             fp_memory_a_source = indexed ? creg : breg;
-            a_wb_source = 6'd31;
-            breg_wb_source = 5'd1;
+            a_wb_source = ASrcFpMemory;
+            breg_wb_source = BSrcCreg;
             // Discarded integer slots retain C, as in the executable model.
-            oreg_tmp_src = 3'd1;
+            oreg_tmp_src = OregSrcFpClear;
             insn_first <= 1'b1;
             fp_round_r <= 2'd0;
             fp_mem_second_r <= 1'b0;
@@ -3082,7 +3103,7 @@ module t425_core #(
             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
             ibyte <= ibyte + 2'd1;
             if (ibyte == 2'd3) begin
-                fetch_addr_wb_source = 5'd1;
+                fetch_addr_wb_source = FetchSrcNextWord;
                 fetch_ibyte <= 2'd0;
                 state <= StFetch;
             end else state <= StDecode;
@@ -3393,6 +3414,347 @@ module t425_core #(
         .done_o    (mul_done)
     );
 
+    // Temporary mux selections: names describe the existing source expressions.
+    // Values and source-order priority are preserved; zero always means hold.
+    localparam [5:0] ASrcHold = 6'd0,
+        ASrcBreg = 6'd1,
+        ASrcCreg = 6'd2,
+        ASrcResetIptr = 6'd3,
+        ASrcFetchByte = 6'd4,
+        ASrcOperand = 6'd5,
+        ASrcLocal = 6'd6,
+        ASrcAdc = 6'd7,
+        ASrcNonlocal = 6'd8,
+        ASrcEqualOperand = 6'd9,
+        ASrcIndirectTarget = 6'd10,
+        ASrcWptr = 6'd11,
+        ASrcNextIptr = 6'd12,
+        ASrcOutputLength = 6'd13,
+        ASrcSecondary = 6'd14,
+        ASrcPostnorm = 6'd15,
+        ASrcReadByte = 6'd16,
+        ASrcReadData = 6'd17,
+        ASrcSuccessor = 6'd18,
+        ASrcShift = 6'd19,
+        ASrcPadded = 6'd20,
+        ASrcCrc = 6'd21,
+        ASrcDivide = 6'd22,
+        ASrcLongDivide = 6'd23,
+        ASrcOne = 6'd24,
+        ASrcMultiplyLow = 6'd25,
+        ASrcFractionMultiply = 6'd26,
+        ASrcZero = 6'd27,
+        ASrcOldChannel = 6'd28,
+        ASrcInsertTime = 6'd29,
+        ASrcChannelBuffer = 6'd30,
+        ASrcFpMemory = 6'd31;
+    localparam [4:0] BSrcHold = 5'd0,
+        BSrcCreg = 5'd1,
+        BSrcResetWdesc = 5'd2,
+        BSrcWdesc = 5'd3,
+        BSrcAreg = 5'd4,
+        BSrcSecondary = 5'd5,
+        BSrcPostnorm = 5'd6,
+        BSrcShift = 5'd7,
+        BSrcPadded = 5'd8,
+        BSrcDivide = 5'd9,
+        BSrcMultiplyHigh = 5'd10,
+        BSrcMoveTail = 5'd11,
+        BSrcReadData = 5'd12,
+        BSrcInsertPrevious = 5'd13,
+        BSrcInsertHead = 5'd14,
+        BSrcDeletePrevious = 5'd15,
+        BSrcDeleteHead = 5'd16;
+    localparam [4:0] CSrcHold = 5'd0,
+        CSrcZero = 5'd1,
+        CSrcBootChannel = 5'd2,
+        CSrcBreg = 5'd3,
+        CSrcWptr = 5'd4,
+        CSrcSecondary = 5'd5,
+        CSrcPostnorm = 5'd6,
+        CSrcShift = 5'd7,
+        CSrcPadded = 5'd8,
+        CSrcCrc = 5'd9,
+        CSrcDivide = 5'd10,
+        CSrcLongDivide = 5'd11,
+        CSrcMultiplyHigh = 5'd12,
+        CSrcFractionFloor = 5'd13,
+        CSrcMoveTail = 5'd14,
+        CSrcReadData = 5'd15,
+        CSrcInsertNext = 5'd16,
+        CSrcDeleteNext = 5'd17;
+    localparam [4:0] FetchSrcHold = 5'd0,
+        FetchSrcNextWord = 5'd1,
+        FetchSrcResetIptr = 5'd2,
+        FetchSrcRomEntry = 5'd3,
+        FetchSrcMemStart = 5'd4,
+        FetchSrcErrorIptr = 5'd5,
+        FetchSrcCurrentWord = 5'd6,
+        FetchSrcCurrentPc = 5'd7,
+        FetchSrcBranchTarget = 5'd8,
+        FetchSrcAreg = 5'd9,
+        FetchSrcReadData = 5'd10,
+        FetchSrcSuccessor = 5'd11,
+        FetchSrcLoopTarget = 5'd12,
+        FetchSrcLatchedTarget = 5'd13,
+        FetchSrcPrefetchNext = 5'd14,
+        FetchSrcBreakIptr = 5'd15,
+        FetchSrcAltTarget = 5'd16;
+    localparam [4:0] WdescSrcHold = 5'd0,
+        WdescSrcMemStart = 5'd1,
+        WdescSrcBootWptr = 5'd2,
+        WdescSrcAdjustWorkspace = 5'd3,
+        WdescSrcAregSamePriority = 5'd4,
+        WdescSrcAreg = 5'd5,
+        WdescSrcReturnWorkspace = 5'd6,
+        WdescSrcChannel = 5'd7,
+        WdescSrcBreakWorkspace = 5'd8,
+        WdescSrcCallWorkspace = 5'd9,
+        WdescSrcIdle = 5'd10,
+        WdescSrcHighFront = 5'd11,
+        WdescSrcLowFront = 5'd12,
+        WdescSrcReadData = 5'd13,
+        WdescSrcSavedDescriptor = 5'd14,
+        WdescSrcAregLow = 5'd15,
+        WdescSrcTimerLow = 5'd16;
+    localparam [5:0] ReadAddrSrcHold = 6'd0,
+        ReadAddrSrcZero = 6'd1,
+        ReadAddrSrcBreakBank = 6'd2,
+        ReadAddrSrcLocal = 6'd3,
+        ReadAddrSrcNonlocal = 6'd4,
+        ReadAddrSrcFpMemory = 6'd5,
+        ReadAddrSrcWptr = 6'd6,
+        ReadAddrSrcAreg = 6'd7,
+        ReadAddrSrcMove2dBase = 6'd8,
+        ReadAddrSrcAregNext = 6'd9,
+        ReadAddrSrcBregNext = 6'd10,
+        ReadAddrSrcAregIptr = 6'd11,
+        ReadAddrSrcTimerHead = 6'd12,
+        ReadAddrSrcStateSlot = 6'd13,
+        ReadAddrSrcTimeSlot = 6'd14,
+        ReadAddrSrcBreg = 6'd15,
+        ReadAddrSrcCreg = 6'd16,
+        ReadAddrSrcFpSecond = 6'd17,
+        ReadAddrSrcMove2dSourceStride = 6'd18,
+        ReadAddrSrcMove2dDestStride = 6'd19,
+        ReadAddrSrcPeerState = 6'd20,
+        ReadAddrSrcChannelIptr = 6'd21,
+        ReadAddrSrcBreakIptr = 6'd22,
+        ReadAddrSrcHardChannel = 6'd23,
+        ReadAddrSrcSaveBase = 6'd24,
+        ReadAddrSrcHighFrontIptr = 6'd25,
+        ReadAddrSrcHighFrontLink = 6'd26,
+        ReadAddrSrcLowFrontIptr = 6'd27,
+        ReadAddrSrcLowFrontLink = 6'd28,
+        ReadAddrSrcIptrSlot = 6'd29,
+        ReadAddrSrcSavedIptr = 6'd30,
+        ReadAddrSrcSavedNext = 6'd31,
+        ReadAddrSrcNewIptr = 6'd32,
+        ReadAddrSrcTimerQueue = 6'd33,
+        ReadAddrSrcHeadTime = 6'd34,
+        ReadAddrSrcSecondTime = 6'd35,
+        ReadAddrSrcHeadState = 6'd36,
+        ReadAddrSrcHeadIptr = 6'd37,
+        ReadAddrSrcCregTime = 6'd38,
+        ReadAddrSrcLinkSlot = 6'd39,
+        ReadAddrSrcReadTime = 6'd40,
+        ReadAddrSrcInsertNextTime = 6'd41;
+    localparam [5:0] WriteAddrSrcHold = 6'd0,
+        WriteAddrSrcZero = 6'd1,
+        WriteAddrSrcLocal = 6'd2,
+        WriteAddrSrcNonlocal = 6'd3,
+        WriteAddrSrcIptrSlot = 6'd4,
+        WriteAddrSrcAreg = 6'd5,
+        WriteAddrSrcAregWord = 6'd6,
+        WriteAddrSrcAregPrevious = 6'd7,
+        WriteAddrSrcHighBackLink = 6'd8,
+        WriteAddrSrcLowBackLink = 6'd9,
+        WriteAddrSrcStateSlot = 6'd10,
+        WriteAddrSrcWptr = 6'd11,
+        WriteAddrSrcAregNext = 6'd12,
+        WriteAddrSrcBregNext = 6'd13,
+        WriteAddrSrcBreg = 6'd14,
+        WriteAddrSrcMoveWord = 6'd15,
+        WriteAddrSrcMove2dBase = 6'd16,
+        WriteAddrSrcMove2dSourceStride = 6'd17,
+        WriteAddrSrcMove2dDestStride = 6'd18,
+        WriteAddrSrcMove2dWord = 6'd19,
+        WriteAddrSrcChannelState = 6'd20,
+        WriteAddrSrcCreg = 6'd21,
+        WriteAddrSrcHardChannel = 6'd22,
+        WriteAddrSrcBreakWptr = 6'd23,
+        WriteAddrSrcBreakIptr = 6'd24,
+        WriteAddrSrcEngineChannel = 6'd25,
+        WriteAddrSrcEngineState = 6'd26,
+        WriteAddrSrcFpSecond = 6'd27,
+        WriteAddrSrcLinkSlot = 6'd28,
+        WriteAddrSrcTimeSlot = 6'd29,
+        WriteAddrSrcSaveSlot = 6'd30,
+        WriteAddrSrcHeadTlink = 6'd31,
+        WriteAddrSrcTimerHead = 6'd32,
+        WriteAddrSrcHeadState = 6'd33,
+        WriteAddrSrcTlinkSlot = 6'd34,
+        WriteAddrSrcInsertPrevious = 6'd35,
+        WriteAddrSrcDeletePrevious = 6'd36;
+    localparam [5:0] WriteDataSrcHold = 6'd0,
+        WriteDataSrcZero = 6'd1,
+        WriteDataSrcAreg = 6'd2,
+        WriteDataSrcBreg = 6'd3,
+        WriteDataSrcCreg = 6'd4,
+        WriteDataSrcFpLow = 6'd5,
+        WriteDataSrcByteLane = 6'd6,
+        WriteDataSrcStartIptr = 6'd7,
+        WriteDataSrcAregWorkspace = 6'd8,
+        WriteDataSrcNextIptr = 6'd9,
+        WriteDataSrcEnabling = 6'd10,
+        WriteDataSrcNoSelection = 6'd11,
+        WriteDataSrcReady = 6'd12,
+        WriteDataSrcDecrement = 6'd13,
+        WriteDataSrcIncrement = 6'd14,
+        WriteDataSrcMoveByte = 6'd15,
+        WriteDataSrcMove2dByte = 6'd16,
+        WriteDataSrcSliceIptr = 6'd17,
+        WriteDataSrcWorkspace = 6'd18,
+        WriteDataSrcNotProcess = 6'd19,
+        WriteDataSrcDescriptor = 6'd20,
+        WriteDataSrcSuccessor = 6'd21,
+        WriteDataSrcChannelWorkspace = 6'd22,
+        WriteDataSrcFrontQueue = 6'd23,
+        WriteDataSrcBackQueue = 6'd24,
+        WriteDataSrcWptr = 6'd25,
+        WriteDataSrcFpHigh = 6'd26,
+        WriteDataSrcSavedContext = 6'd27,
+        WriteDataSrcTimeSet = 6'd28,
+        WriteDataSrcSecondTimer = 6'd29,
+        WriteDataSrcTimerWorkspace = 6'd30,
+        WriteDataSrcWaiting = 6'd31,
+        WriteDataSrcInsertTime = 6'd32,
+        WriteDataSrcInsertNext = 6'd33,
+        WriteDataSrcTimeNotSet = 6'd34,
+        WriteDataSrcClock = 6'd35,
+        WriteDataSrcReadData = 6'd36;
+    localparam [2:0] OregSrcHold = 3'd0,
+        OregSrcFpClear = 3'd1,
+        OregSrcClear = 3'd2,
+        OregSrcPrefix = 3'd3,
+        OregSrcNegativePrefix = 3'd4;
+    localparam [1:0] OpcodeSrcHold = 2'd0,
+        OpcodeSrcZero = 2'd1,
+        OpcodeSrcDecoded = 2'd2,
+        OpcodeSrcTimer = 2'd3;
+    localparam [2:0] ESrcHold = 3'd0,
+        ESrcZero = 3'd1,
+        ESrcAreg = 3'd2,
+        ESrcChannel = 3'd3,
+        ESrcReadData = 3'd4;
+    localparam [2:0] ChannelSrcHold = 3'd0,
+        ChannelSrcZero = 3'd1,
+        ChannelSrcEreg = 3'd2,
+        ChannelSrcReadData = 3'd3,
+        ChannelSrcEngineProcess = 3'd4;
+    localparam [2:0] IbaseSrcHold = 3'd0,
+        IbaseSrcZero = 3'd1,
+        IbaseSrcTransaction = 3'd2,
+        IbaseSrcPrefetch = 3'd3,
+        IbaseSrcFetch = 3'd4,
+        IbaseSrcTimerRestore = 3'd5,
+        IbaseSrcPrefetchNext = 3'd6;
+    localparam [2:0] PadASrcHold = 3'd0,
+        PadASrcZero = 3'd1,
+        PadASrcEqualOperand = 3'd2,
+        PadASrcSecondary = 3'd3,
+        PadASrcShift = 3'd4,
+        PadASrcDivide = 3'd5,
+        PadASrcMultiply = 3'd6;
+    localparam [2:0] PadBSrcHold = 3'd0,
+        PadBSrcZero = 3'd1,
+        PadBSrcBreg = 3'd2,
+        PadBSrcSecondary = 3'd3,
+        PadBSrcShift = 3'd4,
+        PadBSrcDivide = 3'd5,
+        PadBSrcMultiply = 3'd6;
+    localparam [2:0] PadCSrcHold = 3'd0,
+        PadCSrcZero = 3'd1,
+        PadCSrcCreg = 3'd2,
+        PadCSrcSecondary = 3'd3,
+        PadCSrcShift = 3'd4,
+        PadCSrcDivide = 3'd5,
+        PadCSrcMultiply = 3'd6;
+    localparam [2:0] MoveSourceSrcHold = 3'd0,
+        MoveSourceSrcZero = 3'd1,
+        MoveSourceSrcCreg = 3'd2,
+        MoveSourceSrcByteStep = 3'd3,
+        MoveSourceSrcWordStep = 3'd4,
+        MoveSourceSrcReadData = 3'd5;
+    localparam [2:0] MoveDestSrcHold = 3'd0,
+        MoveDestSrcZero = 3'd1,
+        MoveDestSrcBreg = 3'd2,
+        MoveDestSrcByteStep = 3'd3,
+        MoveDestSrcWordStep = 3'd4,
+        MoveDestSrcReadData = 3'd5,
+        MoveDestSrcCreg = 3'd6;
+    localparam [2:0] MoveLengthSrcHold = 3'd0,
+        MoveLengthSrcZero = 3'd1,
+        MoveLengthSrcPositiveCount = 3'd2,
+        MoveLengthSrcByteStep = 3'd3,
+        MoveLengthSrcWordStep = 3'd4,
+        MoveLengthSrcAreg = 3'd5,
+        MoveLengthSrcReadData = 3'd6;
+    localparam [2:0] Move2dSourceSrcHold = 3'd0,
+        Move2dSourceSrcZero = 3'd1,
+        Move2dSourceSrcWordStep = 3'd2,
+        Move2dSourceSrcWordRow = 3'd3,
+        Move2dSourceSrcCreg = 3'd4,
+        Move2dSourceSrcByteStep = 3'd5,
+        Move2dSourceSrcByteRow = 3'd6,
+        Move2dSourceSrcReadData = 3'd7;
+    localparam [2:0] Move2dDestSrcHold = 3'd0,
+        Move2dDestSrcZero = 3'd1,
+        Move2dDestSrcWordStep = 3'd2,
+        Move2dDestSrcWordRow = 3'd3,
+        Move2dDestSrcBreg = 3'd4,
+        Move2dDestSrcByteStep = 3'd5,
+        Move2dDestSrcByteRow = 3'd6,
+        Move2dDestSrcReadData = 3'd7;
+    localparam [2:0] Move2dColumnSrcHold = 3'd0,
+        Move2dColumnSrcZero = 3'd1,
+        Move2dColumnSrcWordStep = 3'd2,
+        Move2dColumnSrcRowStart = 3'd3,
+        Move2dColumnSrcByteStep = 3'd4,
+        Move2dColumnSrcReadData = 3'd5;
+    localparam [1:0] Move2dRowsSrcHold = 2'd0,
+        Move2dRowsSrcZero = 2'd1,
+        Move2dRowsSrcRowStep = 2'd2,
+        Move2dRowsSrcReadData = 2'd3;
+    localparam [2:0] HighFrontSrcHold = 3'd0,
+        HighFrontSrcEmpty = 3'd1,
+        HighFrontSrcEnqueueAreg = 3'd2,
+        HighFrontSrcAreg = 3'd3,
+        HighFrontSrcEnqueueChannel = 3'd4,
+        HighFrontSrcReadData = 3'd5,
+        HighFrontSrcEnqueueTimer = 3'd6;
+    localparam [2:0] LowFrontSrcHold = 3'd0,
+        LowFrontSrcEmpty = 3'd1,
+        LowFrontSrcEnqueueAreg = 3'd2,
+        LowFrontSrcAreg = 3'd3,
+        LowFrontSrcEnqueueWptr = 3'd4,
+        LowFrontSrcEnqueueChannel = 3'd5,
+        LowFrontSrcReadData = 3'd6,
+        LowFrontSrcEnqueueTimer = 3'd7;
+    localparam [2:0] HighBackSrcHold = 3'd0,
+        HighBackSrcEmpty = 3'd1,
+        HighBackSrcAregWorkspace = 3'd2,
+        HighBackSrcAreg = 3'd3,
+        HighBackSrcChannelWorkspace = 3'd4,
+        HighBackSrcTimerWorkspace = 3'd5;
+    localparam [2:0] LowBackSrcHold = 3'd0,
+        LowBackSrcEmpty = 3'd1,
+        LowBackSrcAregWorkspace = 3'd2,
+        LowBackSrcAreg = 3'd3,
+        LowBackSrcWorkspace = 3'd4,
+        LowBackSrcChannelWorkspace = 3'd5,
+        LowBackSrcTimerWorkspace = 3'd6;
+
     // Source-selector experiment: one final NBA per memory bus register.
     reg [5:0] wb_rd_addr_src;
     reg [5:0] wb_ram_waddr_o_src;
@@ -3406,35 +3768,35 @@ module t425_core #(
     reg [2:0] bptr0_ptr_src;
     reg [2:0] bptr1_ptr_src;
     always @(posedge clk_i) begin
-        oreg_tmp_src = 3'd0;
-        exe_op_tmp_src = 2'd0;
-        ereg_r_tmp_src = 3'd0;
-        ch_desc_tmp_src = 3'd0;
-        ibase_tmp_src = 3'd0;
-        pad_a_r_tmp_src = 3'd0;
-        pad_b_r_tmp_src = 3'd0;
-        pad_c_r_tmp_src = 3'd0;
-        mv_len_tmp_src = 3'd0;
-        m2d_src_tmp_src = 3'd0;
-        m2d_dst_tmp_src = 3'd0;
-        m2d_col_tmp_src = 3'd0;
-        m2d_rows_tmp_src = 2'd0;
-        wdesc_ptr_src = 5'd0;
-        mv_src_ptr_src = 3'd0;
-        mv_dst_ptr_src = 3'd0;
-        fptr0_ptr_src = 3'd0;
-        fptr1_ptr_src = 3'd0;
-        bptr0_ptr_src = 3'd0;
-        bptr1_ptr_src = 3'd0;
-        breg_wb_source = 5'd0;
-        creg_wb_source = 5'd0;
-        fetch_addr_wb_source = 5'd0;
+        oreg_tmp_src = OregSrcHold;
+        exe_op_tmp_src = OpcodeSrcHold;
+        ereg_r_tmp_src = ESrcHold;
+        ch_desc_tmp_src = ChannelSrcHold;
+        ibase_tmp_src = IbaseSrcHold;
+        pad_a_r_tmp_src = PadASrcHold;
+        pad_b_r_tmp_src = PadBSrcHold;
+        pad_c_r_tmp_src = PadCSrcHold;
+        mv_len_tmp_src = MoveLengthSrcHold;
+        m2d_src_tmp_src = Move2dSourceSrcHold;
+        m2d_dst_tmp_src = Move2dDestSrcHold;
+        m2d_col_tmp_src = Move2dColumnSrcHold;
+        m2d_rows_tmp_src = Move2dRowsSrcHold;
+        wdesc_ptr_src = WdescSrcHold;
+        mv_src_ptr_src = MoveSourceSrcHold;
+        mv_dst_ptr_src = MoveDestSrcHold;
+        fptr0_ptr_src = HighFrontSrcHold;
+        fptr1_ptr_src = LowFrontSrcHold;
+        bptr0_ptr_src = HighBackSrcHold;
+        bptr1_ptr_src = LowBackSrcHold;
+        breg_wb_source = BSrcHold;
+        creg_wb_source = CSrcHold;
+        fetch_addr_wb_source = FetchSrcHold;
         fp_memory_a_source = 32'd0;
-        a_wb_source = 6'd0; // Hold unless an original write site selects a source.
+        a_wb_source = ASrcHold; // Hold unless an original write site selects a source.
         // Blocking temporaries choose a source; no pipeline register is added.
-        wb_rd_addr_src = 6'd0;
-        wb_ram_waddr_o_src = 6'd0;
-        wb_ram_wdata_o_src = 6'd0;
+        wb_rd_addr_src = ReadAddrSrcHold;
+        wb_ram_waddr_o_src = WriteAddrSrcHold;
+        wb_ram_wdata_o_src = WriteDataSrcHold;
 
         if (rst_i || start_rst_r) begin
             act_fast_r <= 1'b0;
@@ -3447,26 +3809,26 @@ module t425_core #(
                 // edge. The release transfers this actual I/W to bootstrap
                 // A/B, then installs the bootstrap polling workspace.
                 if (soft_reset_active || state != StStart || start_rst_r) begin
-                    fetch_addr_wb_source = 5'd2;
+                    fetch_addr_wb_source = FetchSrcResetIptr;
                     fetch_ibyte <= reset_live_iptr[1:0];
                 end
             end else begin
-                fetch_addr_wb_source = 5'd3;
+                fetch_addr_wb_source = FetchSrcRomEntry;
                 fetch_ibyte <= ROM_ENTRY[1:0];
             end
             insn_first  <= 1'b1;
             if (soft_reset_active || bootfromrom_i) begin
-                a_wb_source = 6'd3;
-                breg_wb_source = 5'd2;
+                a_wb_source = ASrcResetIptr;
+                breg_wb_source = BSrcResetWdesc;
             end
             // ROM START leaves C untouched; link bootstrap supplies C when
             // count-load completes (Harriman appendix §6).
-            if (!soft_reset_active || !bootfromrom_i) creg_wb_source = 5'd1;
+            if (!soft_reset_active || !bootfromrom_i) creg_wb_source = CSrcZero;
             if (!analyse_i) begin
                 analyse_iptr_r <= 32'h0;
                 analyse_wdesc_r <= 32'h0;
             end
-            oreg_tmp_src = 3'd2;
+            oreg_tmp_src = OregSrcClear;
             fp_mem_second_r <= 1'b0;
             fp_mem_low_r <= 32'd0;
             fp_mem_addr_r <= 32'd0;
@@ -3476,11 +3838,11 @@ module t425_core #(
             // workspace. Moving this assignment earlier changes bootstrap B.
             // BootFromROM entry follows t425.pdf table 3.3.
             if (soft_reset_active && link_boot_mode)
-                wdesc_ptr_src = 5'd1;
+                wdesc_ptr_src = WdescSrcMemStart;
             else if (bootfromrom_i)
-                wdesc_ptr_src = 5'd1;
-            fptr0_ptr_src = 3'd1; bptr0_ptr_src = 3'd1;
-            fptr1_ptr_src = 3'd1; bptr1_ptr_src = 3'd1;
+                wdesc_ptr_src = WdescSrcMemStart;
+            fptr0_ptr_src = HighFrontSrcEmpty; bptr0_ptr_src = HighBackSrcEmpty;
+            fptr1_ptr_src = LowFrontSrcEmpty; bptr1_ptr_src = LowBackSrcEmpty;
             status_reg <= (analyse_i || soft_reset_active) ? (status_reg & 32'h80000080) : 32'h0;
             // Analyse-gated reset (t425.pdf 3.8): Error/HaltOnError (status_reg)
             // and EnableJ0Break are cleared at external reset unless Analyse
@@ -3541,14 +3903,14 @@ module t425_core #(
             // architecturally live until the first fetch/op.
             ireg         <= 32'h0;
             iword_dirty_r <= 1'b0;
-            ibase_tmp_src = 3'd1;
+            ibase_tmp_src = IbaseSrcZero;
             ibyte        <= 2'd0;
             pf_valid     <= 1'b0;
             pf_word      <= 32'h0;
             pf_addr      <= 32'h0;
             br_pf        <= 1'b0;
             insn_pc      <= 32'h0;
-            pad_a_r_tmp_src = 3'd1; pad_b_r_tmp_src = 3'd1; pad_c_r_tmp_src = 3'd1;
+            pad_a_r_tmp_src = PadASrcZero; pad_b_r_tmp_src = PadBSrcZero; pad_c_r_tmp_src = PadCSrcZero;
             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
             timing_elapsed_r <= 7'd0; timing_target_r <= 7'd1;
             sched_live_r <= 1'b0; sched_done_r <= 1'b0; sched_retire_pending_r <= 1'b0;
@@ -3559,18 +3921,18 @@ module t425_core #(
             sched_resume_r <= 2'd0; sched_resume_next_r <= StFetch;
             sched_move_entry_r <= 1'b0;
             exe_fn       <= 4'h0;
-            exe_op_tmp_src = 2'd1;
+            exe_op_tmp_src = OpcodeSrcZero;
             exe_next     <= 32'h0;
-            wb_rd_addr_src = 6'd1;
+            wb_rd_addr_src = ReadAddrSrcZero;
             mv_pad       <= 2'd0;
-            mv_src_ptr_src = 3'd1;
-            mv_dst_ptr_src = 3'd1;
-            mv_len_tmp_src = 3'd1;
+            mv_src_ptr_src = MoveSourceSrcZero;
+            mv_dst_ptr_src = MoveDestSrcZero;
+            mv_len_tmp_src = MoveLengthSrcZero;
             mv_resume    <= 1'b0;
-            m2d_src_tmp_src = 3'd1;
-            m2d_dst_tmp_src = 3'd1;
-            m2d_rows_tmp_src = 2'd1;
-            m2d_col_tmp_src = 3'd1;
+            m2d_src_tmp_src = Move2dSourceSrcZero;
+            m2d_dst_tmp_src = Move2dDestSrcZero;
+            m2d_rows_tmp_src = Move2dRowsSrcZero;
+            m2d_col_tmp_src = Move2dColumnSrcZero;
             m2d_width    <= 32'h0;
             m2d_sstr     <= 32'h0;
             m2d_dstr     <= 32'h0;
@@ -3580,9 +3942,9 @@ module t425_core #(
             m2d_word_active <= 1'b0;
             m2d_row_pad <= 5'd0;
             m2d_first_row <= 1'b0;
-            ereg_r_tmp_src = 3'd1;
+            ereg_r_tmp_src = ESrcZero;
             dreg_r       <= 32'h0;
-            ch_desc_tmp_src = 3'd1;
+            ch_desc_tmp_src = ChannelSrcZero;
             ch_isout     <= 1'b0;
             ch_run_after <= 1'b0;
             ch_cnt       <= 2'd0;
@@ -3604,8 +3966,8 @@ module t425_core #(
             trace_wptr_o <= 32'h0;
             wr_addr_o    <= 32'h0;
             wr_data_o    <= 32'h0;
-            wb_ram_waddr_o_src = 6'd1;
-            wb_ram_wdata_o_src = 6'd1;
+            wb_ram_waddr_o_src = WriteAddrSrcZero;
+            wb_ram_wdata_o_src = WriteDataSrcZero;
             // memory sequencer
             mem_busy     <= 1'b0;
             mem_gap      <= 1'b0;
@@ -3657,9 +4019,9 @@ module t425_core #(
                 // Reset repeats START's first microword. On release, capture
                 // the held live context once (BC/87 in decoded T425C START),
                 // then enter the link poll with Wdesc = MemStart | low priority.
-                a_wb_source = 6'd4;
-                breg_wb_source = 5'd3;
-                wdesc_ptr_src = 5'd1;
+                a_wb_source = ASrcFetchByte;
+                breg_wb_source = BSrcWdesc;
+                wdesc_ptr_src = WdescSrcMemStart;
                 reset_boot_pending_r <= 1'b0;
                 state <= StFetch;
             end
@@ -3728,11 +4090,11 @@ module t425_core #(
             div_start_r <= 1'b0;
             // link engine interface defaults (pulses asserted in the FSM)
             eng_step_o      <= 1'b0;
-            if ((VIRTUAL_TICK == 0) && eng_step_o && pump_count_r < 3'd4)
+            if (TRANSPORT_BOUNDED && eng_step_o && pump_count_r < 3'd4)
                 pump_count_r <= pump_count_r + 3'd1;
             if (pump_credit_r || !eng_pump_active_i) pump_count_r <= 3'd0;
-            if ((VIRTUAL_TICK == 0) && body_en &&
-                (((state == StDecode) && dec_op_ok && dfn != 4'h2 && dfn != 4'h6) ||
+            if (TRANSPORT_BOUNDED && body_en &&
+                ((decode_byte_accept && dfn != 4'h2 && dfn != 4'h6) ||
                  ((state == StMoveWr)) ||
                  (((state == StMove) || (state == StChCopy) || (state == StM2dCopy)) &&
                   !pump_required && !hi_move_wake) || (state == StIdle)))
@@ -3755,11 +4117,11 @@ module t425_core #(
                 act_fast_r <= 1'b0;
                 boot_entry_pending_r <= 1'b0;
                 if (link_boot_mode) begin
-                    fetch_addr_wb_source = 5'd4;
+                    fetch_addr_wb_source = FetchSrcMemStart;
                     fetch_ibyte <= MEM_START[1:0];
                 end
-                wdesc_ptr_src = 5'd2;
-                creg_wb_source = 5'd2;   // C = the boot link's input channel (F12)
+                wdesc_ptr_src = WdescSrcBootWptr;
+                creg_wb_source = CSrcBootChannel;   // C = the boot link's input channel (F12)
             end
             if (fp_aux_restore) begin
                 fp_error_r <= fp_aux_error;
@@ -3891,7 +4253,7 @@ module t425_core #(
                             halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= error_stop_iptr;
                             analyse_wdesc_r <= wdesc;
-                            fetch_addr_wb_source = 5'd5;
+                            fetch_addr_wb_source = FetchSrcErrorIptr;
                             fetch_ibyte <= error_stop_iptr[1:0];
                         end
                         error_halt_r   <= 1'b0;
@@ -3913,7 +4275,7 @@ module t425_core #(
                         // after the sequencer fill so it is not adopted twice.
                         ireg     <= rdata_xfer;
                         iword_dirty_r <= 1'b0;
-                        ibase_tmp_src = 3'd2;
+                        ibase_tmp_src = IbaseSrcTransaction;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
@@ -3923,7 +4285,7 @@ module t425_core #(
                         // body did not run; adopt the registered buffer.
                         ireg     <= pf_word;
                         iword_dirty_r <= 1'b0;
-                        ibase_tmp_src = 3'd3;
+                        ibase_tmp_src = IbaseSrcPrefetch;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
@@ -3933,7 +4295,7 @@ module t425_core #(
                         // ready-cycle body did not run; adopt the buffer.
                         ireg     <= pf_word;
                         iword_dirty_r <= 1'b0;
-                        ibase_tmp_src = 3'd3;
+                        ibase_tmp_src = IbaseSrcPrefetch;
                         ibyte    <= fetch_ibyte;
                         pf_valid <= 1'b0;
                         state    <= StDecode;
@@ -3945,7 +4307,7 @@ module t425_core #(
                     end else begin
                         ireg  <= fetch_body_rdata;
                         iword_dirty_r <= 1'b0;
-                        ibase_tmp_src = 3'd4;
+                        ibase_tmp_src = IbaseSrcFetch;
                         ibyte <= fetch_ibyte;
                         state <= StDecode;
                     end
@@ -3972,7 +4334,7 @@ module t425_core #(
                             halt_snapshot_valid_r <= 1'b1;
                             analyse_iptr_r <= error_stop_iptr;
                             analyse_wdesc_r <= wdesc;
-                            fetch_addr_wb_source = 5'd5;
+                            fetch_addr_wb_source = FetchSrcErrorIptr;
                             fetch_ibyte <= error_stop_iptr[1:0];
                         end
                         error_halt_r   <= 1'b0;
@@ -3985,7 +4347,7 @@ module t425_core #(
                         // Sequential decode must see the completed store.
                         // Preserve oreg/insn_first if the next byte is part
                         // of a prefixed instruction crossing a word boundary.
-                        fetch_addr_wb_source = 5'd6;
+                        fetch_addr_wb_source = FetchSrcCurrentWord;
                         fetch_ibyte <= ibyte;
                         state <= StFetch;
                     end else if (status_reg[1]) begin
@@ -4040,7 +4402,7 @@ module t425_core #(
                         eng_tok      <= event_waiting_r ? ENG_EVT_RUN : ENG_EVT_READY;
                         state        <= StEngH0;
                     end else if (status_reg[3]) begin
-                        fetch_addr_wb_source = 5'd7;
+                        fetch_addr_wb_source = FetchSrcCurrentPc;
                         fetch_ibyte <= pc_now[1:0];
                         if (status_reg[9]) begin
                             m2d_resume <= 1'b1;
@@ -4082,20 +4444,20 @@ module t425_core #(
                         exe_next <= next_now;
 
                         if (dfn == 4'h2) begin                     // pfix
-                            oreg_tmp_src = 3'd3;
+                            oreg_tmp_src = OregSrcPrefix;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 seq_pf_wait <= (mem_busy && mem_pf && (mem_xaddr == pf_next_addr)) ||
                                     (mem_start && pf_any && (pf_issue_addr == pf_next_addr));
                                 state       <= StFetch;
                             end
                         end else if (dfn == 4'h6) begin            // nfix
-                            oreg_tmp_src = 3'd4;
+                            oreg_tmp_src = OregSrcNegativePrefix;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 seq_pf_wait <= (mem_busy && mem_pf && (mem_xaddr == pf_next_addr)) ||
                                     (mem_start && pf_any && (pf_issue_addr == pf_next_addr));
@@ -4104,7 +4466,7 @@ module t425_core #(
 
                         end else begin                             // execute
                                 exe_fn <= dfn;
-                                exe_op_tmp_src = 2'd2;
+                                exe_op_tmp_src = OpcodeSrcDecoded;
                                 timing_elapsed_r <= 7'd1;
                                 timing_target_r <= (dfn == 4'hC) ? 7'd2 : timed_sec_target;
                             case (dfn)
@@ -4115,10 +4477,10 @@ module t425_core #(
                                 4'h0: begin
                                     if ((op_now == 32'h0) && j0break_r) begin
                                         exe_fn   <= 4'h0;
-                                        exe_op_tmp_src = 2'd1;
+                                        exe_op_tmp_src = OpcodeSrcZero;
                                         break_pad_r <= pri ? 3'd4 : 3'd2;
                                         brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
-                                        wb_rd_addr_src = 6'd2;
+                                        wb_rd_addr_src = ReadAddrSrcBreakBank;
                                         state    <= StBreak0;
                                     end else if (pri && (slice_count_r >= 2'd2)) begin
                                         // low-priority timeslice: save the
@@ -4135,8 +4497,8 @@ module t425_core #(
                                         retire_metadata(dfn, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                        oreg_tmp_src = 3'd2;
-                                        fetch_addr_wb_source = 5'd8;
+                                        oreg_tmp_src = OregSrcClear;
+                                        fetch_addr_wb_source = FetchSrcBranchTarget;
                                         fetch_ibyte <= tgt_now[1:0];
                                         insn_first  <= 1'b1;
                                         state       <= StFetch;
@@ -4145,8 +4507,8 @@ module t425_core #(
 
                                 // ldc: push constant
                                 4'h4: begin
-                                    creg_wb_source = 5'd3; breg_wb_source = 5'd4; a_wb_source = 6'd5;
-                                    oreg_tmp_src = 3'd2;
+                                    creg_wb_source = CSrcBreg; breg_wb_source = BSrcAreg; a_wb_source = ASrcOperand;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4155,7 +4517,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4163,8 +4525,8 @@ module t425_core #(
 
                                 // ldlp: push local pointer (wptr + 4*op)
                                 4'h1: begin
-                                    creg_wb_source = 5'd3; breg_wb_source = 5'd4; a_wb_source = 6'd6;
-                                    oreg_tmp_src = 3'd2;
+                                    creg_wb_source = CSrcBreg; breg_wb_source = BSrcAreg; a_wb_source = ASrcLocal;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4173,7 +4535,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4181,8 +4543,8 @@ module t425_core #(
 
                                 // adc: add constant (overflow sets error flag)
                                 4'h8: begin
-                                    a_wb_source = 6'd7;
-                                    oreg_tmp_src = 3'd2;
+                                    a_wb_source = ASrcAdc;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     if (adc_ovf) begin
                                         status_reg[31] <= 1'b1;
@@ -4197,7 +4559,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4205,8 +4567,8 @@ module t425_core #(
 
                                 // ldnlp: A := A + 4*op
                                 4'h5: begin
-                                    a_wb_source = 6'd8;
-                                    oreg_tmp_src = 3'd2;
+                                    a_wb_source = ASrcNonlocal;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4216,7 +4578,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4224,8 +4586,8 @@ module t425_core #(
 
                                 // ajw: Wptr := Wptr + 4*op (via the descriptor)
                                 4'hB: begin
-                                    wdesc_ptr_src = 5'd3;
-                                    oreg_tmp_src = 3'd2;
+                                    wdesc_ptr_src = WdescSrcAdjustWorkspace;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4234,7 +4596,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr + (op_now << 2)) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4243,13 +4605,13 @@ module t425_core #(
                                 // eqc: A := (A == op)
                                 4'hC: begin
                                     if (ACCURATE_INSTRUCTION_TIMING != 0) begin
-                                        pad_a_r_tmp_src = 3'd2;
-                                        pad_b_r_tmp_src = 3'd2; pad_c_r_tmp_src = 3'd2;
+                                        pad_a_r_tmp_src = PadASrcEqualOperand;
+                                        pad_b_r_tmp_src = PadBSrcBreg; pad_c_r_tmp_src = PadCSrcCreg;
                                         pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
                                         state <= StPad;
                                     end else begin
-                                    a_wb_source = 6'd9;
-                                    oreg_tmp_src = 3'd2;
+                                    a_wb_source = ASrcEqualOperand;
+                                    oreg_tmp_src = OregSrcClear;
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4259,7 +4621,7 @@ module t425_core #(
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
                                     if (ibyte == 2'd3) begin
-                                        fetch_addr_wb_source = 5'd1;
+                                        fetch_addr_wb_source = FetchSrcNextWord;
                                         fetch_ibyte <= 2'd0;
                                         state       <= StFetch;
                                     end
@@ -4272,7 +4634,7 @@ module t425_core #(
                                         control_pad_r <= (areg == 32'd0) ? 2'd2 : 2'd1;
                                         state <= StControlPad;
                                     end else begin
-                                        oreg_tmp_src = 3'd2;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4281,16 +4643,16 @@ module t425_core #(
                                         ibyte <= ibyte + 2'd1;
                                         if (areg == 32'h0) begin
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                                            fetch_addr_wb_source = 5'd8;
+                                            fetch_addr_wb_source = FetchSrcBranchTarget;
                                             fetch_ibyte <= tgt_now[1:0];
                                             insn_first  <= 1'b1;
                                             state       <= StFetch;
                                         end else begin
-                                            a_wb_source = 6'd1; breg_wb_source = 5'd1;    // pop
+                                            a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg;    // pop
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                             insn_first <= 1'b1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end
@@ -4305,7 +4667,7 @@ module t425_core #(
                                 // non-direct window keeps the two-cycle path.
                                 4'h7: begin
                                     begin
-                                        wb_rd_addr_src = 6'd3;
+                                        wb_rd_addr_src = ReadAddrSrcLocal;
                                         fast_ld_r <= dec_fast_ld;
                                         state     <= StRead;
                                     end
@@ -4315,7 +4677,7 @@ module t425_core #(
                                 // load, same as ldl above)
                                 4'h3: begin
                                     begin
-                                        wb_rd_addr_src = 6'd4;
+                                        wb_rd_addr_src = ReadAddrSrcNonlocal;
                                         fast_ld_r <= dec_fast_ld;
                                         state     <= StRead;
                                     end
@@ -4329,24 +4691,24 @@ module t425_core #(
                                 4'hD: begin
                                     begin
                                         wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                        wb_ram_waddr_o_src = 6'd2; wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (a_local) : 32'd0;
-                                        wb_ram_wdata_o_src = 6'd2;    wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
+                                        wb_ram_waddr_o_src = WriteAddrSrcLocal; wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (a_local) : 32'd0;
+                                        wb_ram_wdata_o_src = WriteDataSrcAreg;    wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
                                         if (dec_fast_we) begin
                                             // coupled fast store: fire this
                                             // cycle (cpu_ram_fwe_o) and commit
                                             // in place -> stl = 1.
-                                            oreg_tmp_src = 3'd2;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first  <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
                                             retire_metadata(4'hD, op_now);
                                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                            a_wb_source = 6'd1; breg_wb_source = 5'd1;   // pop
+                                            a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg;   // pop
                                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end else begin
@@ -4369,8 +4731,8 @@ module t425_core #(
                                 4'hE: begin
                                     begin
                                         wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                        wb_ram_waddr_o_src = 6'd3; wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (a_nonloc) : 32'd0;
-                                        wb_ram_wdata_o_src = 6'd3;     wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
+                                        wb_ram_waddr_o_src = WriteAddrSrcNonlocal; wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (a_nonloc) : 32'd0;
+                                        wb_ram_wdata_o_src = WriteDataSrcBreg;     wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         if (!dec_fast_we)
                                             ram_wr_o <= 1'b1;   // seq. path
                                         state     <= StWrite;
@@ -4391,8 +4753,8 @@ module t425_core #(
                                         if (call_fast_decode) state <= StCallFast;
                                         else begin
                                             ram_wr_o <= 1'b1;
-                                            wb_ram_waddr_o_src = 6'd4;
-                                            wb_ram_wdata_o_src = 6'd4;
+                                            wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
+                                            wb_ram_wdata_o_src = WriteDataSrcCreg;
                                             state <= StCallw;
                                         end
                                     end
@@ -4410,16 +4772,16 @@ module t425_core #(
                                     end else if ((INCLUDE_T805_FPU != 0) && fp_load_op(op_now)) begin
                                         fp_mem_second_r <= 1'b0;
                                         fp_mem_addr_r <= fp_decode_addr;
-                                        wb_rd_addr_src = 6'd5;
+                                        wb_rd_addr_src = ReadAddrSrcFpMemory;
                                         state <= StRead;
                                     end else if ((INCLUDE_T805_FPU != 0) && fp_store_op(op_now)) begin
                                         fp_mem_second_r <= 1'b0;
                                         fp_mem_addr_r <= areg;
                                         ram_wr_o <= 1'b1;
                                         wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                        wb_ram_waddr_o_src = 6'd5;
+                                        wb_ram_waddr_o_src = WriteAddrSrcAreg;
                                         wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                                        wb_ram_wdata_o_src = 6'd5;
+                                        wb_ram_wdata_o_src = WriteDataSrcFpLow;
                                         wr_data_o <= (ENABLE_OBSERVATION != 0) ? ((op_now == SEC_FPSTNLI32) ? fp_convert_result[31:0] : fp_fa[31:0]) : 32'd0;
                                         state <= StWrite;
                                     end else if (op_now == SEC_START) begin
@@ -4432,7 +4794,7 @@ module t425_core #(
                                         // intact), and hold in StStart for that
                                         // one cycle so no instruction is fetched
                                         // in between.
-                                        oreg_tmp_src = 3'd2;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first  <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4447,49 +4809,49 @@ module t425_core #(
                                                  (op_now == SEC_SAVEL)) begin
                                         // saveh/savel: two queue-register words.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state  <= StSaveQ1;
                                     end else if (op_now == SEC_BREAK) begin
                                         // break: context swap above MemStart.
                                         exe_fn   <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         break_pad_r <= pri ? 3'd2 : 3'd0;
                                         brk_base <= MEM_START + (pri ? 32'd8 : 32'd0);
-                                        wb_rd_addr_src = 6'd2;
+                                        wb_rd_addr_src = ReadAddrSrcBreakBank;
                                         state    <= StBreak0;
                                     end else if (op_now == SEC_RET) begin
                                         exe_fn  <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
-                                        wb_rd_addr_src = 6'd6;    // return address slot
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
+                                        wb_rd_addr_src = ReadAddrSrcWptr;    // return address slot
                                         state   <= StRead;
                                     end else if (op_now == SEC_POSTNORMSN) begin
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
-                                        wb_rd_addr_src = 6'd6;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
+                                        wb_rd_addr_src = ReadAddrSrcWptr;
                                         state <= StRead;
                                     end else if (op_now == SEC_LB) begin
                                         // A := zero-extended byte at [A]
                                         begin
                                             exe_fn  <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
-                                            wb_rd_addr_src = 6'd7;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
+                                            wb_rd_addr_src = ReadAddrSrcAreg;
                                             state   <= StRead;
                                         end
                                     end else if (op_now == SEC_SB) begin
                                         // [A] (byte lane A[1:0]) := B; A := C
                                         begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd6;
+                                            wb_ram_waddr_o_src = WriteAddrSrcAregWord;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFC) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd6;
+                                            wb_ram_wdata_o_src = WriteDataSrcByteLane;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (breg << (8 * areg[1:0])) : 32'd0;
                                             wr_be_r   <= 4'h1 << areg[1:0];
                                             // T425C TVS2 discarded tails: B=old address, C=0.
                                             // ISA leaves only A live after this store.
-                                            a_wb_source = 6'd2;   // sb: A := C
-                                            breg_wb_source = 5'd4;
-                                            creg_wb_source = 5'd1;
-                                            oreg_tmp_src = 3'd2;
+                                            a_wb_source = ASrcCreg;   // sb: A := C
+                                            breg_wb_source = BSrcAreg;
+                                            creg_wb_source = CSrcZero;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first<= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4498,7 +4860,7 @@ module t425_core #(
                                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end
@@ -4509,28 +4871,28 @@ module t425_core #(
                                         // T425 table 11.22: 32/8 feedback clocks,
                                         // decode setup, finish and commit = 35/11.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state <= StCrc;
                                     end else if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) &&
                                                  ((op_now == SEC_SHL) || (op_now == SEC_SHR))) begin
                                         // Decode/setup + n one-bit shifts + commit:
                                         // T425 table 11.11, n+2 execution clocks.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state <= StShift;
                                     end else if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) && lshift_ok &&
                                                  ((op_now == SEC_LSHL) || (op_now == SEC_LSHR))) begin
                                         // Word transfer for n>=32, then one shift per clock.
                                         // Stock accurate overhead is retained at completion.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state <= StShift;
                                     end else if ((NORM_ALGORITHM == NORMALIZER_SERIAL) &&
                                                  (op_now == SEC_NORM)) begin
                                         // A word-zero shortcut, then genuine one-bit shifts.
                                         // The final count selects stock reference overhead.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state <= StShift;
                                     end else if ((BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
                                                  (INCLUDE_T800_OPS != 0) && (areg != 32'd0) &&
@@ -4538,7 +4900,7 @@ module t425_core #(
                                         // Capture B, scan one A bit per clock and retire
                                         // with the final bit: bit_length(A)+1 clocks.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         state <= StShift;
                                     end else if ((op_now == SEC_DIVX) ||
                                                  (op_now == SEC_REMX) ||
@@ -4546,7 +4908,7 @@ module t425_core #(
                                         // div/rem: magnitudes with sign fixup after
                                         // ldiv: unsigned (C:B) / A
                                         exe_fn   <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         div_dd_r <= (op_now == SEC_LDIVX) ?
                                                     {creg, breg} : {32'h0, div_mag};
                                         div_dv_r <= (op_now == SEC_LDIVX) ? areg : div_dv_mag;
@@ -4564,13 +4926,13 @@ module t425_core #(
                                         // length=0 / length<0 cases); only a
                                         // positive length sets MoveBit, making
                                         // the copy interruptible.
-                                        mv_src_ptr_src = 3'd2;
-                                        mv_dst_ptr_src = 3'd2;
-                                        mv_len_tmp_src = 3'd2;
+                                        mv_src_ptr_src = MoveSourceSrcCreg;
+                                        mv_dst_ptr_src = MoveDestSrcBreg;
+                                        mv_len_tmp_src = MoveLengthSrcPositiveCount;
                                         mv_resume <= 1'b0;
                                         status_reg[3] <= ~areg[31] & |areg;
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (move_word_ok(creg, breg, areg)) begin
                                             mv_pad <= 2'd2;
                                             state <= StMovePre;
@@ -4580,7 +4942,7 @@ module t425_core #(
                                         // per-priority parameter block (one
                                         // word per state, StM2Di0..2).
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         // Native initialization is six clocks;
                                         // stock instruction timing requires eight.
                                         m2d_row_pad <= ((ACCURATE_INSTRUCTION_TIMING != 0) &&
@@ -4593,12 +4955,12 @@ module t425_core #(
                                         // move2d*: latch the variant, then read
                                         // the params from the workspace block.
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         m2d_variant <= (op_now == SEC_MOVE2DALL)
                                                        ? 2'd0 :
                                                        (op_now == SEC_MOVE2DNZ)
                                                        ? 2'd1 : 2'd2;
-                                        wb_rd_addr_src = 6'd8;   // base+0: rows
+                                        wb_rd_addr_src = ReadAddrSrcMove2dBase;   // base+0: rows
                                         state   <= StM2dL0;
                                     end else if ((op_now == SEC_MUL) ||
                                              (op_now == SEC_PROD) ||
@@ -4611,8 +4973,8 @@ module t425_core #(
                                     state       <= StMul;
                                 end else if (op_now == SEC_LDPI) begin
                                         // ldpi: A := next-insn address + A
-                                        a_wb_source = 6'd10;
-                                        oreg_tmp_src = 3'd2;
+                                        a_wb_source = ASrcIndirectTarget;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4622,16 +4984,16 @@ module t425_core #(
                                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
                                         if (ibyte == 2'd3) begin
-                                            fetch_addr_wb_source = 5'd1;
+                                            fetch_addr_wb_source = FetchSrcNextWord;
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
                                         end
                                     end else if (op_now == SEC_GAJW) begin
                                         // gajw: Wptr := A, A := old Wptr
                                         // (descriptor keeps the current priority)
-                                        wdesc_ptr_src = 5'd4;
-                                        a_wb_source = 6'd11;
-                                        oreg_tmp_src = 3'd2;
+                                        wdesc_ptr_src = WdescSrcAregSamePriority;
+                                        a_wb_source = ASrcWptr;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4640,7 +5002,7 @@ module t425_core #(
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
                                         if (ibyte == 2'd3) begin
-                                            fetch_addr_wb_source = 5'd1;
+                                            fetch_addr_wb_source = FetchSrcNextWord;
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
                                         end
@@ -4650,10 +5012,10 @@ module t425_core #(
                                             control_pad_r <= 2'd2;
                                             state <= StControlPad;
                                         end else begin
-                                            fetch_addr_wb_source = 5'd9;
+                                            fetch_addr_wb_source = FetchSrcAreg;
                                             fetch_ibyte <= areg[1:0];
-                                            a_wb_source = 6'd12;
-                                            oreg_tmp_src = 3'd2;
+                                            a_wb_source = ASrcNextIptr;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first  <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4669,17 +5031,17 @@ module t425_core #(
                                         // (StStartp2) runs the child.
                                         begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd7;
+                                            wb_ram_waddr_o_src = WriteAddrSrcAregPrevious;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg - 32'd4) : 32'd0;
                                             // new Iptr.s = next insn + Breg (AtByte)
-                                            wb_ram_wdata_o_src = 6'd7;
+                                            wb_ram_wdata_o_src = WriteDataSrcStartIptr;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (next_now + breg) : 32'd0;
                                             state <= StStartp2;
                                         end
                                     end else if (op_now == SEC_ENDP) begin
                                         // end process: A = {loop-Iptr, count} record
                                         begin
-                                            wb_rd_addr_src = 6'd9;
+                                            wb_rd_addr_src = ReadAddrSrcAregNext;
                                             endp_phase <= 1'b0;
                                             endp_fast_r <= endp_decode_read;
                                             state      <= StRead;
@@ -4687,7 +5049,7 @@ module t425_core #(
                                     end else if (op_now == SEC_LEND) begin
                                         // loop end: B = {loop-Iptr, count}, A = stride
                                         begin
-                                            wb_rd_addr_src = 6'd10;
+                                            wb_rd_addr_src = ReadAddrSrcBregNext;
                                             lend_phase <= 1'b0;
                                             if (lend_fast_decode) state <= StLendCount;
                                             else state <= StRead;
@@ -4703,23 +5065,23 @@ module t425_core #(
                                             if (areg[0] == 1'b0) begin
                                                 if (fptr0 != NOT_PROCESS) begin
                                                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                                    wb_ram_waddr_o_src = 6'd8;
+                                                    wb_ram_waddr_o_src = WriteAddrSrcHighBackLink;
                                                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr0 - 32'd8) : 32'd0;
-                                                    wb_ram_wdata_o_src = 6'd8;
+                                                    wb_ram_wdata_o_src = WriteDataSrcAregWorkspace;
                                                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                                 end
-                                                fptr0_ptr_src = 3'd2;
-                                                bptr0_ptr_src = 3'd2;
+                                                fptr0_ptr_src = HighFrontSrcEnqueueAreg;
+                                                bptr0_ptr_src = HighBackSrcAregWorkspace;
                                             end else begin
                                                 if (fptr1 != NOT_PROCESS) begin
                                                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                                    wb_ram_waddr_o_src = 6'd9;
+                                                    wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                                                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                                                    wb_ram_wdata_o_src = 6'd8;
+                                                    wb_ram_wdata_o_src = WriteDataSrcAregWorkspace;
                                                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                                 end
-                                                fptr1_ptr_src = 3'd2;
-                                                bptr1_ptr_src = 3'd2;
+                                                fptr1_ptr_src = LowFrontSrcEnqueueAreg;
+                                                bptr1_ptr_src = LowBackSrcAregWorkspace;
                                             end
                                         end else if (areg[0] == 1'b0) begin
                                             // preempt: save the running process, then
@@ -4731,26 +5093,26 @@ module t425_core #(
                                             state       <= StSaveW;
                                         end else if (wptr == NOT_PROCESS) begin
                                             // machine idle: take it directly
-                                            wdesc_ptr_src = 5'd5;
-                                            wb_rd_addr_src = 6'd11;
+                                            wdesc_ptr_src = WdescSrcAreg;
+                                            wb_rd_addr_src = ReadAddrSrcAregIptr;
                                             act_from_op <= 1'b1;
                                             state       <= StActR;
                                         end else begin
                                             if (fptr1 != NOT_PROCESS) begin
                                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                                wb_ram_waddr_o_src = 6'd9;
+                                                wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                                                wb_ram_wdata_o_src = 6'd8;
+                                                wb_ram_wdata_o_src = WriteDataSrcAregWorkspace;
                                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                             end
-                                            fptr1_ptr_src = 3'd2;
-                                            bptr1_ptr_src = 3'd2;
+                                            fptr1_ptr_src = LowFrontSrcEnqueueAreg;
+                                            bptr1_ptr_src = LowBackSrcAregWorkspace;
                                         end
                                         if (!((wdesc[0] == 1'b1) && (areg[0] == 1'b0)) &&
                                             !((wdesc[0] == 1'b1) && (areg[0] == 1'b1) &&
                                               (wptr == NOT_PROCESS))) begin
                                             // enqueue paths: commit in this cycle
-                                            oreg_tmp_src = 3'd2;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             sched_defer_retirement(1'b1);
@@ -4760,7 +5122,7 @@ module t425_core #(
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end
@@ -4773,14 +5135,14 @@ module t425_core #(
                                             (status_reg[31] == 1'b1)) begin
                                             begin
                                                 ram_wr_o    <= !stop_fast_write;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                                wb_ram_waddr_o_src = 6'd4;
+                                                wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                                                wb_ram_wdata_o_src = 6'd9;
+                                                wb_ram_wdata_o_src = WriteDataSrcNextIptr;
                                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (next_now) : 32'd0;
                                                 status_reg[1] <= 1'b1;   // GotoSNP
                                             end
                                         end
-                                        oreg_tmp_src = 3'd2;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         if (op_now == SEC_STOPP) sched_defer_retirement(1'b0);
@@ -4792,7 +5154,7 @@ module t425_core #(
                                         if (sched_arm && op_now == SEC_STOPP) begin
                                             state <= StSnp;
                                         end else if (ibyte == 2'd3) begin
-                                            fetch_addr_wb_source = 5'd1;
+                                            fetch_addr_wb_source = FetchSrcNextWord;
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
                                         end
@@ -4804,19 +5166,19 @@ module t425_core #(
                                         // deadline). A passed deadline makes tin
                                         // a no-op and falls to the generic path.
                                         exe_fn   <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         ins_time <= areg + 32'd1;
-                                        wb_rd_addr_src = 6'd12;
+                                        wb_rd_addr_src = ReadAddrSrcTimerHead;
                                         state    <= StInsA;
                                     end else if (op_now == SEC_ALT) begin
                                         // alt: mark the workspace as enabling
                                         begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd10;
+                                            wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd10;
+                                            wb_ram_wdata_o_src = WriteDataSrcEnabling;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ENABLING_P) : 32'd0;
-                                            oreg_tmp_src = 3'd2;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4825,7 +5187,7 @@ module t425_core #(
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end
@@ -4834,7 +5196,7 @@ module t425_core #(
                                         // talt: TLink.s := TimeNotSet, State.s := Enabling
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
                                             state  <= StTalt2;
                                         end
                                     end else if (op_now == SEC_ALTWT) begin
@@ -4842,21 +5204,21 @@ module t425_core #(
                                         // State.s to see if a guard already fired
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd11;
+                                            wb_ram_waddr_o_src = WriteAddrSrcWptr;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd11;
+                                            wb_ram_wdata_o_src = WriteDataSrcNoSelection;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NONE_SELECTED) : 32'd0;
-                                            wb_rd_addr_src = 6'd13;
+                                            wb_rd_addr_src = ReadAddrSrcStateSlot;
                                             state       <= StAltwt2;
                                         end
                                     end else if (op_now == SEC_ALTEND) begin
                                         // altend: Iptr += mem[Wptr] (guard offset)
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
-                                            wb_rd_addr_src = 6'd6;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
+                                            wb_rd_addr_src = ReadAddrSrcWptr;
                                             state   <= StAltend2;
                                         end
                                     end else if (op_now == SEC_ENBS) begin
@@ -4864,12 +5226,12 @@ module t425_core #(
                                         begin
                                             if (areg != 32'h0) begin
                                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                                wb_ram_waddr_o_src = 6'd10;
+                                                wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                                                wb_ram_wdata_o_src = 6'd12;
+                                                wb_ram_wdata_o_src = WriteDataSrcReady;
                                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                                             end
-                                            oreg_tmp_src = 3'd2;
+                                            oreg_tmp_src = OregSrcClear;
                                             insn_first <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -4878,7 +5240,7 @@ module t425_core #(
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
                                             if (ibyte == 2'd3) begin
-                                                fetch_addr_wb_source = 5'd1;
+                                                fetch_addr_wb_source = FetchSrcNextWord;
                                                 fetch_ibyte <= 2'd0;
                                                 state       <= StFetch;
                                             end
@@ -4890,8 +5252,8 @@ module t425_core #(
                                         // to the generic path, A := 0)
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
-                                            wb_rd_addr_src = 6'd6;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
+                                            wb_rd_addr_src = ReadAddrSrcWptr;
                                             state   <= StDiss2;
                                         end
                                     end else if (op_now == SEC_TALTWT) begin
@@ -4899,13 +5261,13 @@ module t425_core #(
                                         // dispatch on State.s / TLink.s
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd11;
+                                            wb_ram_waddr_o_src = WriteAddrSrcWptr;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd11;
+                                            wb_ram_wdata_o_src = WriteDataSrcNoSelection;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NONE_SELECTED) : 32'd0;
-                                            wb_rd_addr_src = 6'd13;
+                                            wb_rd_addr_src = ReadAddrSrcStateSlot;
                                             state       <= StTaltwt2;
                                         end
                                     end else if ((op_now == SEC_ENBT) &&
@@ -4914,8 +5276,8 @@ module t425_core #(
                                         // (A == 0 falls to the generic path)
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
-                                            wb_rd_addr_src = 6'd14;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
+                                            wb_rd_addr_src = ReadAddrSrcTimeSlot;
                                             state   <= StEnbt2;
                                         end
                                     end else if ((op_now == SEC_DIST) &&
@@ -4924,8 +5286,8 @@ module t425_core #(
                                         // (B == 0 falls to the generic path)
                                         begin
                                             exe_fn <= 4'hF;
-                                            exe_op_tmp_src = 2'd2;
-                                            wb_rd_addr_src = 6'd14;
+                                            exe_op_tmp_src = OpcodeSrcDecoded;
+                                            wb_rd_addr_src = ReadAddrSrcTimeSlot;
                                             state   <= StDist2;
                                         end
                                     end else if ((op_now == SEC_IN) ||
@@ -4937,7 +5299,7 @@ module t425_core #(
                                         // `in` parks with no engine hand-off,
                                         // `out` is undefined (fatal).
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (chan_num(breg) < 32'd8) begin
                                             hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
@@ -4967,7 +5329,7 @@ module t425_core #(
                                         end else begin
                                             ch_isout <= (op_now == SEC_OUT);
                                             hard_is_event <= 1'b0;
-                                            wb_rd_addr_src = 6'd15;
+                                            wb_rd_addr_src = ReadAddrSrcBreg;
                                             state    <= StChanW;
                                         end
                                     end else if ((op_now == SEC_OUTWORD) ||
@@ -4975,17 +5337,17 @@ module t425_core #(
                                         // outword/outbyte: park the datum at
                                         // W[0], count := 4/1, buffer := Wptr
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (chan_num(breg) < 32'd8) begin
                                             // hard link: datum at Wptr[0], then
                                             // the engine's PerformIO hand-off
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd11;
+                                            wb_ram_waddr_o_src = WriteAddrSrcWptr;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd2;
+                                            wb_ram_wdata_o_src = WriteDataSrcAreg;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                                            a_wb_source = 6'd13;
-                                            creg_wb_source = 5'd4;
+                                            a_wb_source = ASrcOutputLength;
+                                            creg_wb_source = CSrcWptr;
                                             hard_hc       <= chan_idx(breg);
                                             hard_chan_addr<= breg;
                                             hard_is_event <= 1'b0;
@@ -4998,28 +5360,28 @@ module t425_core #(
                                             state <= StError;
                                         end else begin
                                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                            wb_ram_waddr_o_src = 6'd11;
+                                            wb_ram_waddr_o_src = WriteAddrSrcWptr;
                                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                                            wb_ram_wdata_o_src = 6'd2;
+                                            wb_ram_wdata_o_src = WriteDataSrcAreg;
                                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                                            a_wb_source = 6'd13;
-                                            creg_wb_source = 5'd4;
+                                            a_wb_source = ASrcOutputLength;
+                                            creg_wb_source = CSrcWptr;
                                             ch_isout<= 1'b1;
                                             hard_is_event <= 1'b0;
-                                            wb_rd_addr_src = 6'd15;
+                                            wb_rd_addr_src = ReadAddrSrcBreg;
                                             state   <= StChanW;
                                         end
                                     end else if (op_now == SEC_RESETCH) begin
                                         // resetch: clear the channel word
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (chan_num(areg) < 32'd8) begin
                                             hard_hc        <= chan_idx(areg);
                                             hard_chan_addr <= areg;
-                                            wb_rd_addr_src = 6'd7;  // old word
+                                            wb_rd_addr_src = ReadAddrSrcAreg;  // old word
                                             state          <= StRstH0;
                                         end else begin
-                                            wb_rd_addr_src = 6'd7;
+                                            wb_rd_addr_src = ReadAddrSrcAreg;
                                             state   <= StRst2;
                                         end
                                     end else if ((op_now == SEC_ENBC) &&
@@ -5027,14 +5389,14 @@ module t425_core #(
                                         // enbc with the guard enabled
                                         // (A == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (chan_num(breg) <= 32'd8) begin
                                             hard_is_event <= (chan_num(breg) == 32'd8);
                                             hard_hc        <= chan_idx(breg);
                                             hard_chan_addr <= breg;
                                             state          <= StEnbcH0;
                                         end else begin
-                                            wb_rd_addr_src = 6'd15;
+                                            wb_rd_addr_src = ReadAddrSrcBreg;
                                             state   <= StEnbc2;
                                         end
                                     end else if ((op_now == SEC_DISC) &&
@@ -5042,14 +5404,14 @@ module t425_core #(
                                         // disc with the guard enabled
                                         // (B == 0 falls to the generic path)
                                         exe_fn <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (chan_num(creg) <= 32'd8) begin
                                             hard_is_event <= (chan_num(creg) == 32'd8);
                                             hard_hc        <= chan_idx(creg);
                                             hard_chan_addr <= creg;
                                             state          <= StDiscH0;
                                         end else begin
-                                            wb_rd_addr_src = 6'd16;
+                                            wb_rd_addr_src = ReadAddrSrcCreg;
                                             state   <= StDisc2;
                                         end
                                     end else if ((INCLUDE_TEST_OPS != 0) &&
@@ -5063,18 +5425,18 @@ module t425_core #(
                                         // a non-link operand is out of contract
                                         // (undefined on silicon) - see FINDINGS.
                                         exe_fn          <= 4'hF;
-                                        exe_op_tmp_src = 2'd2;
+                                        exe_op_tmp_src = OpcodeSrcDecoded;
                                         testchan_sel_r  <= chan_idx(areg);
                                         testchan_push_r <= breg;
                                         state           <= StThc0;
                                     end else if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
                                                  (timed_sec_target > 7'd1)) begin
-                                        pad_a_r_tmp_src = 3'd3; pad_b_r_tmp_src = 3'd3; pad_c_r_tmp_src = 3'd3;
+                                        pad_a_r_tmp_src = PadASrcSecondary; pad_b_r_tmp_src = PadBSrcSecondary; pad_c_r_tmp_src = PadCSrcSecondary;
                                         pad_set_error_r <= sec_err;
                                         pad_clear_error_r <= (op_now == SEC_TESTERR);
                                         state <= StPad;
                                     end else begin
-                                        a_wb_source = 6'd14; breg_wb_source = 5'd5; creg_wb_source = 5'd5;
+                                        a_wb_source = ASrcSecondary; breg_wb_source = BSrcSecondary; creg_wb_source = CSrcSecondary;
                                         if (sec_err) begin
                                             status_reg[31] <= 1'b1;
                                             // HaltOnError: only a 0->1 Error rise halts
@@ -5106,7 +5468,7 @@ module t425_core #(
                                             // register takes the old A while
                                             // the stack pops (A:=B, B:=C).
                                             if (op_now == SEC_TESTSTS) status_reg <= areg;
-                                            if (op_now == SEC_TESTSTE) ereg_r_tmp_src = 3'd2;
+                                            if (op_now == SEC_TESTSTE) ereg_r_tmp_src = ESrcAreg;
                                             if (op_now == SEC_TESTSTD) dreg_r     <= areg;
                                         end
                                         if (op_now == SEC_STTIMER) begin
@@ -5116,10 +5478,10 @@ module t425_core #(
                                         end
                                         // queue-pointer stores (F13): write the
                                         // selected front/back register from A
-                                        if (op_now == SEC_STHF)      fptr0_ptr_src = 3'd3;
-                                        else if (op_now == SEC_STHB) bptr0_ptr_src = 3'd3;
-                                        else if (op_now == SEC_STLF) fptr1_ptr_src = 3'd3;
-                                        else if (op_now == SEC_STLB) bptr1_ptr_src = 3'd3;
+                                        if (op_now == SEC_STHF)      fptr0_ptr_src = HighFrontSrcAreg;
+                                        else if (op_now == SEC_STHB) bptr0_ptr_src = HighBackSrcAreg;
+                                        else if (op_now == SEC_STLF) fptr1_ptr_src = LowFrontSrcAreg;
+                                        else if (op_now == SEC_STLB) bptr1_ptr_src = LowBackSrcAreg;
                                         // debugger/timer flags (tn61):
                                         // EnableJ0Break, per-priority timer
                                         // interrupt enables.
@@ -5129,7 +5491,7 @@ module t425_core #(
                                         if (op_now == SEC_TIMERDISABLEL) tint_en1_r <= 1'b0;
                                         if (op_now == SEC_TIMERENABLEH)  tint_en0_r <= 1'b1;
                                         if (op_now == SEC_TIMERENABLEL)  tint_en1_r <= 1'b1;
-                                        oreg_tmp_src = 3'd2;
+                                        oreg_tmp_src = OregSrcClear;
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
@@ -5138,7 +5500,7 @@ module t425_core #(
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (sec_c) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
                                         if (ibyte == 2'd3) begin
-                                            fetch_addr_wb_source = 5'd1;
+                                            fetch_addr_wb_source = FetchSrcNextWord;
                                             fetch_ibyte <= 2'd0;
                                             state       <= StFetch;
                                         end
@@ -5158,7 +5520,7 @@ module t425_core #(
                         if (fp_two_word_op(exe_op) && !fp_mem_second_r) begin
                             fp_mem_low_r <= body_rdata;
                             fp_mem_second_r <= 1'b1;
-                            wb_rd_addr_src = 6'd17;
+                            wb_rd_addr_src = ReadAddrSrcFpSecond;
                         end else if (fp_memory_numeric) fp_issue_commit(1'b1);
                         else fp_memory_commit(fp_indexed_op(exe_op));
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_ENDP)) begin
@@ -5168,17 +5530,17 @@ module t425_core #(
                             if (body_rdata == 32'd1) begin
                                 // last iteration: fetch the record Iptr next
                                 endp_phase <= 1'b1;
-                                wb_rd_addr_src = 6'd7;
+                                wb_rd_addr_src = ReadAddrSrcAreg;
                             end else begin
                                 // count > 1: decrement it and deschedule
                                 ram_wr_o    <= !endp_fast_r;
                                 endp_fast_r <= 1'b0;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                wb_ram_waddr_o_src = 6'd12;
+                                wb_ram_waddr_o_src = WriteAddrSrcAregNext;
                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg + 32'd4) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd13;
+                                wb_ram_wdata_o_src = WriteDataSrcDecrement;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (body_rdata - 32'd1) : 32'd0;
                                 status_reg[1] <= 1'b1;   // GotoSNP
-                                oreg_tmp_src = 3'd2;
+                                oreg_tmp_src = OregSrcClear;
                                 insn_first <= 1'b1;
                                 retire_valid_r <= 1'b1;
                                 sched_defer_retirement(1'b0);
@@ -5193,7 +5555,7 @@ module t425_core #(
                                 end else if (sched_live_r) begin
                                     state <= StSnp;
                                 end else if (ibyte == 2'd3) begin
-                                    fetch_addr_wb_source = 5'd1;
+                                    fetch_addr_wb_source = FetchSrcNextWord;
                                     fetch_ibyte <= 2'd0;
                                     state       <= StFetch;
                                 end else begin
@@ -5204,10 +5566,10 @@ module t425_core #(
                             endp_fast_r <= 1'b0;
                             // last iteration continues the loop body:
                             // Wdesc := A | priority, Iptr := record Iptr
-                            wdesc_ptr_src = 5'd4;
-                            fetch_addr_wb_source = 5'd10;
+                            wdesc_ptr_src = WdescSrcAregSamePriority;
+                            fetch_addr_wb_source = FetchSrcReadData;
                             fetch_ibyte <= body_rdata[1:0];
-                            oreg_tmp_src = 3'd2;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             sched_defer_retirement(1'b1);
@@ -5233,22 +5595,22 @@ module t425_core #(
                         if (lend_phase == 1'b0) begin
                             // mem[B+4] := count - 1 (pulsed this cycle)
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd13;
+                            wb_ram_waddr_o_src = WriteAddrSrcBregNext;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg + 32'd4) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd13;
+                            wb_ram_wdata_o_src = WriteDataSrcDecrement;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (body_rdata - 32'd1) : 32'd0;
                             if ((body_rdata != 32'd1) &&
                                 ((body_rdata - 32'd1) < 32'h80000000)) begin
                                 // count still positive: read the record Iptr
                                 lend_phase <= 1'b1;
-                                wb_rd_addr_src = 6'd15;
+                                wb_rd_addr_src = ReadAddrSrcBreg;
                             end else begin
                                 // loop finished (count <= 0): Iptr stays at
                                 // the next instruction - t414b.occ o.lend's
                                 // TRUE branch is SKIP (do not jump back)
-                                fetch_addr_wb_source = 5'd11;
+                                fetch_addr_wb_source = FetchSrcSuccessor;
                                 fetch_ibyte <= exe_next[1:0];
-                                oreg_tmp_src = 3'd2;
+                                oreg_tmp_src = OregSrcClear;
                                 insn_first <= 1'b1;
                                 retire_valid_r <= 1'b1;
                                 trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5260,9 +5622,9 @@ module t425_core #(
                         end else begin
                             // re-enter the loop: record Iptr := old + 1
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd14;
+                            wb_ram_waddr_o_src = WriteAddrSrcBreg;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd14;
+                            wb_ram_wdata_o_src = WriteDataSrcIncrement;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (body_rdata + 32'd1) : 32'd0;
                             if (pri && (slice_count_r >= 2'd2)) begin
                                 // low-priority timeslice on the loop-continue
@@ -5271,9 +5633,9 @@ module t425_core #(
                                 ts_lend <= 1'b1;
                                 state   <= StTsIptr;
                             end else begin
-                                fetch_addr_wb_source = 5'd12;
+                                fetch_addr_wb_source = FetchSrcLoopTarget;
                                 fetch_ibyte <= lend_target[1:0];
-                                oreg_tmp_src = 3'd2;
+                                oreg_tmp_src = OregSrcClear;
                                 insn_first <= 1'b1;
                                 retire_valid_r <= 1'b1;
                                 trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5284,7 +5646,7 @@ module t425_core #(
                             end
                         end
                     end else begin
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5292,10 +5654,10 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                     if ((exe_fn == 4'hF) && (exe_op == SEC_POSTNORMSN)) begin
-                        a_wb_source = 6'd15; breg_wb_source = 5'd6; creg_wb_source = 5'd6;
+                        a_wb_source = ASrcPostnorm; breg_wb_source = BSrcPostnorm; creg_wb_source = CSrcPostnorm;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (pn_a) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (pn_b) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (pn_c) : 32'd0;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state <= StFetch;
                         end else begin
@@ -5303,11 +5665,11 @@ module t425_core #(
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_LB)) begin
                         // lb: A := zero-extended byte at [A]; B/C unchanged
-                        a_wb_source = 6'd16;
+                        a_wb_source = ASrcReadByte;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? ((body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF) : 32'd0;
                         trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -5315,22 +5677,22 @@ module t425_core #(
                         end
                     end else if ((exe_fn == 4'hF) && (exe_op == SEC_RET)) begin
                         // ret: Iptr := mem[Wptr]; Wptr += 16 (stack untouched)
-                        wdesc_ptr_src = 5'd6;
-                        fetch_addr_wb_source = 5'd10;
+                        wdesc_ptr_src = WdescSrcReturnWorkspace;
+                        fetch_addr_wb_source = FetchSrcReadData;
                         fetch_ibyte <= body_rdata[1:0];
                         trace_a_o     <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o  <= (ENABLE_OBSERVATION != 0) ? (wptr + 32'd16) : 32'd0;
                         state       <= StFetch;
                     end else begin
                         if (exe_fn == 4'h7) begin              // ldl: push
-                            creg_wb_source = 5'd3; breg_wb_source = 5'd4; a_wb_source = 6'd17;
+                            creg_wb_source = CSrcBreg; breg_wb_source = BSrcAreg; a_wb_source = ASrcReadData;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         end else begin                         // ldnl: overwrite A
-                            a_wb_source = 6'd17;
+                            a_wb_source = ASrcReadData;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         end
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -5384,20 +5746,20 @@ module t425_core #(
                 StLendDone: begin
                     if (lend_pad_r > 3'd1) lend_pad_r <= lend_pad_r - 3'd1;
                     else begin
-                        oreg_tmp_src = 3'd1; insn_first <= 1'b1;
+                        oreg_tmp_src = OregSrcFpClear; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
                         retire_metadata(exe_fn, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         if (lend_continue_r) begin
-                            fetch_addr_wb_source = 5'd12;
+                            fetch_addr_wb_source = FetchSrcLoopTarget;
                             fetch_ibyte <= lend_target[1:0];
                             state <= StFetch;
                         end else begin
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
@@ -5413,7 +5775,7 @@ module t425_core #(
                 StControlPad: begin
                     if (control_pad_r > 2'd1) control_pad_r <= control_pad_r - 2'd1;
                     else begin
-                        oreg_tmp_src = 3'd1; insn_first <= 1'b1;
+                        oreg_tmp_src = OregSrcFpClear; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
                         retire_metadata(exe_fn, exe_op);
@@ -5421,34 +5783,34 @@ module t425_core #(
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         if ((exe_fn != 4'hA) || (areg == 32'd0)) begin
                             if (exe_fn == 4'hF) begin
-                                fetch_addr_wb_source = 5'd9;
+                                fetch_addr_wb_source = FetchSrcAreg;
                                 fetch_ibyte <= areg[1:0];
-                                a_wb_source = 6'd18; trace_a_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
+                                a_wb_source = ASrcSuccessor; trace_a_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                                 br_pf <= (pf_valid && (pf_addr == (areg & 32'hFFFFFFFC))) ||
                                     (mem_busy && mem_pf && (mem_xaddr == (areg & 32'hFFFFFFFC)));
                             end else begin
-                                fetch_addr_wb_source = 5'd13;
+                                fetch_addr_wb_source = FetchSrcLatchedTarget;
                                 fetch_ibyte <= tgt_latch[1:0];
                                 br_pf <= (pf_valid && (pf_addr == (tgt_latch & 32'hFFFFFFFC))) ||
                                     (mem_busy && mem_pf && (mem_xaddr == (tgt_latch & 32'hFFFFFFFC)));
                             end
                             state <= StFetch;
                         end else begin
-                            a_wb_source = 6'd1; breg_wb_source = 5'd1;
+                            a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte != 2'd3) state <= StDecode;
                             else if (pf_valid && (pf_addr == pf_next_addr)) begin
-                                ireg <= pf_word; ibase_tmp_src = 3'd3; ibyte <= 2'd0;
+                                ireg <= pf_word; ibase_tmp_src = IbaseSrcPrefetch; ibyte <= 2'd0;
                                 iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
                                 state <= StDecode;
                             end else if (mem_busy && mem_pf && ready_xfer &&
                                          (mem_xaddr == pf_next_addr)) begin
-                                ireg <= rdata_xfer; ibase_tmp_src = 3'd2; ibyte <= 2'd0;
+                                ireg <= rdata_xfer; ibase_tmp_src = IbaseSrcTransaction; ibyte <= 2'd0;
                                 iword_dirty_r <= 1'b0; pf_valid <= 1'b0;
                                 state <= StDecode;
                             end else begin
-                                fetch_addr_wb_source = 5'd14; fetch_ibyte <= 2'd0;
+                                fetch_addr_wb_source = FetchSrcPrefetchNext; fetch_ibyte <= 2'd0;
                                 seq_pf_wait <= mem_busy && mem_pf && (mem_xaddr == pf_next_addr);
                                 state <= StFetch;
                             end
@@ -5464,14 +5826,14 @@ module t425_core #(
                         if ((ACCURATE_INSTRUCTION_TIMING != 0) && (longshift_active || norm_active) &&
                             (timing_elapsed_r + 7'd1 < shift_reference_target)) begin
                             timing_target_r <= shift_reference_target;
-                            pad_a_r_tmp_src = 3'd4; pad_b_r_tmp_src = 3'd4; pad_c_r_tmp_src = 3'd4;
+                            pad_a_r_tmp_src = PadASrcShift; pad_b_r_tmp_src = PadBSrcShift; pad_c_r_tmp_src = PadCSrcShift;
                             pad_set_error_r <= 1'b0; pad_clear_error_r <= 1'b0;
                             state <= StPad;
                         end else begin
-                            a_wb_source = 6'd19;
-                            breg_wb_source = 5'd7;
-                            creg_wb_source = 5'd7;
-                            oreg_tmp_src = 3'd2;
+                            a_wb_source = ASrcShift;
+                            breg_wb_source = BSrcShift;
+                            creg_wb_source = CSrcShift;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5482,7 +5844,7 @@ module t425_core #(
                             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else begin
@@ -5497,7 +5859,7 @@ module t425_core #(
                 // occurs here. The last padding edge is the commit edge itself.
                 StPad: begin
                     if (timing_elapsed_r + 7'd1 >= timing_target_r) begin
-                        a_wb_source = 6'd20; breg_wb_source = 5'd8; creg_wb_source = 5'd8;
+                        a_wb_source = ASrcPadded; breg_wb_source = BSrcPadded; creg_wb_source = CSrcPadded;
                         // Enable becomes visible at retirement, so a due
                         // timer cannot divert an unfinished padded opcode.
                         if ((exe_fn == 4'hF) && (exe_op == SEC_TIMERENABLEH)) tint_en0_r <= 1'b1;
@@ -5507,14 +5869,14 @@ module t425_core #(
                             status_reg[31] <= 1'b1;
                             if (!status_reg[31] && status_reg[7]) error_halt_r <= 1'b1;
                         end
-                        oreg_tmp_src = 3'd1; insn_first <= 1'b1;
+                        oreg_tmp_src = OregSrcFpClear; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0; retire_metadata(exe_fn, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (pad_a_r) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (pad_b_r) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (pad_c_r) : 32'd0;
                         trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1; fetch_ibyte <= 2'd0;
+                            fetch_addr_wb_source = FetchSrcNextWord; fetch_ibyte <= 2'd0;
                             state <= StFetch;
                         end else state <= StDecode;
                     end
@@ -5524,10 +5886,10 @@ module t425_core #(
                 // edge. Parallel CRC takes the ordinary decode commit path.
                 StCrc: begin
                     if (crc_done) begin
-                        a_wb_source = 6'd21;
-                        breg_wb_source = 5'd1;
-                        creg_wb_source = 5'd9;
-                        oreg_tmp_src = 3'd2;
+                        a_wb_source = ASrcCrc;
+                        breg_wb_source = BSrcCreg;
+                        creg_wb_source = CSrcCrc;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5538,7 +5900,7 @@ module t425_core #(
                         trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state <= StFetch;
                         end else begin
@@ -5558,7 +5920,7 @@ module t425_core #(
                         if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
                             (DIV_ALGORITHM == DIVIDER_NONRESTORING) &&
                             (timing_elapsed_r + 7'd1 < timing_target_r)) begin
-                            pad_a_r_tmp_src = 3'd5; pad_b_r_tmp_src = 3'd5; pad_c_r_tmp_src = 3'd5;
+                            pad_a_r_tmp_src = PadASrcDivide; pad_b_r_tmp_src = PadBSrcDivide; pad_c_r_tmp_src = PadCSrcDivide;
                             pad_set_error_r <= div_err_r; pad_clear_error_r <= 1'b0;
                             state <= StPad;
                         end else begin
@@ -5568,7 +5930,7 @@ module t425_core #(
                             if (!status_reg[31] && status_reg[7])
                                 error_halt_r <= 1'b1;
                         end
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5576,18 +5938,18 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LDIVX) begin
-                            a_wb_source = 6'd22;
-                            breg_wb_source = 5'd9;
-                            creg_wb_source = 5'd10;
+                            a_wb_source = ASrcDivide;
+                            breg_wb_source = BSrcDivide;
+                            creg_wb_source = CSrcDivide;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (div_err_r ? breg : div_q[31:0]) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (div_err_r ? creg : div_r) : 32'd0;
                             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (div_err_r ? creg : div_r) : 32'd0;
                         end else begin
                             // Preserve silicon's unspecified error results:
                             // DIV keeps its divisor; REM returns its dividend.
-                            a_wb_source = 6'd23;
-                            breg_wb_source = 5'd1;
-                            creg_wb_source = 5'd11;
+                            a_wb_source = ASrcLongDivide;
+                            breg_wb_source = BSrcCreg;
+                            creg_wb_source = CSrcLongDivide;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (div_err_r ?
                                          ((exe_op == SEC_DIVX) ? areg : breg) :
                                          ((exe_op == SEC_DIVX) ?
@@ -5598,7 +5960,7 @@ module t425_core #(
                                          ((exe_op == SEC_DIVX) ? div_tail : div_r)) : 32'd0;
                         end
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -5616,14 +5978,14 @@ module t425_core #(
                 StFpuExec: begin
                     if (fp_exec_ready_r) begin
                         if (fp_exec_rem_r) begin
-                            a_wb_source = 6'd24; breg_wb_source = 5'd4; creg_wb_source = 5'd3;
+                            a_wb_source = ASrcOne; breg_wb_source = BSrcAreg; creg_wb_source = CSrcBreg;
                         end else if (fp_exec_pop_r) begin
-                            a_wb_source = 6'd1;
-                            breg_wb_source = 5'd1;
+                            a_wb_source = ASrcBreg;
+                            breg_wb_source = BSrcCreg;
                         end
                         fp_error_r <= fp_error_r || fp_exec_error_r;
                         fp_round_r <= 2'd0;
-                        oreg_tmp_src = 3'd1;
+                        oreg_tmp_src = OregSrcFpClear;
                         insn_first <= 1'b1;
                         fp_mem_second_r <= 1'b0;
                         retire_valid_r <= 1'b1;
@@ -5635,7 +5997,7 @@ module t425_core #(
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (fp_exec_rem_r ? breg : creg) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state <= StFetch;
                         end else state <= StDecode;
@@ -5648,12 +6010,12 @@ module t425_core #(
                         if ((ACCURATE_INSTRUCTION_TIMING != 0) &&
                             (MUL_ALGORITHM == MULTIPLIER_SHIFT_ADD) &&
                             (timing_elapsed_r + 7'd1 < timed_mul_target)) begin
-                            pad_a_r_tmp_src = 3'd6; pad_b_r_tmp_src = 3'd6; pad_c_r_tmp_src = 3'd6;
+                            pad_a_r_tmp_src = PadASrcMultiply; pad_b_r_tmp_src = PadBSrcMultiply; pad_c_r_tmp_src = PadCSrcMultiply;
                             pad_set_error_r <= timed_mul_error; pad_clear_error_r <= 1'b0;
                             timing_target_r <= timed_mul_target;
                             state <= StPad;
                         end else begin
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5661,20 +6023,20 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LMUL) begin
-                            a_wb_source = 6'd25;
-                            breg_wb_source = 5'd10;
+                            a_wb_source = ASrcMultiplyLow;
+                            breg_wb_source = BSrcMultiplyHigh;
                             // Formally undefined C: measured T425A leaves
                             // the high result, after consuming its addend.
-                            creg_wb_source = 5'd12;
+                            creg_wb_source = CSrcMultiplyHigh;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (mul_product[31:0]) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (mul_product[63:32]) : 32'd0;
                             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (mul_product[63:32]) : 32'd0;
                         end else if (exe_op == SEC_FMUL) begin
-                            a_wb_source = 6'd26;
-                            breg_wb_source = 5'd1;
+                            a_wb_source = ASrcFractionMultiply;
+                            breg_wb_source = BSrcCreg;
                             // Defined A/B follow ACWG. Preserve observed
                             // silicon C: unrounded signed scaled product.
-                            creg_wb_source = 5'd13;
+                            creg_wb_source = CSrcFractionFloor;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (fmul_result) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (fmul_floor) : 32'd0;
                             // Only (-1)*(-1) lies outside signed Q1.31.
@@ -5684,8 +6046,8 @@ module t425_core #(
                                     error_halt_r <= 1'b1;
                             end
                         end else begin
-                            a_wb_source = 6'd25;
-                            breg_wb_source = 5'd1;
+                            a_wb_source = ASrcMultiplyLow;
+                            breg_wb_source = BSrcCreg;
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (mul_product[31:0]) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                             if ((exe_op == SEC_MUL) &&
@@ -5698,7 +6060,7 @@ module t425_core #(
                             end
                         end
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -5723,13 +6085,13 @@ module t425_core #(
                         if (mv_word_ok && mv_len != 32'h0) state <= StMoveRd;
                     end else if (mv_len == 32'h0) begin
                         if (!status_reg[2]) begin
-                            breg_wb_source = 5'd11;
-                            creg_wb_source = 5'd14;
+                            breg_wb_source = BSrcMoveTail;
+                            creg_wb_source = CSrcMoveTail;
                         end
                         if (mv_resume && status_reg[2]) begin
                             status_reg[3] <= 1'b0;
                             status_reg[2] <= 1'b0;
-                            ch_desc_tmp_src = 3'd2;
+                            ch_desc_tmp_src = ChannelSrcEreg;
                             state <= StEngRun;
                         end else if (mv_resume) begin
                             // resumed: remaining bytes were already written;
@@ -5737,12 +6099,12 @@ module t425_core #(
                             // instruction (matches golden StartNextProcess).
                             mv_resume    <= 1'b0;
                             status_reg[3]<= 1'b0;
-                            oreg_tmp_src = 3'd2;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first <= 1'b1;
                             state <= StFetch;   // fetch_addr set by StSnpRstN
                         end else begin
                             status_reg[3] <= 1'b0;
-                            oreg_tmp_src = 3'd2;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5751,7 +6113,7 @@ module t425_core #(
                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state       <= StFetch;
                             end else begin
@@ -5772,14 +6134,14 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
                         // selects timer, link, then event via shared paths.
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         if (mv_resume) begin
                             state <= StFetch;
                         end else begin
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
@@ -5791,14 +6153,14 @@ module t425_core #(
                         // extract the source lane, write it to the dst lane
                         ram_wr_o    <= 1'b1;
                         wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd15;
+                        wb_ram_waddr_o_src = WriteAddrSrcMoveWord;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (mv_dst & 32'hFFFFFFFC) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd15;
+                        wb_ram_wdata_o_src = WriteDataSrcMoveByte;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ({24'h0, mv_byte} << (8 * mv_dst[1:0])) : 32'd0;
                         wr_be_r   <= 4'h1 << mv_dst[1:0];
-                        mv_src_ptr_src = 3'd3;
-                        mv_dst_ptr_src = 3'd3;
-                        mv_len_tmp_src = 3'd3;
+                        mv_src_ptr_src = MoveSourceSrcByteStep;
+                        mv_dst_ptr_src = MoveDestSrcByteStep;
+                        mv_len_tmp_src = MoveLengthSrcByteStep;
                     end
                 end
 
@@ -5824,14 +6186,14 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
                         // selects timer, link, then event via shared paths.
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         if (m2d_word_active ? m2d_resume : mv_resume) begin
                             state <= StFetch;
                         end else begin
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
@@ -5849,14 +6211,14 @@ module t425_core #(
                     wr_data_o <= (ENABLE_OBSERVATION != 0) ? (cpu_ram_rdata_i) : 32'd0;
                     wr_be_r <= copy_word_be;
                     if (m2d_word_active) begin
-                        m2d_src_tmp_src = 3'd2;
-                        m2d_dst_tmp_src = 3'd2;
-                        m2d_col_tmp_src = 3'd2;
+                        m2d_src_tmp_src = Move2dSourceSrcWordStep;
+                        m2d_dst_tmp_src = Move2dDestSrcWordStep;
+                        m2d_col_tmp_src = Move2dColumnSrcWordStep;
                         if (m2d_col + 32'd4 == m2d_width) begin
-                            m2d_src_tmp_src = 3'd3;
-                            m2d_dst_tmp_src = 3'd3;
-                            m2d_col_tmp_src = 3'd3;
-                            m2d_rows_tmp_src = 2'd2;
+                            m2d_src_tmp_src = Move2dSourceSrcWordRow;
+                            m2d_dst_tmp_src = Move2dDestSrcWordRow;
+                            m2d_col_tmp_src = Move2dColumnSrcRowStart;
+                            m2d_rows_tmp_src = Move2dRowsSrcRowStep;
                             m2d_word_active <= 1'b0;
                             // T425 table 11.21: (2p + 23) clocks per row.
                             // Decode/parameter loads and final completion
@@ -5870,9 +6232,9 @@ module t425_core #(
                             state <= StM2dCopy;
                         end else state <= StMoveRd;
                     end else begin
-                        mv_src_ptr_src = 3'd4;
-                        mv_dst_ptr_src = 3'd4;
-                        mv_len_tmp_src = 3'd4;
+                        mv_src_ptr_src = MoveSourceSrcWordStep;
+                        mv_dst_ptr_src = MoveDestSrcWordStep;
+                        mv_len_tmp_src = MoveLengthSrcWordStep;
                         if (mv_len == 32'd4) begin
                             mv_pad <= 2'd2;
                             state <= StMovePost;
@@ -5893,17 +6255,17 @@ module t425_core #(
                 // wake suspends it; MOVE2D_BIT selects the save layout.
                 StM2Di0: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd16;          // base+0 := A (rows)
+                    wb_ram_waddr_o_src = WriteAddrSrcMove2dBase;          // base+0 := A (rows)
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (m2d_base) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd2;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
+                    wb_ram_wdata_o_src = WriteDataSrcAreg;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
                     state       <= StM2Di1;
                 end
 
                 StM2Di1: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd17;  // base+4 := B (dstr)
+                    wb_ram_waddr_o_src = WriteAddrSrcMove2dSourceStride;  // base+4 := B (dstr)
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (m2d_base + 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd3;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
+                    wb_ram_wdata_o_src = WriteDataSrcBreg;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                     state       <= StM2Di2;
                 end
 
@@ -5912,10 +6274,10 @@ module t425_core #(
                         m2d_row_pad <= m2d_row_pad - 5'd1;
                     end else begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd18;  // base+8 := C (sstr)
+                        wb_ram_waddr_o_src = WriteAddrSrcMove2dDestStride;  // base+8 := C (sstr)
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (m2d_base + 32'd8) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd4;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                        oreg_tmp_src = 3'd2;
+                        wb_ram_wdata_o_src = WriteDataSrcCreg;  wr_data_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first  <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -5924,7 +6286,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -5936,23 +6298,23 @@ module t425_core #(
                 // Read the params back (one word per state): base+0 -> rows,
                 // base+4 -> dstr, base+8 -> sstr. A/B/C keep width/dst/src.
                 StM2dL0: begin
-                    m2d_rows_tmp_src = 2'd3;
-                    wb_rd_addr_src = 6'd18;
+                    m2d_rows_tmp_src = Move2dRowsSrcReadData;
+                    wb_rd_addr_src = ReadAddrSrcMove2dSourceStride;
                     state    <= StM2dL1;
                 end
 
                 StM2dL1: begin
                     m2d_dstr <= body_rdata;
-                    wb_rd_addr_src = 6'd19;
+                    wb_rd_addr_src = ReadAddrSrcMove2dDestStride;
                     state    <= StM2dL2;
                 end
 
                 StM2dL2: begin
                     m2d_sstr   <= body_rdata;
                     m2d_width  <= areg;
-                    m2d_src_tmp_src = 3'd4;
-                    m2d_dst_tmp_src = 3'd4;
-                    m2d_col_tmp_src = 3'd1;
+                    m2d_src_tmp_src = Move2dSourceSrcCreg;
+                    m2d_dst_tmp_src = Move2dDestSrcBreg;
+                    m2d_col_tmp_src = Move2dColumnSrcZero;
                     m2d_resume <= 1'b0;
                     m2d_word_active <= 1'b0;
                     m2d_row_pad <= 5'd0;
@@ -5981,7 +6343,7 @@ module t425_core #(
                             m2d_resume    <= 1'b0;
                             status_reg[9] <= 1'b0;
                             status_reg[3] <= 1'b0;
-                            oreg_tmp_src = 3'd2;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first    <= 1'b1;
                             state         <= StFetch;
                         end else begin
@@ -6002,14 +6364,14 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
                         // selects timer, link, then event via shared paths.
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         if (m2d_resume) begin
                             state <= StFetch;
                         end else begin
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
@@ -6025,21 +6387,21 @@ module t425_core #(
                             ((m2d_variant == 2'd2) && (m2d_byte == 8'h0))) begin
                             ram_wr_o    <= 1'b1;
                             wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd19;
+                            wb_ram_waddr_o_src = WriteAddrSrcMove2dWord;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (m2d_dst & 32'hFFFFFFFC) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd16;
+                            wb_ram_wdata_o_src = WriteDataSrcMove2dByte;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ({24'h0, m2d_byte} << (8 * m2d_dst[1:0])) : 32'd0;
                             wr_be_r     <= 4'h1 << m2d_dst[1:0];
                         end
-                        m2d_src_tmp_src = 3'd5;
-                        m2d_dst_tmp_src = 3'd5;
-                        m2d_col_tmp_src = 3'd4;
+                        m2d_src_tmp_src = Move2dSourceSrcByteStep;
+                        m2d_dst_tmp_src = Move2dDestSrcByteStep;
+                        m2d_col_tmp_src = Move2dColumnSrcByteStep;
                         if ((m2d_col + 32'd1) == m2d_width) begin
                             // last column of the row: add stride - width
-                            m2d_src_tmp_src = 3'd6;
-                            m2d_dst_tmp_src = 3'd6;
-                            m2d_col_tmp_src = 3'd1;
-                            m2d_rows_tmp_src = 2'd2;
+                            m2d_src_tmp_src = Move2dSourceSrcByteRow;
+                            m2d_dst_tmp_src = Move2dDestSrcByteRow;
+                            m2d_col_tmp_src = Move2dColumnSrcZero;
+                            m2d_rows_tmp_src = Move2dRowsSrcRowStep;
                         end
                     end
                 end
@@ -6048,7 +6410,7 @@ module t425_core #(
                 StM2dDone: begin
                     status_reg[9] <= 1'b0;
                     status_reg[3] <= 1'b0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first  <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6057,7 +6419,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6070,7 +6432,7 @@ module t425_core #(
                 // restored by StSnpRstN), then continue the copy loop.
                 StM2dRes0: begin
                     m2d_dstr <= body_rdata;
-                    wb_rd_addr_src = 6'd19;
+                    wb_rd_addr_src = ReadAddrSrcMove2dDestStride;
                     state    <= StM2dRes1;
                 end
 
@@ -6092,9 +6454,9 @@ module t425_core #(
                 // enqueue link word, then the commit trace pulse.
                 StTsIptr: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd4;   // Iptr.s slot
+                    wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;   // Iptr.s slot
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd17;
+                    wb_ram_wdata_o_src = WriteDataSrcSliceIptr;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ts_lend ? lend_target : tgt_now) : 32'd0;
                     ts_pc   <= insn_first ? pc_now : insn_pc;
                     ts_fn   <= exe_fn;
@@ -6111,13 +6473,13 @@ module t425_core #(
                 StTsEnq: begin
                     if (fptr1 != NOT_PROCESS) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd9;
+                        wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd18;
+                        wb_ram_wdata_o_src = WriteDataSrcWorkspace;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wptr & 32'hFFFFFFFE) : 32'd0;
                     end
-                    fptr1_ptr_src = 3'd4;
-                    bptr1_ptr_src = 3'd4;
+                    fptr1_ptr_src = LowFrontSrcEnqueueWptr;
+                    bptr1_ptr_src = LowBackSrcWorkspace;
                     state <= StTsCommit;
                 end
 
@@ -6148,8 +6510,8 @@ module t425_core #(
                         ch_cnt <= 2'd0;
                         state  <= StPark;       // SaveRegsPendingSoftIO
                     end else begin
-                        ch_desc_tmp_src = 3'd3;
-                        wb_rd_addr_src = 6'd20;
+                        ch_desc_tmp_src = ChannelSrcReadData;
+                        wb_rd_addr_src = ReadAddrSrcPeerState;
                         state   <= StIo2;       // peer Pointer.s next
                     end
                 end
@@ -6160,9 +6522,9 @@ module t425_core #(
                         if (body_rdata == ENABLING_P) begin
                             // ALT-enabling inputter: mark Ready, park self
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd20;
+                            wb_ram_waddr_o_src = WriteAddrSrcChannelState;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? ((ch_desc & 32'hFFFFFFFE) - 32'd12) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd12;
+                            wb_ram_wdata_o_src = WriteDataSrcReady;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                             ch_run_after<= 1'b0;
                             ch_cnt      <= 2'd0;
@@ -6170,9 +6532,9 @@ module t425_core #(
                         end else if (body_rdata == WAITING_P) begin
                             // descheduled ALT: mark Ready, park self, wake
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd20;
+                            wb_ram_waddr_o_src = WriteAddrSrcChannelState;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? ((ch_desc & 32'hFFFFFFFE) - 32'd12) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd12;
+                            wb_ram_wdata_o_src = WriteDataSrcReady;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                             ch_run_after<= 1'b1;
                             ch_cnt      <= 2'd0;
@@ -6185,18 +6547,18 @@ module t425_core #(
                         end else begin
                             // plain inputter parked: clear word, copy
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd14;
+                            wb_ram_waddr_o_src = WriteAddrSrcBreg;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd19;
+                            wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                            mv_dst_ptr_src = 3'd5;      // dest = waiter ptr
-                            mv_src_ptr_src = 3'd2;
-                            mv_len_tmp_src = 3'd5;
-                            breg_wb_source = 5'd12;      // B := dest
-                            ereg_r_tmp_src = 3'd3;
+                            mv_dst_ptr_src = MoveDestSrcReadData;      // dest = waiter ptr
+                            mv_src_ptr_src = MoveSourceSrcCreg;
+                            mv_len_tmp_src = MoveLengthSrcAreg;
+                            breg_wb_source = BSrcReadData;      // B := dest
+                            ereg_r_tmp_src = ESrcChannel;
                             status_reg[2] <= 1'b1;
                             status_reg[3] <= (areg != 32'h0);
-                            ereg_r_tmp_src = 3'd3;
+                            ereg_r_tmp_src = ESrcChannel;
                         status_reg[2] <= 1'b1;
                         status_reg[3] <= (areg != 32'h0);
                         state       <= (areg == 32'h0) ? StChRun : StChCopy;
@@ -6204,16 +6566,16 @@ module t425_core #(
                     end else begin
                         // input second arrival: clear word, copy to A-reg buf
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd14;
+                        wb_ram_waddr_o_src = WriteAddrSrcBreg;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd19;
+                        wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                        mv_src_ptr_src = 3'd5;          // src = peer ptr
-                        mv_dst_ptr_src = 3'd6;
-                        mv_len_tmp_src = 3'd5;
-                        breg_wb_source = 5'd1;                 // B := old C
-                        creg_wb_source = 5'd15;          // C := source
-                        ereg_r_tmp_src = 3'd3;
+                        mv_src_ptr_src = MoveSourceSrcReadData;          // src = peer ptr
+                        mv_dst_ptr_src = MoveDestSrcCreg;
+                        mv_len_tmp_src = MoveLengthSrcAreg;
+                        breg_wb_source = BSrcCreg;                 // B := old C
+                        creg_wb_source = CSrcReadData;          // C := source
+                        ereg_r_tmp_src = ESrcChannel;
                         status_reg[2] <= 1'b1;
                         status_reg[3] <= (areg != 32'h0);
                         state       <= (areg == 32'h0) ? StChRun : StChCopy;
@@ -6225,21 +6587,21 @@ module t425_core #(
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
                     case (ch_cnt)
                         2'd0: begin
-                            wb_ram_waddr_o_src = 6'd14;
+                            wb_ram_waddr_o_src = WriteAddrSrcBreg;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd20;
+                            wb_ram_wdata_o_src = WriteDataSrcDescriptor;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wdesc) : 32'd0;
                         end
                         2'd1: begin
-                            wb_ram_waddr_o_src = 6'd4;
+                            wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd21;
+                            wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                         end
                         default: begin
-                            wb_ram_waddr_o_src = 6'd10;
+                            wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd4;
+                            wb_ram_wdata_o_src = WriteDataSrcCreg;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         end
                     endcase
@@ -6248,7 +6610,7 @@ module t425_core #(
                         if (ch_run_after) begin
                             state <= StChRun;
                         end else begin
-                            oreg_tmp_src = 3'd2;
+                            oreg_tmp_src = OregSrcClear;
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6257,7 +6619,7 @@ module t425_core #(
                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state       <= StFetch;
                             end else begin
@@ -6286,14 +6648,14 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
                         // selects timer, link, then event via shared paths.
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         if (mv_resume) begin
                             state <= StFetch;
                         end else begin
                             ibyte <= ibyte + 2'd1;
                             if (ibyte == 2'd3) begin
-                                fetch_addr_wb_source = 5'd1;
+                                fetch_addr_wb_source = FetchSrcNextWord;
                                 fetch_ibyte <= 2'd0;
                                 state <= StFetch;
                             end else state <= StDecode;
@@ -6302,14 +6664,14 @@ module t425_core #(
                         // body_rdata holds mem[mv_src & ~3] (see raddr mux)
                         ram_wr_o    <= 1'b1;
                         wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd15;
+                        wb_ram_waddr_o_src = WriteAddrSrcMoveWord;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (mv_dst & 32'hFFFFFFFC) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd15;
+                        wb_ram_wdata_o_src = WriteDataSrcMoveByte;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ({24'h0, mv_byte} << (8 * mv_dst[1:0])) : 32'd0;
                         wr_be_r   <= 4'h1 << mv_dst[1:0];
-                        mv_src_ptr_src = 3'd3;
-                        mv_dst_ptr_src = 3'd3;
-                        mv_len_tmp_src = 3'd3;
+                        mv_src_ptr_src = MoveSourceSrcByteStep;
+                        mv_dst_ptr_src = MoveDestSrcByteStep;
+                        mv_len_tmp_src = MoveLengthSrcByteStep;
                     end
                 end
 
@@ -6323,25 +6685,25 @@ module t425_core #(
                         if (ch_desc[0] == 1'b0) begin
                             if (fptr0 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                wb_ram_waddr_o_src = 6'd8;
+                                wb_ram_waddr_o_src = WriteAddrSrcHighBackLink;
                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr0 - 32'd8) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd22;
+                                wb_ram_wdata_o_src = WriteDataSrcChannelWorkspace;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr0_ptr_src = 3'd4;
-                            bptr0_ptr_src = 3'd4;
+                            fptr0_ptr_src = HighFrontSrcEnqueueChannel;
+                            bptr0_ptr_src = HighBackSrcChannelWorkspace;
                         end else begin
                             if (fptr1 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                wb_ram_waddr_o_src = 6'd9;
+                                wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd22;
+                                wb_ram_wdata_o_src = WriteDataSrcChannelWorkspace;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr1_ptr_src = 3'd5;
-                            bptr1_ptr_src = 3'd5;
+                            fptr1_ptr_src = LowFrontSrcEnqueueChannel;
+                            bptr1_ptr_src = LowBackSrcChannelWorkspace;
                         end
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6350,7 +6712,7 @@ module t425_core #(
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -6365,8 +6727,8 @@ module t425_core #(
                         state        <= StSaveW;
                     end else begin
                         // machine low, low-pri peer, machine idle: activate
-                        wdesc_ptr_src = 5'd7;
-                        wb_rd_addr_src = 6'd21;
+                        wdesc_ptr_src = WdescSrcChannel;
+                        wb_rd_addr_src = ReadAddrSrcChannelIptr;
                         act_from_op <= 1'b1;
                         state       <= StActR;
                     end
@@ -6377,19 +6739,19 @@ module t425_core #(
                     // communicator -> guard ready
                     if (body_rdata == NOT_PROCESS) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd14;
+                        wb_ram_waddr_o_src = WriteAddrSrcBreg;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd20;
+                        wb_ram_wdata_o_src = WriteDataSrcDescriptor;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wdesc) : 32'd0;
                     end else if (body_rdata != wdesc) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd10;    // State.s
+                        wb_ram_waddr_o_src = WriteAddrSrcStateSlot;    // State.s
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd12;
+                        wb_ram_wdata_o_src = WriteDataSrcReady;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                     end
-                    breg_wb_source = 5'd1;                        // B := C
-                    oreg_tmp_src = 3'd2;
+                    breg_wb_source = BSrcCreg;                        // B := C
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6398,7 +6760,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6409,9 +6771,9 @@ module t425_core #(
                 StDisc2: begin
                     // word in hand: B := word, then empty/own/communicator
                     if (body_rdata == NOT_PROCESS) begin
-                        breg_wb_source = 5'd12;
-                        a_wb_source = 6'd27;
-                        oreg_tmp_src = 3'd2;
+                        breg_wb_source = BSrcReadData;
+                        a_wb_source = ASrcZero;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6420,7 +6782,7 @@ module t425_core #(
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -6429,13 +6791,13 @@ module t425_core #(
                     end else if (body_rdata == wdesc) begin
                         // nobody came: clear the word, A := FALSE
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd21;
+                        wb_ram_waddr_o_src = WriteAddrSrcCreg;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd19;
+                        wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                        breg_wb_source = 5'd12;
-                        a_wb_source = 6'd27;
-                        oreg_tmp_src = 3'd2;
+                        breg_wb_source = BSrcReadData;
+                        a_wb_source = ASrcZero;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6444,7 +6806,7 @@ module t425_core #(
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -6452,8 +6814,8 @@ module t425_core #(
                         end
                     end else begin
                         // communicator parked: guard fired; claim selection
-                        breg_wb_source = 5'd12;
-                        wb_rd_addr_src = 6'd6;                 // W[0] next
+                        breg_wb_source = BSrcReadData;
+                        wb_rd_addr_src = ReadAddrSrcWptr;                 // W[0] next
                         state   <= StDisc3;
                     end
                 end
@@ -6462,15 +6824,15 @@ module t425_core #(
                     // IsThisSelectedProcess: W[0] == NoneSelected -> claim
                     if (body_rdata == NONE_SELECTED) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd11;
+                        wb_ram_waddr_o_src = WriteAddrSrcWptr;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd2;
+                        wb_ram_wdata_o_src = WriteDataSrcAreg;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                        a_wb_source = 6'd24;
+                        a_wb_source = ASrcOne;
                     end else begin
-                        a_wb_source = 6'd27;
+                        a_wb_source = ASrcZero;
                     end
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6480,7 +6842,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6491,12 +6853,12 @@ module t425_core #(
                 StRst2: begin
                     // resetch: clear the word, A := old word
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd5;
+                    wb_ram_waddr_o_src = WriteAddrSrcAreg;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd19;
+                    wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
-                    a_wb_source = 6'd17;
-                    oreg_tmp_src = 3'd2;
+                    a_wb_source = ASrcReadData;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6505,7 +6867,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6523,21 +6885,21 @@ module t425_core #(
                 // token {priority, ptr=C, cnt=A}; no Pointer.s write.
                 StHardA: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd22;
+                    wb_ram_waddr_o_src = WriteAddrSrcHardChannel;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (hard_chan_addr) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd20;
+                    wb_ram_wdata_o_src = WriteDataSrcDescriptor;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wdesc) : 32'd0;
                     state       <= StHardB;
                 end
 
                 StHardB: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd4;
+                    wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd21;
+                    wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                     status_reg[1]   <= 1'b1;            // GotoSNP
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6552,7 +6914,7 @@ module t425_core #(
                     end
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6574,19 +6936,19 @@ module t425_core #(
                     end
                     if (hard_is_event ? event_ready : (eng_cmd_reply_i == ENG_EVT_READY)) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd10;    // State.s
+                        wb_ram_waddr_o_src = WriteAddrSrcStateSlot;    // State.s
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd12;
+                        wb_ram_wdata_o_src = WriteDataSrcReady;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                     end else begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd22;
+                        wb_ram_waddr_o_src = WriteAddrSrcHardChannel;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (hard_chan_addr) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd20;
+                        wb_ram_wdata_o_src = WriteDataSrcDescriptor;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wdesc) : 32'd0;
                     end
-                    breg_wb_source = 5'd1;                        // B := C
-                    oreg_tmp_src = 3'd2;
+                    breg_wb_source = BSrcCreg;                        // B := C
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6595,7 +6957,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6612,20 +6974,20 @@ module t425_core #(
                         event_notified_r <= 1'b0;
                     end
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd22;
+                    wb_ram_waddr_o_src = WriteAddrSrcHardChannel;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (hard_chan_addr) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd19;
+                    wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
                     state           <= StDiscH1;
                 end
 
                 StDiscH1: begin
                     if (hard_is_event ? event_ready : (eng_cmd_reply_i == ENG_EVT_READY)) begin
-                        wb_rd_addr_src = 6'd6;                 // IsThisSelectedProcess
+                        wb_rd_addr_src = ReadAddrSrcWptr;                 // IsThisSelectedProcess
                         state   <= StDisc3;
                     end else begin
-                        a_wb_source = 6'd27;
-                        oreg_tmp_src = 3'd2;
+                        a_wb_source = ASrcZero;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6634,7 +6996,7 @@ module t425_core #(
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -6647,17 +7009,17 @@ module t425_core #(
                 // clear it, ResetRequest (AckReset handshake), A := old word.
                 StRstH0: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd22;
+                    wb_ram_waddr_o_src = WriteAddrSrcHardChannel;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (hard_chan_addr) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd19;
+                    wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
                     rst_old     <= body_rdata;
                     state           <= StRstH1;
                 end
 
                 StRstH1: begin
-                    a_wb_source = 6'd28;
-                    oreg_tmp_src = 3'd2;
+                    a_wb_source = ASrcOldChannel;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6666,7 +7028,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6678,21 +7040,21 @@ module t425_core #(
                 // mem[A] and mem[A+4], then A:=B, B:=C (t414b.occ 1933-1945).
                 StSaveQ1: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd5;
+                    wb_ram_waddr_o_src = WriteAddrSrcAreg;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd23;
+                    wb_ram_wdata_o_src = WriteDataSrcFrontQueue;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ((exe_op == SEC_SAVEH) ? fptr0 : fptr1) : 32'd0;
                     state       <= StSaveQ2;
                 end
 
                 StSaveQ2: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd12;
+                    wb_ram_waddr_o_src = WriteAddrSrcAregNext;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (areg + 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd24;
+                    wb_ram_wdata_o_src = WriteDataSrcBackQueue;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? ((exe_op == SEC_SAVEH) ? bptr0 : bptr1) : 32'd0;
-                    a_wb_source = 6'd1; breg_wb_source = 5'd1;    // A := B, B := C
-                    oreg_tmp_src = 3'd2;
+                    a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg;    // A := B, B := C
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6701,7 +7063,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6715,7 +7077,7 @@ module t425_core #(
                 // old context is captured before it is overwritten.
                 StBreak0: begin
                     brk_w   <= body_rdata;
-                    wb_rd_addr_src = 6'd22;
+                    wb_rd_addr_src = ReadAddrSrcBreakIptr;
                     state   <= StBreak1;
                 end
 
@@ -6729,9 +7091,9 @@ module t425_core #(
                         break_pad_r <= break_pad_r - 3'd1;
                     end else if (!break_accurate || control_port_ok) begin
                         ram_wr_o    <= !break_accurate;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd23;
+                        wb_ram_waddr_o_src = WriteAddrSrcBreakWptr;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (brk_base) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd25;
+                        wb_ram_wdata_o_src = WriteDataSrcWptr;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         state       <= StBreak3;
                     end
@@ -6740,15 +7102,15 @@ module t425_core #(
                 StBreak3: begin
                     if (!break_accurate || control_port_ok) begin
                         ram_wr_o    <= !break_accurate;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd24;
+                        wb_ram_waddr_o_src = WriteAddrSrcBreakIptr;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (brk_base + 32'd4) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd21;
+                        wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                         // adopt the saved context (priority stays the current one)
-                        wdesc_ptr_src = 5'd8;
-                        fetch_addr_wb_source = 5'd15;
+                        wdesc_ptr_src = WdescSrcBreakWorkspace;
+                        fetch_addr_wb_source = FetchSrcBreakIptr;
                         fetch_ibyte <= brk_i[1:0];
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first  <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6766,13 +7128,13 @@ module t425_core #(
                 // boundary pump: hold while the transport can progress
                 StEngPump: begin
                     if (!eng_pump_active_i || pump_yield) begin
-                        if (VIRTUAL_TICK == 0) pump_credit_r <= 1'b1;
+                        if (TRANSPORT_BOUNDED) pump_credit_r <= 1'b1;
                         state <= StDecode;
                     end else if (pump_budget_left) eng_step_o <= 1'b1;
                 end
 
                 StEngH0: begin
-                    wb_rd_addr_src = 6'd23;
+                    wb_rd_addr_src = ReadAddrSrcHardChannel;
                     state           <= StEngH1;
                 end
 
@@ -6781,12 +7143,12 @@ module t425_core #(
                         // after Reset: nothing to run (golden guard)
                         state <= StEngDone;
                     end else if (eng_tok == ENG_EVT_RUN) begin
-                        ch_desc_tmp_src = 3'd3;
+                        ch_desc_tmp_src = ChannelSrcReadData;
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd25;
+                        wb_ram_waddr_o_src = WriteAddrSrcEngineChannel;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (eng_is_event ? EVENT_WORD :
                                        PORT_BASE + {27'b0, eng_hc, 2'b00}) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd19;
+                        wb_ram_wdata_o_src = WriteDataSrcNotProcess;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (NOT_PROCESS) : 32'd0;
                         // Phase 7c: EventReq acknowledged; EventWaiting drops
                         // and the arm latch clears (edge is consumed).
@@ -6800,7 +7162,7 @@ module t425_core #(
                     end else begin
                         if (eng_is_event) event_notified_r <= 1'b1;
                         eng_proc <= body_rdata;
-                        wb_rd_addr_src = 6'd20;
+                        wb_rd_addr_src = ReadAddrSrcPeerState;
                         state    <= StEngH2;
                     end
                 end
@@ -6809,20 +7171,20 @@ module t425_core #(
                     // body_rdata = State.s at proc_ptr - 12
                     if (body_rdata == ENABLING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd26;
+                        wb_ram_waddr_o_src = WriteAddrSrcEngineState;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? ((eng_proc & 32'hFFFFFFFE) - 32'd12) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd12;
+                        wb_ram_wdata_o_src = WriteDataSrcReady;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                         state       <= StEngDone;
                     end else if (body_rdata == READY_P) begin
                         state <= StEngDone;
                     end else if (body_rdata == WAITING_P) begin
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd26;
+                        wb_ram_waddr_o_src = WriteAddrSrcEngineState;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? ((eng_proc & 32'hFFFFFFFE) - 32'd12) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd12;
+                        wb_ram_wdata_o_src = WriteDataSrcReady;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
-                        ch_desc_tmp_src = 3'd4;
+                        ch_desc_tmp_src = ChannelSrcEngineProcess;
                         state       <= StEngRun;
                     end else begin
                         state <= StEngDone;
@@ -6837,23 +7199,23 @@ module t425_core #(
                         if (ch_desc[0] == 1'b0) begin
                             if (fptr0 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                wb_ram_waddr_o_src = 6'd8;
+                                wb_ram_waddr_o_src = WriteAddrSrcHighBackLink;
                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr0 - 32'd8) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd22;
+                                wb_ram_wdata_o_src = WriteDataSrcChannelWorkspace;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr0_ptr_src = 3'd4;
-                            bptr0_ptr_src = 3'd4;
+                            fptr0_ptr_src = HighFrontSrcEnqueueChannel;
+                            bptr0_ptr_src = HighBackSrcChannelWorkspace;
                         end else begin
                             if (fptr1 != NOT_PROCESS) begin
                                 ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                                wb_ram_waddr_o_src = 6'd9;
+                                wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                                 wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd22;
+                                wb_ram_wdata_o_src = WriteDataSrcChannelWorkspace;
                                 wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ch_desc & 32'hFFFFFFFE) : 32'd0;
                             end
-                            fptr1_ptr_src = 3'd5;
-                            bptr1_ptr_src = 3'd5;
+                            fptr1_ptr_src = LowFrontSrcEnqueueChannel;
+                            bptr1_ptr_src = LowBackSrcChannelWorkspace;
                         end
                         if (mv_resume) begin
                             mv_resume <= 1'b0;
@@ -6871,8 +7233,8 @@ module t425_core #(
                         save_cnt     <= 4'd0;
                         state        <= StSaveW;
                     end else begin
-                        wdesc_ptr_src = 5'd7;
-                        wb_rd_addr_src = 6'd21;
+                        wdesc_ptr_src = WdescSrcChannel;
+                        wb_rd_addr_src = ReadAddrSrcChannelIptr;
                         act_from_op <= 1'b0;
                         state       <= StActR;
                     end
@@ -6897,13 +7259,13 @@ module t425_core #(
                             fp_mem_second_r <= 1'b1;
                             ram_wr_o <= 1'b1;
                             wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd27;
+                            wb_ram_waddr_o_src = WriteAddrSrcFpSecond;
                             wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (fp_mem_addr_r + 32'd4) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd26;
+                            wb_ram_wdata_o_src = WriteDataSrcFpHigh;
                             wr_data_o <= (ENABLE_OBSERVATION != 0) ? (fp_fa[63:32]) : 32'd0;
                         end else fp_memory_commit(1'b0);
                     end else begin
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6911,16 +7273,16 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (exe_fn == 4'hD) begin                  // stl: pop
-                        a_wb_source = 6'd1; breg_wb_source = 5'd1;
+                        a_wb_source = ASrcBreg; breg_wb_source = BSrcCreg;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     end else begin                             // stnl: A := C
                         // T425C TVS2: discarded B duplicates C. T414
                         // pseudo-code leaves B; this is silicon compatibility.
-                        a_wb_source = 6'd2; breg_wb_source = 5'd1;
+                        a_wb_source = ASrcCreg; breg_wb_source = BSrcCreg;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     end
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -6933,9 +7295,9 @@ module t425_core #(
                 // call: four pushes, then jump
                 StCallw: begin
                     if (call_idx == 2'd3) begin
-                        wdesc_ptr_src = 5'd9;
-                        a_wb_source = 6'd18;
-                        oreg_tmp_src = 3'd2;
+                        wdesc_ptr_src = WdescSrcCallWorkspace;
+                        a_wb_source = ASrcSuccessor;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6943,7 +7305,7 @@ module t425_core #(
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                        fetch_addr_wb_source = 5'd13;
+                        fetch_addr_wb_source = FetchSrcLatchedTarget;
                         fetch_ibyte <= tgt_latch[1:0];
                         insn_first  <= 1'b1;
                         state       <= StFetch;
@@ -6953,16 +7315,16 @@ module t425_core #(
                         ram_wr_o   <= 1'b1;
                         case (call_idx)
                             2'd0: begin                        // push B @ Wptr-8
-                                wb_ram_waddr_o_src = 6'd28;   wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd8) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd3;           wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
+                                wb_ram_waddr_o_src = WriteAddrSrcLinkSlot;   wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd8) : 32'd0;
+                                wb_ram_wdata_o_src = WriteDataSrcBreg;           wr_data_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                             end
                             2'd1: begin                        // push A @ Wptr-12
-                                wb_ram_waddr_o_src = 6'd10;  wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd2;           wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
+                                wb_ram_waddr_o_src = WriteAddrSrcStateSlot;  wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
+                                wb_ram_wdata_o_src = WriteDataSrcAreg;           wr_data_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
                             end
                             default: begin                     // push ret @ Wptr-16
-                                wb_ram_waddr_o_src = 6'd29;  wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                                wb_ram_wdata_o_src = 6'd21;       wr_data_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
+                                wb_ram_waddr_o_src = WriteAddrSrcTimeSlot;  wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
+                                wb_ram_wdata_o_src = WriteDataSrcSuccessor;       wr_data_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                             end
                         endcase
                     end
@@ -6975,9 +7337,9 @@ module t425_core #(
                 StCallFast: begin
                     if (control_port_ok) begin
                         if (call_idx == 2'd3) begin
-                            wdesc_ptr_src = 5'd9;
-                            a_wb_source = 6'd18;
-                            oreg_tmp_src = 3'd1;
+                            wdesc_ptr_src = WdescSrcCallWorkspace;
+                            a_wb_source = ASrcSuccessor;
+                            oreg_tmp_src = OregSrcFpClear;
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -6985,7 +7347,7 @@ module t425_core #(
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                            fetch_addr_wb_source = 5'd13;
+                            fetch_addr_wb_source = FetchSrcLatchedTarget;
                             fetch_ibyte <= tgt_latch[1:0];
                             state <= StFetch;
                         end else begin
@@ -7017,7 +7379,7 @@ module t425_core #(
                                 deq_level <= 1'b0;
                                 state     <= StSnpD;
                             end else begin
-                                wb_rd_addr_src = 6'd24;
+                                wb_rd_addr_src = ReadAddrSrcSaveBase;
                                 state   <= StSnpRst;
                             end
                         end else begin
@@ -7029,7 +7391,7 @@ module t425_core #(
                                 // halt. Its live instruction successor is
                                 // exe_next; do not reuse a service snapshot.
                                 halt_snapshot_valid_r <= 1'b0;
-                                wdesc_ptr_src = 5'd10;   // idle descriptor
+                                wdesc_ptr_src = WdescSrcIdle;   // idle descriptor
                                 // idle: wait for timers/transport if pending
                                 sched_enter_idle((ten0_r | ten1_r | eng_busy_i |
                                           (event_waiting_r | event_enabled_r)) ?
@@ -7045,25 +7407,25 @@ module t425_core #(
                     snp_fast_r <= snp_record_read;
                     if (snp_front == snp_back) act_fast_r <= snp_record_read;
                     if (deq_level == 1'b0) begin
-                        wdesc_ptr_src = 5'd11;                     // descriptor | 0
+                        wdesc_ptr_src = WdescSrcHighFront;                     // descriptor | 0
                         if (fptr0 == bptr0) begin
-                            fptr0_ptr_src = 3'd1;
-                            wb_rd_addr_src = 6'd25;
+                            fptr0_ptr_src = HighFrontSrcEmpty;
+                            wb_rd_addr_src = ReadAddrSrcHighFrontIptr;
                             act_from_op <= 1'b0;
                             state   <= StActR;
                         end else begin
-                            wb_rd_addr_src = 6'd26;       // old front Link.s
+                            wb_rd_addr_src = ReadAddrSrcHighFrontLink;       // old front Link.s
                             state   <= StSnpDeq;
                         end
                     end else begin
-                        wdesc_ptr_src = 5'd12;
+                        wdesc_ptr_src = WdescSrcLowFront;
                         if (fptr1 == bptr1) begin
-                            fptr1_ptr_src = 3'd1;
-                            wb_rd_addr_src = 6'd27;
+                            fptr1_ptr_src = LowFrontSrcEmpty;
+                            wb_rd_addr_src = ReadAddrSrcLowFrontIptr;
                             act_from_op <= 1'b0;
                             state   <= StActR;
                         end else begin
-                            wb_rd_addr_src = 6'd28;
+                            wb_rd_addr_src = ReadAddrSrcLowFrontLink;
                             state   <= StSnpDeq;
                         end
                     end
@@ -7074,9 +7436,9 @@ module t425_core #(
                 StSnpDeq: begin
                     snp_fast_r <= 1'b0;
                     act_fast_r <= snp_record_read;
-                    if (deq_level == 1'b0) fptr0_ptr_src = 3'd5;
-                    else                   fptr1_ptr_src = 3'd6;
-                    wb_rd_addr_src = 6'd29;
+                    if (deq_level == 1'b0) fptr0_ptr_src = HighFrontSrcReadData;
+                    else                   fptr1_ptr_src = LowFrontSrcReadData;
+                    wb_rd_addr_src = ReadAddrSrcIptrSlot;
                     act_from_op <= 1'b0;
                     state       <= StActR;
                 end
@@ -7086,7 +7448,7 @@ module t425_core #(
                 StSnpRst: begin
                     if (fp_job_pending_r) state <= StSnpRst;
                     else begin
-                    wdesc_ptr_src = 5'd13;
+                    wdesc_ptr_src = WdescSrcReadData;
                     if (body_rdata == (NOT_PROCESS | 32'h1)) begin
                         if (sched_live_r) sched_target_r <=
                             (fptr1 == NOT_PROCESS ? 6'd7 : (fptr1 == bptr1 ? 6'd14 : 6'd15)) +
@@ -7103,7 +7465,7 @@ module t425_core #(
                         end
                     end else begin
                         save_cnt <= 4'd1;
-                        wb_rd_addr_src = 6'd30;
+                        wb_rd_addr_src = ReadAddrSrcSavedIptr;
                         state    <= StSnpRstN;
                     end
                     end
@@ -7121,26 +7483,26 @@ module t425_core #(
                     end
                     case (save_cnt)
                         4'd1: begin
-                            fetch_addr_wb_source = 5'd10;
+                            fetch_addr_wb_source = FetchSrcReadData;
                             fetch_ibyte <= body_rdata[1:0];
                         end
-                        4'd2: a_wb_source = 6'd17;
-                        4'd3: breg_wb_source = 5'd12;
-                        4'd4: creg_wb_source = 5'd15;
+                        4'd2: a_wb_source = ASrcReadData;
+                        4'd3: breg_wb_source = BSrcReadData;
+                        4'd4: creg_wb_source = CSrcReadData;
                         4'd5: begin
                             status_reg <= body_rdata;
                             m2d_rst_r  <= body_rdata[9];  // MOVE2D_BIT
                         end
                         // slots 6..9: 1D cursor (Ereg/src/dst/len) or, when
                         // MOVE2D_BIT was set, the 2D cursor (col/src/dst/rows)
-                        4'd6: if (m2d_rst_r) m2d_col_tmp_src = 3'd5;
-                              else           ereg_r_tmp_src = 3'd4;
-                        4'd7: if (m2d_rst_r) m2d_src_tmp_src = 3'd7;
-                              else           mv_src_ptr_src = 3'd5;
-                        4'd8: if (m2d_rst_r) m2d_dst_tmp_src = 3'd7;
-                              else           mv_dst_ptr_src = 3'd5;
-                        4'd9: if (m2d_rst_r) m2d_rows_tmp_src = 2'd3;
-                              else           mv_len_tmp_src = 3'd6;
+                        4'd6: if (m2d_rst_r) m2d_col_tmp_src = Move2dColumnSrcReadData;
+                              else           ereg_r_tmp_src = ESrcReadData;
+                        4'd7: if (m2d_rst_r) m2d_src_tmp_src = Move2dSourceSrcReadData;
+                              else           mv_src_ptr_src = MoveSourceSrcReadData;
+                        4'd8: if (m2d_rst_r) m2d_dst_tmp_src = Move2dDestSrcReadData;
+                              else           mv_dst_ptr_src = MoveDestSrcReadData;
+                        4'd9: if (m2d_rst_r) m2d_rows_tmp_src = Move2dRowsSrcReadData;
+                              else           mv_len_tmp_src = MoveLengthSrcReadData;
                         default: ;
                     endcase
                     if (save_cnt == 4'd5 && sched_live_r) begin
@@ -7149,7 +7511,7 @@ module t425_core #(
                         end else if ((body_rdata & 32'h7FFFFF7F) == 32'h8) begin
                             // Reference MOVE, excluding MOVE2D/IO/mixed flags.
                             sched_resume_r <= 2'd1;
-                        end else if ((VIRTUAL_TICK == 0) && timer_saved_r &&
+                        end else if (TIMER_WALK_INTERRUPTIBLE && timer_saved_r &&
                                      (wdesc == timer_wdesc_r) && sched_internal(creg - 32'd16) &&
                                      (((body_rdata & 32'h7FFFFF7F) == 32'h20) ||
                                       ((body_rdata & 32'h7FFFFF7F) == 32'h10))) begin
@@ -7160,7 +7522,7 @@ module t425_core #(
                             sched_emit_retirement(sched_retire_pending_r);
                         end
                     end
-                    if (save_cnt == 4'd5 && (VIRTUAL_TICK == 0) &&
+                    if (save_cnt == 4'd5 && TIMER_WALK_INTERRUPTIBLE &&
                         (body_rdata[5] || body_rdata[4]) && timer_saved_r &&
                         (wdesc == timer_wdesc_r)) begin
                         state <= StTimerRestore;
@@ -7173,7 +7535,7 @@ module t425_core #(
                             m2d_word_active <= 1'b0;
                             m2d_row_pad <= 5'd0;
                             m2d_first_row <= 1'b0;
-                            wb_rd_addr_src = 6'd18;
+                            wb_rd_addr_src = ReadAddrSrcMove2dSourceStride;
                             state      <= StM2dRes0;
                         end else begin
                             mv_resume <= 1'b1;
@@ -7189,7 +7551,7 @@ module t425_core #(
                         end
                     end else begin
                         save_cnt <= save_cnt + 4'd1;
-                        wb_rd_addr_src = 6'd31;
+                        wb_rd_addr_src = ReadAddrSrcSavedNext;
                     end
                 end
 
@@ -7201,9 +7563,9 @@ module t425_core #(
                     if (sched_live_r && sched_point_r && act_from_op) begin
                         sched_iptr_r <= body_rdata; sched_wdesc_r <= wdesc;
                     end
-                    fetch_addr_wb_source = 5'd10;
+                    fetch_addr_wb_source = FetchSrcReadData;
                     fetch_ibyte <= body_rdata[1:0];
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first  <= 1'b1;
                     if (act_from_op) begin
                         retire_valid_r <= 1'b1;
@@ -7241,11 +7603,11 @@ module t425_core #(
                         (wdesc != (NOT_PROCESS | 32'h1))) begin
                         wr_valid_o  <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
                         ram_wr_o    <= !sched_bank_save;
-                        wb_ram_waddr_o_src = 6'd30;
+                        wb_ram_waddr_o_src = WriteAddrSrcSaveSlot;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (SAVE_BASE + {26'b0, save_cnt, 2'b00}) : 32'd0;
                         // Share the payload between the direct bank write,
                         // routed fallback and architectural write metadata.
-                        wb_ram_wdata_o_src = 6'd27;
+                        wb_ram_wdata_o_src = WriteDataSrcSavedContext;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (sched_save_data) : 32'd0;
                     end
                     if ((save_cnt == (status_reg[3] ? 4'd9 : 4'd5)) ||
@@ -7253,12 +7615,12 @@ module t425_core #(
                          (wdesc == (NOT_PROCESS | 32'h1)))) begin
                         act_fast_r <= act_fast_read;
                         // nothing left to save: activate the newcomer
-                        wdesc_ptr_src = 5'd14;
+                        wdesc_ptr_src = WdescSrcSavedDescriptor;
                         timer_live_r <= 1'b0;
                         mv_resume <= 1'b0;
                         m2d_resume <= 1'b0;
                         status_reg  <= status_reg & 32'h80000080;
-                        wb_rd_addr_src = 6'd32;
+                        wb_rd_addr_src = ReadAddrSrcNewIptr;
                         state       <= StActR;
                     end else begin
                         save_cnt <= save_cnt + 4'd1;
@@ -7274,36 +7636,36 @@ module t425_core #(
                         // machine high: child joins the back of queue 0
                         if (fptr0 != NOT_PROCESS) begin
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd8;
+                            wb_ram_waddr_o_src = WriteAddrSrcHighBackLink;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr0 - 32'd8) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd8;
+                            wb_ram_wdata_o_src = WriteDataSrcAregWorkspace;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr0_ptr_src = 3'd2;
-                        bptr0_ptr_src = 3'd2;
+                        fptr0_ptr_src = HighFrontSrcEnqueueAreg;
+                        bptr0_ptr_src = HighBackSrcAregWorkspace;
                     end else if (wptr == NOT_PROCESS) begin
                         // machine idle: take the child directly (unreachable
                         // while executing, kept for Run() fidelity)
-                        wdesc_ptr_src = 5'd15;
-                        wb_rd_addr_src = 6'd11;
+                        wdesc_ptr_src = WdescSrcAregLow;
+                        wb_rd_addr_src = ReadAddrSrcAregIptr;
                         act_from_op <= 1'b1;
                         state       <= StActR;
                     end else begin
                         // machine low: child joins the back of queue 1
                         if (fptr1 != NOT_PROCESS) begin
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd9;
+                            wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd8;
+                            wb_ram_wdata_o_src = WriteDataSrcAregWorkspace;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr1_ptr_src = 3'd2;
-                        bptr1_ptr_src = 3'd2;
+                        fptr1_ptr_src = LowFrontSrcEnqueueAreg;
+                        bptr1_ptr_src = LowBackSrcAregWorkspace;
                     end
                     if (!((wdesc[0] == 1'b1) && (wptr == NOT_PROCESS))) begin
                         // enqueue paths commit here (the idle path is in
                         // StActR; a/b/c unchanged, Wptr unchanged)
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         sched_defer_retirement(1'b1);
@@ -7313,7 +7675,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -7379,7 +7741,7 @@ module t425_core #(
                 // idle transport pump: hold while the transport can progress
                 StIdlePump: begin
                     if (!eng_pump_active_i || pump_yield) begin
-                        if (VIRTUAL_TICK == 0) pump_credit_r <= 1'b1;
+                        if (TRANSPORT_BOUNDED) pump_credit_r <= 1'b1;
                         state <= StIdle;
                     end else if (pump_budget_left) eng_step_o <= 1'b1;
                 end
@@ -7390,37 +7752,37 @@ module t425_core #(
                 StFireA: begin
                     if (tm_q == 1'b0) ten0_r <= 1'b0;
                     else              ten1_r <= 1'b0;
-                    wb_rd_addr_src = 6'd33;
+                    wb_rd_addr_src = ReadAddrSrcTimerQueue;
                     state   <= StFireB;
                 end
 
                 StFireB: begin
                     tm_front <= body_rdata;                 // front process
-                    wb_rd_addr_src = 6'd34;        // its TLink.s
+                    wb_rd_addr_src = ReadAddrSrcHeadTime;        // its TLink.s
                     state    <= StFireC;
                 end
 
                 StFireC: begin
                     tm_second <= body_rdata;
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd31;
+                    wb_ram_waddr_o_src = WriteAddrSrcHeadTlink;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front - 32'd16) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd28;
+                    wb_ram_wdata_o_src = WriteDataSrcTimeSet;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (TIME_SET) : 32'd0;
                     state       <= StFireD;
                 end
 
                 StFireD: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd32;
+                    wb_ram_waddr_o_src = WriteAddrSrcTimerHead;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (TIMER_BASE + {29'b0, tm_q, 2'b00}) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd29;
+                    wb_ram_wdata_o_src = WriteDataSrcSecondTimer;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (tm_second) : 32'd0;
                     if (tm_second != NOT_PROCESS) begin
-                        wb_rd_addr_src = 6'd35;       // second.Time.s
+                        wb_rd_addr_src = ReadAddrSrcSecondTime;       // second.Time.s
                         state   <= StFireE;
                     end else begin
-                        wb_rd_addr_src = 6'd36;        // Pointer.s
+                        wb_rd_addr_src = ReadAddrSrcHeadState;        // Pointer.s
                         state   <= StFireG;
                     end
                 end
@@ -7433,7 +7795,7 @@ module t425_core #(
                         tnext1_r <= body_rdata;
                         ten1_r   <= 1'b1;
                     end
-                    wb_rd_addr_src = 6'd36;
+                    wb_rd_addr_src = ReadAddrSrcHeadState;
                     state   <= StFireG;
                 end
 
@@ -7453,9 +7815,9 @@ module t425_core #(
 
                 StFireH: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd33;
+                    wb_ram_waddr_o_src = WriteAddrSrcHeadState;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd12;
+                    wb_ram_wdata_o_src = WriteDataSrcReady;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                     // Run(front | queue id): machine low + high process
                     // preempts via SaveRegisters; low + low takes or queues.
@@ -7472,8 +7834,8 @@ module t425_core #(
                         act_from_op <= 1'b0;
                         state       <= StSaveW;              // preempt
                     end else if (wptr == NOT_PROCESS) begin
-                        wdesc_ptr_src = 5'd16;     // idle: take
-                        wb_rd_addr_src = 6'd37;
+                        wdesc_ptr_src = WdescSrcTimerLow;     // idle: take
+                        wb_rd_addr_src = ReadAddrSrcHeadIptr;
                         act_from_op <= 1'b0;
                         state       <= StActR;
                     end else begin
@@ -7486,23 +7848,23 @@ module t425_core #(
                     if (tm_q == 1'b0) begin
                         if (fptr0 != NOT_PROCESS) begin
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd8;
+                            wb_ram_waddr_o_src = WriteAddrSrcHighBackLink;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr0 - 32'd8) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd30;
+                            wb_ram_wdata_o_src = WriteDataSrcTimerWorkspace;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr0_ptr_src = 3'd6;
-                        bptr0_ptr_src = 3'd5;
+                        fptr0_ptr_src = HighFrontSrcEnqueueTimer;
+                        bptr0_ptr_src = HighBackSrcTimerWorkspace;
                     end else begin
                         if (fptr1 != NOT_PROCESS) begin
                             ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                            wb_ram_waddr_o_src = 6'd9;
+                            wb_ram_waddr_o_src = WriteAddrSrcLowBackLink;
                             wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (bptr1 - 32'd8) : 32'd0;
-                            wb_ram_wdata_o_src = 6'd30;
+                            wb_ram_wdata_o_src = WriteDataSrcTimerWorkspace;
                             wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (tm_front & 32'hFFFFFFFE) : 32'd0;
                         end
-                        fptr1_ptr_src = 3'd7;
-                        bptr1_ptr_src = 3'd6;
+                        fptr1_ptr_src = LowFrontSrcEnqueueTimer;
+                        bptr1_ptr_src = LowBackSrcTimerWorkspace;
                     end
                     // Resume the running process in place: continue the
                     // already-fetched word (see StEngDone). The fired process
@@ -7523,12 +7885,12 @@ module t425_core #(
                     timer_saved_r <= 1'b0;
                     insn_pc <= timer_pc_r;
                     exe_next <= timer_restore_iptr;
-                    exe_fn <= timer_fn_r; exe_op_tmp_src = 2'd3;
+                    exe_fn <= timer_fn_r; exe_op_tmp_src = OpcodeSrcTimer;
                     // Completion normally advances ibyte by one. Use a
                     // synthetic final byte immediately before restored Iptr
                     // so both the mid-word and word-crossing paths land there.
                     // With an unchanged successor this is the original byte.
-                    ibase_tmp_src = 3'd5;
+                    ibase_tmp_src = IbaseSrcTimerRestore;
                     ibyte <= timer_restore_byte[1:0];
                     insn_first <= 1'b0;
                     // A high process may modify code while low is suspended.
@@ -7564,36 +7926,36 @@ module t425_core #(
                         ins_time <= areg;
                         ins_subsequent <= creg;
                         ins_prev_addr <= creg - 32'd16;
-                        wb_rd_addr_src = 6'd38;
+                        wb_rd_addr_src = ReadAddrSrcCregTime;
                         state <= StInsT;
                     end else begin
                         del_prev <= creg - 32'd16;
-                        wb_rd_addr_src = 6'd38;
+                        wb_rd_addr_src = ReadAddrSrcCregTime;
                         state <= StDistD1;
                     end
                 end
 
                 StInsA: begin
-                    if (VIRTUAL_TICK == 0) begin
+                    if (TIMER_WALK_INTERRUPTIBLE) begin
                         status_reg[5] <= 1'b1;
                         timer_live_r <= 1'b1;
                     end
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd10;            // State.s
+                    wb_ram_waddr_o_src = WriteAddrSrcStateSlot;            // State.s
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd31;
+                    wb_ram_wdata_o_src = WriteDataSrcWaiting;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (WAITING_P) : 32'd0;
-                    wb_rd_addr_src = 6'd39;            // Time.s
+                    wb_rd_addr_src = ReadAddrSrcLinkSlot;            // Time.s
                     state       <= StInsB;
                 end
 
                 StInsB: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd34;
+                    wb_ram_waddr_o_src = WriteAddrSrcTlinkSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd20) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd32;
+                    wb_ram_wdata_o_src = WriteDataSrcInsertTime;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ins_time) : 32'd0;
-                    wb_rd_addr_src = 6'd12; // walk start
+                    wb_rd_addr_src = ReadAddrSrcTimerHead; // walk start
                     state       <= StInsT;
                 end
 
@@ -7604,7 +7966,7 @@ module t425_core #(
                     if (body_rdata == NOT_PROCESS) begin
                         state <= StInsD;                     // append at end
                     end else begin
-                        wb_rd_addr_src = 6'd40;     // node Time.s
+                        wb_rd_addr_src = ReadAddrSrcReadTime;     // node Time.s
                         state   <= StInsC;
                     end
                 end
@@ -7615,16 +7977,16 @@ module t425_core #(
                     if (!later_than(ins_time, body_rdata)) begin
                         state <= StInsD;
                     end else begin
-                        if ((VIRTUAL_TICK == 0) && pri) begin
+                        if (TIMER_WALK_INTERRUPTIBLE && pri) begin
                             // InsertTest failed: B is the tested link word,
                             // C its candidate. MiddleStep advances C.TLink.
-                            a_wb_source = 6'd29;
-                            breg_wb_source = 5'd13;
-                            creg_wb_source = 5'd16;
+                            a_wb_source = ASrcInsertTime;
+                            breg_wb_source = BSrcInsertPrevious;
+                            creg_wb_source = CSrcInsertNext;
                             state <= StTimerYield;
                         end else begin
                             ins_prev_addr <= ins_subsequent - 32'd16;
-                            wb_rd_addr_src = 6'd41;
+                            wb_rd_addr_src = ReadAddrSrcInsertNextTime;
                             state <= StInsT;
                         end
                     end
@@ -7632,41 +7994,41 @@ module t425_core #(
 
                 StInsD: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd35;
+                    wb_ram_waddr_o_src = WriteAddrSrcInsertPrevious;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (ins_prev_addr) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd25;
+                    wb_ram_wdata_o_src = WriteDataSrcWptr;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     state       <= StInsE;
                 end
 
                 StInsE: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd29;            // TLink.s
+                    wb_ram_waddr_o_src = WriteAddrSrcTimeSlot;            // TLink.s
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd33;
+                    wb_ram_wdata_o_src = WriteDataSrcInsertNext;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ins_subsequent) : 32'd0;
-                    wb_rd_addr_src = 6'd29;             // Iptr.s
+                    wb_rd_addr_src = ReadAddrSrcIptrSlot;             // Iptr.s
                     state       <= StInsF;
                 end
 
                 StInsF: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd4;
+                    wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd21;
+                    wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
-                    wb_rd_addr_src = 6'd12; // new head
+                    wb_rd_addr_src = ReadAddrSrcTimerHead; // new head
                     state       <= StInsG;
                 end
 
                 StInsG: begin
                     ins_head <= body_rdata;
-                    wb_rd_addr_src = 6'd40;        // head Time.s
+                    wb_rd_addr_src = ReadAddrSrcReadTime;        // head Time.s
                     state    <= StInsH;
                 end
 
                 StInsH: begin
-                    if (VIRTUAL_TICK == 0) begin
+                    if (TIMER_WALK_INTERRUPTIBLE) begin
                         status_reg[5] <= 1'b0;
                         timer_live_r <= 1'b0;
                     end
@@ -7679,10 +8041,10 @@ module t425_core #(
                     end
                     status_reg[1] <= 1'b1;                   // GotoSNP
                     // commit: A := deadline, B := new head, C := subsequent
-                    a_wb_source = 6'd29;
-                    breg_wb_source = 5'd14;
-                    creg_wb_source = 5'd16;
-                    oreg_tmp_src = 3'd2;
+                    a_wb_source = ASrcInsertTime;
+                    breg_wb_source = BSrcInsertHead;
+                    creg_wb_source = CSrcInsertNext;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7691,7 +8053,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (ins_subsequent) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7704,11 +8066,11 @@ module t425_core #(
                 StAltwt2: begin
                     // T425C ready-path capture retains A (TVS2 altwt0),
                     // unlike the T414 pseudo-code's scratch-state read.
-                    if (body_rdata != READY_P) a_wb_source = 6'd17;
+                    if (body_rdata != READY_P) a_wb_source = ASrcReadData;
                     trace_a_o <= (ENABLE_OBSERVATION != 0) ? ((body_rdata == READY_P) ? areg : body_rdata) : 32'd0;
                     if (body_rdata == READY_P) begin
                         // a guard already fired: commit immediately
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7717,7 +8079,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -7730,21 +8092,21 @@ module t425_core #(
 
                 StAltwt3: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd10;
+                    wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd31;
+                    wb_ram_wdata_o_src = WriteDataSrcWaiting;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (WAITING_P) : 32'd0;
                     state       <= StAltwt4;
                 end
 
                 StAltwt4: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd4;
+                    wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd21;
+                    wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                     status_reg[1] <= 1'b1;                   // GotoSNP
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7753,7 +8115,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7764,20 +8126,20 @@ module t425_core #(
                 // talt: TLink.s := TimeNotSet, State.s := Enabling.
                 StTalt2: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd29;
+                    wb_ram_waddr_o_src = WriteAddrSrcTimeSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd34;
+                    wb_ram_wdata_o_src = WriteDataSrcTimeNotSet;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (TIME_NOT_SET) : 32'd0;
                     state       <= StTalt3;
                 end
 
                 StTalt3: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd10;
+                    wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd10;
+                    wb_ram_wdata_o_src = WriteDataSrcEnabling;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (ENABLING_P) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7786,7 +8148,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7797,11 +8159,11 @@ module t425_core #(
                 // taltwt continued: dispatch on State.s (a guard fired?),
                 // then on TLink.s (deadline queued?).
                 StTaltwt2: begin
-                    creg_wb_source = 5'd15;                     // C := State.s
+                    creg_wb_source = CSrcReadData;                     // C := State.s
                     if (body_rdata == READY_P) begin
                         state <= StTaltwtR;
                     end else begin
-                        wb_rd_addr_src = 6'd14;            // TLink.s
+                        wb_rd_addr_src = ReadAddrSrcTimeSlot;            // TLink.s
                         state   <= StTaltwt3;
                     end
                 end
@@ -7809,11 +8171,11 @@ module t425_core #(
                 StTaltwtR: begin
                     // a guard already fired: Time.s := the fire time
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd34;
+                    wb_ram_waddr_o_src = WriteAddrSrcTlinkSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd20) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd35;
+                    wb_ram_wdata_o_src = WriteDataSrcClock;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (clk_now) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7822,7 +8184,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7831,11 +8193,11 @@ module t425_core #(
                 end
 
                 StTaltwt3: begin
-                    breg_wb_source = 5'd12;                     // B := TLink.s
+                    breg_wb_source = BSrcReadData;                     // B := TLink.s
                     if (body_rdata == TIME_NOT_SET) begin
                         state <= StTaltwtW1;                 // no guard: wait
                     end else if (body_rdata == TIME_SET) begin
-                        wb_rd_addr_src = 6'd39;            // fired: deadline
+                        wb_rd_addr_src = ReadAddrSrcLinkSlot;            // fired: deadline
                         state   <= StTaltwt4;
                     end else begin
                         state <= StError;                    // queued: Phase 4
@@ -7844,21 +8206,21 @@ module t425_core #(
 
                 StTaltwtW1: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd10;
+                    wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd31;
+                    wb_ram_wdata_o_src = WriteDataSrcWaiting;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (WAITING_P) : 32'd0;
                     state       <= StTaltwtW2;
                 end
 
                 StTaltwtW2: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd4;
+                    wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd21;
+                    wb_ram_wdata_o_src = WriteDataSrcSuccessor;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                     status_reg[1] <= 1'b1;                   // GotoSNP
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7867,7 +8229,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7876,34 +8238,34 @@ module t425_core #(
                 end
 
                 StTaltwt4: begin
-                    a_wb_source = 6'd17;                     // A := deadline
+                    a_wb_source = ASrcReadData;                     // A := deadline
                     if (later_than(clk_now, body_rdata)) begin
                         // fired: mark ready with the fire time
                         state <= StTaltwt5;
                     end else begin
                         // not fired: (re-)queue with deadline + 1
                         ins_time <= body_rdata + 32'd1;
-                        wb_rd_addr_src = 6'd12;
+                        wb_rd_addr_src = ReadAddrSrcTimerHead;
                         state    <= StInsA;
                     end
                 end
 
                 StTaltwt5: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd10;
+                    wb_ram_waddr_o_src = WriteAddrSrcStateSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd12) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd12;
+                    wb_ram_wdata_o_src = WriteDataSrcReady;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (READY_P) : 32'd0;
                     state       <= StTaltwt6;
                 end
 
                 StTaltwt6: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd34;
+                    wb_ram_waddr_o_src = WriteAddrSrcTlinkSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd20) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd35;
+                    wb_ram_wdata_o_src = WriteDataSrcClock;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (clk_now) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7912,7 +8274,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7923,9 +8285,9 @@ module t425_core #(
                 // altend: Iptr += the selected guard offset (jump commit,
                 // no register changes).
                 StAltend2: begin
-                    fetch_addr_wb_source = 5'd16;
+                    fetch_addr_wb_source = FetchSrcAltTarget;
                     fetch_ibyte <= altend_target[1:0];
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7941,19 +8303,19 @@ module t425_core #(
                     if (body_rdata == NONE_SELECTED) begin
                         // selected: store the guard offset, A := 1
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd11;
+                        wb_ram_waddr_o_src = WriteAddrSrcWptr;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd2;
+                        wb_ram_wdata_o_src = WriteDataSrcAreg;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                        a_wb_source = 6'd24;
+                        a_wb_source = ASrcOne;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (32'd1) : 32'd0;
                     end else begin
-                        a_wb_source = 6'd27;
+                        a_wb_source = ASrcZero;
                         trace_a_o <= 32'd0;
                     end
-                    breg_wb_source = 5'd1;
+                    breg_wb_source = BSrcCreg;
                     trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7961,7 +8323,7 @@ module t425_core #(
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -7975,9 +8337,9 @@ module t425_core #(
                 // channel wake-up machinery (Phase 4).
                 StDist2: begin
                     if (body_rdata == TIME_NOT_SET) begin
-                        a_wb_source = 6'd27;
+                        a_wb_source = ASrcZero;
                         trace_a_o <= 32'd0;
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -7986,14 +8348,14 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
                             state <= StDecode;
                         end
                     end else if (body_rdata == TIME_SET) begin
-                        wb_rd_addr_src = 6'd39;
+                        wb_rd_addr_src = ReadAddrSrcLinkSlot;
                         state   <= StDist3;
                     end else begin
                         // TLink.s is a real queue link (or NotProcess.p when
@@ -8001,13 +8363,13 @@ module t425_core #(
                         // the timer queue (t414b.occ DeleteFirstStep ->
                         // DeleteMiddleStep* -> DeleteFinalStep). Disarm the
                         // queue while the walk runs (TEnabled := FALSE).
-                        if (VIRTUAL_TICK == 0) begin
+                        if (TIMER_WALK_INTERRUPTIBLE) begin
                             status_reg[4] <= 1'b1;
                             timer_live_r <= 1'b1;
                         end
                         if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
                         del_prev <= TIMER_BASE + {29'b0, pri, 2'b00};
-                        wb_rd_addr_src = 6'd12;
+                        wb_rd_addr_src = ReadAddrSrcTimerHead;
                         state    <= StDistD1;
                     end
                 end
@@ -8016,19 +8378,19 @@ module t425_core #(
                 // node). If it is Wptr, unlink it; else step to its TLink.s.
                 StDistD1: begin
                     if (body_rdata == wptr) begin
-                        wb_rd_addr_src = 6'd14;    // successor = Wptr.TLink
+                        wb_rd_addr_src = ReadAddrSrcTimeSlot;    // successor = Wptr.TLink
                         state   <= StDistD2;
                     end else begin
-                        if ((VIRTUAL_TICK == 0) && pri) begin
+                        if (TIMER_WALK_INTERRUPTIBLE && pri) begin
                             // o.dist clears A after DeleteFirstStep before
                             // the main loop can accept a high-priority wake.
-                            a_wb_source = 6'd27;
-                            breg_wb_source = 5'd15;
-                            creg_wb_source = 5'd15;
+                            a_wb_source = ASrcZero;
+                            breg_wb_source = BSrcDeletePrevious;
+                            creg_wb_source = CSrcReadData;
                             state <= StTimerYield;
                         end else begin
                             del_prev <= body_rdata - 32'd16;
-                            wb_rd_addr_src = 6'd34;
+                            wb_rd_addr_src = ReadAddrSrcHeadTime;
                             state <= StDistD1;
                         end
                     end
@@ -8039,9 +8401,9 @@ module t425_core #(
                 StDistD2: begin
                     del_sub     <= body_rdata;
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd36;
+                    wb_ram_waddr_o_src = WriteAddrSrcDeletePrevious;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (del_prev) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd36;
+                    wb_ram_wdata_o_src = WriteDataSrcReadData;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0;
                     state       <= StDistD3;
                 end
@@ -8049,11 +8411,11 @@ module t425_core #(
                 // Wptr.TLink.s := TimeNotSet.p, then read the new head.
                 StDistD3: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd29;
+                    wb_ram_waddr_o_src = WriteAddrSrcTimeSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd34;
+                    wb_ram_wdata_o_src = WriteDataSrcTimeNotSet;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (TIME_NOT_SET) : 32'd0;
-                    wb_rd_addr_src = 6'd12;
+                    wb_rd_addr_src = ReadAddrSrcTimerHead;
                     state       <= StDistD4;
                 end
 
@@ -8062,18 +8424,18 @@ module t425_core #(
                 StDistD4: begin
                     del_head <= body_rdata;
                     if (body_rdata != NOT_PROCESS) begin
-                        wb_rd_addr_src = 6'd40;      // head Time.s
+                        wb_rd_addr_src = ReadAddrSrcReadTime;      // head Time.s
                         state   <= StDistD5;
                     end else begin
                         if (pri) ten1_r <= 1'b0; else ten0_r <= 1'b0;
-                        if (VIRTUAL_TICK == 0) begin
+                        if (TIMER_WALK_INTERRUPTIBLE) begin
                             status_reg[4] <= 1'b0;
                             timer_live_r <= 1'b0;
                         end
-                        a_wb_source = 6'd27; breg_wb_source = 5'd12; creg_wb_source = 5'd17;
+                        a_wb_source = ASrcZero; breg_wb_source = BSrcReadData; creg_wb_source = CSrcDeleteNext;
                         trace_a_o <= 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0;
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (del_sub) : 32'd0;
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8081,7 +8443,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -8092,16 +8454,16 @@ module t425_core #(
 
                 // Head Time.s arrived: re-arm the queue and commit.
                 StDistD5: begin
-                    if (VIRTUAL_TICK == 0) begin
+                    if (TIMER_WALK_INTERRUPTIBLE) begin
                         status_reg[4] <= 1'b0;
                         timer_live_r <= 1'b0;
                     end
                     if (pri) begin tnext1_r <= body_rdata; ten1_r <= 1'b1; end
                     else     begin tnext0_r <= body_rdata; ten0_r <= 1'b1; end
-                    a_wb_source = 6'd27; breg_wb_source = 5'd16; creg_wb_source = 5'd17;
+                    a_wb_source = ASrcZero; breg_wb_source = BSrcDeleteHead; creg_wb_source = CSrcDeleteNext;
                     trace_a_o <= 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (del_head) : 32'd0;
                     trace_c_o <= (ENABLE_OBSERVATION != 0) ? (del_sub) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8109,7 +8471,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -8120,12 +8482,12 @@ module t425_core #(
                 StDist3: begin
                     if (later_than(body_rdata, creg)) begin
                         // fired: check the selection word
-                        wb_rd_addr_src = 6'd6;
+                        wb_rd_addr_src = ReadAddrSrcWptr;
                         state   <= StDist4;
                     end else begin
-                        a_wb_source = 6'd27;
+                        a_wb_source = ASrcZero;
                         trace_a_o <= 32'd0;
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8134,7 +8496,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -8147,17 +8509,17 @@ module t425_core #(
                     if (body_rdata == NONE_SELECTED) begin
                         // this guard was selected: store the offset, A := 1
                         ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                        wb_ram_waddr_o_src = 6'd11;
+                        wb_ram_waddr_o_src = WriteAddrSrcWptr;
                         wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
-                        wb_ram_wdata_o_src = 6'd2;
+                        wb_ram_wdata_o_src = WriteDataSrcAreg;
                         wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0;
-                        a_wb_source = 6'd24;
+                        a_wb_source = ASrcOne;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (32'd1) : 32'd0;
                     end else begin
-                        a_wb_source = 6'd27;
+                        a_wb_source = ASrcZero;
                         trace_a_o <= 32'd0;
                     end
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8166,7 +8528,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -8179,7 +8541,7 @@ module t425_core #(
                     if (body_rdata == TIME_NOT_SET) begin
                         state <= StEnbt3;                    // first enable
                     end else if (body_rdata == TIME_SET) begin
-                        wb_rd_addr_src = 6'd39;
+                        wb_rd_addr_src = ReadAddrSrcLinkSlot;
                         state   <= StEnbt5;                  // tighten?
                     end else begin
                         state <= StError;                    // queued: Phase 4
@@ -8188,22 +8550,22 @@ module t425_core #(
 
                 StEnbt3: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd29;
+                    wb_ram_waddr_o_src = WriteAddrSrcTimeSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd28;
+                    wb_ram_wdata_o_src = WriteDataSrcTimeSet;
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (TIME_SET) : 32'd0;
                     state       <= StEnbt4;
                 end
 
                 StEnbt4: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd34;
+                    wb_ram_waddr_o_src = WriteAddrSrcTlinkSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd20) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd3;                     // deadline
+                    wb_ram_wdata_o_src = WriteDataSrcBreg;                     // deadline
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                    breg_wb_source = 5'd1;                            // B := C
+                    breg_wb_source = BSrcCreg;                            // B := C
                     trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8212,7 +8574,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -8225,9 +8587,9 @@ module t425_core #(
                     if (later_than(body_rdata, breg)) begin
                         state <= StEnbt6;
                     end else begin
-                        breg_wb_source = 5'd1;
+                        breg_wb_source = BSrcCreg;
                         trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                        oreg_tmp_src = 3'd2;
+                        oreg_tmp_src = OregSrcClear;
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8236,7 +8598,7 @@ module t425_core #(
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
-                            fetch_addr_wb_source = 5'd1;
+                            fetch_addr_wb_source = FetchSrcNextWord;
                             fetch_ibyte <= 2'd0;
                             state       <= StFetch;
                         end else begin
@@ -8247,13 +8609,13 @@ module t425_core #(
 
                 StEnbt6: begin
                     ram_wr_o    <= 1'b1;  wr_valid_o <= (ENABLE_OBSERVATION != 0) ? (1'b1) : 1'd0;
-                    wb_ram_waddr_o_src = 6'd34;
+                    wb_ram_waddr_o_src = WriteAddrSrcTlinkSlot;
                     wr_addr_o   <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd20) : 32'd0;
-                    wb_ram_wdata_o_src = 6'd3;                     // new deadline
+                    wb_ram_wdata_o_src = WriteDataSrcBreg;                     // new deadline
                     wr_data_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
-                    breg_wb_source = 5'd1;                            // B := C
+                    breg_wb_source = BSrcCreg;                            // B := C
                     trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
-                    oreg_tmp_src = 3'd2;
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8262,7 +8624,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -8284,9 +8646,9 @@ module t425_core #(
                     state <= StThc2;
                 end
                 StThc2: begin
-                    a_wb_source = 6'd30;   // old DBuffReg -> A
-                    breg_wb_source = 5'd1;               // B := C (C unchanged)
-                    oreg_tmp_src = 3'd2;
+                    a_wb_source = ASrcChannelBuffer;   // old DBuffReg -> A
+                    breg_wb_source = BSrcCreg;               // B := C (C unchanged)
+                    oreg_tmp_src = OregSrcClear;
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
@@ -8297,7 +8659,7 @@ module t425_core #(
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
-                        fetch_addr_wb_source = 5'd1;
+                        fetch_addr_wb_source = FetchSrcNextWord;
                         fetch_ibyte <= 2'd0;
                         state       <= StFetch;
                     end else begin
@@ -8365,16 +8727,10 @@ module t425_core #(
             // insn_first bookkeeping set by the site is preserved, and the
             // pipelined register reads (pc_now/next_now) see the new ibase on
             // the next cycle.
-            if ( (((state == StDecode) && dec_op_ok && dec_reg_only && !dec_store) ||
-                  dec_mem_seq || store_bd_adopt) &&
-                (ibyte == 2'd3) &&
-                ((pf_valid && (pf_addr == pf_next_addr)) ||
-                 (mem_busy && mem_pf && ready_xfer && (mem_xaddr == pf_next_addr))) &&
-                !eng_pump_active_i && !eng_busy_i &&
-                !eng_pend0_valid_i && !eng_pend1_valid_i) begin
+            if (sequential_fetch_adopt) begin
                 ireg     <= (pf_valid && (pf_addr == pf_next_addr)) ? pf_word : rdata_xfer;
                 iword_dirty_r <= 1'b0;
-                ibase_tmp_src = 3'd6;
+                ibase_tmp_src = IbaseSrcPrefetchNext;
                 ibyte    <= 2'd0;
                 pf_valid <= 1'b0;
                 state    <= StDecode;
@@ -8386,402 +8742,690 @@ module t425_core #(
         // selected with the original condition/order; RHS registers still
         // have their pre-edge values because all functional updates are NBAs.
         case (wb_rd_addr_src)
-            6'd1: rd_addr <= 32'h0;
-            6'd2: rd_addr <= MEM_START + (pri ? 32'd8 : 32'd0);
-            6'd3: rd_addr <= a_local;
-            6'd4: rd_addr <= a_nonloc;
-            6'd5: rd_addr <= fp_decode_addr;
-            6'd6: rd_addr <= wptr;
-            6'd7: rd_addr <= areg;
-            6'd8: rd_addr <= m2d_base;
-            6'd9: rd_addr <= areg + 32'd4;
-            6'd10: rd_addr <= breg + 32'd4;
-            6'd11: rd_addr <= (areg & 32'hFFFFFFFE) - 32'd4;
-            6'd12: rd_addr <= TIMER_BASE + {29'b0, pri, 2'b00};
-            6'd13: rd_addr <= wptr - 32'd12;
-            6'd14: rd_addr <= wptr - 32'd16;
-            6'd15: rd_addr <= breg;
-            6'd16: rd_addr <= creg;
-            6'd17: rd_addr <= fp_mem_addr_r + 32'd4;
-            6'd18: rd_addr <= m2d_base + 32'd4;
-            6'd19: rd_addr <= m2d_base + 32'd8;
-            6'd20: rd_addr <= (body_rdata & 32'hFFFFFFFE) - 32'd12;
-            6'd21: rd_addr <= (ch_desc & 32'hFFFFFFFE) - 32'd4;
-            6'd22: rd_addr <= brk_base + 32'd4;
-            6'd23: rd_addr <= eng_is_event ? EVENT_WORD : PORT_BASE + {27'b0, eng_hc, 2'b00};
-            6'd24: rd_addr <= SAVE_BASE;
-            6'd25: rd_addr <= (fptr0 & 32'hFFFFFFFE) - 32'd4;
-            6'd26: rd_addr <= fptr0 - 32'd8;
-            6'd27: rd_addr <= (fptr1 & 32'hFFFFFFFE) - 32'd4;
-            6'd28: rd_addr <= fptr1 - 32'd8;
-            6'd29: rd_addr <= wptr - 32'd4;
-            6'd30: rd_addr <= SAVE_BASE + 32'd4;
-            6'd31: rd_addr <= SAVE_BASE + {26'b0, save_cnt + 4'd1, 2'b00};
-            6'd32: rd_addr <= (save_desc & 32'hFFFFFFFE) - 32'd4;
-            6'd33: rd_addr <= TIMER_BASE + {29'b0, tm_q, 2'b00};
-            6'd34: rd_addr <= body_rdata - 32'd16;
-            6'd35: rd_addr <= tm_second - 32'd20;
-            6'd36: rd_addr <= tm_front - 32'd12;
-            6'd37: rd_addr <= (tm_front & 32'hFFFFFFFE) - 32'd4;
-            6'd38: rd_addr <= creg - 32'd16;
-            6'd39: rd_addr <= wptr - 32'd20;
-            6'd40: rd_addr <= body_rdata - 32'd20;
-            6'd41: rd_addr <= ins_subsequent - 32'd16;
-            default: begin end // source 0: retain the registered value
+            ReadAddrSrcZero: rd_addr <= 32'h0;
+            ReadAddrSrcBreakBank: rd_addr <= MEM_START + (pri ? 32'd8 : 32'd0);
+            ReadAddrSrcLocal: rd_addr <= a_local;
+            ReadAddrSrcNonlocal: rd_addr <= a_nonloc;
+            ReadAddrSrcFpMemory: rd_addr <= fp_decode_addr;
+            ReadAddrSrcWptr: rd_addr <= wptr;
+            ReadAddrSrcAreg: rd_addr <= areg;
+            ReadAddrSrcMove2dBase: rd_addr <= m2d_base;
+            ReadAddrSrcAregNext: rd_addr <= areg + 32'd4;
+            ReadAddrSrcBregNext: rd_addr <= breg + 32'd4;
+            ReadAddrSrcAregIptr: rd_addr <= (areg & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcTimerHead: rd_addr <= TIMER_BASE + {29'b0, pri, 2'b00};
+            ReadAddrSrcStateSlot: rd_addr <= wptr - 32'd12;
+            ReadAddrSrcTimeSlot: rd_addr <= wptr - 32'd16;
+            ReadAddrSrcBreg: rd_addr <= breg;
+            ReadAddrSrcCreg: rd_addr <= creg;
+            ReadAddrSrcFpSecond: rd_addr <= fp_mem_addr_r + 32'd4;
+            ReadAddrSrcMove2dSourceStride: rd_addr <= m2d_base + 32'd4;
+            ReadAddrSrcMove2dDestStride: rd_addr <= m2d_base + 32'd8;
+            ReadAddrSrcPeerState: rd_addr <= (body_rdata & 32'hFFFFFFFE) - 32'd12;
+            ReadAddrSrcChannelIptr: rd_addr <= (ch_desc & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcBreakIptr: rd_addr <= brk_base + 32'd4;
+            ReadAddrSrcHardChannel: rd_addr <= eng_is_event ? EVENT_WORD : PORT_BASE + {27'b0, eng_hc, 2'b00};
+            ReadAddrSrcSaveBase: rd_addr <= SAVE_BASE;
+            ReadAddrSrcHighFrontIptr: rd_addr <= (fptr0 & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcHighFrontLink: rd_addr <= fptr0 - 32'd8;
+            ReadAddrSrcLowFrontIptr: rd_addr <= (fptr1 & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcLowFrontLink: rd_addr <= fptr1 - 32'd8;
+            ReadAddrSrcIptrSlot: rd_addr <= wptr - 32'd4;
+            ReadAddrSrcSavedIptr: rd_addr <= SAVE_BASE + 32'd4;
+            ReadAddrSrcSavedNext: rd_addr <= SAVE_BASE + {26'b0, save_cnt + 4'd1, 2'b00};
+            ReadAddrSrcNewIptr: rd_addr <= (save_desc & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcTimerQueue: rd_addr <= TIMER_BASE + {29'b0, tm_q, 2'b00};
+            ReadAddrSrcHeadTime: rd_addr <= body_rdata - 32'd16;
+            ReadAddrSrcSecondTime: rd_addr <= tm_second - 32'd20;
+            ReadAddrSrcHeadState: rd_addr <= tm_front - 32'd12;
+            ReadAddrSrcHeadIptr: rd_addr <= (tm_front & 32'hFFFFFFFE) - 32'd4;
+            ReadAddrSrcCregTime: rd_addr <= creg - 32'd16;
+            ReadAddrSrcLinkSlot: rd_addr <= wptr - 32'd20;
+            ReadAddrSrcReadTime: rd_addr <= body_rdata - 32'd20;
+            ReadAddrSrcInsertNextTime: rd_addr <= ins_subsequent - 32'd16;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (wb_rd_addr_src !== ReadAddrSrcHold) begin
+                    $display("invalid core writeback source: wb_rd_addr_src=%h", wb_rd_addr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (wb_ram_waddr_o_src)
-            6'd1: ram_waddr_o <= 32'h0;
-            6'd2: ram_waddr_o <= a_local;
-            6'd3: ram_waddr_o <= a_nonloc;
-            6'd4: ram_waddr_o <= wptr - 32'd4;
-            6'd5: ram_waddr_o <= areg;
-            6'd6: ram_waddr_o <= areg & 32'hFFFFFFFC;
-            6'd7: ram_waddr_o <= areg - 32'd4;
-            6'd8: ram_waddr_o <= bptr0 - 32'd8;
-            6'd9: ram_waddr_o <= bptr1 - 32'd8;
-            6'd10: ram_waddr_o <= wptr - 32'd12;
-            6'd11: ram_waddr_o <= wptr;
-            6'd12: ram_waddr_o <= areg + 32'd4;
-            6'd13: ram_waddr_o <= breg + 32'd4;
-            6'd14: ram_waddr_o <= breg;
-            6'd15: ram_waddr_o <= mv_dst & 32'hFFFFFFFC;
-            6'd16: ram_waddr_o <= m2d_base;
-            6'd17: ram_waddr_o <= m2d_base + 32'd4;
-            6'd18: ram_waddr_o <= m2d_base + 32'd8;
-            6'd19: ram_waddr_o <= m2d_dst & 32'hFFFFFFFC;
-            6'd20: ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
-            6'd21: ram_waddr_o <= creg;
-            6'd22: ram_waddr_o <= hard_chan_addr;
-            6'd23: ram_waddr_o <= brk_base;
-            6'd24: ram_waddr_o <= brk_base + 32'd4;
-            6'd25: ram_waddr_o <= eng_is_event ? EVENT_WORD : PORT_BASE + {27'b0, eng_hc, 2'b00};
-            6'd26: ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
-            6'd27: ram_waddr_o <= fp_mem_addr_r + 32'd4;
-            6'd28: ram_waddr_o <= wptr - 32'd8;
-            6'd29: ram_waddr_o <= wptr - 32'd16;
-            6'd30: ram_waddr_o <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
-            6'd31: ram_waddr_o <= tm_front - 32'd16;
-            6'd32: ram_waddr_o <= TIMER_BASE + {29'b0, tm_q, 2'b00};
-            6'd33: ram_waddr_o <= tm_front - 32'd12;
-            6'd34: ram_waddr_o <= wptr - 32'd20;
-            6'd35: ram_waddr_o <= ins_prev_addr;
-            6'd36: ram_waddr_o <= del_prev;
-            default: begin end // source 0: retain the registered value
+            WriteAddrSrcZero: ram_waddr_o <= 32'h0;
+            WriteAddrSrcLocal: ram_waddr_o <= a_local;
+            WriteAddrSrcNonlocal: ram_waddr_o <= a_nonloc;
+            WriteAddrSrcIptrSlot: ram_waddr_o <= wptr - 32'd4;
+            WriteAddrSrcAreg: ram_waddr_o <= areg;
+            WriteAddrSrcAregWord: ram_waddr_o <= areg & 32'hFFFFFFFC;
+            WriteAddrSrcAregPrevious: ram_waddr_o <= areg - 32'd4;
+            WriteAddrSrcHighBackLink: ram_waddr_o <= bptr0 - 32'd8;
+            WriteAddrSrcLowBackLink: ram_waddr_o <= bptr1 - 32'd8;
+            WriteAddrSrcStateSlot: ram_waddr_o <= wptr - 32'd12;
+            WriteAddrSrcWptr: ram_waddr_o <= wptr;
+            WriteAddrSrcAregNext: ram_waddr_o <= areg + 32'd4;
+            WriteAddrSrcBregNext: ram_waddr_o <= breg + 32'd4;
+            WriteAddrSrcBreg: ram_waddr_o <= breg;
+            WriteAddrSrcMoveWord: ram_waddr_o <= mv_dst & 32'hFFFFFFFC;
+            WriteAddrSrcMove2dBase: ram_waddr_o <= m2d_base;
+            WriteAddrSrcMove2dSourceStride: ram_waddr_o <= m2d_base + 32'd4;
+            WriteAddrSrcMove2dDestStride: ram_waddr_o <= m2d_base + 32'd8;
+            WriteAddrSrcMove2dWord: ram_waddr_o <= m2d_dst & 32'hFFFFFFFC;
+            WriteAddrSrcChannelState: ram_waddr_o <= (ch_desc & 32'hFFFFFFFE) - 32'd12;
+            WriteAddrSrcCreg: ram_waddr_o <= creg;
+            WriteAddrSrcHardChannel: ram_waddr_o <= hard_chan_addr;
+            WriteAddrSrcBreakWptr: ram_waddr_o <= brk_base;
+            WriteAddrSrcBreakIptr: ram_waddr_o <= brk_base + 32'd4;
+            WriteAddrSrcEngineChannel: ram_waddr_o <= eng_is_event ? EVENT_WORD : PORT_BASE + {27'b0, eng_hc, 2'b00};
+            WriteAddrSrcEngineState: ram_waddr_o <= (eng_proc & 32'hFFFFFFFE) - 32'd12;
+            WriteAddrSrcFpSecond: ram_waddr_o <= fp_mem_addr_r + 32'd4;
+            WriteAddrSrcLinkSlot: ram_waddr_o <= wptr - 32'd8;
+            WriteAddrSrcTimeSlot: ram_waddr_o <= wptr - 32'd16;
+            WriteAddrSrcSaveSlot: ram_waddr_o <= SAVE_BASE + {26'b0, save_cnt, 2'b00};
+            WriteAddrSrcHeadTlink: ram_waddr_o <= tm_front - 32'd16;
+            WriteAddrSrcTimerHead: ram_waddr_o <= TIMER_BASE + {29'b0, tm_q, 2'b00};
+            WriteAddrSrcHeadState: ram_waddr_o <= tm_front - 32'd12;
+            WriteAddrSrcTlinkSlot: ram_waddr_o <= wptr - 32'd20;
+            WriteAddrSrcInsertPrevious: ram_waddr_o <= ins_prev_addr;
+            WriteAddrSrcDeletePrevious: ram_waddr_o <= del_prev;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (wb_ram_waddr_o_src !== WriteAddrSrcHold) begin
+                    $display("invalid core writeback source: wb_ram_waddr_o_src=%h", wb_ram_waddr_o_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (wb_ram_wdata_o_src)
-            6'd1: ram_wdata_o <= 32'h0;
-            6'd2: ram_wdata_o <= areg;
-            6'd3: ram_wdata_o <= breg;
-            6'd4: ram_wdata_o <= creg;
-            6'd5: ram_wdata_o <= (op_now == SEC_FPSTNLI32) ? fp_convert_result[31:0] : fp_fa[31:0];
-            6'd6: ram_wdata_o <= breg << (8 * areg[1:0]);
-            6'd7: ram_wdata_o <= next_now + breg;
-            6'd8: ram_wdata_o <= areg & 32'hFFFFFFFE;
-            6'd9: ram_wdata_o <= next_now;
-            6'd10: ram_wdata_o <= ENABLING_P;
-            6'd11: ram_wdata_o <= NONE_SELECTED;
-            6'd12: ram_wdata_o <= READY_P;
-            6'd13: ram_wdata_o <= body_rdata - 32'd1;
-            6'd14: ram_wdata_o <= body_rdata + 32'd1;
-            6'd15: ram_wdata_o <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
-            6'd16: ram_wdata_o <= {24'h0, m2d_byte} << (8 * m2d_dst[1:0]);
-            6'd17: ram_wdata_o <= ts_lend ? lend_target : tgt_now;
-            6'd18: ram_wdata_o <= wptr & 32'hFFFFFFFE;
-            6'd19: ram_wdata_o <= NOT_PROCESS;
-            6'd20: ram_wdata_o <= wdesc;
-            6'd21: ram_wdata_o <= exe_next;
-            6'd22: ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
-            6'd23: ram_wdata_o <= (exe_op == SEC_SAVEH) ? fptr0 : fptr1;
-            6'd24: ram_wdata_o <= (exe_op == SEC_SAVEH) ? bptr0 : bptr1;
-            6'd25: ram_wdata_o <= wptr;
-            6'd26: ram_wdata_o <= fp_fa[63:32];
-            6'd27: ram_wdata_o <= sched_save_data;
-            6'd28: ram_wdata_o <= TIME_SET;
-            6'd29: ram_wdata_o <= tm_second;
-            6'd30: ram_wdata_o <= tm_front & 32'hFFFFFFFE;
-            6'd31: ram_wdata_o <= WAITING_P;
-            6'd32: ram_wdata_o <= ins_time;
-            6'd33: ram_wdata_o <= ins_subsequent;
-            6'd34: ram_wdata_o <= TIME_NOT_SET;
-            6'd35: ram_wdata_o <= clk_now;
-            6'd36: ram_wdata_o <= body_rdata;
-            default: begin end // source 0: retain the registered value
+            WriteDataSrcZero: ram_wdata_o <= 32'h0;
+            WriteDataSrcAreg: ram_wdata_o <= areg;
+            WriteDataSrcBreg: ram_wdata_o <= breg;
+            WriteDataSrcCreg: ram_wdata_o <= creg;
+            WriteDataSrcFpLow: ram_wdata_o <= (op_now == SEC_FPSTNLI32) ? fp_convert_result[31:0] : fp_fa[31:0];
+            WriteDataSrcByteLane: ram_wdata_o <= breg << (8 * areg[1:0]);
+            WriteDataSrcStartIptr: ram_wdata_o <= next_now + breg;
+            WriteDataSrcAregWorkspace: ram_wdata_o <= areg & 32'hFFFFFFFE;
+            WriteDataSrcNextIptr: ram_wdata_o <= next_now;
+            WriteDataSrcEnabling: ram_wdata_o <= ENABLING_P;
+            WriteDataSrcNoSelection: ram_wdata_o <= NONE_SELECTED;
+            WriteDataSrcReady: ram_wdata_o <= READY_P;
+            WriteDataSrcDecrement: ram_wdata_o <= body_rdata - 32'd1;
+            WriteDataSrcIncrement: ram_wdata_o <= body_rdata + 32'd1;
+            WriteDataSrcMoveByte: ram_wdata_o <= {24'h0, mv_byte} << (8 * mv_dst[1:0]);
+            WriteDataSrcMove2dByte: ram_wdata_o <= {24'h0, m2d_byte} << (8 * m2d_dst[1:0]);
+            WriteDataSrcSliceIptr: ram_wdata_o <= ts_lend ? lend_target : tgt_now;
+            WriteDataSrcWorkspace: ram_wdata_o <= wptr & 32'hFFFFFFFE;
+            WriteDataSrcNotProcess: ram_wdata_o <= NOT_PROCESS;
+            WriteDataSrcDescriptor: ram_wdata_o <= wdesc;
+            WriteDataSrcSuccessor: ram_wdata_o <= exe_next;
+            WriteDataSrcChannelWorkspace: ram_wdata_o <= ch_desc & 32'hFFFFFFFE;
+            WriteDataSrcFrontQueue: ram_wdata_o <= (exe_op == SEC_SAVEH) ? fptr0 : fptr1;
+            WriteDataSrcBackQueue: ram_wdata_o <= (exe_op == SEC_SAVEH) ? bptr0 : bptr1;
+            WriteDataSrcWptr: ram_wdata_o <= wptr;
+            WriteDataSrcFpHigh: ram_wdata_o <= fp_fa[63:32];
+            WriteDataSrcSavedContext: ram_wdata_o <= sched_save_data;
+            WriteDataSrcTimeSet: ram_wdata_o <= TIME_SET;
+            WriteDataSrcSecondTimer: ram_wdata_o <= tm_second;
+            WriteDataSrcTimerWorkspace: ram_wdata_o <= tm_front & 32'hFFFFFFFE;
+            WriteDataSrcWaiting: ram_wdata_o <= WAITING_P;
+            WriteDataSrcInsertTime: ram_wdata_o <= ins_time;
+            WriteDataSrcInsertNext: ram_wdata_o <= ins_subsequent;
+            WriteDataSrcTimeNotSet: ram_wdata_o <= TIME_NOT_SET;
+            WriteDataSrcClock: ram_wdata_o <= clk_now;
+            WriteDataSrcReadData: ram_wdata_o <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (wb_ram_wdata_o_src !== WriteDataSrcHold) begin
+                    $display("invalid core writeback source: wb_ram_wdata_o_src=%h", wb_ram_wdata_o_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         // One same-edge writeback. Blocking source-ID updates above retain
         // the original last-NBA-wins priority; all source values remain old
         // architectural registers/wires until this nonblocking assignment.
         case (a_wb_source)
-            6'd1: areg <= breg;
-            6'd2: areg <= creg;
-            6'd3: areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);
-            6'd4: areg <= fetch_addr | {30'b0, fetch_ibyte};
-            6'd5: areg <= op_now;
-            6'd6: areg <= a_local;
-            6'd7: areg <= adc_sum[31:0];
-            6'd8: areg <= areg + (op_now << 2);
-            6'd9: areg <= (areg == op_now) ? 32'd1 : 32'd0;
-            6'd10: areg <= next_now + areg;
-            6'd11: areg <= wptr;
-            6'd12: areg <= next_now;
-            6'd13: areg <= (op_now == SEC_OUTWORD) ? 32'd4 : 32'd1;
-            6'd14: areg <= sec_a;
-            6'd15: areg <= pn_a;
-            6'd16: areg <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
-            6'd17: areg <= body_rdata;
-            6'd18: areg <= exe_next;
-            6'd19: areg <= shift_commit_a;
-            6'd20: areg <= pad_a_r;
-            6'd21: areg <= crc_result;
-            6'd22: areg <= div_err_r ? breg : div_q[31:0];
-            6'd23: areg <= div_err_r ? ((exe_op == SEC_DIVX) ? areg : breg) : ((exe_op == SEC_DIVX) ? (div_sign_q ? -div_q[31:0] : div_q[31:0]) : (div_sign_b ? -div_r : div_r));
-            6'd24: areg <= 32'd1;
-            6'd25: areg <= mul_product[31:0];
-            6'd26: areg <= fmul_result;
-            6'd27: areg <= 32'd0;
-            6'd28: areg <= rst_old;
-            6'd29: areg <= ins_time;
-            6'd30: areg <= testchan_dbuff_i;
-            6'd31: areg <= fp_memory_a_source;
-            default: begin end
+            ASrcBreg: areg <= breg;
+            ASrcCreg: areg <= creg;
+            ASrcResetIptr: areg <= soft_reset_active ? start_iptr_r : (analyse_i ? analyse_iptr_r : 32'h0);
+            ASrcFetchByte: areg <= fetch_addr | {30'b0, fetch_ibyte};
+            ASrcOperand: areg <= op_now;
+            ASrcLocal: areg <= a_local;
+            ASrcAdc: areg <= adc_sum[31:0];
+            ASrcNonlocal: areg <= areg + (op_now << 2);
+            ASrcEqualOperand: areg <= (areg == op_now) ? 32'd1 : 32'd0;
+            ASrcIndirectTarget: areg <= next_now + areg;
+            ASrcWptr: areg <= wptr;
+            ASrcNextIptr: areg <= next_now;
+            ASrcOutputLength: areg <= (op_now == SEC_OUTWORD) ? 32'd4 : 32'd1;
+            ASrcSecondary: areg <= sec_a;
+            ASrcPostnorm: areg <= pn_a;
+            ASrcReadByte: areg <= (body_rdata >> (8 * rd_addr[1:0])) & 32'h000000FF;
+            ASrcReadData: areg <= body_rdata;
+            ASrcSuccessor: areg <= exe_next;
+            ASrcShift: areg <= shift_commit_a;
+            ASrcPadded: areg <= pad_a_r;
+            ASrcCrc: areg <= crc_result;
+            ASrcDivide: areg <= div_err_r ? breg : div_q[31:0];
+            ASrcLongDivide: areg <= div_err_r ? ((exe_op == SEC_DIVX) ? areg : breg) : ((exe_op == SEC_DIVX) ? (div_sign_q ? -div_q[31:0] : div_q[31:0]) : (div_sign_b ? -div_r : div_r));
+            ASrcOne: areg <= 32'd1;
+            ASrcMultiplyLow: areg <= mul_product[31:0];
+            ASrcFractionMultiply: areg <= fmul_result;
+            ASrcZero: areg <= 32'd0;
+            ASrcOldChannel: areg <= rst_old;
+            ASrcInsertTime: areg <= ins_time;
+            ASrcChannelBuffer: areg <= testchan_dbuff_i;
+            ASrcFpMemory: areg <= fp_memory_a_source;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (a_wb_source !== ASrcHold) begin
+                    $display("invalid core writeback source: a_wb_source=%h", a_wb_source);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (breg_wb_source)
-            5'd1: breg <= creg;
-            5'd2: breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);
-            5'd3: breg <= wdesc;
-            5'd4: breg <= areg;
-            5'd5: breg <= sec_b;
-            5'd6: breg <= pn_b;
-            5'd7: breg <= shift_commit_b;
-            5'd8: breg <= pad_b_r;
-            5'd9: breg <= div_err_r ? creg : div_r;
-            5'd10: breg <= mul_product[63:32];
-            5'd11: breg <= mv_tail_b;
-            5'd12: breg <= body_rdata;
-            5'd13: breg <= ins_prev_addr;
-            5'd14: breg <= ins_head;
-            5'd15: breg <= del_prev;
-            5'd16: breg <= del_head;
-            default: begin end
+            BSrcCreg: breg <= creg;
+            BSrcResetWdesc: breg <= soft_reset_active ? start_wdesc_r : (analyse_i ? analyse_wdesc_r : 32'h0);
+            BSrcWdesc: breg <= wdesc;
+            BSrcAreg: breg <= areg;
+            BSrcSecondary: breg <= sec_b;
+            BSrcPostnorm: breg <= pn_b;
+            BSrcShift: breg <= shift_commit_b;
+            BSrcPadded: breg <= pad_b_r;
+            BSrcDivide: breg <= div_err_r ? creg : div_r;
+            BSrcMultiplyHigh: breg <= mul_product[63:32];
+            BSrcMoveTail: breg <= mv_tail_b;
+            BSrcReadData: breg <= body_rdata;
+            BSrcInsertPrevious: breg <= ins_prev_addr;
+            BSrcInsertHead: breg <= ins_head;
+            BSrcDeletePrevious: breg <= del_prev;
+            BSrcDeleteHead: breg <= del_head;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (breg_wb_source !== BSrcHold) begin
+                    $display("invalid core writeback source: breg_wb_source=%h", breg_wb_source);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (creg_wb_source)
-            5'd1: creg <= 32'd0;
-            5'd2: creg <= boot_c_i;
-            5'd3: creg <= breg;
-            5'd4: creg <= wptr;
-            5'd5: creg <= sec_c;
-            5'd6: creg <= pn_c;
-            5'd7: creg <= shift_commit_c;
-            5'd8: creg <= pad_c_r;
-            5'd9: creg <= crc_result;
-            5'd10: creg <= div_err_r ? creg : div_r;
-            5'd11: creg <= div_err_r ? creg : ((exe_op == SEC_DIVX) ? div_tail : div_r);
-            5'd12: creg <= mul_product[63:32];
-            5'd13: creg <= fmul_floor;
-            5'd14: creg <= mv_tail_c;
-            5'd15: creg <= body_rdata;
-            5'd16: creg <= ins_subsequent;
-            5'd17: creg <= del_sub;
-            default: begin end
+            CSrcZero: creg <= 32'd0;
+            CSrcBootChannel: creg <= boot_c_i;
+            CSrcBreg: creg <= breg;
+            CSrcWptr: creg <= wptr;
+            CSrcSecondary: creg <= sec_c;
+            CSrcPostnorm: creg <= pn_c;
+            CSrcShift: creg <= shift_commit_c;
+            CSrcPadded: creg <= pad_c_r;
+            CSrcCrc: creg <= crc_result;
+            CSrcDivide: creg <= div_err_r ? creg : div_r;
+            CSrcLongDivide: creg <= div_err_r ? creg : ((exe_op == SEC_DIVX) ? div_tail : div_r);
+            CSrcMultiplyHigh: creg <= mul_product[63:32];
+            CSrcFractionFloor: creg <= fmul_floor;
+            CSrcMoveTail: creg <= mv_tail_c;
+            CSrcReadData: creg <= body_rdata;
+            CSrcInsertNext: creg <= ins_subsequent;
+            CSrcDeleteNext: creg <= del_sub;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (creg_wb_source !== CSrcHold) begin
+                    $display("invalid core writeback source: creg_wb_source=%h", creg_wb_source);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (fetch_addr_wb_source)
-            5'd1: fetch_addr <= ibase + 32'd4;
-            5'd2: fetch_addr <= reset_live_iptr & 32'hFFFFFFFC;
-            5'd3: fetch_addr <= ROM_ENTRY & 32'hFFFFFFFC;
-            5'd4: fetch_addr <= MEM_START & 32'hFFFFFFFC;
-            5'd5: fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
-            5'd6: fetch_addr <= ibase;
-            5'd7: fetch_addr <= pc_now & 32'hFFFFFFFC;
-            5'd8: fetch_addr <= tgt_now & 32'hFFFFFFFC;
-            5'd9: fetch_addr <= areg & 32'hFFFFFFFC;
-            5'd10: fetch_addr <= body_rdata & 32'hFFFFFFFC;
-            5'd11: fetch_addr <= exe_next & 32'hFFFFFFFC;
-            5'd12: fetch_addr <= lend_target & 32'hFFFFFFFC;
-            5'd13: fetch_addr <= tgt_latch & 32'hFFFFFFFC;
-            5'd14: fetch_addr <= pf_next_addr;
-            5'd15: fetch_addr <= brk_i & 32'hFFFFFFFC;
-            5'd16: fetch_addr <= altend_target & 32'hFFFFFFFC;
-            default: begin end
+            FetchSrcNextWord: fetch_addr <= ibase + 32'd4;
+            FetchSrcResetIptr: fetch_addr <= reset_live_iptr & 32'hFFFFFFFC;
+            FetchSrcRomEntry: fetch_addr <= ROM_ENTRY & 32'hFFFFFFFC;
+            FetchSrcMemStart: fetch_addr <= MEM_START & 32'hFFFFFFFC;
+            FetchSrcErrorIptr: fetch_addr <= error_stop_iptr & 32'hFFFFFFFC;
+            FetchSrcCurrentWord: fetch_addr <= ibase;
+            FetchSrcCurrentPc: fetch_addr <= pc_now & 32'hFFFFFFFC;
+            FetchSrcBranchTarget: fetch_addr <= tgt_now & 32'hFFFFFFFC;
+            FetchSrcAreg: fetch_addr <= areg & 32'hFFFFFFFC;
+            FetchSrcReadData: fetch_addr <= body_rdata & 32'hFFFFFFFC;
+            FetchSrcSuccessor: fetch_addr <= exe_next & 32'hFFFFFFFC;
+            FetchSrcLoopTarget: fetch_addr <= lend_target & 32'hFFFFFFFC;
+            FetchSrcLatchedTarget: fetch_addr <= tgt_latch & 32'hFFFFFFFC;
+            FetchSrcPrefetchNext: fetch_addr <= pf_next_addr;
+            FetchSrcBreakIptr: fetch_addr <= brk_i & 32'hFFFFFFFC;
+            FetchSrcAltTarget: fetch_addr <= altend_target & 32'hFFFFFFFC;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (fetch_addr_wb_source !== FetchSrcHold) begin
+                    $display("invalid core writeback source: fetch_addr_wb_source=%h", fetch_addr_wb_source);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (wdesc_ptr_src)
-            5'd1: wdesc <= MEM_START | 32'h1;
-            5'd2: wdesc <= boot_wptr_i | 32'h1;
-            5'd3: wdesc <= (wptr + (op_now << 2)) | {31'b0, pri};
-            5'd4: wdesc <= areg | {31'b0, pri};
-            5'd5: wdesc <= areg;
-            5'd6: wdesc <= (wptr + 32'd16) | {31'b0, pri};
-            5'd7: wdesc <= ch_desc;
-            5'd8: wdesc <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
-            5'd9: wdesc <= (wptr - 32'd16) | {31'b0, pri};
-            5'd10: wdesc <= NOT_PROCESS | 32'h1;
-            5'd11: wdesc <= fptr0;
-            5'd12: wdesc <= fptr1 | 32'h1;
-            5'd13: wdesc <= body_rdata;
-            5'd14: wdesc <= save_desc;
-            5'd15: wdesc <= areg | 32'h1;
-            5'd16: wdesc <= tm_front | 32'h1;
-            default: begin end
+            WdescSrcMemStart: wdesc <= MEM_START | 32'h1;
+            WdescSrcBootWptr: wdesc <= boot_wptr_i | 32'h1;
+            WdescSrcAdjustWorkspace: wdesc <= (wptr + (op_now << 2)) | {31'b0, pri};
+            WdescSrcAregSamePriority: wdesc <= areg | {31'b0, pri};
+            WdescSrcAreg: wdesc <= areg;
+            WdescSrcReturnWorkspace: wdesc <= (wptr + 32'd16) | {31'b0, pri};
+            WdescSrcChannel: wdesc <= ch_desc;
+            WdescSrcBreakWorkspace: wdesc <= (brk_w & 32'hFFFFFFFE) | {31'b0, pri};
+            WdescSrcCallWorkspace: wdesc <= (wptr - 32'd16) | {31'b0, pri};
+            WdescSrcIdle: wdesc <= NOT_PROCESS | 32'h1;
+            WdescSrcHighFront: wdesc <= fptr0;
+            WdescSrcLowFront: wdesc <= fptr1 | 32'h1;
+            WdescSrcReadData: wdesc <= body_rdata;
+            WdescSrcSavedDescriptor: wdesc <= save_desc;
+            WdescSrcAregLow: wdesc <= areg | 32'h1;
+            WdescSrcTimerLow: wdesc <= tm_front | 32'h1;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (wdesc_ptr_src !== WdescSrcHold) begin
+                    $display("invalid core writeback source: wdesc_ptr_src=%h", wdesc_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (mv_src_ptr_src)
-            3'd1: mv_src <= 32'h0;
-            3'd2: mv_src <= creg;
-            3'd3: mv_src <= mv_src + 32'd1;
-            3'd4: mv_src <= mv_src + 32'd4;
-            3'd5: mv_src <= body_rdata;
-            default: begin end
+            MoveSourceSrcZero: mv_src <= 32'h0;
+            MoveSourceSrcCreg: mv_src <= creg;
+            MoveSourceSrcByteStep: mv_src <= mv_src + 32'd1;
+            MoveSourceSrcWordStep: mv_src <= mv_src + 32'd4;
+            MoveSourceSrcReadData: mv_src <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (mv_src_ptr_src !== MoveSourceSrcHold) begin
+                    $display("invalid core writeback source: mv_src_ptr_src=%h", mv_src_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (mv_dst_ptr_src)
-            3'd1: mv_dst <= 32'h0;
-            3'd2: mv_dst <= breg;
-            3'd3: mv_dst <= mv_dst + 32'd1;
-            3'd4: mv_dst <= mv_dst + 32'd4;
-            3'd5: mv_dst <= body_rdata;
-            3'd6: mv_dst <= creg;
-            default: begin end
+            MoveDestSrcZero: mv_dst <= 32'h0;
+            MoveDestSrcBreg: mv_dst <= breg;
+            MoveDestSrcByteStep: mv_dst <= mv_dst + 32'd1;
+            MoveDestSrcWordStep: mv_dst <= mv_dst + 32'd4;
+            MoveDestSrcReadData: mv_dst <= body_rdata;
+            MoveDestSrcCreg: mv_dst <= creg;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (mv_dst_ptr_src !== MoveDestSrcHold) begin
+                    $display("invalid core writeback source: mv_dst_ptr_src=%h", mv_dst_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (fptr0_ptr_src)
-            3'd1: fptr0 <= NOT_PROCESS;
-            3'd2: fptr0 <= (fptr0 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr0;
-            3'd3: fptr0 <= areg;
-            3'd4: fptr0 <= (fptr0 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr0;
-            3'd5: fptr0 <= body_rdata;
-            3'd6: fptr0 <= (fptr0 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr0;
-            default: begin end
+            HighFrontSrcEmpty: fptr0 <= NOT_PROCESS;
+            HighFrontSrcEnqueueAreg: fptr0 <= (fptr0 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr0;
+            HighFrontSrcAreg: fptr0 <= areg;
+            HighFrontSrcEnqueueChannel: fptr0 <= (fptr0 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr0;
+            HighFrontSrcReadData: fptr0 <= body_rdata;
+            HighFrontSrcEnqueueTimer: fptr0 <= (fptr0 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr0;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (fptr0_ptr_src !== HighFrontSrcHold) begin
+                    $display("invalid core writeback source: fptr0_ptr_src=%h", fptr0_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (fptr1_ptr_src)
-            3'd1: fptr1 <= NOT_PROCESS;
-            3'd2: fptr1 <= (fptr1 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr1;
-            3'd3: fptr1 <= areg;
-            3'd4: fptr1 <= (fptr1 == NOT_PROCESS) ? (wptr & 32'hFFFFFFFE) : fptr1;
-            3'd5: fptr1 <= (fptr1 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr1;
-            3'd6: fptr1 <= body_rdata;
-            3'd7: fptr1 <= (fptr1 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr1;
-            default: begin end
+            LowFrontSrcEmpty: fptr1 <= NOT_PROCESS;
+            LowFrontSrcEnqueueAreg: fptr1 <= (fptr1 == NOT_PROCESS) ? (areg & 32'hFFFFFFFE) : fptr1;
+            LowFrontSrcAreg: fptr1 <= areg;
+            LowFrontSrcEnqueueWptr: fptr1 <= (fptr1 == NOT_PROCESS) ? (wptr & 32'hFFFFFFFE) : fptr1;
+            LowFrontSrcEnqueueChannel: fptr1 <= (fptr1 == NOT_PROCESS) ? (ch_desc & 32'hFFFFFFFE) : fptr1;
+            LowFrontSrcReadData: fptr1 <= body_rdata;
+            LowFrontSrcEnqueueTimer: fptr1 <= (fptr1 == NOT_PROCESS) ? (tm_front & 32'hFFFFFFFE) : fptr1;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (fptr1_ptr_src !== LowFrontSrcHold) begin
+                    $display("invalid core writeback source: fptr1_ptr_src=%h", fptr1_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (bptr0_ptr_src)
-            3'd1: bptr0 <= NOT_PROCESS;
-            3'd2: bptr0 <= areg & 32'hFFFFFFFE;
-            3'd3: bptr0 <= areg;
-            3'd4: bptr0 <= ch_desc & 32'hFFFFFFFE;
-            3'd5: bptr0 <= tm_front & 32'hFFFFFFFE;
-            default: begin end
+            HighBackSrcEmpty: bptr0 <= NOT_PROCESS;
+            HighBackSrcAregWorkspace: bptr0 <= areg & 32'hFFFFFFFE;
+            HighBackSrcAreg: bptr0 <= areg;
+            HighBackSrcChannelWorkspace: bptr0 <= ch_desc & 32'hFFFFFFFE;
+            HighBackSrcTimerWorkspace: bptr0 <= tm_front & 32'hFFFFFFFE;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (bptr0_ptr_src !== HighBackSrcHold) begin
+                    $display("invalid core writeback source: bptr0_ptr_src=%h", bptr0_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (bptr1_ptr_src)
-            3'd1: bptr1 <= NOT_PROCESS;
-            3'd2: bptr1 <= areg & 32'hFFFFFFFE;
-            3'd3: bptr1 <= areg;
-            3'd4: bptr1 <= wptr & 32'hFFFFFFFE;
-            3'd5: bptr1 <= ch_desc & 32'hFFFFFFFE;
-            3'd6: bptr1 <= tm_front & 32'hFFFFFFFE;
-            default: begin end
+            LowBackSrcEmpty: bptr1 <= NOT_PROCESS;
+            LowBackSrcAregWorkspace: bptr1 <= areg & 32'hFFFFFFFE;
+            LowBackSrcAreg: bptr1 <= areg;
+            LowBackSrcWorkspace: bptr1 <= wptr & 32'hFFFFFFFE;
+            LowBackSrcChannelWorkspace: bptr1 <= ch_desc & 32'hFFFFFFFE;
+            LowBackSrcTimerWorkspace: bptr1 <= tm_front & 32'hFFFFFFFE;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (bptr1_ptr_src !== LowBackSrcHold) begin
+                    $display("invalid core writeback source: bptr1_ptr_src=%h", bptr1_ptr_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         // Architectural sources retain their old values until these NBAs.
         case (oreg_tmp_src)
-            3'd1: oreg <= 32'd0;
-            3'd2: oreg <= 32'h0;
-            3'd3: oreg <= op_now << 4;
-            3'd4: oreg <= ~(((op_now << 4) & 32'hFFFFFFFF) | 32'h0000000F);
-            default: begin end
+            OregSrcFpClear: oreg <= 32'd0;
+            OregSrcClear: oreg <= 32'h0;
+            OregSrcPrefix: oreg <= op_now << 4;
+            OregSrcNegativePrefix: oreg <= ~(((op_now << 4) & 32'hFFFFFFFF) | 32'h0000000F);
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (oreg_tmp_src !== OregSrcHold) begin
+                    $display("invalid core writeback source: oreg_tmp_src=%h", oreg_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (exe_op_tmp_src)
-            2'd1: exe_op <= 32'h0;
-            2'd2: exe_op <= op_now;
-            2'd3: exe_op <= timer_op_r;
-            default: begin end
+            OpcodeSrcZero: exe_op <= 32'h0;
+            OpcodeSrcDecoded: exe_op <= op_now;
+            OpcodeSrcTimer: exe_op <= timer_op_r;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (exe_op_tmp_src !== OpcodeSrcHold) begin
+                    $display("invalid core writeback source: exe_op_tmp_src=%h", exe_op_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (ereg_r_tmp_src)
-            3'd1: ereg_r <= 32'h0;
-            3'd2: ereg_r <= areg;
-            3'd3: ereg_r <= ch_desc;
-            3'd4: ereg_r <= body_rdata;
-            default: begin end
+            ESrcZero: ereg_r <= 32'h0;
+            ESrcAreg: ereg_r <= areg;
+            ESrcChannel: ereg_r <= ch_desc;
+            ESrcReadData: ereg_r <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (ereg_r_tmp_src !== ESrcHold) begin
+                    $display("invalid core writeback source: ereg_r_tmp_src=%h", ereg_r_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (ch_desc_tmp_src)
-            3'd1: ch_desc <= 32'h0;
-            3'd2: ch_desc <= ereg_r;
-            3'd3: ch_desc <= body_rdata;
-            3'd4: ch_desc <= eng_proc;
-            default: begin end
+            ChannelSrcZero: ch_desc <= 32'h0;
+            ChannelSrcEreg: ch_desc <= ereg_r;
+            ChannelSrcReadData: ch_desc <= body_rdata;
+            ChannelSrcEngineProcess: ch_desc <= eng_proc;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (ch_desc_tmp_src !== ChannelSrcHold) begin
+                    $display("invalid core writeback source: ch_desc_tmp_src=%h", ch_desc_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (ibase_tmp_src)
-            3'd1: ibase <= 32'h0;
-            3'd2: ibase <= mem_xaddr;
-            3'd3: ibase <= pf_addr;
-            3'd4: ibase <= fetch_addr;
-            3'd5: ibase <= timer_restore_byte & 32'hFFFFFFFC;
-            3'd6: ibase <= pf_next_addr;
-            default: begin end
+            IbaseSrcZero: ibase <= 32'h0;
+            IbaseSrcTransaction: ibase <= mem_xaddr;
+            IbaseSrcPrefetch: ibase <= pf_addr;
+            IbaseSrcFetch: ibase <= fetch_addr;
+            IbaseSrcTimerRestore: ibase <= timer_restore_byte & 32'hFFFFFFFC;
+            IbaseSrcPrefetchNext: ibase <= pf_next_addr;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (ibase_tmp_src !== IbaseSrcHold) begin
+                    $display("invalid core writeback source: ibase_tmp_src=%h", ibase_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (pad_a_r_tmp_src)
-            3'd1: pad_a_r <= 32'd0;
-            3'd2: pad_a_r <= (areg == op_now) ? 32'd1 : 32'd0;
-            3'd3: pad_a_r <= sec_a;
-            3'd4: pad_a_r <= shift_commit_a;
-            3'd5: pad_a_r <= timed_div_a;
-            3'd6: pad_a_r <= timed_mul_a;
-            default: begin end
+            PadASrcZero: pad_a_r <= 32'd0;
+            PadASrcEqualOperand: pad_a_r <= (areg == op_now) ? 32'd1 : 32'd0;
+            PadASrcSecondary: pad_a_r <= sec_a;
+            PadASrcShift: pad_a_r <= shift_commit_a;
+            PadASrcDivide: pad_a_r <= timed_div_a;
+            PadASrcMultiply: pad_a_r <= timed_mul_a;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (pad_a_r_tmp_src !== PadASrcHold) begin
+                    $display("invalid core writeback source: pad_a_r_tmp_src=%h", pad_a_r_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (pad_b_r_tmp_src)
-            3'd1: pad_b_r <= 32'd0;
-            3'd2: pad_b_r <= breg;
-            3'd3: pad_b_r <= sec_b;
-            3'd4: pad_b_r <= shift_commit_b;
-            3'd5: pad_b_r <= timed_div_b;
-            3'd6: pad_b_r <= timed_mul_b;
-            default: begin end
+            PadBSrcZero: pad_b_r <= 32'd0;
+            PadBSrcBreg: pad_b_r <= breg;
+            PadBSrcSecondary: pad_b_r <= sec_b;
+            PadBSrcShift: pad_b_r <= shift_commit_b;
+            PadBSrcDivide: pad_b_r <= timed_div_b;
+            PadBSrcMultiply: pad_b_r <= timed_mul_b;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (pad_b_r_tmp_src !== PadBSrcHold) begin
+                    $display("invalid core writeback source: pad_b_r_tmp_src=%h", pad_b_r_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (pad_c_r_tmp_src)
-            3'd1: pad_c_r <= 32'd0;
-            3'd2: pad_c_r <= creg;
-            3'd3: pad_c_r <= sec_c;
-            3'd4: pad_c_r <= shift_commit_c;
-            3'd5: pad_c_r <= timed_div_c;
-            3'd6: pad_c_r <= timed_mul_c;
-            default: begin end
+            PadCSrcZero: pad_c_r <= 32'd0;
+            PadCSrcCreg: pad_c_r <= creg;
+            PadCSrcSecondary: pad_c_r <= sec_c;
+            PadCSrcShift: pad_c_r <= shift_commit_c;
+            PadCSrcDivide: pad_c_r <= timed_div_c;
+            PadCSrcMultiply: pad_c_r <= timed_mul_c;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (pad_c_r_tmp_src !== PadCSrcHold) begin
+                    $display("invalid core writeback source: pad_c_r_tmp_src=%h", pad_c_r_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (mv_len_tmp_src)
-            3'd1: mv_len <= 32'h0;
-            3'd2: mv_len <= (~areg[31] & |areg) ? areg : 32'h0;
-            3'd3: mv_len <= mv_len - 32'd1;
-            3'd4: mv_len <= mv_len - 32'd4;
-            3'd5: mv_len <= areg;
-            3'd6: mv_len <= body_rdata;
-            default: begin end
+            MoveLengthSrcZero: mv_len <= 32'h0;
+            MoveLengthSrcPositiveCount: mv_len <= (~areg[31] & |areg) ? areg : 32'h0;
+            MoveLengthSrcByteStep: mv_len <= mv_len - 32'd1;
+            MoveLengthSrcWordStep: mv_len <= mv_len - 32'd4;
+            MoveLengthSrcAreg: mv_len <= areg;
+            MoveLengthSrcReadData: mv_len <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (mv_len_tmp_src !== MoveLengthSrcHold) begin
+                    $display("invalid core writeback source: mv_len_tmp_src=%h", mv_len_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (m2d_src_tmp_src)
-            3'd1: m2d_src <= 32'h0;
-            3'd2: m2d_src <= m2d_src + 32'd4;
-            3'd3: m2d_src <= m2d_src + 32'd4 + m2d_sstr - m2d_width;
-            3'd4: m2d_src <= creg;
-            3'd5: m2d_src <= m2d_src + 32'd1;
-            3'd6: m2d_src <= m2d_src + 32'd1 + m2d_sstr - m2d_width;
-            3'd7: m2d_src <= body_rdata;
-            default: begin end
+            Move2dSourceSrcZero: m2d_src <= 32'h0;
+            Move2dSourceSrcWordStep: m2d_src <= m2d_src + 32'd4;
+            Move2dSourceSrcWordRow: m2d_src <= m2d_src + 32'd4 + m2d_sstr - m2d_width;
+            Move2dSourceSrcCreg: m2d_src <= creg;
+            Move2dSourceSrcByteStep: m2d_src <= m2d_src + 32'd1;
+            Move2dSourceSrcByteRow: m2d_src <= m2d_src + 32'd1 + m2d_sstr - m2d_width;
+            Move2dSourceSrcReadData: m2d_src <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (m2d_src_tmp_src !== Move2dSourceSrcHold) begin
+                    $display("invalid core writeback source: m2d_src_tmp_src=%h", m2d_src_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (m2d_dst_tmp_src)
-            3'd1: m2d_dst <= 32'h0;
-            3'd2: m2d_dst <= m2d_dst + 32'd4;
-            3'd3: m2d_dst <= m2d_dst + 32'd4 + m2d_dstr - m2d_width;
-            3'd4: m2d_dst <= breg;
-            3'd5: m2d_dst <= m2d_dst + 32'd1;
-            3'd6: m2d_dst <= m2d_dst + 32'd1 + m2d_dstr - m2d_width;
-            3'd7: m2d_dst <= body_rdata;
-            default: begin end
+            Move2dDestSrcZero: m2d_dst <= 32'h0;
+            Move2dDestSrcWordStep: m2d_dst <= m2d_dst + 32'd4;
+            Move2dDestSrcWordRow: m2d_dst <= m2d_dst + 32'd4 + m2d_dstr - m2d_width;
+            Move2dDestSrcBreg: m2d_dst <= breg;
+            Move2dDestSrcByteStep: m2d_dst <= m2d_dst + 32'd1;
+            Move2dDestSrcByteRow: m2d_dst <= m2d_dst + 32'd1 + m2d_dstr - m2d_width;
+            Move2dDestSrcReadData: m2d_dst <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (m2d_dst_tmp_src !== Move2dDestSrcHold) begin
+                    $display("invalid core writeback source: m2d_dst_tmp_src=%h", m2d_dst_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (m2d_col_tmp_src)
-            3'd1: m2d_col <= 32'h0;
-            3'd2: m2d_col <= m2d_col + 32'd4;
-            3'd3: m2d_col <= 32'd0;
-            3'd4: m2d_col <= m2d_col + 32'd1;
-            3'd5: m2d_col <= body_rdata;
-            default: begin end
+            Move2dColumnSrcZero: m2d_col <= 32'h0;
+            Move2dColumnSrcWordStep: m2d_col <= m2d_col + 32'd4;
+            Move2dColumnSrcRowStart: m2d_col <= 32'd0;
+            Move2dColumnSrcByteStep: m2d_col <= m2d_col + 32'd1;
+            Move2dColumnSrcReadData: m2d_col <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (m2d_col_tmp_src !== Move2dColumnSrcHold) begin
+                    $display("invalid core writeback source: m2d_col_tmp_src=%h", m2d_col_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
         case (m2d_rows_tmp_src)
-            2'd1: m2d_rows <= 32'h0;
-            2'd2: m2d_rows <= m2d_rows - 32'd1;
-            2'd3: m2d_rows <= body_rdata;
-            default: begin end
+            Move2dRowsSrcZero: m2d_rows <= 32'h0;
+            Move2dRowsSrcRowStep: m2d_rows <= m2d_rows - 32'd1;
+            Move2dRowsSrcReadData: m2d_rows <= body_rdata;
+            default: begin
+                // synthesis translate_off
+`ifndef SYNTHESIS
+                if (m2d_rows_tmp_src !== Move2dRowsSrcHold) begin
+                    $display("invalid core writeback source: m2d_rows_tmp_src=%h", m2d_rows_tmp_src);
+                    $stop;
+                end
+`endif
+                // synthesis translate_on
+            end
         endcase
     end
+
+    // synthesis translate_off
+`ifndef SYNTHESIS
+    reg check_wait_r, check_ram_read_r, check_adopt_r;
+    reg [31:0] check_addr_r, check_data_r, check_adopt_addr_r, check_adopt_word_r;
+    reg [3:0] check_be_r;
+    reg check_write_r, check_fetch_r, check_prefetch_r;
+    always @(posedge clk_i) begin
+        if (rst_i || start_rst_r) begin
+            check_wait_r <= 1'b0;
+            check_ram_read_r <= 1'b0;
+            check_adopt_r <= 1'b0;
+        end else begin
+            if (check_wait_r &&
+                (!mem_busy || mem_xaddr !== check_addr_r || mem_xwdata !== check_data_r ||
+                 mem_xwbe !== check_be_r || mem_xwr !== check_write_r ||
+                 mem_xpf !== check_fetch_r || mem_pf !== check_prefetch_r)) begin
+                $display("core contract: owned memory payload changed while stalled");
+                $stop;
+            end
+            check_wait_r <= mem_busy && !mem_gap && !ready_xfer;
+            check_addr_r <= mem_xaddr; check_data_r <= mem_xwdata; check_be_r <= mem_xwbe;
+            check_write_r <= mem_xwr; check_fetch_r <= mem_xpf; check_prefetch_r <= mem_pf;
+            if (body_en && body_ram_bypass) begin
+                if (!check_ram_read_r) begin
+                    $display("core contract: RAM bypass consumed without an issued read");
+                    $stop;
+                end
+                check_ram_read_r <= 1'b0;
+            end
+            // A next read may issue while the previous read is consumed.
+            if (dec_fast_ld || act_fast_read || scheduler_fast_read)
+                check_ram_read_r <= 1'b1;
+            if (check_adopt_r && (state !== StDecode || ibyte !== 2'd0 ||
+                ibase !== check_adopt_addr_r || ireg !== check_adopt_word_r)) begin
+                $display("core contract: sequential fetch adoption priority was lost");
+                $stop;
+            end
+            check_adopt_r <= body_en && sequential_fetch_adopt;
+            check_adopt_addr_r <= pf_next_addr;
+            check_adopt_word_r <= (pf_valid && (pf_addr == pf_next_addr)) ? pf_word : rdata_xfer;
+        end
+    end
+`endif
+    // synthesis translate_on
 
     /* verilator lint_on BLKSEQ */
 endmodule

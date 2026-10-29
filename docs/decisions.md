@@ -29,6 +29,26 @@ pump. Its response latency is part of the service-time contract; independent
 CPU dispatch would need a larger concurrency change. Acceptance-predicate and
 retirement-metadata consolidation preserves the existing execution edges.
 
+## Second core architecture review
+
+The second review retains the existing FSM, public interfaces and cycle
+boundaries. Control-event names expose acceptance, completion and late fetch
+adoption; shared completion selection and simulation-only temporal checks
+make ownership explicit. Named writeback sources retain all 338 previous
+values in 27 domains. An exact inverse reconstruction verified the naming
+substitution before subsequent control factoring.
+
+Compile-time copy, transport and timer-walk policies now have separate internal
+names, while the public virtual-time selection remains unchanged. Existing
+real/virtual copy and scheduler regressions retain their original oracles.
+No new pipeline, control store or independent DMA dispatch is introduced.
+
+Investigation of issue 39 established that its original program carried live FP
+values across a blocking output, outside the documented rescheduling contract.
+The golden model's idle-owner save was corrected and a spill/reload witness
+added; the RTL auxiliary-bank guards already implement the required distinction.
+See the [reading correction](reference-errata.md#fp-context-after-a-blocking-output).
+
 ## Validating the instruction set
 
 The strongest compatibility evidence comes from running transputer programs on

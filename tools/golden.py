@@ -709,7 +709,8 @@ class Machine:
     def _restore_registers(self):
         """RestoreRegisters: load processor state back from SaveBase."""
         temp = self.rword(SAVE_BASE + 4 * WDESC_INT_SAVE)
-        if self.include_t805_fpu and self.Priority == 0 and temp & 1:
+        if (self.include_t805_fpu and self.Priority == 0 and temp & 1
+                and temp != (NOT_PROCESS_P | 1)):
             self.fpu.restore_auxiliary()
         self._update_wdesc(temp)
         if self.WdescReg != (NOT_PROCESS_P | 1):
@@ -741,7 +742,9 @@ class Machine:
             if proc_priority == 0:
                 # machine low, process high: preempt inline. Numeric FP
                 # instructions complete atomically before this transition.
-                if self.include_t805_fpu:
+                # T805 section 3 saves an interrupted running low process,
+                # not retained FP values left by a blocked/idle process.
+                if self.include_t805_fpu and self.Wptr != NOT_PROCESS_P:
                     self.fpu.save_auxiliary()
                 self._save_registers((self.StatusReg & MOVE_BIT) != 0)
                 self._update_wdesc(proc_desc)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fp_ops import int_to_fp, unary, binary
 from fpu import FpValue
-from golden import Machine
+from golden import Machine, NOT_PROCESS_P
 from tpasm import assemble
 
 
@@ -139,6 +139,17 @@ class FpPreemptionTests(unittest.TestCase):
                 machine.step()
             self.assertIsNone(machine.fpu.auxiliary)
             self.assertEqual(machine.fpu.capture_context(), before)
+
+    def test_high_activation_from_idle_has_no_low_auxiliary_owner(self):
+        # T805 datasheet section 3: ordinary rescheduling does not preserve
+        # the FP stack. A blocked low process is not a preempted owner.
+        machine = self.machine(low='stopp\n', high='fpldzerodb\nstopp\n')
+        self.until(machine, lambda: machine.Wptr == NOT_PROCESS_P)
+        machine._run(HIGH_WS)
+        self.assertIsNone(machine.fpu.auxiliary)
+        self.until(machine, lambda: machine.Wptr == NOT_PROCESS_P)
+        self.assertIsNone(machine.fpu.auxiliary)
+        self.assertEqual(machine.fpu.fa, FpValue(0, 64))
 
     def test_disabled_fpu_gate_has_no_scheduler_save_effect(self):
         machine = self.machine(high='stopp\n', enabled=False)

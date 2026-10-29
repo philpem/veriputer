@@ -248,6 +248,67 @@ priority in that order. Unselected CPU byte lanes may accept a different
 source's write to another word on the same edge. Reset retains the bank and
 does not gate these storage writes.
 
+## Control priority and completion ownership
+
+The clocked controller retains these phases in source order. They are part of
+the design contract: moving a phase can change the result on the same edge.
+
+| Phase | Ownership and priority |
+| --- | --- |
+| Reset or START | Cancels pending execution and monitoring ownership; ordinary execution is excluded |
+| Autonomous updates | Timer ticks, Event level handling and FP completion can progress independently of the FSM body; later explicit writes retain their existing priority |
+| Memory sequencer | Captures or completes the registered transaction; an architectural transfer controls whether the body may advance |
+| FSM body | Runs when `body_en` permits it; `decode_byte_accept` identifies a byte admitted after decode diversion checks |
+| Sequential fetch adoption | `sequential_fetch_adopt`, inside the body gate, may override the state's ordinary word-boundary fetch transition |
+| Final writeback | Named source selectors choose one nonblocking update per selected register; the last selected source wins and operands retain their pre-edge values |
+
+`architectural_read_complete` and `architectural_write_complete` name the
+owned completions which release a waiting body step. Retirement remains a
+separate architectural event: neither accepting a byte nor adopting a word
+creates an additional instruction record. Prefixes and interrupted MOVE retain
+their existing trace conventions.
+
+Memory data selection follows this precedence:
+
+| Consumer path | Completion owner and data |
+| --- | --- |
+| Fast ENDP, dequeue or activation | An issued fixed-latency port-A read; the saved fast-path flag selects RAM data |
+| Scheduler core-bank read | The explicit `rd_addr` bank view, without a routed transaction |
+| Fast LDL/LDNL | An issued port-A read selected by `fast_ld_wait` |
+| Captured read | `mem_rdone` selects `mem_rdata_r` from the preceding read phase |
+| Sequenced completion | `mem_xaddr`, direction and fetch classification select the owned response |
+
+The shared `scheduler_ram_bypass` predicate keeps both fetch and execution
+views consistent. Their bank and transaction taps remain distinct: execution
+uses completion ownership; fetch retains its live request view. The original
+precedence is preserved, including four-state conditional merging. This
+organisation keeps simultaneous port-A data and port-B fetch access.
+
+Simulation-only monitors check stable payloads throughout an owned wait,
+fixed-latency bypass reads before consumption, and the state/address/word
+installed after sequential adoption. Each temporary writeback selector also
+rejects an unrecognised non-hold value. These monitors are excluded by both
+synthesis pragmas and `SYNTHESIS`; they add no hardware storage. They check
+specific contracts, rather than proving every scheduler or retirement path.
+
+### Execution policies
+
+The public `SELF_TICK` selection also selects execution policy through the
+core's existing `VIRTUAL_TICK` parameter. Internal names expose each dependency;
+no new public combinations or runtime policy registers are introduced.
+
+| Policy | Virtual (`SELF_TICK=1`) | Real time (`SELF_TICK=0`) |
+| --- | --- | --- |
+| `TRANSPORT_BOUNDED` | Drain transport to quiescence | Bound newly issued transport passes |
+| `COPY_WORDS_ENABLED` | Byte-copy checkpoints | Eligible aligned internal copies use words |
+| `TIMER_WALK_INTERRUPTIBLE` | Atomic timer-list walks | Private continuation permits interruption and resume |
+
+Virtual execution is therefore a different policy from merely applying a
+slower external tick. `tests/test_move_words.py` checks both copy policies;
+transport fairness and timer-resume tests exercise the real-time contract,
+while golden/corpus tests retain virtual behaviour. Qualification of one
+profile does not establish another profile's timing or checkpoint behaviour.
+
 ## Architectural state
 
 | Register | Meaning |
