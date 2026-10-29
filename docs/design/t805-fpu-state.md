@@ -5,7 +5,7 @@ stack manipulation and rounding selectors. The integrated numerical engines,
 CPU/FPU overlap and auxiliary priority state are described in the
 [numerical contract](t805-fpu-numerics.md). Historical qualification, including the initial
 140-case state milestone, is recorded separately in
-[Verification](../verification.md#t805-fpu-stack-and-data-movement).
+[Verification](../verification/fpu.md#t805-fpu-stack-and-data-movement).
 
 The primary sources are [Inmos (1988)](../reference.md#inmos-acwg), sections
 7.2–7.5, 9.2 and appendix G, and
@@ -109,7 +109,7 @@ the eight-byte reading: index one selects binary64 `0xBFF0000000000000` from
 the second pair in the four-word area
 `[0x00000000, 0x3FF00000, 0x00000000, 0xBFF00000]`. Word scaling would instead
 select `0x000000003FF00000`. The implementation passed the complete `fpumidb` case and all 140 applicable
-stack/control cases; see the [qualification record](../verification.md#t805-fpu-stack-and-data-movement).
+stack/control cases; see the [qualification record](../verification/fpu.md#t805-fpu-stack-and-data-movement).
 The independently authored fixture in
 `tests/test_t805_fpu.py`,
 `test_indexed_double_uses_double_stride_discriminating_fixture`, checks those

@@ -7,7 +7,7 @@ integration have separate verification scopes. The standalone checks cited
 here do not establish complete CPU/FPU overlap, interrupt handling or external
 whole-core numerical qualification. Numerical execution, CPU overlap and
 auxiliary interrupt-state preservation are integrated. The
-[verification record](../verification.md#t805-fpu-numerical-execution-and-overlap)
+[verification record](../verification/fpu.md#t805-fpu-numerical-execution-and-overlap)
 separates the focused original checks from those final qualification scopes.
 
 The primary sources are [Inmos (1988)](../reference.md#inmos-acwg), chapter 7,

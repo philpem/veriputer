@@ -91,7 +91,7 @@ make tvs2 TVS_DIR=/path/to/unpacked/tvs
 The expected root contains the original `one/` and `two/` directories. The
 runners read programs, inputs and reference outputs in place; generated
 results go to the checkout's ignored build area. Use the
-[verification guide](verification.md#external-tvs1-silicon-references) for
+[verification guide](verification/silicon.md#external-tvs1-silicon-references) for
 profile selection and full-suite acceptance. The optional hosted TVS workflow
 requires a maintainer-provided private archive and checksum; it does not
 provide public access to the suite.

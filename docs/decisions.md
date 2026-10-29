@@ -85,7 +85,7 @@ covered instruction and lifecycle behaviour. They are not an exhaustive formal
 proof of every program, undefined input, asynchronous interaction or silicon
 revision. Instruction timing, electrical interfaces and FPGA board operation
 have separate acceptance requirements. Known gaps are tracked on GitHub.
-The [verification guide](verification.md#external-tvs1-silicon-references)
+The [verification guide](verification/silicon.md#external-tvs1-silicon-references)
 provides replay commands, coverage rules and configuration details.
 
 ## Parallel BITREV
@@ -146,7 +146,7 @@ controlled whole-project speedup claim. A combined compiler optimisation
 experiment did not establish repeatable benefit, so existing flags stayed.
 A separate native-checker cache was deferred because safe dependency identity
 and complete-method benefit were not established. Current cache operation and
-CI policy are described in [Verification](verification.md#reusing-regression-executables)
+CI policy are described in [Verification](verification/running.md#reusing-regression-executables)
 and [Maintenance](maintenance.md).
 
 ## Observation

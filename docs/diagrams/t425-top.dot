@@ -1,0 +1,27 @@
+digraph T425Top {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.45, ranksep=0.7];
+  node [shape=box, style="rounded,filled", fillcolor="#eef3ff", color="#3f51b5", fontname="sans-serif", fontsize=13, margin="0.16,0.12"];
+  edge [fontname="sans-serif", fontsize=11, color="#455a64", fontcolor="#263238"];
+  lanes [label="Parallel link lanes", fillcolor="#f5f5f5"];
+  external [label="External memory backend\n(native mode)", fillcolor="#f5f5f5"];
+  subgraph cluster_top {
+    label="t425_top"; color="#90a4ae"; fontname="sans-serif"; fontsize=18; style=rounded;
+    cpu [label="t425_core\nexecution, scheduling, timers"];
+    engine [label="link_engine\nboot receiver and link DMA"];
+    a [label="RAM port A\nCPU data"];
+    b [label="RAM port B\nengine / instruction fetch"];
+    ram [label="mem_core\ndual-port user RAM", fillcolor="#e8f5e9", color="#388e3c"];
+    arb [label="mem_arb\nexternal requests only"];
+    backend [label="Selected backend\nlegacy stub / native interface"];
+    cpu -> engine [dir=both, label="commands, events,\nreserved-register access"];
+    cpu -> a [label="data read/write"];
+    cpu -> b [label="instruction fetch"];
+    engine -> b [label="DMA read/write"];
+    a -> ram [dir=both]; b -> ram [dir=both];
+    cpu -> arb [label="external data / fetch"];
+    engine -> arb [label="external DMA"];
+    arb -> backend [dir=both, label="request / ready"];
+  }
+  lanes -> engine [dir=both, label="bytes / ACK"];
+  backend -> external [dir=both, label="native request / ready"];
+}

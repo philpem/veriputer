@@ -1,0 +1,19 @@
+digraph Execution {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.6, ranksep=0.8];
+  node [shape=box, style="rounded,filled", fillcolor="#eef3ff", color="#3f51b5", fontname="sans-serif", fontsize=13, margin="0.16,0.12"];
+  edge [fontname="sans-serif", fontsize=11, color="#455a64"];
+  boot [label="Reset / bootstrap\nROM or link entry"];
+  fetch [label="StFetch\nadopt an instruction word"];
+  decode [label="StDecode\nconsume a byte"];
+  execute [label="Multicycle execution\nmemory, arithmetic, scheduling"];
+  retire [label="Architectural retirement\noptional public trace", fillcolor="#e8f5e9", color="#388e3c"];
+  boot -> fetch [label="entry ready"];
+  fetch -> decode [label="word available"];
+  decode -> decode [label="prefix:\naccumulate operand"];
+  decode -> retire [label="single-cycle\ncompletion"];
+  decode -> execute [label="multicycle\noperation"];
+  execute -> execute [label="wait /\ncontinuation"];
+  execute -> retire [label="operation completes"];
+  retire -> decode [label="next byte\navailable"];
+  retire -> fetch [label="refill or\nredirect"];
+}

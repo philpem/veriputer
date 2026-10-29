@@ -38,8 +38,8 @@ invoke the external `tboldr` executable.
 
 The external TVS programs and silicon reference data remain required inputs.
 The optional historical audit mock is not. See the
-[TVS1](../verification.md#external-tvs1-silicon-references) and
-[TVS2](../verification.md#external-tvs2-memory-snapshots) replay instructions.
+[TVS1](../verification/silicon.md#external-tvs1-silicon-references) and
+[TVS2](../verification/silicon.md#external-tvs2-memory-snapshots) replay instructions.
 
 ## ISPY's implemented socket transport
 

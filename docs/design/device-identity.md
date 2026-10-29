@@ -1,6 +1,6 @@
 # Device identity and diagnostic scope
 
-Device identity is independent of the [T805 FPU](../design/t805-fpu-numerics.md).
+Device identity is independent of the [T805 FPU](t805-fpu-numerics.md).
 `lddevid` reports a configured number; that number does not select a different
 instruction set, reproduce a silicon revision or add an FPU.
 

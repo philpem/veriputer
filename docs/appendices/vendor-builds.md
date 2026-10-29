@@ -19,7 +19,7 @@ The profile is unmodified `t425_hw`: 4 KB RAM, parallel links, native external
 memory, observation/FPU/T800 off, external ticks, default serial algorithms and
 accurate instruction timing off. This generic hardware-boundary recipe is
 separate from the compact C012/B008 comparison profile in
-[Maintenance](../maintenance.md#fpga-comparison-policy). Do not compare unlike
+[Maintenance](../maintenance/fpga.md#fpga-comparison-policy). Do not compare unlike
 profiles as though they measured the same hardware.
 
 Run the copied recipes inside an environment providing the vendor executables.

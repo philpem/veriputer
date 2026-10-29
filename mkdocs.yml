@@ -24,21 +24,49 @@ markdown_extensions:
   - toc:
       permalink: true
 nav:
-  - Home: index.md
-  - HDL user guide: hdl-user-guide.md
-  - Architecture: architecture.md
-  - Verification: verification.md
-  - Maintenance: maintenance.md
-  - Glossary: glossary.md
-  - References and useful documents: reference.md
-  - Source errata: reference-errata.md
-  - Findings and decisions: decisions.md
-  - Contracts:
-      - Device identity: design/device-identity.md
-      - T805 FP state: design/t805-fpu-state.md
-      - T805 FP numerics: design/t805-fpu-numerics.md
-  - Development story: history/development.md
-  - Appendices:
-      - Host-link transports: appendices/host-link-transports.md
-      - Vendor synthesis recipes: appendices/vendor-builds.md
-      - Optional agent memory: appendices/agent-memory.md
+- Home: index.md
+- HDL user guide:
+  - Overview: hdl-user-guide.md
+  - Core configuration and integration: hdl-user-guide/integration.md
+  - Physical-memory integration: hdl-user-guide/memory.md
+- Architecture:
+  - Overview: architecture.md
+  - Core microarchitecture: architecture/core.md
+  - Integer arithmetic: architecture/arithmetic.md
+  - Floating-point unit: architecture/fpu.md
+  - Scheduling, timers and links: architecture/scheduling.md
+  - External-memory controller: architecture/memory.md
+  - Historical timing assessment: architecture/timing-history.md
+- Verification:
+  - Overview: verification.md
+  - Running checks and CI: verification/running.md
+  - CPU boot and compiled programs: verification/boot.md
+  - Links and networks: verification/links.md
+  - TVS silicon validation: verification/silicon.md
+  - Instruction and timing coverage: verification/instructions.md
+  - Reset, debug and observation: verification/lifecycle.md
+  - FPU validation: verification/fpu.md
+  - Memory-controller verification: verification/memory.md
+  - Qualification results: verification/qualification.md
+  - Historical FPGA measurements: verification/fpga-history.md
+  - FPGA experiment outcomes: verification/fpga-experiments.md
+  - Historical FPU qualification: verification/fpu-history.md
+- Maintenance:
+  - Overview: maintenance.md
+  - Contributor guide: maintenance/contributing.md
+  - Test-harness maintenance: maintenance/harnesses.md
+  - Subsystem repair contracts: maintenance/contracts.md
+  - FPGA comparison methodology: maintenance/fpga.md
+- Glossary: glossary.md
+- References and useful documents: reference.md
+- Source errata: reference-errata.md
+- Findings and decisions: decisions.md
+- Contracts:
+  - Device identity: design/device-identity.md
+  - T805 FP state: design/t805-fpu-state.md
+  - T805 FP numerics: design/t805-fpu-numerics.md
+- Development story: history/development.md
+- Appendices:
+  - Host-link transports: appendices/host-link-transports.md
+  - Vendor synthesis recipes: appendices/vendor-builds.md
+  - Optional agent memory: appendices/agent-memory.md
