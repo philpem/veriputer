@@ -1,4 +1,4 @@
-// tb_mem_arb.cpp - self-checking unit test for mem_arb (stage B2, PLAN.md 4.1).
+// tb_mem_arb.cpp - self-checking unit test for mem_arb (stage B2, docs/architecture.md).
 //
 // Drives both masters of the arbiter against a 2-cycle backend and checks the
 // contracts the integration tests cannot reach (no CPU/engine contention ever

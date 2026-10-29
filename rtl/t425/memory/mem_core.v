@@ -1,5 +1,4 @@
-// mem_core - dual-port internal user RAM for the T425 (F52, docs/design/
-// internal-memory-path.md S0). Replaces mem_bram as the internal backend.
+// mem_core - dual-port internal user RAM for the T425 (F52, docs/architecture.md). Replaces mem_bram as the internal backend.
 //
 // Two independent ports over word-wide storage (Xilinx/generic tools) or
 // four byte-wide storage banks (Quartus):
@@ -23,7 +22,7 @@
 // The routed fwe/we split is the core's; reads and routed writes keep the
 // 2-cycle shape.
 //
-// Arbitration (docs/design/internal-memory-path.md section 2): the ports are
+// Arbitration (docs/architecture.md section 2): the ports are
 // independent, so a foreground access never waits for the engine. The only
 // hazard a true dual-port block RAM cannot resolve is a same-word access involving a write
 // in one cycle on both ports; that is resolved in the CPU's favour with the

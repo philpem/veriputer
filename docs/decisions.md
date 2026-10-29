@@ -1,0 +1,187 @@
+# Findings and decisions
+
+This page summarises investigations that changed the design or its development
+process. Detailed session logs and measurement inventories remain in Git
+history. Results apply to the tested source and configuration; later changes
+need their own qualification.
+
+## Validating the instruction set
+
+The strongest compatibility evidence comes from running transputer programs on
+the RTL and comparing their results with captures from real transputer silicon.
+The Python model provides a fast development oracle; independent silicon data
+checks interpretations that the model and RTL might otherwise get wrong together.
+
+### From reference descriptions to executable checks
+
+Instruction semantics were derived from the primary manuals and the published
+T414 high-level microcode transcription. The Python model made that reading
+executable. Small assembly and compiler-generated programs then ran on both the
+model and Verilator RTL, comparing each committed instruction's PC, opcode,
+A/B/C registers, workspace pointer and recorded writes. Directed fixtures checked
+properties that an instruction trace cannot fully describe: scheduler queues,
+preemption, timer deadlines, interrupted transfers, reset and byte ownership.
+
+### TVS: comparison with silicon
+
+Michael Brüstle's external TVS suites supply boot programs and reference outputs
+captured from transputers. The RTL executes those programs through its link
+interface. The host runner compares the returned bytes with the reference files;
+the reference answers are not supplied to the simulated processor.
+
+TVS1 streams input packets through arithmetic and related instruction tests.
+Integer responses generally include A/B/C and Error state. Reviewed FP packet
+schemas additionally identify raw single/double stack values, FP error state,
+conversion results and memory effects. Packet layouts follow the test programs'
+receive/transmit operations. Comparing raw bytes catches bit-pattern differences
+that a numerical tolerance could hide.
+
+TVS2 runs an ordered sequence of programs and compares complete 512-byte memory
+snapshots. Zero and FF prefills expose writes, retained state and discarded
+register values. One persistent processor session preserves the predecessor
+context needed by START and reset tests. The runner reproduces the published
+loader's Reset/Analyse sequence rather than independently initialising each case.
+
+The PR33 FPU-integration acceptance, recorded against a source snapshot based on
+`629d9f4`, completed all five profiles below. The qualified tree was subsequently
+integrated; these are historical results for those inputs, not a new replay
+performed during this documentation change.
+
+| Silicon reference and RTL profile | Complete comparisons |
+| --- | --- |
+| TVS1 T425A, stock algorithms | 54 cases; 3,179,360 input packets |
+| TVS1 T425A, accelerated algorithms | 54 cases; 3,179,360 input packets |
+| TVS1 T805G, FPU enabled | 481 cases, including 432 FP cases and 1,819,648 FP packets |
+| TVS2 T425C integer profile | 690 snapshots, all 512 bytes per snapshot |
+| TVS2 T805G identity with FPU enabled | 690 snapshots; TVS2 itself exercises integer/memory behaviour |
+
+A case count is a count of suite programs or variants, not a count of distinct
+opcodes. The T425 TVS1 profile enables the optional T800 instruction group used
+by the reference programs. Reference identity and feature selection are recorded
+separately; a T805G identity alone does not enable or validate an FPU.
+
+### Checking the comparison itself
+
+Passing requires complete input consumption, the expected output length and
+byte-for-byte equality without masks. Missing output, unexpected extra output,
+transport failure and incomplete execution fail acceptance. Sampled surveys and
+filtered cases are labelled separately from complete suite runs. Source,
+executable, configuration and corpus identities bind results to the actual run;
+a cached executable must match its build inputs. The combined acceptance also
+passed 1,013 regression tests without skips and nineteen synthesis profiles.
+
+These checks found real implementation errors: TVS2 distinguished MOVE register
+tails, store results, an XWORD compatibility policy and bootstrap/reset context.
+The corrections gained focused regressions, so later changes need not rely only
+on rerunning a large external suite. See [Source errata](reference-errata.md)
+for the source readings and discriminating cases.
+
+ISPY supplied complementary integration evidence: real diagnostic software
+booted and discovered exact node/link maps across five network topologies.
+That exercised links and scheduling through software-visible interfaces.
+
+Together these are strong, independently grounded conformance tests for the
+covered instruction and lifecycle behaviour. They are not an exhaustive formal
+proof of every program, undefined input, asynchronous interaction or silicon
+revision. Instruction timing, electrical interfaces and FPGA board operation
+have separate acceptance requirements. Known gaps are tracked on GitHub.
+The [verification guide](verification/silicon.md#external-tvs1-silicon-references)
+provides replay commands, coverage rules and configuration details.
+
+## Parallel BITREV
+
+A serial bit-reversal prototype tested whether sharing work over several
+cycles would reduce FPGA area. Isolated and integrated synthesis comparisons
+found that the additional state and selection logic did not establish a useful
+whole-core saving. The prototype was not adopted; production retains parallel
+reversal. Reconsider it if a shared datapath or another target produces a
+worthwhile integrated result, with matched timing and functional checks.
+
+## Reset and silicon compatibility
+
+TVS2 memory snapshots exposed differences in discarded register values,
+scalar MOVE pointer tails, XWORD's undefined-input policy and bootstrap state.
+Corrections were checked with focused fixtures and ordered silicon-reference
+replays. Historical production runs matched all 690 512-byte snapshots for
+each T425C and T805G integer reference profile, without masking bytes.
+These comparisons do not establish complete T805 compatibility.
+
+The START investigation found that the published host loader requests subsystem
+Reset before an ordinary load, or Analyse with `-a`. Sequential retained
+context and completion of the final Poke write are therefore part of the
+replay contract. Reset captures live instruction/workspace context once on
+release; START preserves caller context before installing bootstrap state.
+The inspected loader was `tboldr` 1.1.0.0, built 26 September 2022. The exact
+executable/backend used for the original silicon captures was unavailable,
+so its identity remains qualified.
+
+The adopted register policies, primary sources and discriminating tests are in
+[Source errata](reference-errata.md#tvs2-register-and-bootstrap-observations).
+Remaining TESTSTS J0 and START flag qualification is tracked in
+[issue #40](https://github.com/philpem/veriputer/issues/40).
+
+## Device identity
+
+Source inspection, targeted LDDEVID snapshots, ISPY discovery and serial boot
+checks supported independently configurable device identity. Identity changes
+the reported value; it does not select a stepping, instruction set or FPU.
+Recovered-ROM comparisons helped locate differences but could not establish
+whole-device equivalence. Defaults were retained pending intended-loader and
+capability-selection qualification. The
+[device identity guide](design/device-identity.md) describes allocations,
+compatibility limits and the recommended policy.
+
+## Test harness
+
+Profiling showed substantial repeated compilation and simulator startup costs.
+Completed executable reuse, batching independently reset arithmetic cases,
+immutable generated-source snapshots and bounded overlap of private ISPY pairs
+were adopted after checks that preserved assertions and input identity.
+Hosted quick/cold routing made cache misses explicit while retaining required
+coverage. Restore success alone was insufficient: measurements checked actual
+executable reuse.
+
+Changing workloads, cache state and observer overhead prevented a single
+controlled whole-project speedup claim. A combined compiler optimisation
+experiment did not establish repeatable benefit, so existing flags stayed.
+A separate native-checker cache was deferred because safe dependency identity
+and complete-method benefit were not established. Current cache operation and
+CI policy are described in [Verification](verification/running.md#reusing-regression-executables)
+and [Maintenance](maintenance.md).
+
+## Observation
+
+CPU fixtures migrated from direct state preload to ROM or parallel-link boot,
+with setup performed by instructions. Functional retirement was then separated
+from trace observation so production hardware could disable instrumentation.
+Paired execution and synthesis checks qualified that separation; the
+[boot and observation architecture](architecture.md) describes its contract.
+
+A historical low-priority OUT followed by Event activation with live FP state
+exposed an unresolved fatal-error boundary. The recorded schedule, full assembly
+reproducer and acceptance criteria now live in
+[issue #39](https://github.com/philpem/veriputer/issues/39). It has not been
+replayed against current main during this documentation cleanup.
+
+## FPGA implementation
+
+Matched synthesis and implementation checks led to portable internal-RAM
+inference, selected datapath/response-selection changes and a fixed core-window
+decoder. Optional FPU arithmetic and conversion helpers were integrated after
+fresh combined regression, synthesis and complete external TVS acceptance.
+Unit savings were kept separate from integrated measurements.
+
+Other selector, prefetch and bank-tap experiments produced mixed area, packing
+or clock results and were parked. PRs #23, #28 and #34 closed without merging.
+Virtex-6 was the performance target; Cyclone V guarded portability. Fixed
+constraints and individual fits do not establish maximum achievable frequency,
+repeatability or board closure. The incremental campaign ended with production
+settings retained; larger redesigns require separate evidence and scope.
+
+## Release qualification
+
+An earlier complete T425/ISPY qualification at `d8e3870` also passed locally
+and in a [hosted pilot](https://github.com/philpem/veriputer/actions/runs/38403317655).
+The hosted run checked that the replay process worked outside the development
+machine. Its runtime supported keeping full external replay as an explicit
+release gate. Later source changes require their own acceptance.

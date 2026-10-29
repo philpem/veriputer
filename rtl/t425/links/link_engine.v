@@ -88,7 +88,7 @@ module link_engine (
     output wire [2:0]  pend1_hc_o,
     output wire [2:0]  pend1_tok_o,
 
-    // reserved low-page register ports (stage B1; PLAN.md 4.1).
+    // reserved low-page register ports (stage B1; docs/architecture.md).
     // CPU -> engine: the core FSM reads/writes the eight link channel words
     // (#00..#1C) here; single-cycle, no ready handshake (combinational read,
     // synchronous write). reg_valid_i qualifies any access this cycle.

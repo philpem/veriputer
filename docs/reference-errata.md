@@ -6,7 +6,7 @@ separates source errors from repository reading errors, undefined outcomes and
 reference-based timing inferences. The tests establish the documented model or
 RTL behaviour; they do not by themselves prove what every transputer revision
 implements. External silicon comparisons have the scope recorded in
-[Verification](verification.md#external-tvs1-silicon-references).
+[Verification](verification/silicon.md#external-tvs1-silicon-references).
 
 Procedure names and line ranges below identify the archived occam transcription.
 Datasheet page numbers are printed page numbers. Author–date citations link to
@@ -38,7 +38,7 @@ The external T805G TVS1 `fpumidb` input packet 3 (zero-based) has index one
 and memory words `[0, 0x3FF00000, 0, 0xBFF00000]`. Its reference result is
 `0xBFF0000000000000`; four-byte scaling would yield `0x000000003FF00000`.
 The complete case passed with byte-exact comparison as part of the
-[140-case qualification](verification.md#t805-fpu-stack-and-data-movement).
+[140-case qualification](verification/fpu.md#t805-fpu-stack-and-data-movement).
 The tracked summary records reference and input hashes without vendoring
 external bytes. This establishes the adopted reading against that T805G corpus.
 
@@ -350,7 +350,7 @@ leaves FP_Error clear in all five selector variants. The positive boundary
 it. After the policy correction, a read-only scalar-model comparison matched
 all 2,560 CHKI records across the two target widths, two operand precisions
 and five variants. `tests/test_fp_convert.py` includes standalone RTL range
-fixtures. The [complete 432-case numerical RTL acceptance](verification.md#t805-fpu-numerical-execution-and-overlap)
+fixtures. The [complete 432-case numerical RTL acceptance](verification/fpu.md#t805-fpu-numerical-execution-and-overlap)
 has a separate scope from this scalar comparison.
 
 ### Nonfinite floating integer rounding
@@ -484,7 +484,7 @@ checks the explicitly scoped RTL contract with trace, queue and register
 assertions before timing. These are decoded-reference inferences and measured
 RTL occupancy, not independent silicon timing corrections. The full contract
 and exclusions are in
-[Architecture](architecture.md#scheduler-priority-and-queue-timing-contract).
+[Architecture](architecture/scheduling.md#scheduler-priority-and-queue-timing-contract).
 
 ### LMUL published count and recovered microsteps
 
@@ -594,7 +594,7 @@ wording, not a claimed datasheet or silicon erratum.
 
 Other implementation choices, including elaboration-time link speed and mode
 selection, are documented in the
-[HDL user guide](hdl-user-guide.md#host-link-adaptors). They are integration
+[HDL user guide](hdl-user-guide/integration.md#host-link-adaptors). They are integration
 limits rather than corrections to the source.
 
 ### XWORD unsigned reinterpretation
@@ -616,7 +616,7 @@ inputs do not extend the formal instruction domain.
 checks a sign-bit bound of eight with values three and nine, returning three
 and −7. Those are defined-domain sign-extension cases. Broader compatibility
 limits are recorded in
-[Architecture](architecture.md#long-shift-compatibility). This corrects a
+[Architecture](architecture/arithmetic.md#long-shift-compatibility). This corrects a
 repository interpretation; it does not identify an additional source typo or
 confirm all negative-bound inputs.
 
@@ -659,7 +659,7 @@ five-clock case, not a universal cost.
 checks stock accurate-mode completion with zero, positive, negative and
 minimum-integer operands. The zero-input three-clock cost is a recovered-path
 inference, not a published bit-index formula. See
-[Architecture](architecture.md#accurate-instruction-timing-coverage) for timing scope.
+[Architecture](architecture/arithmetic.md#accurate-instruction-timing-coverage) for timing scope.
 
 ## Reference-model differences
 
@@ -679,7 +679,7 @@ Its separate shifted-base test checks the golden program's result values
 at addresses displaced by `0x28`; it does not read emulator memory.
 This is a difference between reference models and device targets, not a
 claimed T425 data-sheet or silicon error. See
-[Verification](verification.md#boot-from-link-tests) for the cross-check.
+[Verification](verification/boot.md#boot-from-link-tests) for the cross-check.
 
 
 ### TVS2 register and bootstrap observations
@@ -714,28 +714,24 @@ installing the link-poll workspace; Peek/Poke returns restore A without
 recapturing B. A bounded, isolated retained-context prototype plus ordinary
 Reset before loading reproduced all 12 startup snapshots byte-for-byte. Analyse
 also matched those snapshots; independent flag/TESTPRANAL probes distinguished
-the reset modes. See the [loader-reset experiment](investigations/tvs2-qualification.md#loader-reset-experiment-leading-hypothesis-reproduced)
-and its tracked metadata. This is evidence for the proposed lifecycle, not a
+the reset modes. The [reset findings](decisions.md#reset-and-silicon-compatibility) summarise
+the outcome; detailed experiment records remain in Git history. This is evidence for the proposed lifecycle, not a
 production reset correction or proof of the original host loader's pin activity.
 
-The later [START lifecycle resolution](investigations/tvs2-qualification.md#start-lifecycle-resolution)
-verified that the author's published loader calls ResetLink by default and
+A later published-loader audit verified that the author's published loader calls ResetLink by default and
 AnalyseLink for `-a`; its LINKUSB backend drives external subsystem Reset.
 The apparent late-B alternative was an incorrect combination of abstraction
 levels. The appendix's link branch keeps the caller workspace until its B copy;
 the ROM saves B before using Wdesc as bootstrap scratch. Both preserve caller B
 without a further START entry. Explicit control-column audits of T425C and T805G
-found only early B capture, with no subsequent B load or shift. The tracked
-[resolution metadata](investigations/tvs2-start-resolution.json) records the
-observations and inspected binary versions. The flag-path qualification above
+found only early B capture, with no subsequent B load or shift. The [reset findings](decisions.md#reset-and-silicon-compatibility) identify the
+inspected loader version and outcome. The flag-path qualification above
 remains separate; this is a corrected interpretation, not an appendix erratum.
 
 **Evidence and limits:** original tests in `tests/test_tvs2_register_tails.py`,
 `tests/test_tvs2_move_golden.py`, `tests/test_tvs2_start.py` and
-`tests/test_tvs2_transport.py` discriminate the changes. The tracked
-[TVS2 investigation](investigations/tvs2-qualification.md) and
-[qualification metadata](investigations/tvs2-qualification.json) preserve the
-678/690 isolated baseline and record the production ordered lifecycle at
+`tests/test_tvs2_transport.py` discriminate the changes. The investigation progressed from a 678/690 isolated baseline to a production
+ordered lifecycle at
 690/690 exact matches for both T425C and T805G integer reference sets. The reset
 correction captures live I/W once on release, retains sequential context and
 drains the final Poke write before the next loader reset. Held-reset originals

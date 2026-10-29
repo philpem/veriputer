@@ -2,12 +2,15 @@
 # Download external reference documents into docs/external/ (git-ignored).
 # All content is copyrighted by its owners (Inmos/SGS-Thomson/etc.) - local reference use only.
 set -euo pipefail
-cd "$(dirname "$0")/../docs/external"
+reference_destination="${1:-$(dirname "$0")/../docs/external}"
+mkdir -p -- "$reference_destination"
+cd -- "$reference_destination"
 
 fetch() { # fetch <url> <out>
     if [ -s "$2" ]; then echo "have  $2"; else
         echo "get   $2"
-        curl -fsSL --retry 3 -o "$2" "$1"
+        curl -fsSL --retry 3 --max-time 120 -o "$2.part" "$1"
+        mv -- "$2.part" "$2"
     fi
 }
 
@@ -34,7 +37,7 @@ fetch https://transputer.net/iset/ucode/ucode.zip         ucode.zip
 fetch https://transputer.net/iset/ucode/t425c.rom         t425c.rom
 fetch https://transputer.net/iset/ucode/t805d.rom         t805d.rom
 
-echo "done."
-
 # T414 high-level microcode (occam) - literal CPU semantics
 fetch https://transputer.net/iset/occ/t414b.occ          t414b.occ
+
+echo "done."

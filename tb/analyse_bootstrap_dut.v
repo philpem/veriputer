@@ -57,7 +57,7 @@ module analyse_bootstrap_dut(
     output wire        boot_done_o,       // link count-load complete (Phase 4d)
 
     // parallel link lanes: 4 links x (out data/valid/ack, in data/valid/ack)
-    // (flat ports by design - see PLAN.md section 2 link-model decision)
+    // (flat ports by design - see docs/architecture.md)
     output wire [7:0]  link0_out_d_o,
     output wire        link0_out_valid_o,
     input  wire        link0_out_ack_i,

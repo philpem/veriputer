@@ -22,6 +22,13 @@ spec.loader.exec_module(quick)
 
 
 class QuickSelection(unittest.TestCase):
+    def test_external_setup_scripts_select_user_state_and_download_checks(self):
+        for path in ('scripts/configure_hindsight.py', 'scripts/setup_occam.py'):
+            with self.subTest(path=path):
+                plan = quick.plan_changes([path])
+                self.assertIn('tests.test_maintenance_setup', plan['tests'])
+                self.assertFalse(plan['broad_trace'])
+
     def test_paired_channel_fixtures_select_their_protocol_suites(self):
         for fixture, suite in (('soc2_boot', 'tests.test_soc2_boot'),
                                ('soc2_exchange', 'tests.test_soc2')):

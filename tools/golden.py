@@ -274,7 +274,7 @@ class HardChan:
                 return READY_REQUEST if self.ready else READY_FALSE
             # t414b.occ's LinkOut has no StatusEnquiry handler (an enquiry
             # on an out link deadlocks the occam model); we answer
-            # ReadyFALSE - see FINDINGS.md.
+            # ReadyFALSE - see docs/reference-errata.md.
             return READY_FALSE
         if token == RESET_REQUEST:
             self.pri = pri
@@ -410,7 +410,7 @@ class Machine:
         # reset guarantee; warm reset/Analyse/START preserve this state.
         # FPU errors reach CPU Error only when fpchkerror propagates them.
         self.fpu = FpuState()
-        # --- scheduler state (Phase 3a; spec: docs/design/phase3-scheduler.md)
+        # --- scheduler state (Phase 3a; spec: docs/architecture.md)
         # Boot descriptor = Wptr | LoPriority: the t4 emulator loader starts
         # the boot process at low priority (main.c: UpdateWdescReg(WPtr|LoPriority)).
         self.WdescReg = (wptr | 1) & M32
@@ -544,7 +544,7 @@ class Machine:
         clock every 64th quantum (a 6-bit phase divider rolls over) —
         1:64 in every mode, virtual quantum included. sttimer loads both
         clocks independently (the 38-bit single-counter idea cannot honor
-        its dual write - see FINDINGS.md F3). No ticks during multi-cycle
+        its dual write - see docs/architecture.md). No ticks during multi-cycle
         machinery; the phase divider is internal state, untouched by
         sttimer (deterministic, identical in the RTL).
         """
@@ -623,7 +623,7 @@ class Machine:
         The microcode links one node per main-loop slot (TimeInsBit) so
         hi-priority events can preempt mid-insert. Instruction-accurate
         simplification: perform it atomically - TimeInsBit is transient
-        and the merged writes are identical (see PLAN.md). Leaves
+        and the merged writes are identical (see docs/architecture.md). Leaves
         A=time, B=new queue head, C=node linked after Wptr (or NotProcess.p).
         """
         self.StatusReg |= TIME_INS_BIT
@@ -860,7 +860,7 @@ class Machine:
         Clock policy: one tick per committed instruction and per idle
         iteration. Timer expiry is checked at instruction boundaries
         (instruction-accurate simplification of the microcode's mid-op
-        preemption - see PLAN.md).
+        preemption - see docs/architecture.md).
         """
         if self.bootstrap_waiting or self._bootstrap_reset_held:
             return None
@@ -2206,7 +2206,7 @@ class Machine:
             content = self.rword(word_addr)
             if content != NOT_PROCESS_P:
                 # (the microcode omits this guard and would read outside
-                # RAM; unreachable in valid programs - see FINDINGS.md)
+                # RAM; unreachable in valid programs - see docs/reference-errata.md)
                 proc_ptr = content & 0xFFFFFFFE
                 status = self.rword(proc_ptr + 4 * POINTER_S)
                 if status == ENABLING_P:

@@ -6,17 +6,17 @@ golden model and external results recorded from transputer silicon.
 
 The implementation includes integer instructions, two-priority scheduling,
 timers, link boot, channel transfers and C011/C012 link adaptors. Optional
-integer instructions and faster arithmetic implementations are configurable.
+integer instructions, T805 floating-point execution and faster arithmetic
+implementations are configurable.
 The [HDL user guide](hdl-user-guide.md) explains those choices and their
 integration requirements.
 
 Accurate instruction timing covers documented internal-memory and scheduler
 paths. It does not certify every instruction or asynchronous response bound.
 The optional attached T425 memory interface implements configuration, refresh
-and external DMA ownership. Board integration and placed and routed timing
-remain unqualified. See the [HDL user guide](hdl-user-guide.md) for the
-implemented interface and the [Phase 8 design](design/phase8-mem-bus.md) for its
-design history.
+and external DMA ownership. Physical board integration remains unqualified. Historical placed-and-routed
+measurements apply only to their recorded source, device and configuration. See the [HDL user guide](hdl-user-guide.md) for the
+implemented interface and its integration limits.
 
 ## Choose a document
 
@@ -29,7 +29,7 @@ design history.
 | [Glossary](glossary.md) | Look up transputer terms |
 | [References and acknowledgements](reference.md) | Find Harvard citations for primary documents and validation sources |
 | [Source errata](reference-errata.md) | Check corrected source readings and their regression evidence |
-| [Serial BITREV investigation](investigations/bitrev-serial-area.md) | Review the measured reason for retaining parallel reversal |
+| [Findings and decisions](decisions.md) | Read what was considered, tested and adopted |
 
 ## Start verification
 
@@ -51,7 +51,9 @@ Build the documentation with `make docs`; for a strict check, run
 
 | Path | Contents |
 | --- | --- |
-| `rtl/t425/` | Processor, memory, arithmetic units, links and adaptors |
+| `rtl/t425/` | Processor, memory, arithmetic units, links and public wrappers |
+| `rtl/adapters/` | Independent C011/C012 link adaptors |
+| `rtl/simulation/` | Simulation compositions and network tops |
 | `tools/tp_isa.py` | Instruction encoding and decoding tables |
 | `tools/tpasm.py` | Assembler for test programs |
 | `tools/golden.py` | Instruction-level reference model |
@@ -59,10 +61,10 @@ Build the documentation with `make docs`; for a strict check, run
 | `scripts/` | Build, simulation, TVS and synthesis tools |
 | `tests/` | Unit tests and assembly corpus |
 | `docs/` | User documentation and design notes |
-| `PLAN.md` | Development plan and session handoff |
+| `docs/decisions.md` | Settled findings and design decisions; the [development story](history/development.md) summarises earlier work |
 
-The design notes include historical assessments and proposals. Their status
-introductions distinguish those records from current RTL behaviour.
+The contracts describe implemented behaviour. Historical measurements elsewhere
+identify their original source and configuration; they do not qualify a later build.
 
 !!! note
     The reference microcode and external documents are not part of the RTL.

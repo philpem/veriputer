@@ -1,6 +1,6 @@
 // mem_bram - address-decoded 2-cycle synchronous block RAM backend for the
 // T425 native memory interface (stage A of the memory-interface refactor;
-// PLAN.md 4.1; engine port unified onto the memif in stage B2). Replaces
+// docs/architecture.md; engine port unified onto the memif in stage B2). Replaces
 // t425_ram.v, whose falling-edge read workaround (FINDINGS F21) is gone: the
 // CPU side is now a proper req/ready handshake, and the link engine reaches
 // this RAM through the shared mem_arb memif master port rather than a private

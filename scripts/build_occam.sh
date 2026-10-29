@@ -9,7 +9,7 @@
 # Usage: build_occam.sh <name>     # compiles tests/occam/<name>.occ to
 #                                  # sim/build/occam/<name>.btl
 set -euo pipefail
-source "$HOME/.local/opt/t4-env.sh"
+source "${VERIPUTER_OCCAM_ENV:-$HOME/.local/opt/t4-env.sh}"
 
 name="$1"
 root="$(cd "$(dirname "$0")/.." && pwd)"

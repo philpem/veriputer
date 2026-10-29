@@ -17,7 +17,7 @@
 //     fetch/decode and is invisible in the commit trace
 //
 // The commit-trace and write-channel interfaces are the harness contract
-// (see PLAN.md); cycle counts are our own (instruction-accurate, not
+// (see docs/architecture.md); cycle counts are our own (instruction-accurate, not
 // cycle-exact).
 //
 // STATE MACHINE OVERVIEW
@@ -155,7 +155,7 @@ module t425_core #(
     // entry address and workspace.
     input  wire        bootfromrom_i,
 
-    // native memory interface (stage A; PLAN.md 4.1): single outstanding,
+    // native memory interface (stage A; docs/architecture.md): single outstanding,
     // no cancel. mem_addr_o/mem_wr_o/mem_wbe_o/mem_wdata_o are held stable
     // while mem_req_o is high; mem_rdata_i is valid in the cycle mem_ready_i
     // is high. The extra memory cycles are invisible in the commit trace
@@ -169,7 +169,7 @@ module t425_core #(
     input  wire        mem_ready_i,
     input  wire [31:0] mem_rdata_i,
 
-    // coupled internal user-RAM port (F52; docs/design/internal-memory-path.md).
+    // coupled internal user-RAM port (F52; docs/architecture.md).
     // After the extraction the memif above is EXTERNAL-only; every access in
     // the internal user-RAM window [MEM_START, +INT_RAM_WORDS*4-0x70) uses this
     // port. cpu_ram_we_o is the routed (sequencer) write, which expects
@@ -190,7 +190,7 @@ module t425_core #(
     input  wire        cpu_ram_ready_i,
     input  wire [31:0] cpu_ram_rdata_i,
 
-    // dedicated instruction-fetch port (F54; docs/design/internal-memory-path.md
+    // dedicated instruction-fetch port (F54; docs/architecture.md
     // S5). The demand StFetch read and the M1-M3 prefetch read use this coupled
     // port instead of port A, so a foreground CPU data access (fast ldl/stl,
     // routed reads/writes) never contends with an instruction fetch. It shares
@@ -284,7 +284,7 @@ module t425_core #(
     input  wire [31:0] testchan_dbuff_i,
 
     // ------------------------------------------------------------------
-    // reserved low-page register ports (stage B1; PLAN.md 4.1). The link
+    // reserved low-page register ports (stage B1; docs/architecture.md). The link
     // channel words (#00..#1C) live in the engine, the Event + scheduler
     // words (#20..#6F) live in the core bank below. Both are single-cycle,
     // no ready handshake, and are decoded before memif so a low-page
@@ -895,7 +895,7 @@ module t425_core #(
     reg reset_boot_pending_r, boot_entry_pending_r;
     reg halt_snapshot_valid_r;
 
-    // memory sequencer (stage A; PLAN.md 4.1): exactly one bus transfer is
+    // memory sequencer (stage A; docs/architecture.md): exactly one bus transfer is
     // outstanding at a time across the whole FSM. rd_act/wr_act are
     // combinational (see below); when either is set the FSM is frozen
     // (body_en = 0) while the transfer runs, then the body executes with
@@ -2373,7 +2373,7 @@ module t425_core #(
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 
-    // reserved low-page decode (stage B1; PLAN.md 4.1): #80000000..#1C are
+    // reserved low-page decode (stage B1; docs/architecture.md): #80000000..#1C are
     // the eight link channel words (engine register bank), #20..#6F are the
     // Event + scheduler/timer words (core register bank). Both are decoded
     // before memif so a low-page address never reaches mem_bram/mem_ext.

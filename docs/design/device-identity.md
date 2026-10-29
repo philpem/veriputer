@@ -1,6 +1,6 @@
 # Device identity and diagnostic scope
 
-Device identity preparation precedes the [T805 FPU implementation](t805-fpu-plan.md).
+Device identity is independent of the [T805 FPU](t805-fpu-numerics.md).
 `lddevid` reports a configured number; that number does not select a different
 instruction set, reproduce a silicon revision or add an FPU.
 
@@ -28,7 +28,7 @@ The parameter remains independent of `INCLUDE_T800_OPS` and `INCLUDE_T805_FPU`.
 Existing defaults remain zero for the processor/model and 2 for TVS2
 T425C qualification. A T805 identity used for an integer-reference comparison
 does not establish complete T805 support. The qualified integer baseline is
-recorded in [TVS2 qualification](../investigations/tvs2-qualification.md).
+recorded in [findings and decisions](../decisions.md#reset-and-silicon-compatibility).
 
 `rtl/t425/t425_device_ids.vh` defines family minimum/maximum values and named
 `DEVICE_ID_T425_A`, `DEVICE_ID_T425_B`, `DEVICE_ID_T425_C` and
@@ -89,9 +89,8 @@ respective family tests, including internal microcode tests.
 
 ### Bootloader and FPU qualification boundary
 
-The [generic identity evidence record](../investigations/generic-t32-identity.json)
-records successful ISPY 3.25 single-node discovery and a serial-bootstrap
-program whose five committed instructions match the golden trace, both using
+Historical checks recorded successful ISPY 3.25 single-node discovery and a
+serial-bootstrap program whose five committed instructions match the golden trace, both using
 `0xFFFFFFC4`. These checks establish the current integer boot paths only.
 The inspected ISPY loader accepts the generic four-byte word size; its program
 transfer does not require an FPU family identity.
@@ -99,8 +98,9 @@ transfer does not require an FPU family identity.
 Generic T32 conveys no FPU capability. Before changing defaults, qualify
 representative integer and FP payloads with the intended loaders and tools,
 checking explicit FP target selection or capability discovery rather than
-assuming it follows from the generic identity. Numerical FPU execution is not
-implemented, so that qualification remains pending. Use the family fallback if required.
+assuming it follows from the generic identity. Optional numerical FPU execution
+is implemented; these earlier integer-only checks do not qualify loader capability selection. Use a qualified family
+fallback if required.
 
 **Open question: dynamic configuration.** Software that chooses between FPU
 and non-FPU program images from the reported processor type needs separate
@@ -136,7 +136,8 @@ candidates. Do not classify entire source files as architectural: `DpathTX`
 and `TimeTX` also use `STEP REV`. The FPU sources add internal test-register
 packets and an `fpentry` selector 556 for stepping `fpusave`; ordinary FP
 loads/stores cannot substitute for those interfaces. `test80xd.occ` contains
-numerical routines worth reviewing separately after the FPU is implemented.
+numerical routines that need a separate applicability review before use with
+the integrated FPU.
 
 Full unmodified FTEST acceptance is not a prerequisite for the
 FPU. Use complete applicable TVS1 numerical cases, TVS2 integer snapshots and
@@ -146,9 +147,8 @@ facility from arbitrary internal microword execution.
 
 ## Revision investigation and remaining work
 
-The [recorded ROM audit](../investigations/device-stepping-rom-audit.json)
-pins the externally published dump archive and member hashes. Comparing
-unique address/microword records, excluding comments, found:
+An audit of externally published ROM dumps compared
+unique address/microword records, excluding comments, and found:
 
 | Comparison | Dump differences |
 | --- | --- |
@@ -188,9 +188,8 @@ adding revision-dependent behaviour.
 
 ## Validation scope
 
-The [identity qualification record](../investigations/device-identity-qualification.json)
-pins targeted TVS2 reports and their source/build manifests. Both zero/FF
-`lddevid` snapshots pass against T425C with ID 2 and T805G with ID 16, using
+Historical targeted TVS2 runs checked both zero/FF
+`lddevid` snapshots against T425C with ID 2 and T805G with ID 16, using
 the ordered preparation prefix. These are focused checks, not a new full
 690-case qualification. ISPY reports `T425c-20` and the exact single-node
 link map with ID 2.

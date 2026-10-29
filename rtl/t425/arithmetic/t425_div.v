@@ -2,7 +2,7 @@
 // 32-bit divisor, 32, 16 or 8 iteration clocks per operation (no combinational divider: those
 // hang synthesis tools and wreck the EP2C5 resource budget).
 //
-// Algorithm (Gavin Crate's recovered-T425 microcode recurrence, PLAN.md
+// Algorithm (Gavin Crate's recovered-T425 microcode recurrence, docs/architecture.md
 // Phase 2): keep a signed working remainder R and, for each of the 32
 // dividend bits (most-significant low-word bit first), shift R left one
 // place bringing in the next dividend bit, then add or subtract the divisor
@@ -19,7 +19,7 @@
 // word, which is why the same 32 steps cover both. Restoring and
 // non-restoring division produce identical quotient and remainder for every
 // non-zero divisor, so this is a drop-in replacement for the former 64-step
-// restoring unit (verified against it for all valid inputs; see PLAN.md M5).
+// restoring unit (verified against it for all valid inputs; see docs/architecture.md).
 //
 // Signed division (div/rem) is handled by the core: it divides magnitudes
 // and applies the sign to the results, matching the T414 microcode:
