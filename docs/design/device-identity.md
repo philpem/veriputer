@@ -136,7 +136,8 @@ candidates. Do not classify entire source files as architectural: `DpathTX`
 and `TimeTX` also use `STEP REV`. The FPU sources add internal test-register
 packets and an `fpentry` selector 556 for stepping `fpusave`; ordinary FP
 loads/stores cannot substitute for those interfaces. `test80xd.occ` contains
-numerical routines worth reviewing separately after the FPU is implemented.
+numerical routines that need a separate applicability review before use with
+the integrated FPU.
 
 Full unmodified FTEST acceptance is not a prerequisite for the
 FPU. Use complete applicable TVS1 numerical cases, TVS2 integer snapshots and

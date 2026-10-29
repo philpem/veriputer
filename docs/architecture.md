@@ -6,6 +6,20 @@ module ports, parameters and integration examples, see the [HDL user
 guide](hdl-user-guide.md). Source citations link to [References](reference.md);
 [Source errata](reference-errata.md) explains corrected readings and evidence.
 
+## Reading this page
+
+| Question | Start here |
+| --- | --- |
+| How does the RTL execute instructions? | [Core FSM and memory ownership](#the-core-fsm) |
+| How are RAM, links and external memory connected? | [Block diagram](#block-diagram) and [attached memory](#attached-memory-configuration-and-boot) |
+| What happens at reset or during process changes? | [Architectural state](#architectural-state), [Analyse](#analyse-bootstrap-state) and [scheduler timing](#scheduler-priority-and-queue-timing-contract) |
+| How does optional floating point overlap integer work? | [T805 FPU execution](#gated-t805-fpu-execution) |
+| What timing is supported? | [Current audited coverage](#current-audited-timing-coverage) and the algorithm sections |
+| How do I observe execution? | [Harness contract](#the-harness-contract) |
+
+Historical timing tables identify the measured revision. Use current contracts
+and their linked tests when integrating or changing the design.
+
 ## Source organisation
 
 `rtl/t425/core/` contains the CPU FSM and registers. Arithmetic units,
@@ -54,7 +68,7 @@ remain unqualified.
                     +-----------------------------------------------+
 ```
 
-- `mem_core` holds the internal user RAM (default 1024 words = 4KB).
+- `mem_core` holds the internal user RAM (default 1024 words = 4 KB).
   Its registered port A serves CPU data accesses; port B serves instruction
   fetch and link DMA, with the engine taking priority over fetch. Fast CPU
   accesses issue from decode; routed accesses use the memory sequencer's
@@ -124,12 +138,13 @@ The transputer instruction stream is a sequence of *bytes*, each holding a
 byte:  [ function (high nibble) | operand (low nibble) ]
 ```
 
-- Thirteen direct functions execute immediately (j, ldlp, ldnl, ldc, ldnlp, ldl,
+- Thirteen direct functions select their operation (j, ldlp, ldnl, ldc, ldnlp, ldl,
   adc, call, cj, ajw, eqc, stl, stnl) plus `opr`, which executes the
   *secondary* instruction whose number has accumulated in `Oreg`.
-- Two functions are prefixes: `pfix` shifts `Oreg` left 4 bits after adding
-  its operand; `nfix` does the same but sign-extends, which is how negative
-  operands form. `Oreg` clears after every non-prefix instruction.
+- Two functions are prefixes. First combine the operand nibble with `Oreg`
+  using bitwise OR. `pfix` shifts that result left by four bits; `nfix`
+  complements that result before shifting it left by four bits. Values wrap
+  to 32 bits. `Oreg` clears after every non-prefix instruction.
 - Bytes fetch lowest-address-first from little-endian words. An instruction
   may span word boundaries freely.
 
@@ -371,14 +386,14 @@ state definitions live in the RTL.
 |-------|------|
 | `StFetch` | Fetch an instruction word |
 | `StDecode` | Consume a prefix or decode and execute an instruction |
-| `StRead` | Complete a routed memory read |
+| `StRead` | Complete a memory read, including a fast internal load |
 | `StWrite` | Complete a routed memory write |
 | `StCallw` / `StCallFast` | Routed / direct internal-RAM call-frame writes |
 | `StError` | Halt on an unsupported secondary instruction |
 
 Fetch position lives in three registers: `ibase` (word address of `ireg`),
 `ibyte` (next byte within that word, 0-3) and `insn_pc` (the byte address of
-the current instruction's first byte, used for traces and relative jumps). The
+the current instruction's first byte, used to identify trace records). The
 next-instruction address is `ibase + ibyte + 1`; `j`, `cj` (taken) and `call`
 compute their target from it and restart the fetch at the new `Iptr`, which
 may be byte-granular within a word.
@@ -525,19 +540,13 @@ stage loads the payload at MemStart before jumping to it. The model's temporary
 loader reservation and timing limits are documented in the
 [verification guide](verification.md#booting-a-cpu-test-from-simulation-rom).
 
-The ordinary instruction-corpus and edge-test migration uses the same
-parallel-link path
-while preserving assembled payload bytes and absolute addresses at MemStart.
-Arithmetic integration scoreboards retain their accepted-decode probes and
-external tick accounting; their transport helper boots the processor before
-measurement and verifies the architectural state at payload entry. Reset/reload
-cases repeat that boot sequence on the existing processor instance. The general
-CPU trace driver also accepts a parallel-link stream for ordinary
-control/branch probes. PR3 covers eight arithmetic suites, ordinary corpus and
-edge cases, ordinary MOVE word-path cases, throughput, coherence and identity
-checks. PR3 is complete. PR4 migrates scheduler, timer, event, debugger and
-Analyse fixtures through the same boot paths and is complete. FP and network
-harness migrations are complete in PR5 and PR6.
+CPU integration fixtures use ROM or parallel-link boot and validate the state
+at payload entry before applying their instruction scoreboard. Arithmetic
+fixtures preserve accepted-decode probes and independent external-tick
+accounting. Reset/reload cases repeat bootstrap on the existing processor.
+The [verification guide](verification.md) documents the shared runners and
+[Maintenance](maintenance.md#maintaining-booted-control-fixtures) explains
+how to preserve these contracts when extending a fixture.
 
 Scheduler fixtures execute stores, queue-pointer instructions, `gajw` and
 `runp` to establish their measured process state. A high-priority Event waiter
@@ -734,12 +743,11 @@ nodes fail instead of manufacturing memory contents.
 
 ## Multi-core
 
-The end goal runs several cores per FPGA. The architecture supports this by
-construction: each core owns its RAM, and the standalone link engine supports
+Multiple cores communicate through parallel links: each core owns its RAM, and the standalone link engine supports
 on-chip parallel links. Historical resource budgets were planning targets;
 BRAM mapping checks do not establish logic area, device fit or achievable
-clock frequency. Vendor implementation and board operation remain to be
-validated.
+clock frequency. Device capacity and timing depend on the selected core configuration;
+board operation requires separate validation.
 
 ## Fractional multiplication
 
@@ -1041,9 +1049,9 @@ difference from unavoidable memory wait states.
 Scheduler register transfers now use the existing core-bank CPU port directly
 when no routed transaction or armed write owns it. StSaveW writes one saved
 slot per processor clock; StSnpRst/StSnpRstN consume combinational bank reads.
-Other transactions retain their routed sequencing. The simulation-only load
-port still has highest priority, and an engine write still wins a same-slot CPU
-collision as defined by core_regs. Each save retains its architectural write
+Other transactions retain their routed sequencing. In `core_regs`, an engine
+write wins a same-byte CPU collision; unselected byte lanes retain their
+CPU updates. There is no simulation preload port. Each save retains its architectural write
 metadata; scheduler switches emit no instruction record.
 
 This reduces the isolated accurate-mode Event response after DIV from 61 to 54
@@ -1223,10 +1231,11 @@ engine fixtures explicitly bind the unused tap.
 Both views read the same eight words before a simultaneous write. The
 original per-byte CPU, boot and DMA arbitration, initial MinInt contents,
 writes during reset and subsequent updated values remain unchanged. The
-new view adds no request, state or transfer cycle. Physical synthesis may
-replicate the bank for another read port: the measured Cyclone V fit uses
-four additional M10Ks. This cost and the limited Virtex-6 gain are recorded
-in the verification comparison.
+new view adds no request, state or transfer cycle. An earlier Cyclone V fit
+replicated the bank into four additional M10Ks. The current Quartus logic-bank
+policy described under [link ownership](#link-commands-and-ownership) prevents
+that tiny-bank RAM inference. The [mapping record](verification.md#quartus-tiny-link-bank-mapping)
+separates the earlier cost from the subsequent implementation.
 
 
 Fetch suppression requires a matching outstanding speculative transfer or a

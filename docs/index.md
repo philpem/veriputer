@@ -6,7 +6,8 @@ golden model and external results recorded from transputer silicon.
 
 The implementation includes integer instructions, two-priority scheduling,
 timers, link boot, channel transfers and C011/C012 link adaptors. Optional
-integer instructions and faster arithmetic implementations are configurable.
+integer instructions, T805 floating-point execution and faster arithmetic
+implementations are configurable.
 The [HDL user guide](hdl-user-guide.md) explains those choices and their
 integration requirements.
 

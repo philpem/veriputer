@@ -5,6 +5,21 @@ conventions, regression checks and behaviour that existing repairs protect. The
 [HDL user guide](hdl-user-guide.md) describes module interfaces and integration
 settings.
 
+## Choose a maintenance task
+
+| Task | Guidance |
+| --- | --- |
+| Find the relevant code | [Repository map](#where-maintained-support-code-lives) |
+| Add or correct an instruction | [Change procedure](#how-to-add-or-correct-an-instruction), [commit contract](#the-commit-path-checklist) and [coding conventions](#code-conventions) |
+| Change a CPU test fixture | [Booted control fixtures](#maintaining-booted-control-fixtures) and [build/cache contracts](#generated-hdl-in-regression-fixtures) |
+| Change memory or link integration | [RAM portability](#internal-ram-portability), [host adaptor](#parallel-host-adaptor-maintenance) and [attached configuration](#attached-configuration-ownership) |
+| Change arithmetic or scheduling | [Arithmetic selectors](#maintaining-arithmetic-selectors) and [scheduler timing](#maintaining-scheduler-timing) |
+| Evaluate an FPGA optimisation | [Comparison policy](#fpga-comparison-policy) and [screening before full qualification](#screen-before-full-qualification) |
+| Update documentation | [Documentation style](#documentation-style) and the prose-only checks in `AGENTS.md` |
+| Investigate a regression | [Repair contracts](#repair-contracts) and [verification commands](verification.md#running-the-gates) |
+
+## Preserve execution and observation
+
 New CPU harnesses should use [ROM boot](verification.md#booting-a-cpu-test-from-simulation-rom)
 or the existing parallel-link bootstrap. Initialise CPU workspace and test data
 with executed setup code. Keep the complete startup trace and validate the
@@ -282,11 +297,10 @@ authorise another target, seed or constraint sweep.
 A historical area win on a different device or older core does not establish
 value on current main. Preserve a negative current-platform result, hold the
 candidate when its trade-off is unsuitable, and keep its old qualification
-record unchanged. In particular, PR23's current selector probe remains held;
-PR24/25 FPU work and the comparison policy landed through PR33 after fresh
-combined qualification on the unchanged PR32 core. PR34 remains an unmerged
-routing experiment with mixed packing/clock results. Current enabled-FPU
-physical performance is unmeasured.
+record unchanged. PR23 and PR34 were closed without merging after their
+selector/routing trade-offs did not justify adoption. PR24/25 FPU work and the
+comparison policy landed through PR33 after fresh combined qualification on
+the PR32 core. Current enabled-FPU physical performance is unmeasured.
 
 ### Screen before full qualification
 
@@ -853,8 +867,8 @@ and preserve the published ENDP 13-clock count versus recovered Rev C
 silicon timing capture. Keep prefixes, refill, commit and idle entry separate.
 Native mode stays accelerated, and asynchronous callers and resumable contexts
 require their own tests. Document new discrepancies with their discriminating tests and
-gate each repair independently. Do not add native external-bus waits to imitate
-the optional physical Phase 8 bus.
+gate each repair independently. Do not add native external-bus waits to
+imitate the optional T425 pin controller.
 
 ### Continuation checkpoints
 
@@ -1222,9 +1236,10 @@ is relative to end of T6 rather than a following E interval. Late notice and
 reassertion during recovery need a deterministic documented model policy;
 physical setup/hold and reset-time driver release remain board obligations.
 
-Before an RTL commit, run smoke, full test, synthesis and strict documentation. The
-full integration test gate currently takes about 26 minutes locally; older
-short timing estimates are not a planning guarantee. Routine CI selects short
+Before an RTL commit, run smoke, full test, synthesis and strict documentation.
+Full regression duration depends on hardware configurations, tool versions
+and cache state; historical timings are not a planning guarantee. Routine CI
+selects short
 pin/ownership witnesses; full TVS/ISPY and synthesis remain release/on-demand.
 
 The configured BootDMA handover starts periodic cadence even while CPU

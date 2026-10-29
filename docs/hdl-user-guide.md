@@ -129,7 +129,7 @@ waits to this interface.
 
 ### Internal memory
 
-The default 1,024 words provide 4KB at `0x80000000`. The first `0x70` bytes
+The default 1,024 words provide 4 KB at `0x80000000`. The first `0x70` bytes
 contain reserved registers and scheduler state; ordinary user RAM begins at
 `0x80000070`. The upper boundary is
 `0x80000000 + 4*INT_RAM_WORDS`.
@@ -180,7 +180,7 @@ processor or establish timing.
 For elapsed-time behaviour, set `SELF_TICK=0` and provide a one-clock pulse
 every microsecond on `tick_i`. The high-priority timer advances on each tick;
 the low-priority timer advances every 64 ticks. For a same-domain clock of
-20MHz, for example, pulse `tick_i` once every 20 processor clocks.
+20 MHz, for example, pulse `tick_i` once every 20 processor clocks.
 
 Keep `SYNC_TICK=0` when the pulse comes from a divider using `clk_i`. Use
 `SYNC_TICK=1` when the input comes from another clock domain, and ensure the
@@ -280,7 +280,7 @@ or 42 fast clocks; four such rows take 220 or 141 clocks.
 There is no BITREV algorithm selector. The implementation retains parallel
 reversal and adds the reference 36-clock or `n+4` timing when accurate mode
 applies. The [findings and decisions](decisions.md#parallel-bitrev)
-records why a serial option was not adopted.
+record why a serial option was not adopted.
 
 ### Approximate FPGA resource tradeoffs
 
@@ -339,7 +339,7 @@ both directions. Hold valid and data stable until acknowledgement. An offered
 byte remains owned by the transport until it is acknowledged. Connect unused
 receive-valid and transmit-acknowledgement inputs low.
 
-The parallel interface does not itself select a 5, 10 or 20Mbit/s serial rate.
+The parallel interface does not itself select a 5, 10 or 20 Mbit/s serial rate.
 For serial links, instantiate `link_serial` and choose:
 
 | Parameter | Default | Constraint |
@@ -347,12 +347,12 @@ For serial links, instantiate `link_serial` and choose:
 | `CLKS_PER_BIT` | 4 | At least four processor clocks per serial bit |
 | `OVERSAMPLE` | 4 | Positive receiver sample count that divides `CLKS_PER_BIT` |
 
-The serial bit rate is `clock_frequency / CLKS_PER_BIT`. At 40MHz, a divider
-of four gives 10Mbit/s. At 80MHz, the same divider gives 20Mbit/s. These are
+The serial bit rate is `clock_frequency / CLKS_PER_BIT`. At 40 MHz, a divider
+of four gives 10 Mbit/s. At 80 MHz, the same divider gives 20 Mbit/s. These are
 divider examples, not validated maximum core clocks. Data framing,
 acknowledgements and software feeding the link reduce useful byte throughput.
 
-With a shared 20MHz clock, the minimum divider of four gives 5Mbit/s. To use
+With a shared 20 MHz clock, the minimum divider of four gives 5 Mbit/s. To use
 a faster serialiser clock while keeping the processor at that frequency, you
 need a clock-domain bridge for the parallel data and acknowledgement signals.
 The wrappers do not supply that bridge.
@@ -459,7 +459,7 @@ acknowledgement, the peer must retire the byte: lower valid or advance to the
 next byte. Continuous valid across acknowledged bytes is supported, including
 consecutive identical bytes in boot peek replies.
 
-This path has no serial framing or 5, 10 or 20Mbit/s rate limit. Throughput
+This path has no serial framing or 5, 10 or 20 Mbit/s rate limit. Throughput
 depends on the host bus cycles and core consumption; maximum clock frequency
 requires separate FPGA placement and timing measurements. Board address
 decoding and reset, analyse and error registers for a complete Inmos-style
@@ -503,7 +503,7 @@ The FuseSoC descriptor is `rtl/t425/t425.core`. Its default target exposes
 `t425_top` with observation disabled by default and virtual ticks; enable
 `ENABLE_OBSERVATION` when consuming traces. Its `synth` target uses the
 hardware boundary `t425_hw` with external ticks. Both expose all
-public parameters. The synthesis target performs Xilinx7-series RAM inference
+public parameters. The synthesis target performs Xilinx 7-series RAM inference
 before full logic mapping; it does not prove device fit or timing.
 
 ```sh
@@ -512,7 +512,7 @@ fusesoc --cores-root=rtl/t425 run --target=synth \
 ```
 
 The `lint` target elaborates the simulation boundary with Verilator.
-Use FuseSoC2 with the Edalize flow API. `make hdl-check` checks both exported
+Use FuseSoC 2 with the Edalize flow API. `make hdl-check` checks both exported
 targets; install FuseSoC, Verilator and Yosys before running it. The Makefile gates remain the
 maintained regression and generic synthesis path.
 

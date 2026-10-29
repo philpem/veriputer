@@ -12,6 +12,18 @@ external matrices describe those stages; they do not imply a fresh replay on
 the current source. Source corrections and their discriminating regressions
 are collected in [Source errata](reference-errata.md).
 
+## Choose a validation task
+
+| Task | Start here |
+| --- | --- |
+| Check a proposed change | [Running the gates](#running-the-gates) and [routine PR checks](#routine-pr-checks) |
+| Boot and trace a small program | [ROM or parallel-link boot](#booting-a-cpu-test-from-simulation-rom) |
+| Compare against transputer silicon | [TVS1](#external-tvs1-silicon-references), [TVS2](#external-tvs2-memory-snapshots) and [complete profile replay](#combined-optimisation-qualification) |
+| Exercise links and network software | [Serial links](#serial-link-tests), [host adaptors](#c011c012-link-adaptor-tests) and [ISPY](#ispy-host-link-transport-phase-7f) |
+| Check memory integration | [Native transactions](#native-external-memory-checks), [controller and bridge](#standalone-memory-controller-and-bridge) and [external DMA](#external-dma-verification) |
+| Diagnose slow builds or CI | [Executable reuse](#reusing-regression-executables) and [hosted cache measurements](#measuring-hosted-cache-reuse) |
+| Interpret historical measurements | Read each result's source, configuration and scope; [decisions](decisions.md) summarises adoption outcomes |
+
 ## What establishes ISA compatibility
 
 The validation has two independent comparison paths. During development,
@@ -195,9 +207,6 @@ and flushes each committed record, so failure paths retain completed work.
 `CPU_BOOT_ARTIFACT_DIR` selects another artifact root. Pending writes without a
 retirement are not emitted as fictitious instructions. All eight fixtures
 create matching sidecars, including batched and restart images.
-The migration passes 356 smoke tests, 938 full regression tests (8 optional
-toolchain skips), all 19 synthesis profiles and strict documentation checks.
-Recent artifact sets were also checked for complete traces and matching payloads.
 
 The ordinary MOVE matrix in `tests/test_move_words.py` uses the generated
 instrumented general driver with real parallel-link boot. Its 28 cases run
@@ -205,19 +214,17 @@ under both timer policies. Full startup/body traces remain in
 `sim/build/test_move_words/cases/`, with the transmitted stream and golden
 trace. Independent MOVE accepted-decode latency, physical word strobes and
 word-path suppression checks remain. Pin/link wakes, timer preemption and
-reset-cancellation probes in that module migrate separately in PR4. Their
-copy source and reserved-bank setup now execute through ordinary instructions,
+reset-cancellation probes initialise their copy source and reserved-bank setup
+through ordinary instructions,
 with complete startup/body traces retained. Pin/link wakes preserve partial-copy
 and cursor-save assertions, timer wakes retain the continuous offered tick
 calendar, and reset cases retain word-read/write strobe cancellation checks.
 
-Sixteen ordinary edge classes explicitly select link boot through
-`tests/core_edge_utils.py`. Their original body-indexed assertions remain,
-preceded by a checked full bootstrap. PR4 adds reviewed timer, ALT and register-byte
-classes individually. PR5 migrates FP classes through the general driver.
-CALL/RET/LEND and ordinary branch/prefetch probes
-also use link boot. PR4 migrates their sensitive control cases separately,
-retaining explicit micro-operation fault stimuli where needed.
+Edge classes select link boot through `tests/core_edge_utils.py` and retain
+body-indexed assertions after a checked full bootstrap. Timer, ALT, register-byte,
+CALL/RET/LEND and branch/prefetch probes preserve their independent assertions;
+explicit micro-operation fault stimuli remain where software cannot create
+the required collision or stall.
 
 The general `tb/tb_t425.cpp` driver accepts `--link-stream` and selects its
 parallel boot lane with `--boot-link 0..3` (default 0). This lets control-bundle
@@ -228,8 +235,8 @@ part of the complete CPU trace.
 
 ### FP CPU harness boot
 
-PR5 is complete. The shared stack, numerical, predicate, sequence and
-preemption fixtures execute real link startup before their existing FP programs.
+The stack, numerical, predicate, sequence and preemption fixtures execute
+real link startup before their FP programs.
 `--max-instructions` counts payload retirements; FP issue/completion indices
 remain global across startup and warm bootstrap. The existing observer queue
 checks completion PC, opcode and owner workspace. A final pending job drains
@@ -301,10 +308,10 @@ its artifacts under `sim/build/device-id-link/`.
 Choose a gate for the checks you need:
 
 ```
-make smoke         # pure-Python golden/unit tests, no Verilator   (~1 s)
+make smoke         # pure-Python golden/unit tests, no Verilator   (a few seconds)
 make test-one T=tests.test_boot   # one module
 make test          # syntax + lint + full unit/corpus regression   (depends on cached builds)
-make check         # syntax + lint + yosys synthesis (merge gate)  (~3 min)
+make check         # syntax + lint + yosys synthesis (merge gate)  (depends on the selected profiles and tools)
 make synth-check   # yosys synthesis only (minimal covering set)
 make ci            # everything: test + synth-check
 ```
@@ -532,9 +539,11 @@ Saved-selection and package-identity checks still run after extraction.
 To measure provisioning on two fresh hosted jobs at the same source revision:
 
 ```sh
-gh workflow run ci.yml --ref work/test-harness-improvements -f validation=toolchain
+REVIEW_REF=$(git branch --show-current)
+gh workflow run ci.yml --ref "$REVIEW_REF" -f validation=toolchain
 ```
 
+Run these dispatch commands from a named branch that you have pushed.
 The first job skips package-cache restoration, installs and saves its archives.
 The second requires the exact cache key from the first job. This diagnostic
 uses an isolated run/attempt generation; rerun the complete pair. Artifacts
@@ -559,13 +568,16 @@ uses an eight-minute fast tier and a separate cold tier as described under
 [Routine PR checks](#routine-pr-checks).
 
 Push the tested branch before dispatching the comparison. Supply a full base
-commit SHA matching the intended change selection. For example, this compares
-the harness branch with its original base:
+commit SHA matching the intended change selection. For example, select the
+pushed checkout branch and its common ancestor with `origin/main`. Check that
+this is the intended comparison before dispatching:
 
 ```sh
-gh workflow run ci.yml --ref work/test-harness-improvements \
+REVIEW_REF=$(git branch --show-current)
+COMPARISON_BASE=$(git merge-base origin/main HEAD)
+gh workflow run ci.yml --ref "$REVIEW_REF" \
   -f validation=performance \
-  -f comparison_base=757f81e68275fac168293d785682fb5a17008cc8
+  -f comparison_base="$COMPARISON_BASE"
 ```
 
 The comparison rejects missing or invalid bases. `selection.json` is written
@@ -1252,65 +1264,23 @@ the retained state before observation.
 
 ### Control-harness migration status
 
-PR4 is complete: 363 smoke tests, 956 full tests with eight optional toolchain
-skips, all 19 synthesis profiles and strict documentation checks passed. Scheduler image construction lives in
-`tb/scheduler_image.h`, with model-specific entry checks in
-`tb/scheduler_boot.h`. `tests/test_scheduler_boot_image.py` compares the C++
-bootstrap stream byte-for-byte with the Python builder at transfer boundaries.
-The six scheduler C++ drivers execute setup through real boot while preserving
-literal queue, alias, saved-context, write-order and accepted-decode assertions.
+Control fixtures use ROM or link boot with executed software setup. Scheduler
+image construction lives in `tb/scheduler_image.h` and model-specific entry
+checks in `tb/scheduler_boot.h`; `tests/test_scheduler_boot_image.py` compares
+the C++ and Python bootstrap bytes at transfer boundaries.
 
-Timers advance according to each fixture's offered tick calendar through
-bootstrap and body execution. `tests/test_timer_rate.py` derives its slice
-bounds from external pulse counts, prior worker jumps and public context-save
-writes. Timer-register readings are checked against that calendar; they do not
-supply the expected slice duration. Fixtures whose physical stimulus deliberately
-withholds ticks until TIN waiters are armed retain that policy during bootstrap.
+The fixtures preserve literal queue, alias, saved-context, write-order and
+accepted-decode assertions. Timer oracles derive expectations from offered
+external pulses, including bootstrap time. Tests that withhold ticks until a
+waiter is armed state that stimulus policy explicitly. Debugger cases use
+software stores and RUNP; delayed responses use native memory handshakes.
 
-Debugger context exchange uses software stores for its bank and real RUNP for
-priority entry. Internal timing cases retain their instruction occupancy checks.
-Response-delay cases use the native external RAM handshake, including byte-lane
-boot DMA, stable requests and exact bank read/write counts. The testbench no
-longer clears BRAM pending bits to manufacture those waits.
-
-Analyse lifecycle tests boot initial setup on Link3, leaving Link0 available
-for the transfer under inspection. Software establishes deliberately stale
-queue heads before the halt. The later warm-reset count-load is kept raw: it
-must expose retained Analyse A/B, queue heads and pending DMA before subsequent
-software initialisation. Replaying the ordinary startup at that boundary would
-erase the state being tested.
-
-Some safety probes deliberately inject an internal reset collision or a memory
-stall at an otherwise inaccessible micro-operation boundary. These remain
-explicit module fault stimuli after genuine software setup. They are distinct
-from ordinary workspace, register, queue or program initialisation. For link
-boot, mid-save reset checks expect `StStart` (110), while continuing to assert
-cleared control state, suppressed writes and bootstrap ownership.
-
-The ROM entry lifecycle uses immutable simulation ROM and software setup.
-`tb/cpu_setup_rom.vh` emits software setup into immutable simulation ROM for
-`tb/tb_timer_resume.sv` and `tb/tb_scheduler_resume.sv`. These fixtures withhold
-the external tick source until the third unsuccessful low timer-walk comparison;
-the CPU clock and memory responses continue normally. The subsequent offered
-ticks expire the already armed high timer deadline, or EventReq wakes the parked
-high process. This deliberately controlled stimulus replaces the earlier
-continuous-tick setup and direct alarm injection. No CPU timer is reset or assigned
-a new phase. Checkpoint, alarm, continuation, reset and Analyse assertions remain.
-MOVE wake/preemption/reset probes now boot their software setup and retain their
-independent partial-copy, cursor, ordering and reset-strobe checks. The dedicated
-MOVE2D word probe executes RUNP and a complete 4 KiB fixture-copy MOVE from
-immutable ROM, preserving all guard bytes and exact body timing checks. Event
-pin cases retain body-relative 100/400-clock pulses and full startup trace
-comparison. Virtual-timer CALL/RET/LEND/CJ probes boot from simulation ROM,
-avoiding blocking link-loader idle quanta while preserving their relative code.
-They compare the global retirement count divided by 64 with the timer, including
-an original baseline and a 50-LDC software prefix that crosses the first
-64-quantum boundary; clocks are not seeded.
-Transport fairness retains explicitly labelled internal port/service-due fault
-stimuli after software architectural setup. Control-record/branch diversion
-probes passed their focused checks and the complete regression. FP, network and
-ISPY migrations are complete. Loader removal is phase seven; retirement and
-observation separation follow in phases eight and nine.
+Warm Analyse/count-load cases expose retained state before software clears it.
+Explicit module fault stimuli still cover otherwise inaccessible reset and
+stall collisions after real setup. These are not architectural-state preload.
+The [maintenance contracts](maintenance.md#maintaining-booted-control-fixtures)
+explain the invariants to preserve when changing a fixture. The historical
+migration sequence and intermediate test counts remain in Git history.
 
 ## Link ownership and command checks
 
@@ -2522,10 +2492,10 @@ phase alignment, pad timing and a resolved post-configuration delay.
 The focused boot drivers are `tests.test_t425_memory_boot` and
 `tests.test_t425_memory_boot_boundary`. The boundary driver uses full PINS
 configuration with a 30-word internal RAM and a 12-byte link image. Its first
-eight bytes enter internal addresses0x80000070–0x80000077; the last four become
-physical SRAM byte writes at0x80000078–0x8000007b. The boundary byte remains
+eight bytes enter internal addresses `0x80000070–0x80000077`; the last four become
+physical SRAM byte writes at `0x80000078–0x8000007b`. The boundary byte remains
 owned and unacknowledged during configuration. After readiness, four writes
-retire exactly once, count-load completes with Wptr0x8000007c, and CPU traces
+retire exactly once, count-load completes with Wptr `0x8000007c`, and CPU traces
 verify boot-link C adoption and instruction execution across the boundary.
 This provides a functional integration witness for queued external bootstrap
 traffic and the separate memory/link/CPU release conditions.

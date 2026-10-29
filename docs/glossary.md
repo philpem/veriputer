@@ -55,8 +55,8 @@ Link adaptor (C011, C012)
 
 TRAM
 :   TRansputer RAM module: the standard plug-in transputer module specified
-    in Inmos technical note 29 (see [References](reference.md)). Fitting an
-    EP2C5 FPGA into this format remains a future hardware target.
+    in Inmos technical note 29 (see [References](reference.md)). A TRAM board
+    needs its own pin, power, clock and physical-interface qualification.
 
 Secondary instruction
 :   An operation selected by `opr`, with an operation number built through

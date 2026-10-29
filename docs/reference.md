@@ -325,7 +325,8 @@ pins, boot, memory, links and instruction coverage.
 SGS-Thomson Microelectronics (1996b) *IMS T805: 32-bit floating-point transputer*. 42
 1440 06, February. Available at: [archived data
 sheet](https://transputer.net/ibooks/dsheets/t805.pdf). Related-device reference; its
-floating-point unit is outside the T425 implementation.
+floating-point unit defines the optional T805 extension enabled by
+`INCLUDE_T805_FPU`.
 
 <a id="sgs-thomson-isa-summary"></a>
 
