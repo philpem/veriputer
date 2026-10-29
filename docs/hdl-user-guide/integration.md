@@ -313,7 +313,15 @@ physical power-on circuit.
 
 Connect `analyse_i`, `errorin_i` and `eventreq_i` to their service inputs.
 Tie unused inputs low. `eventreq_i` is an asynchronous request; keep it
-asserted until `eventack_o` acknowledges it. `eventwaiting_o` reports a process
+asserted until `eventack_o` acknowledges it. The production `t425_hw` and
+`t425_memory_top` wrappers pass it through two `ASYNC_REG` registers. Assertion
+and release reach the core after two sampling edges; the core acts on that
+registered level on a subsequent edge. Direct `t425_top` or `t425_core`
+integrations must supply a level synchronous to `clk_i`, or add this boundary
+externally. A third register masks synchroniser startup after reset, preserving
+a request held high across reset as distinct from a fresh post-reset request.
+This does not establish the datasheet's complete Event latency.
+`eventwaiting_o` reports a process
 waiting on the event channel. `error_o` reports the fatal unimplemented-opcode
 state; it is not the processor's sticky Error flag. `errorpin_o` implements the
 datasheet Error pin by combining that flag with `errorin_i`.
@@ -334,13 +342,17 @@ For serial links, instantiate `link_serial` and choose:
 
 | Parameter | Default | Constraint |
 | --- | ---: | --- |
-| `CLKS_PER_BIT` | 4 | At least four processor clocks per serial bit |
+| `CLKS_PER_BIT` | 4 | 4 to 5041 processor clocks per serial bit |
 | `OVERSAMPLE` | 4 | Positive receiver sample count that divides `CLKS_PER_BIT` |
 
 The serial bit rate is `clock_frequency / CLKS_PER_BIT`. At 40 MHz, a divider
 of four gives 10 Mbit/s. At 80 MHz, the same divider gives 20 Mbit/s. These are
 divider examples, not validated maximum core clocks. Data framing,
 acknowledgements and software feeding the link reduce useful byte throughput.
+
+Invalid divider or oversampling values fail elaboration. The upper divider
+bound keeps the frame timeout and sample positions representable by the
+existing 16-bit counters; it adds no hardware for valid configurations.
 
 With a shared 20 MHz clock, the minimum divider of four gives 5 Mbit/s. To use
 a faster serialiser clock while keeping the processor at that frequency, you

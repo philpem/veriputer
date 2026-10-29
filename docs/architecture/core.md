@@ -100,6 +100,14 @@ follow the project's per-byte fetch model (`BuildNextInstruction` in
 without specifying this interlock; model parity does not establish a measured
 silicon self-modifying-code guarantee.
 
+Normal code loading should target an inactive buffer. Wait for the receiving
+operation to complete before transferring control to its entry point. Do not
+rely on concurrent DMA modification of instructions already executing: its
+silicon behaviour is unqualified, and the RTL does not snoop DMA writes into
+its current instruction word. Engine activity still invalidates the speculative
+word. Supporting live-code modification would require a separately justified
+coherence policy and its hardware cost.
+
 The encoding rules live in `tools/tp_isa.py`. For `nfix`, complement the
 accumulated operand before shifting it left four bits. Independent assembler
 vectors check this correction to the published microcode sketch.
@@ -162,6 +170,12 @@ transfer records address, read/write direction and fetch classification. A
 background prefetch can overlap decode; a foreground request waits for that
 transfer to drain. `body_en` combines this memory progress with command-interface
 readiness, so a stall preserves the architectural operation.
+
+Speculative reads are restricted to internal user RAM. An unused successor
+must not issue an external read that can have side effects or wait indefinitely.
+Demand fetch still reaches external code, including code spanning the end of
+internal RAM. This is an integration policy; the references do not establish
+the silicon's exact boundary-prefetch behaviour.
 
 Sequential prefetch targets the next word. Direct `j`, taken `cj` and `gcall`
 can request their target word; CALL retains its separate frame-write and demand
@@ -330,6 +344,12 @@ and Analyse admission read these internal registers. Scheduler deferral uses
 `sched_retire_pending_r` to retain outgoing-process classification until the
 existing retirement edge; it does not add a pipeline or a second commit detector.
 
+Fast accesses, arithmetic-unit launches and branch speculation share the
+`dec_op_ok` acceptance predicate. `retire_metadata` centralises opcode metadata
+and unmasked Analyse classification. Retirement pulses, scheduler deferral,
+prefix clearing, PC/register snapshots and continuation updates stay at their
+original execution states; calling the helper adds no clock or register.
+
 `ENABLE_OBSERVATION=1` retains CPU/write/FP metadata and public outputs for
 simulation. Zero makes those observations constant zero while functional
 retirement, write byte enables, FP jobs and saved FP contexts remain active.
@@ -347,7 +367,10 @@ is the project's interrupted-move trace convention, shared by the RTL and golden
 `t425_hw` is the hardware integration boundary. It omits trace fanout and
 exposes parallel link lanes, core service and timer signals, and defaults to
 external timer ticks (`SELF_TICK=0`). Transport
-inputs use the processor clock domain; the core synchronises EventReq, and
+inputs use the processor clock domain. Both production hardware wrappers
+synchronise EventReq through two marked registers before it reaches the core;
+the reusable `t425_top` and `t425_core` interfaces require a same-clock level.
+The core handles edge detection, rearming and acknowledgement, and
 `SYNC_TICK=1` synchronises an external tick source. `errorpin_o` combines the
 sticky Error flag with ErrorIn, while `error_o` reports the fatal
 unimplemented-opcode state. Board clock/reset conditioning, serialisers and

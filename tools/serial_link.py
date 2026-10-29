@@ -37,10 +37,10 @@ class LinkSerial:
     def __init__(self, clks_per_bit=4, oversample=4):
         self.C = int(clks_per_bit)
         self.OV = int(oversample)
-        if self.C % self.OV != 0:
-            raise ValueError('OVERSAMPLE must divide CLKS_PER_BIT')
-        if self.C < 2 * S_SYNC:
-            raise ValueError('CLKS_PER_BIT must be >= 4 (2-stage sync)')
+        if not 2 * S_SYNC <= self.C <= 5041:
+            raise ValueError('CLKS_PER_BIT must be 4..5041 (16-bit timing)')
+        if not 1 <= self.OV <= self.C or self.C % self.OV != 0:
+            raise ValueError('OVERSAMPLE must be positive and divide CLKS_PER_BIT')
         self.HALF = self.C // 2
         self.STEP = self.C // self.OV
         self.NSUM = 3 if self.OV >= 3 else 1

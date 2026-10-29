@@ -84,6 +84,20 @@ module t425_hw #(
     `include "t425_algorithms.vh"
     `include "t425_device_ids.vh"
 
+    // EventReq is a held asynchronous level at the hardware boundary
+    // (T425 datasheet section 6). The core consumes only the second stage;
+    // its edge/ACK state remains in the processor clock domain.
+    (* ASYNC_REG = "TRUE" *) reg eventreq_meta_r, eventreq_sync_r;
+    reg eventreq_valid_r;
+    always @(posedge clk_i) begin
+        // Sample throughout reset so its last level can distinguish a held
+        // request from a fresh assertion immediately after reset release.
+        eventreq_meta_r <= eventreq_i;
+        eventreq_sync_r <= eventreq_meta_r;
+        if (rst_i) eventreq_valid_r <= 1'b0;
+        else eventreq_valid_r <= 1'b1;
+    end
+
     t425_top #(
         .ENABLE_OBSERVATION(0),
         .MEMORY_BACKEND(MEMORY_BACKEND),
@@ -119,7 +133,7 @@ module t425_hw #(
         .timer_lo_o(timer_lo_o),
         .analyse_i(analyse_i),
         .errorin_i(errorin_i),
-        .eventreq_i(eventreq_i),
+        .eventreq_i(rst_i || !eventreq_valid_r || eventreq_sync_r),
         .eventack_o(eventack_o),
         .eventwaiting_o(eventwaiting_o),
 

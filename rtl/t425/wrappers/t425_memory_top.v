@@ -125,6 +125,18 @@ module t425_memory_top #(
     wire [31:0] mem_rdata;
     wire [3:0] mem_wbe;
     wire raw_reset = rst_i | power_rst_i;
+    // Match t425_hw's asynchronous EventReq boundary. Memory startup holds
+    // CPU execution, but must not reset or bypass the input synchroniser.
+    (* ASYNC_REG = "TRUE" *) reg eventreq_meta_r, eventreq_sync_r;
+    reg eventreq_valid_r;
+    always @(posedge clk_i) begin
+        // Sample throughout reset so its last level can distinguish a held
+        // request from a fresh assertion immediately after reset release.
+        eventreq_meta_r <= eventreq_i;
+        eventreq_sync_r <= eventreq_meta_r;
+        if (raw_reset) eventreq_valid_r <= 1'b0;
+        else eventreq_valid_r <= 1'b1;
+    end
     t425_memory #(
         .MEMORY_CONFIG_SOURCE(MEMORY_CONFIG_SOURCE),
         .MEMORY_PRESET(MEMORY_PRESET),
@@ -211,7 +223,7 @@ module t425_memory_top #(
         .timer_lo_o(timer_lo_o),
         .analyse_i(analyse_i),
         .errorin_i(errorin_i),
-        .eventreq_i(eventreq_i),
+        .eventreq_i(raw_reset || !eventreq_valid_r || eventreq_sync_r),
         .eventack_o(eventack_o),
         .eventwaiting_o(eventwaiting_o),
 

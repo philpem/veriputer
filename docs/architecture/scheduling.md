@@ -33,6 +33,28 @@ at Wptr - 12. `disc` disables the guard and participates in selection.
 Only the selected `in` consumes the event and raises EventAck. A held request
 cannot be consumed twice; EventReq must go low before the next event.
 
+## External-memory latency contract
+
+The real-clock transport budget limits a burst to four issued passes. It
+does not impose a cycle deadline on a pass already accepted by memory.
+The CPU waits for that pass to retire before leaving the pump, including a
+send read and any chained input write. A due high-priority timer or Event
+stops new pass issues but cannot cancel the owned memory transaction.
+
+External response latency therefore adds to CPU service latency even when
+the interrupted process and handler use internal RAM. A backend that can
+wait indefinitely gives no finite high-priority service bound. Hardware
+requiring a response deadline must bound the total wait of each accepted
+pass, including external bus ownership and controller waits. Timer clocks
+continue to follow their tick input while execution waits.
+
+The datasheet's maximum Event latency assumes internal memory accesses
+([SGS-Thomson Microelectronics (1996a)](../reference.md#inmos-t425), section 6). It does not qualify
+arbitrary external stalls. Independent CPU dispatch during an outstanding
+external link transfer would change the memory/concurrency contract and is
+not implemented as part of this repair. The directed external-DMA latency
+fixture checks stable ownership, delayed service and progress after response.
+
 ## Interrupted copies
 
 Low-priority moves and soft-channel rendezvous copies check high-priority

@@ -1,4 +1,4 @@
-"""Routed STL/SB writes cannot be discarded by background prefetch."""
+"""External demand fetches preserve routed STL/SB and multistate writes."""
 from scripts.rtl_sources import all_sources
 
 from pathlib import Path
@@ -28,13 +28,13 @@ class NativeStoreOrdering(unittest.TestCase):
             result = subprocess.run([str(executable)],
                                     cwd=directory, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("native store/prefetch ordering PASS", result.stdout)
+        self.assertIn("native demand/store ordering PASS", result.stdout)
 
-    def test_word_store_waits_for_prefetch(self):
+    def test_word_store_with_external_demand_fetch(self):
         self.run_case(0)
 
-    def test_byte_store_waits_for_prefetch(self):
+    def test_byte_store_with_external_demand_fetch(self):
         self.run_case(1)
 
-    def test_multistate_talt_writes_wait_for_prefetch(self):
+    def test_multistate_talt_writes_after_delayed_demand_fetch(self):
         self.run_case(2)
