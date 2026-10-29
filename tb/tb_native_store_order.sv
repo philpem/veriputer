@@ -1,6 +1,6 @@
-// Routed word/byte stores must survive a delayed background prefetch.
-// Real public native ports and a completion-only functional RAM model make
-// missing writes observable in both the following load and write count.
+// External code uses demand fetch only. Routed word/byte and multistate
+// stores must complete exactly once even with delayed instruction reads.
+// Public native ports and completion-only RAM expose missing/duplicate writes.
 module tb_native_store_order #(parameter integer RAM_WORDS = 0,
     parameter integer STORE_CASE = 0);
     reg clk = 0, rst = 1, rom = 1, boot = 0;
@@ -86,10 +86,10 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
         end
     endtask
 
-    reg pending_write_seen = 0;
+    reg external_prefetch_seen = 0;
     always @(posedge clk) begin
-        if (!rst && dut.core.mem_busy && dut.core.mem_pf && dut.core.ram_wr_o)
-            pending_write_seen <= 1;
+        if (!rst && RAM_WORDS == 0 && dut.core.mem_busy && dut.core.mem_pf)
+            external_prefetch_seen <= 1;
     end
 
     integer n;
@@ -112,7 +112,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
         boot = 1;
         reset_cpu();
         if (STORE_CASE == 0) begin
-            // Short image: the word store overlaps a delayed successor prefetch.
+            // Short image: store and load a workspace word from external code.
             send_byte(6);
             send_byte(8'h22); send_byte(8'h4a); send_byte(8'hd0);
             send_byte(8'h70); send_byte(8'h21); send_byte(8'hf5);
@@ -121,7 +121,7 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             next_trace(32'h80000073, 42);
             if (memory.ram[30] !== 42) $fatal(1, "STL store lost during prefetch");
         end else if (STORE_CASE == 1) begin
-            // Longer image: the byte store overlaps a delayed prefetch.
+            // Longer image: merge a byte into an external workspace word.
             send_byte(11);
             send_byte(8'h22); send_byte(8'h4a); send_byte(8'hd0);
             send_byte(8'h70); send_byte(8'h10); send_byte(8'h81);
@@ -137,8 +137,8 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             if (memory.ram[31] !== 32'h00002a2a)
                 $fatal(1, "SB store lost during prefetch");
         end else begin
-            // TALT enters two write states while a long external prefetch
-            // remains pending. Padding keeps its state slots clear of code.
+            // TALT enters multiple write states after a delayed demand fetch.
+            // Padding keeps its workspace state slots clear of code.
             send_byte(64);
             send_byte(8'h22); send_byte(8'h4a);
             send_byte(8'h24); send_byte(8'hfe);
@@ -147,16 +147,16 @@ module tb_native_store_order #(parameter integer RAM_WORDS = 0,
             first_link_ldc();
             next_trace(32'h80000072, 42);
             for (n = 0; n < 100; n = n + 1) tick();
-            if (!pending_write_seen) $fatal(1, "missing write/prefetch overlap");
             if (memory.ram[40] !== 32'h80000002 ||
                 memory.ram[41] !== 32'h80000001)
                 $fatal(1, "TALT workspace state writes lost");
         end
+        if (external_prefetch_seen) $fatal(1, "external instruction fetch was speculative");
         // No outstanding transaction may be duplicated while the CPU stops.
         for (n = 0; n < 50; n = n + 1) tick();
         if (memory.writes_completed != (STORE_CASE == 0 ? 8 : STORE_CASE == 1 ? 14 : 67))
             $fatal(1, "external store duplicated or lost: %0d writes", memory.writes_completed);
-        $display("native store/prefetch ordering PASS");
+        $display("native demand/store ordering PASS");
         $finish;
     end
     initial begin

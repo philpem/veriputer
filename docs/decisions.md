@@ -5,6 +5,30 @@ process. Detailed session logs and measurement inventories remain in Git
 history. Results apply to the tested source and configuration; later changes
 need their own qualification.
 
+## October 2026 RTL review repair scope
+
+Review findings are assessed against supported use and implementation cost.
+DMA loading an inactive code buffer, followed by completion and transfer of
+control, remains the normal loading pattern. Concurrent DMA modification of
+the currently executing instruction word has no established silicon guarantee.
+The proposed current-word snoop was not adopted: it would add address
+comparisons and routing for this rare use, and extend the supported coherence
+contract. CPU-store coherence and the existing speculative-word invalidation
+remain intact. This disposition is recorded in
+[issue 42](https://github.com/philpem/veriputer/issues/42).
+
+Speculative external reads have a different integration cost: an unused read
+can affect a peripheral or occupy the memory sequencer indefinitely. Speculation
+is therefore confined to internal user RAM, while demand fetch still reaches
+external code. Hardware EventReq synchronisation uses two sampling registers
+and one startup qualifier in each production wrapper; the reusable core interface stays synchronous. Invalid
+serial-divider geometry is rejected at elaboration without runtime circuitry.
+
+External DMA still retires its owned pass before the CPU leaves the transport
+pump. Its response latency is part of the service-time contract; independent
+CPU dispatch would need a larger concurrency change. Acceptance-predicate and
+retirement-metadata consolidation preserves the existing execution edges.
+
 ## Validating the instruction set
 
 The strongest compatibility evidence comes from running transputer programs on

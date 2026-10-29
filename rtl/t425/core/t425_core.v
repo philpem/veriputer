@@ -2188,9 +2188,11 @@ module t425_core #(
         ((pf_word[31:28] == 4'h2) || (pf_word[31:28] == 4'h6));
     wire [31:0] pf_issue_addr = branch_tail_pf ? pf_addr + 32'd4 :
                                (dec_br ? br_word : pf_next_addr);
-    // never prefetch the reserved low page (#80000000..#8000006F, the
-    // register banks, which answer with no ready handshake)
-    wire        pf_addr_ok   = (pf_issue_addr >= MEM_START);
+    // Speculate only into internal user RAM. External reads can have side
+    // effects or wait forever, even when this successor is never consumed.
+    // Demand fetch still reaches external memory through the normal route.
+    wire        pf_addr_ok   = (pf_issue_addr >= MEM_START) &&
+                              (pf_issue_addr < INT_END);
     // Secondary opcodes that leave StDecode for another state (RAM access,
     // iterative unit, scheduler, timer, channel, 2D move). A prefetch is only
     // issued on a decode cycle whose instruction stays in StDecode and does
@@ -3028,6 +3030,19 @@ module t425_core #(
     reg [2:0] m2d_dst_tmp_src;
     reg [2:0] m2d_col_tmp_src;
     reg [1:0] m2d_rows_tmp_src;
+    // Shared retirement metadata only: pulse/defer order, prefix clearing,
+    // PC, registers and continuation remain at their original state sites.
+    // Analyse classification always uses unmasked architectural operands.
+    task retire_metadata;
+        input [3:0] fn;
+        input [31:0] op;
+        begin
+            retire_fn_r <= (ENABLE_OBSERVATION != 0) ? fn : 4'd0;
+            retire_op_r <= (ENABLE_OBSERVATION != 0) ? op : 32'd0;
+            retire_deschedules_r <= instruction_deschedules(fn, op);
+        end
+    endtask
+
     task fp_issue_commit;
         input pop_integer;
         begin
@@ -3036,8 +3051,7 @@ module t425_core #(
             insn_first <= 1'b1;
             fp_mem_second_r <= 1'b0;
             retire_valid_r <= 1'b1;
-            trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0; retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (fp_numeric_opcode) : 32'd0;
-            retire_deschedules_r <= instruction_deschedules(4'hF, fp_numeric_opcode);
+            trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0; retire_metadata(4'hF, fp_numeric_opcode);
             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (pop_integer ? breg : areg) : 32'd0;
             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (pop_integer ? creg : breg) : 32'd0;
@@ -3061,9 +3075,7 @@ module t425_core #(
             fp_mem_second_r <= 1'b0;
             retire_valid_r <= 1'b1;
             trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-            retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-            retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-            retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+            retire_metadata(exe_fn, exe_op);
             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (indexed ? creg : breg) : 32'd0;
             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
@@ -3280,18 +3292,12 @@ module t425_core #(
     // Start on the final opcode's decode edge, rather than registering a
     // start pulse and adding an extra clock. These guards mirror StDecode's
     // boundary dispatch: a discarded decode must never start the unit.
-    wire decode_unit_blocked = fp_issue_blocked || memory_init_hold_i || sched_hold_decode || error_halt_r || analyse_halt_r ||
-        (retire_valid_r && analyse_i && retire_deschedules) || iword_dirty_r ||
-        status_reg[1] || status_reg[3] ||
-        (insn_first && (pump_required ||
-         (ten0_r && tint_en0_r && deadline_reached_tick(clk0_r, tnext0_r, tick_s)) ||
-         (eng_pend0_valid_i && (eng_pend0_tok_i != ENG_EVT_FALSE)) ||
-         (event_pending && !event_pri_r) ||
-         (pri && ((ten1_r && tint_en1_r && deadline_reached_tick(clk1_r, tnext1_r, tick_s & (phase_r == 6'h3F))) ||
-                  eng_pend1_valid_i || (event_pending && event_pri_r)))));
+    // Retain the read-only probe name used by existing timing harnesses;
+    // acceptance itself has one definition in dec_op_ok.
+    wire decode_unit_blocked = !dec_op_ok;
     wire shift_start = (SHIFT_ALGORITHM == SHIFTER_SERIAL) && body_en &&
         (state == StDecode) && (dfn == 4'hF) &&
-        ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && !decode_unit_blocked;
+        ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && dec_op_ok;
     wire [31:0] shift_result;
     wire shift_done;
     t425_shift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) shifter (
@@ -3302,7 +3308,7 @@ module t425_core #(
 
     wire longshift_start = (SHIFT_ALGORITHM == SHIFTER_SERIAL) && lshift_ok &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
-        ((op_now == SEC_LSHL) || (op_now == SEC_LSHR)) && !decode_unit_blocked;
+        ((op_now == SEC_LSHL) || (op_now == SEC_LSHR)) && dec_op_ok;
     wire [63:0] longshift_result;
     wire longshift_done;
     t425_longshift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) long_shifter (
@@ -3313,7 +3319,7 @@ module t425_core #(
     wire bitcnt_start = (BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
         (INCLUDE_T800_OPS != 0) && (areg != 32'd0) && body_en &&
         (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_BITCNT) &&
-        !decode_unit_blocked;
+        dec_op_ok;
     wire [31:0] bitcnt_result;
     wire bitcnt_done;
     t425_bitcnt #(.BITCNT_ALGORITHM(BITCNT_ALGORITHM)) bit_counter (
@@ -3324,7 +3330,7 @@ module t425_core #(
         (INCLUDE_T800_OPS != 0) && (exe_op == SEC_BITCNT);
     wire norm_start = (NORM_ALGORITHM == NORMALIZER_SERIAL) && body_en &&
         (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_NORM) &&
-        !decode_unit_blocked;
+        dec_op_ok;
     wire [63:0] norm_result;
     wire [6:0] norm_count;
     wire norm_done;
@@ -3351,7 +3357,7 @@ module t425_core #(
 
     wire crc_start = (CRC_ALGORITHM == CRC_SERIAL) && (INCLUDE_T800_OPS != 0) &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
-        ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE)) && !decode_unit_blocked;
+        ((op_now == SEC_CRCWORD) || (op_now == SEC_CRCBYTE)) && dec_op_ok;
     wire [31:0] crc_result;
     wire crc_done;
     t425_crc #(.CRC_ALGORITHM(CRC_ALGORITHM)) crc_unit (
@@ -3373,7 +3379,7 @@ module t425_core #(
 
     wire mul_start = body_en && (state == StDecode) && (dfn == 4'hF) &&
         ((op_now == SEC_MUL) || (op_now == SEC_PROD) ||
-         (op_now == SEC_FMUL) || (op_now == SEC_LMUL)) && !decode_unit_blocked;
+         (op_now == SEC_FMUL) || (op_now == SEC_LMUL)) && dec_op_ok;
 
     t425_mul #(.MUL_ALGORITHM(MUL_ALGORITHM)) multiplier (
         .clk_i     (clk_i),
@@ -4126,9 +4132,7 @@ module t425_core #(
                                     end else begin
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0;
-                                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                        retire_metadata(dfn, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         oreg_tmp_src = 3'd2;
@@ -4146,8 +4150,7 @@ module t425_core #(
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
@@ -4165,8 +4168,7 @@ module t425_core #(
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (a_local) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
@@ -4190,8 +4192,7 @@ module t425_core #(
                                     end
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (adc_sum[31:0]) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
@@ -4209,8 +4210,7 @@ module t425_core #(
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg + (op_now << 2)) : 32'd0;
                                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
@@ -4229,8 +4229,7 @@ module t425_core #(
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr + (op_now << 2)) : 32'd0;
                                     ibyte <= ibyte + 2'd1;
@@ -4254,8 +4253,7 @@ module t425_core #(
                                     insn_first <= 1'b1;
                                     retire_valid_r <= 1'b1;
                                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                    retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                    retire_metadata(dfn, op_now);
                                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? ((areg == op_now) ? 32'd1 : 32'd0) : 32'd0;
                                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
@@ -4278,8 +4276,7 @@ module t425_core #(
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (dfn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(dfn, op_now);
+                                        retire_metadata(dfn, op_now);
                                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
                                         if (areg == 32'h0) begin
@@ -4342,9 +4339,7 @@ module t425_core #(
                                             insn_first  <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hD) : 4'd0;
-                                            retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hD, op_now);
+                                            retire_metadata(4'hD, op_now);
                                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             a_wb_source = 6'd1; breg_wb_source = 5'd1;   // pop
                                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
@@ -4441,9 +4436,7 @@ module t425_core #(
                                         insn_first  <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                        retire_metadata(4'hF, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         start_iptr_r <= pc_now + 32'd1;
@@ -4500,8 +4493,7 @@ module t425_core #(
                                             insn_first<= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                            retire_metadata(4'hF, op_now);
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= 32'd0;
                                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
@@ -4624,8 +4616,7 @@ module t425_core #(
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                        retire_metadata(4'hF, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (next_now + areg) : 32'd0;
                                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
@@ -4644,8 +4635,7 @@ module t425_core #(
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                        retire_metadata(4'hF, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
@@ -4667,8 +4657,7 @@ module t425_core #(
                                             insn_first  <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                            retire_metadata(4'hF, op_now);
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (next_now) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             state     <= StFetch;
@@ -4766,8 +4755,7 @@ module t425_core #(
                                             retire_valid_r <= 1'b1;
                                             sched_defer_retirement(1'b1);
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                            retire_metadata(4'hF, op_now);
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
@@ -4797,8 +4785,7 @@ module t425_core #(
                                         retire_valid_r <= 1'b1;
                                         if (op_now == SEC_STOPP) sched_defer_retirement(1'b0);
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                        retire_metadata(4'hF, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
@@ -4833,8 +4820,7 @@ module t425_core #(
                                             insn_first <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                            retire_metadata(4'hF, op_now);
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
@@ -4887,8 +4873,7 @@ module t425_core #(
                                             insn_first <= 1'b1;
                                             retire_valid_r <= 1'b1;
                                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                            retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                            retire_metadata(4'hF, op_now);
                                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                             ibyte <= ibyte + 2'd1;
@@ -5148,9 +5133,7 @@ module t425_core #(
                                         insn_first <= 1'b1;
                                         retire_valid_r <= 1'b1;
                                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (op_now) : 32'd0;
-                                        retire_deschedules_r <= instruction_deschedules(4'hF, op_now);
+                                        retire_metadata(4'hF, op_now);
                                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (sec_a) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (sec_b) : 32'd0;
                                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (sec_c) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                         ibyte <= ibyte + 2'd1;
@@ -5200,9 +5183,7 @@ module t425_core #(
                                 retire_valid_r <= 1'b1;
                                 sched_defer_retirement(1'b0);
                                 trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                                retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                                retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                                retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                                retire_metadata(exe_fn, exe_op);
                                 trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                 trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                 ibyte <= ibyte + 2'd1;
@@ -5239,9 +5220,7 @@ module t425_core #(
                                 end
                             end
                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                            retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                            retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                            retire_metadata(exe_fn, exe_op);
                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (areg & 32'hFFFFFFFE) : 32'd0;
                             if (sched_live_r && (sched_analyse_r || analyse_i))
@@ -5273,9 +5252,7 @@ module t425_core #(
                                 insn_first <= 1'b1;
                                 retire_valid_r <= 1'b1;
                                 trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                                retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                                retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                                retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                                retire_metadata(exe_fn, exe_op);
                                 trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                 trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                 state <= StFetch;
@@ -5300,9 +5277,7 @@ module t425_core #(
                                 insn_first <= 1'b1;
                                 retire_valid_r <= 1'b1;
                                 trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                                retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                                retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                                retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                                retire_metadata(exe_fn, exe_op);
                                 trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                                 trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                                 state <= StFetch;
@@ -5313,9 +5288,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                     if ((exe_fn == 4'hF) && (exe_op == SEC_POSTNORMSN)) begin
@@ -5414,8 +5387,7 @@ module t425_core #(
                         oreg_tmp_src = 3'd1; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         if (lend_continue_r) begin
@@ -5444,8 +5416,7 @@ module t425_core #(
                         oreg_tmp_src = 3'd1; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         if ((exe_fn != 4'hA) || (areg == 32'd0)) begin
@@ -5504,9 +5475,7 @@ module t425_core #(
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                            retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                            retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                            retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                            retire_metadata(4'hF, exe_op);
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (shift_commit_a) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (shift_commit_b) : 32'd0;
                             trace_c_o <= (ENABLE_OBSERVATION != 0) ? (shift_commit_c) : 32'd0;
@@ -5540,8 +5509,7 @@ module t425_core #(
                         end
                         oreg_tmp_src = 3'd1; insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
-                        trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0; retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0; retire_metadata(exe_fn, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (pad_a_r) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (pad_b_r) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (pad_c_r) : 32'd0;
                         trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -5563,9 +5531,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (crc_result) : 32'd0;
                         trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_c_o <= (ENABLE_OBSERVATION != 0) ? (crc_result) : 32'd0;
@@ -5606,9 +5572,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LDIVX) begin
@@ -5664,9 +5628,7 @@ module t425_core #(
                         fp_mem_second_r <= 1'b0;
                         retire_valid_r <= 1'b1;
                         trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         trace_a_o <= (ENABLE_OBSERVATION != 0) ? (fp_exec_rem_r ? 32'd1 : (fp_exec_pop_r ? breg : areg)) : 32'd0;
                         trace_b_o <= (ENABLE_OBSERVATION != 0) ? (fp_exec_rem_r ? areg : (fp_exec_pop_r ? creg : breg)) : 32'd0;
@@ -5695,9 +5657,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (exe_op == SEC_LMUL) begin
@@ -5786,9 +5746,7 @@ module t425_core #(
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                            retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                            retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                            retire_metadata(4'hF, exe_op);
                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (mv_tail_b) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (mv_tail_c) : 32'd0;
                             trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                             ibyte <= ibyte + 2'd1;
@@ -5809,9 +5767,7 @@ module t425_core #(
                         status_reg[3] <= 1'b1;
                         retire_valid_r <= !mv_resume;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
@@ -5863,9 +5819,7 @@ module t425_core #(
                         retire_valid_r <= !(m2d_word_active ? m2d_resume : mv_resume);
                         m2d_word_active <= 1'b0;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
@@ -5965,9 +5919,7 @@ module t425_core #(
                         insn_first  <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -6045,9 +5997,7 @@ module t425_core #(
                         status_reg[3] <= 1'b1;
                         retire_valid_r <= !m2d_resume;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
@@ -6102,9 +6052,7 @@ module t425_core #(
                     insn_first  <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6180,9 +6128,7 @@ module t425_core #(
                     status_reg[1] <= 1'b1;         // GotoSNP
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (ts_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (ts_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (ts_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(ts_fn, ts_op);
+                    retire_metadata(ts_fn, ts_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (ts_a) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (ts_b) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (ts_c) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (ts_wptr) : 32'd0;
                     state <= StSnp;
@@ -6306,9 +6252,7 @@ module t425_core #(
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                            retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                            retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                            retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                            retire_metadata(4'hF, exe_op);
                             trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                             trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                             ibyte <= ibyte + 2'd1;
@@ -6337,9 +6281,7 @@ module t425_core #(
                         status_reg[3] <= 1'b1;
                         retire_valid_r <= !mv_resume;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         // The instruction is committed once here. Fetch/decode
@@ -6403,9 +6345,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -6453,9 +6393,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6477,9 +6415,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= 32'h0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0;
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -6503,9 +6439,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= 32'h0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0;
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -6540,9 +6474,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? ((body_rdata == NONE_SELECTED) ? 32'h1 : 32'h0) : 32'd0;
                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
@@ -6568,9 +6500,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (body_rdata) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6611,9 +6541,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     // Phase 7c: an event park raises EventWaiting and
@@ -6662,9 +6590,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6703,9 +6629,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                        retire_metadata(4'hF, exe_op);
                         trace_a_o   <= 32'h0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -6737,9 +6661,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (rst_old) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6774,9 +6696,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (4'hF) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(4'hF, exe_op);
+                    retire_metadata(4'hF, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -6832,9 +6752,7 @@ module t425_core #(
                         insn_first  <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                         trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (brk_w & 32'hFFFFFFFE) : 32'd0;
@@ -6989,9 +6907,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (exe_fn == 4'hD) begin                  // stl: pop
@@ -7023,9 +6939,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
@@ -7067,8 +6981,7 @@ module t425_core #(
                             insn_first <= 1'b1;
                             retire_valid_r <= 1'b1;
                             trace_pc_o <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                            retire_fn_r <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0; retire_op_r <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                            retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                            retire_metadata(exe_fn, exe_op);
                             trace_a_o <= (ENABLE_OBSERVATION != 0) ? (exe_next) : 32'd0;
                             trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
@@ -7296,9 +7209,7 @@ module t425_core #(
                         retire_valid_r <= 1'b1;
                         sched_defer_retirement(1'b1);
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     end
@@ -7397,9 +7308,7 @@ module t425_core #(
                         retire_valid_r <= 1'b1;
                         sched_defer_retirement(1'b1);
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_first ? pc_now : insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -7777,9 +7686,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (ins_time) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (ins_head) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (ins_subsequent) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -7805,9 +7712,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -7843,9 +7748,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -7878,9 +7781,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -7916,9 +7817,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -7963,9 +7862,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (TIME_NOT_SET) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -8010,9 +7907,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (TIME_SET) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -8034,9 +7929,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_b_o <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     state <= StFetch;
@@ -8064,9 +7957,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0; trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
@@ -8090,9 +7981,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -8188,9 +8077,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
                         if (ibyte == 2'd3) begin
@@ -8218,9 +8105,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
                     if (ibyte == 2'd3) begin
@@ -8244,9 +8129,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -8278,9 +8161,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (breg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -8326,9 +8207,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -8352,9 +8231,7 @@ module t425_core #(
                         insn_first <= 1'b1;
                         retire_valid_r <= 1'b1;
                         trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                        retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                        retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                        retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                        retire_metadata(exe_fn, exe_op);
                         trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                         trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                         ibyte <= ibyte + 2'd1;
@@ -8380,9 +8257,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (areg) : 32'd0; trace_c_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_wptr_o<= (ENABLE_OBSERVATION != 0) ? (wptr) : 32'd0;
                     ibyte <= ibyte + 2'd1;
@@ -8415,9 +8290,7 @@ module t425_core #(
                     insn_first <= 1'b1;
                     retire_valid_r <= 1'b1;
                     trace_pc_o  <= (ENABLE_OBSERVATION != 0) ? (insn_pc) : 32'd0;
-                    retire_fn_r  <= (ENABLE_OBSERVATION != 0) ? (exe_fn) : 4'd0;
-                    retire_op_r  <= (ENABLE_OBSERVATION != 0) ? (exe_op) : 32'd0;
-                    retire_deschedules_r <= instruction_deschedules(exe_fn, exe_op);
+                    retire_metadata(exe_fn, exe_op);
                     trace_a_o   <= (ENABLE_OBSERVATION != 0) ? (testchan_dbuff_i) : 32'd0;
                     trace_b_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                     trace_c_o   <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;

@@ -33,7 +33,8 @@
 //                 The receiver samples the *centre* of each bit (or a
 //                 3-sample majority when OVERSAMPLE >= 3), starts its bit
 //                 clock on the detected start edge and resyncs to the
-//                 idle-LOW line per token. Requires CLKS_PER_BIT >= 4.
+//                 idle-LOW line per token. Requires 4 <= CLKS_PER_BIT <= 5041
+//                 so the timeout of 13 bit periods fits the 16-bit counters.
 //
 // TX divides the reference clock by CLKS_PER_BIT (no PLL). The receiver
 // front end synchronises the input before rising-edge detection. Its bit
@@ -70,6 +71,16 @@ module link_serial #(
     output wire        ser_out_o,
     input  wire        ser_in_i
 );
+
+    // Reject unsupported geometry before narrowing parameters below. These
+    // elaboration guards add no hardware for any valid configuration.
+    generate
+        if (CLKS_PER_BIT < 4 || CLKS_PER_BIT > 5041 ||
+            OVERSAMPLE < 1 || OVERSAMPLE > CLKS_PER_BIT ||
+            (CLKS_PER_BIT % OVERSAMPLE) != 0) begin : g_invalid_timing
+            invalid_link_serial_timing invalid_configuration();
+        end
+    endgenerate
 
     // ------------------------------------------------------------------
     // derived constants (16-bit so Verilog-2001 constant arithmetic can be
