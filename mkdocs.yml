@@ -30,27 +30,15 @@ nav:
   - Verification: verification.md
   - Maintenance: maintenance.md
   - Glossary: glossary.md
-  - References: reference.md
+  - References and useful documents: reference.md
   - Source errata: reference-errata.md
-  - Investigations:
-      - Serial BITREV area: investigations/bitrev-serial-area.md
-      - T425 release qualification: investigations/t425-release-qualification.md
-      - TVS2 memory qualification: investigations/tvs2-qualification.md
-      - Event and FP boundary: investigations/cpu-observation-event-boundary.md
-      - Test harness performance: investigations/test-harness-performance.md
-      - Harness improvement progression: investigations/test-harness-progression.md
-  - Design notes:
-      - CPU harness cleanup: design/cpu-harness-cleanup.md
-      - Device identity and diagnostic scope: design/device-identity.md
-      - Source and debug tasks: design/t425-structure-debug-todo.md
-      - T425 and T805 gap analysis: design/t425-t805-gap-analysis.md
-      - T805 FPU implementation plan: design/t805-fpu-plan.md
-      - T805 FP state contract: design/t805-fpu-state.md
-      - T805 FP numerical contract: design/t805-fpu-numerics.md
-      - Scheduler: design/phase3-scheduler.md
-      - Internal memory path: design/internal-memory-path.md
-      - Fetch-ahead: design/pipelined-core.md
-      - Fetch timing investigation: design/faithful-fetch.md
-      - Service pins: design/phase7-pins.md
-      - External memory proposal: design/phase8-mem-bus.md
-      - Configurable memory plan: design/configurable-memory-interface.md
+  - Findings and decisions: decisions.md
+  - Contracts:
+      - Device identity: design/device-identity.md
+      - T805 FP state: design/t805-fpu-state.md
+      - T805 FP numerics: design/t805-fpu-numerics.md
+  - Development story: history/development.md
+  - Appendices:
+      - Host-link transports: appendices/host-link-transports.md
+      - Vendor synthesis recipes: appendices/vendor-builds.md
+      - Optional agent memory: appendices/agent-memory.md

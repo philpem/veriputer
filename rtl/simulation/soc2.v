@@ -1,6 +1,6 @@
 // soc2 - two T425 cores on one clock, cross-wired by ports alone (Phase 4b).
 //
-// This is the two-core de-risking SoC for PLAN.md section 5 ("two occam
+// This is the two-core de-risking SoC for docs/architecture.md ("two occam
 // cores exchange over a cross-wired parallel link with zero glue logic"):
 // two unmodified t425_top instances, one shared clock/reset, and exactly one
 // parallel-link pair joined port-to-port. The T425's link fabric is designed
@@ -8,7 +8,7 @@
 // next, so the smoke wiring here is core0.Link1 <-> core1.Link2. Nothing
 // else is between the cores: no arbitration, no shared medium, no glue.
 //
-// Direction mapping (per PLAN.md section 2's port encoding):
+// Direction mapping (per docs/architecture.md):
 //   core0.Link1 out (d+valid) -> core1.Link2 in
 //   core0.Link1 out_ack       <- core1.Link2 in_ack
 //   core1.Link2 out (d+valid) -> core0.Link1 in

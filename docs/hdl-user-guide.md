@@ -56,7 +56,7 @@ memory backend before executing external code or accessing external data.
 `t425_top` retains the legacy zero-read placeholder by default for existing
 simulation harnesses; select `MEMORY_NATIVE` to use its external ports.
 The attached physical-memory path and remaining board work are described in the
-[configurable-memory design](design/configurable-memory-interface.md).
+[configurable-memory design](hdl-user-guide.md).
 
 ## Common configuration parameters
 
@@ -279,7 +279,7 @@ or 42 fast clocks; four such rows take 220 or 141 clocks.
 
 There is no BITREV algorithm selector. The implementation retains parallel
 reversal and adds the reference 36-clock or `n+4` timing when accurate mode
-applies. The [serial BITREV investigation](investigations/bitrev-serial-area.md)
+applies. The [findings and decisions](decisions.md#parallel-bitrev)
 records why a serial option was not adopted.
 
 ### Approximate FPGA resource tradeoffs
@@ -538,12 +538,12 @@ and timing measurements.
 ## External memory development
 
 The hardware wrapper exposes the implemented `MEMORY_NATIVE=1` request/ready
-backend. The [configurable memory plan](design/configurable-memory-interface.md)
-separates that interface from the future authentic T425 pin backend.
-`MEMORY_T425=0` remains rejected.
+backend. Existing `t425_top` and `t425_hw` wrappers continue to reject
+`MEMORY_T425=0`; use the explicit `t425_memory_top` wrapper to attach the
+implemented T425 configuration, refresh and DMA controller through native ports.
 
 The packaged `mem_t425bus` and `mem_t425_bridge` modules provide a standalone
-normal-cycle timing foundation. They are not instantiated by the wrappers.
+normal-cycle timing foundation, used by the explicit memory wrapper.
 Connect their separate pad input/output signals through a board adapter;
 `pad_oe_o[3:0]` controls the four byte lanes. The controller takes a 2×
 processor clock and direct T1–T6 durations of 1–4Tm. Its first clock edge after

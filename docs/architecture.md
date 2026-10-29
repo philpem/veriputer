@@ -29,6 +29,13 @@ change instruction availability, timing or revision behaviour; see
 
 ## Block diagram
 
+The interactive [T425 execution and memory diagram](diagrams/architecture-t425-core-20261028-234800/t425-core.html)
+shows the core, link engine and memory ownership. The
+[attached external-memory diagram](diagrams/architecture-t425-memory-20261028-234800/t425-memory.html) follows the
+optional pin-controller path through the bridge and startup owner. Both
+diagrams describe the RTL at commit 7c2303e; board timing and pad integration
+remain unqualified.
+
 ```text
                     +-----------------------------------------------+
                     |                  t425_top                     |
@@ -56,14 +63,15 @@ change instruction availability, timing or revision behaviour; see
   its transfer retries. `mem_bram` remains a standalone backend.
   Reset clears pending responses and port ownership without clearing the
   user RAM array. All writes use ordinary CPU or engine memory ports.
-  Four `mem_tdp_byte` banks store the byte lanes using synchronous
-  true-dual-port WRITE_FIRST inference templates. Each bank updates its raw
-  read result on every clock; `mem_core` selects accepted reads and holds the
-  last public read value outside the banks. This preserves response latency
-  and read-data holding while allowing Quartus II 13 to infer Cyclone II M4K
-  blocks. The storage has zero initial contents and no reset input.
+  Storage uses a generic word-wide array with byte write enables, or four
+  `mem_tdp_byte` banks when Quartus selects its banked form. Both use
+  synchronous true-dual-port WRITE_FIRST inference templates. Raw reads update
+  on every clock; `mem_core` selects accepted reads and holds the last public
+  read value outside storage. This preserves response latency and read-data
+  holding while allowing Quartus II 13 to infer Cyclone II M4K blocks. The
+  storage has zero initial contents and no reset input.
   Verilator builds expose the read-only `peek_word(index)` function for
-  on-demand inspection of the byte banks; synthesis builds omit it.
+  on-demand inspection of the selected storage form; synthesis builds omit it.
 - Requests outside the configured internal window, after reserved-register
   decoding, pass through the external-only `mem_arb`. `MEMORY_NATIVE` captures
   its payload and exposes a stable external request until completion.
@@ -156,7 +164,8 @@ and combined memory operations are integrated. The
 [numerical contract](design/t805-fpu-numerics.md) records operand domains,
 NaN payload/sign conventions, signed zeros and observed compatibility policies.
 All 432 FP-related TVS1 T805G cases pass in full with byte-exact, unmasked
-comparison, and synthesis passes. The full repository regression passes 744 tests without skips. Numerical and concurrency qualification remain separate from
+comparison in the historical qualification described in [Verification](verification.md).
+Numerical and concurrency qualification remain separate from
 instruction-cycle timing and physical T805 compatibility.
 
 FP_Error is separate from CPU Error. `fptesterr` pushes its inverse and clears
@@ -205,7 +214,7 @@ instructions have already committed. Public issue and completion hints let
 `tb/tb_t425.cpp` match metadata without changing the ordinary CPU JSONL keys.
 See [Verification](verification.md#t805-fpu-numerical-execution-and-overlap) for
 focused checks and qualification against the full corpus, and the
-[FPU plan](design/t805-fpu-plan.md) for remaining device-level work.
+[FP numerical contract](design/t805-fpu-numerics.md) for arithmetic scope and limits.
 
 #### FPU range and sticky helpers
 
@@ -276,7 +285,7 @@ The source-specific qualification history for these implementations is recorded
 in [verification](verification.md#historical-selector-and-fpu-qualification).
 Fresh acceptance of their combined integration with the later PR32 core passed
 full regression, synthesis and all five TVS profiles. See the
-[current integration record](investigations/fpu-current-integration-qualification.json).
+[findings and decisions](decisions.md#fpga-implementation).
 Current enabled-FPU Virtex-6/Cyclone V physical performance is unmeasured.
 
 ### Software floating point support
@@ -332,7 +341,7 @@ domain, `A` is a positive power-of-two sign-bit bound and `B` is the unsigned
 part-word value. The bit-fill policy also matches all 40,960 external TVS1
 records, including high bits outside the part word. TVS2 further discriminates
 the mask with a non-power-of-two input; see
-[TVS2 qualification](investigations/tvs2-qualification.md). Evidence for negative `A`
+[findings and decisions](decisions.md#reset-and-silicon-compatibility). Evidence for negative `A`
 covers #80000000 only. The microcode's `UnSign` operation reinterprets an
 unsigned value; it does not compute an absolute value.
 
@@ -413,12 +422,9 @@ The operand prefix, latched operand, E register, channel descriptor, instruction
 base, padding snapshots and MOVE length/cursors also select whole-word writes
 this way. Their dependent expressions still sample the previous values on the
 same edge. The further instruction-word/PC, Analyse/scheduler and timer-list
-selector bundle from held PR23 is not part of the current core. The current
-serial SHL/SHR decoder also retains its existing generic expressions; the
-proposed duplicate-result pruning remains held with that bundle. Its
-[historical qualification](investigations/remaining-selection-qualification.json)
-and [current portable probe](investigations/current-selector-portability-probe.json)
-are separate evidence.
+selector bundle from PR23 was not adopted. The serial SHL/SHR decoder retains
+its existing generic expressions. The [FPGA findings](decisions.md#fpga-implementation)
+summarise the measured trade-offs and disposition.
 
 The link engine stores its eight reserved words in four byte banks. Each byte
 lane selects its write address and data before storage, with CPU, boot and DMA
@@ -536,7 +542,7 @@ count, each advance is `(count - 1 + (pointer & 3)) & ~3`. Copy cursors and
 interruption checkpoints remain separate. Ready ALTWT preserves A/B/C.
 These discarded values are compatibility policies, not additional live-stack
 guarantees. Original discriminating tests and qualification limits are listed
-in [TVS2 qualification](investigations/tvs2-qualification.md).
+in [Source errata](reference-errata.md#tvs2-register-and-bootstrap-observations).
 
 TESTLDS exposes the measured J0-break enable pattern `0x7f800000` while keeping
 that representation separate from internal scheduler flags. Raw TESTSTS
@@ -568,7 +574,7 @@ ROM entry or this link-bootstrap lifecycle. The public simulation entry
 overrides and preload ports have been removed. The opt-in golden bootstrap model
 tracks genuine halt-snapshot validity independently of TESTPRANAL reset-mode
 reporting, so a later scheduler-empty STOPP reset captures live idle context. The
-[TVS2 lifecycle investigation](investigations/tvs2-qualification.md#start-lifecycle-resolution)
+[findings and decisions](decisions.md#reset-and-silicon-compatibility)
 records the reference and published-loader evidence.
 
 ## Link commands and ownership
@@ -1398,7 +1404,7 @@ shift; there is no BITREV algorithm selector or serial reversal unit. Native
 execution takes one decode clock. Accurate mode pads BITREVWORD to 36 clocks
 and BITREVNBITS to `n+4` for counts from zero through 32. Counts outside that
 domain retain the compatibility policy and have no new reference timing claim.
-The [serial-area investigation](investigations/bitrev-serial-area.md) records
+The [BITREV findings](decisions.md#parallel-bitrev) explain
 the decision to retain this implementation.
 
 ## MOVE2D filter restoration
@@ -1499,7 +1505,7 @@ controller when supplied with reference ticks. S1=0 is inactive;
 S2–S4=0 follow table 5.3 note 7 and figure 5.19: low in T1–T5, high for
 the first actual T6 Tm, then low through remaining T6/E. This corrects the
 contradictory §5.2 prose. Idle/reset high is a portable ownership convention. See the
-[Phase 8 design input](design/phase8-mem-bus.md) for the remaining work.
+[HDL user guide](hdl-user-guide.md) for integration requirements.
 
 
 ### External wait sampling

@@ -1,6 +1,3 @@
-# Local findings/errata remain untracked; PLAN.md is the tracked handoff
-FINDINGS.md
-
 # External reference material (copyrighted; downloaded locally, never committed)
 docs/external/*
 !docs/external/README.md

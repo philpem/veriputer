@@ -12,6 +12,26 @@ external matrices describe those stages; they do not imply a fresh replay on
 the current source. Source corrections and their discriminating regressions
 are collected in [Source errata](reference-errata.md).
 
+## What establishes ISA compatibility
+
+The validation has two independent comparison paths. During development,
+small programs run on the Python instruction model and the RTL, with their
+committed state and writes compared. For silicon conformance, the RTL runs
+external TVS programs and its returned bytes are compared directly with
+recorded T425/T805 outputs. The latter can expose mistakes shared by the model
+and RTL. Directed scheduler, timer, reset and transport fixtures cover
+interactions beyond individual instruction results; ISPY exercises boot and
+network discovery through software-visible interfaces.
+
+Full TVS acceptance requires all selected inputs to execute, exactly the
+expected output and unmasked byte equality. A sampled pass or an instruction
+model agreement cannot substitute for that external comparison. Results are
+bound to source, executable, configuration and corpus identities. The
+[validation account](decisions.md#validating-the-instruction-set) summarises
+completed full-suite results and what they establish. The commands below
+explain how to repeat the checks; historical results do not certify later
+source changes or untested device timing.
+
 ## The pieces
 
 The verification tools have these roles:
@@ -102,10 +122,6 @@ comparison does not model arbitrary boot-delay timer readings. The link tests
 compare non-time-sensitive traces and separately assert that delayed boot
 preserves elapsed timer time. Timer-sensitive migrations must account for this
 entry phase; they must not reset clocks or discard mismatches implicitly.
-
-The ordinary corpus and arithmetic scoreboard migration is complete. Its
-scope and deferred fixtures are recorded in the
-[cleanup sequence and preload inventory](design/cpu-harness-cleanup.md).
 
 ### Migrating existing instruction tests
 
@@ -212,7 +228,7 @@ part of the complete CPU trace.
 
 ### FP CPU harness boot
 
-PR5 is in progress. The shared stack, numerical, predicate, sequence and
+PR5 is complete. The shared stack, numerical, predicate, sequence and
 preemption fixtures execute real link startup before their existing FP programs.
 `--max-instructions` counts payload retirements; FP issue/completion indices
 remain global across startup and warm bootstrap. The existing observer queue
@@ -951,7 +967,9 @@ and the primary bootstrap loads the rest of the image through the hard
 in-channel.
 
 `tests/test_occam_btl.py` compiles `tests/occam/compute.occ` with the
-D7205A toolset and checks program-level equivalence. The resulting `.btl` is
+D7205A toolset and checks program-level equivalence. The
+[reference and tool download page](reference.md#install-the-optional-occam-toolchain)
+explains installation and CI coverage. The resulting `.btl` is
 a generated build output, not a checked-in test input:
 
 - The RTL halts after the same number of instructions as the golden model:
@@ -1048,8 +1066,8 @@ serial. Each pair has private socket/trace paths. All workers finish before
 cleanup; failfast also releases resources for cases left unrun. Direct class
 or method selections retain their existing work. Clock/read-timeout policies
 are unchanged. Host arrival and final disconnect can vary timer values,
-scheduler writes and terminal trace length between runs; see the
-[retained-trace investigation](investigations/test-harness-performance.md#retained-traces-and-bounded-ispy-overlap).
+scheduler writes and terminal trace length between runs. The
+[harness decision](decisions.md#test-harness) explains the retained coverage.
 
 The scheduler repair clears stale `ch_run_after` state when a soft input parks in `StChanW`.
 Previously, a worker could resume without its feeder running and rendezvous
@@ -1336,8 +1354,12 @@ separate work.
 
 ## External TVS1 silicon references
 
-Michael Brustle's TVS1 exercises arithmetic and related instructions with
-recorded transputer results. Keep the unpacked suite outside this repository;
+The [host-link transport appendix](appendices/host-link-transports.md) explains
+how the direct TVS harnesses differ from ISPY and the historical TBOLDR mock.
+
+Michael Brüstle's TVS1 exercises arithmetic and related instructions with
+recorded transputer results. Request the original suite from Michael; see
+[obtaining TVS](reference.md#obtain-tvs-separately). Keep the unpacked suite outside this repository;
 the runner reads its programs, inputs and reference files in place.
 
 ```sh
@@ -2012,7 +2034,7 @@ scheduler/TIN wakeup, Reset memory retention, START cancellation and retained FP
 operands, Event FP context restoration, and raw link/ROM Analyse snapshots.
 The Event witness checks restoration after low-priority computation; the existing
 activation tests retain their separate computing-process preemption assertions.
-A separate [baseline Event/OUT boundary issue](investigations/cpu-observation-event-boundary.md)
+A separate [baseline Event/OUT boundary issue](https://github.com/philpem/veriputer/issues/39)
 remains explicitly deferred; its original reproducer and unchanged literal
 expectation are preserved.
 The independent external-tick calendar uses host-known reset epochs; START and
@@ -2046,8 +2068,7 @@ Select `--profile fpu` for the matching T800/FPU hardware profile. The helper
 snapshots sources and records exact Yosys commands, hashes, generic leaf cells,
 sequential bits and pre-map memory geometry. `--top t425_top --observation on`
 and `off` measure simulation-interface fanout separately from production.
-The [phase-eight baseline](investigations/cpu-observation-baseline.json) records
-immutable source commit `1a9c167` and its verified source hashes. Generic synthesis
+The phase-eight baseline used source commit `1a9c167`. Generic synthesis
 counts do not establish FPGA LUT counts or placed-and-routed clock frequency.
 
 With Yosys 0.52 and identical generic synthesis options, the production wrapper
@@ -2061,8 +2082,8 @@ snapshot.
 | Integer | 263,615 | 255,328 | 38,969 → 38,709 | 33,696 |
 | T800 + FPU | 314,481 | 304,893 | 42,416 → 42,058 | 33,760 |
 
-Memory geometries are unchanged. The [complete measurements and provenance](investigations/cpu-observation-results.json)
-include source/tool hashes and the separate simulation-interface on/off results.
+Memory geometries are unchanged. Separate simulation-interface on/off measurements
+were also made; the [observation decision](decisions.md#observation) records the scope.
 These reductions include hierarchy-retained observation state; simulation-top
 counts are a separate comparison.
 
@@ -2097,8 +2118,8 @@ C012 host, subsystem reset/Analyse/Error controls, 4 KB RAM and no external
 memory. Unused physical link ports are tied off. It is a resource benchmark,
 not a board pinout or a complete LiteX system.
 
-The [qualification record](investigations/lut-selection-qualification.json)
-records source/report hashes and the two feature profiles. Fixed XC7Z010
+The [FPGA implementation decision](decisions.md#fpga-implementation)
+summarises how these measurements informed later work. Fixed XC7Z010
 XST Area level 2 measurements reduce the compact profile from 34,107 to
 26,552 LUTs. It retains 5,337 registers and four RAMB18 blocks; its estimated
 minimum period is 23.533 ns versus 21.277 ns. With `INCLUDE_T800_OPS=1` and
@@ -2160,9 +2181,9 @@ estimated periods before placement and routing.
 
 ### Pointer-selection follow-up
 
-The [pointer qualification record](investigations/pointer-selection-qualification.json)
-covers the additional workspace descriptor, MOVE pointer and scheduler queue
-selectors. Against the preceding candidate, the compact result changes from
+The pointer-selection follow-up covers workspace descriptor, MOVE pointer and
+scheduler queue selectors. Against the preceding candidate, the compact result
+changes from
 26,552 to 23,769 LUTs, with unchanged registers and RAM. Estimated minimum
 period changes from 23.533 to 23.880 ns. With the broader instruction/timing
 settings, the result is 28,443 LUTs, 5,716 registers and 23.486 ns. The benchmark
@@ -2173,9 +2194,9 @@ the final implementation; the XST saving is not a cross-vendor area claim.
 
 ### Execution temporary selection
 
-The [temporary-selection record](investigations/temporary-selection-qualification.json)
-covers 186 sites across 13 whole-word execution/control/MOVE registers. Against
-the pointer-selection parent, compact XST changes from 23,769 to 22,169 LUTs
+The temporary-selection follow-up covers 186 sites across 13 whole-word
+execution/control/MOVE registers. Against the pointer-selection parent,
+compact XST changes from 23,769 to 22,169 LUTs
 and the broader instruction/timing setting from 28,443 to 25,481 LUTs.
 Estimated periods are 23.811 ns and 23.580 ns, respectively. Register and RAM
 counts are unchanged. Matched Quartus compact mapping changes from 26,081 to
@@ -2184,9 +2205,9 @@ benchmark and reproduction procedure apply; no routed fit is established.
 
 ### Combined optimisation qualification
 
-The [integration record](investigations/optimisation-integration-qualification.json)
-qualifies the combined RAM, pointer, temporary and FPU helper changes. All
-1,013 regression tests pass without skips, along with 372 smoke checks and
+The combined RAM, pointer, temporary and FPU helper changes were qualified
+together. All 1,013 regression tests passed without skips, along with 372 smoke
+checks and
 19 generic synthesis profiles. T425A TVS1 stock and fast each pass all 54
 cases. T805G passes all 481 integer/FP cases, including all 432 FP cases and
 1,819,648 FP packets. Ordered TVS2 passes all 690 unmasked 512-byte snapshots
@@ -2194,10 +2215,9 @@ for each identity, with the FPU enabled for T805G.
 
 Independent checks match actual output bytes to frozen references, validate
 full consumption and ordered-session metadata, and check simulator binaries,
-configuration and source hashes. The record identifies the staged integration
-by frozen hashes: its capture revision predates the integration commit and
-`source_dirty` is true. Historical component records retain their original
-source and measurement scope. These results establish reference/simulation
+configuration and source hashes. The capture revision predates the integration
+commit, so these results apply to the verified source tree and cannot be
+transferred to other revisions. They establish reference/simulation
 acceptance, without a new combined FPGA resource or routed-timing result.
 
 Use fresh output directories and the direct runners to reproduce this matrix:
@@ -2654,9 +2674,8 @@ matching the published loader's `-a` option. HaltOnError cases wait 0.2 simulate
 seconds, then reset normally before loading the recovery helper. Peek and Poke
 commands themselves do not reset the processor. START re-enters bootstrap and
 admits those commands while retaining the live context for the next loader
-reset. See the
-[START lifecycle resolution](investigations/tvs2-qualification.md#start-lifecycle-resolution)
-for the published `tboldr` 1.1.0.0 audit and historical-version limits.
+reset. The [reset and silicon-compatibility decision](decisions.md#reset-and-silicon-compatibility)
+summarises the published `tboldr` 1.1.0.0 audit and its historical-version limit.
 
 The external command files refer to a nested `two/tbo/tbo` directory; the
 available package uses `two/tbo`. The inventory resolves the available layout
@@ -2670,10 +2689,10 @@ Per-case cycle limits and a finite session wall deadline bound all transactions.
 
 Generated `results.json` and `results.md` record selected/full coverage, device
 identity, source/executable/reference hashes and the first differing byte and
-word. Partial case selection cannot establish full acceptance. Current measured
-results and all remaining failures are recorded in the tracked
-[TVS2 investigation](investigations/tvs2-qualification.md) and its tracked
-[qualification metadata](investigations/tvs2-qualification.json).
+word. Partial case selection cannot establish full acceptance. The completed
+ordered comparison passed all 690 snapshots for each identity; the
+[silicon-compatibility decision](decisions.md#reset-and-silicon-compatibility)
+explains the reset policy and its reference limits.
 
 Normal `make test` uses original fixtures in `tests/test_tvs2_runner.py`,
 `tests/test_tvs2_transport.py`, `tests/test_tvs2_start.py`,
@@ -2705,7 +2724,7 @@ The default-off and enabled FP-control branches are covered by `make lint` and
 `make synth-check`. The FPU gate does not change the integer JSONL trace format.
 Numerical and concurrency implementation is integrated; full external
 acceptance is recorded below. See the
-[implementation plan](design/t805-fpu-plan.md) for remaining device-level work.
+[numerical contract](design/t805-fpu-numerics.md) for the implemented arithmetic and its limits.
 
 ### T805 FPU stack and data movement
 
@@ -2714,12 +2733,8 @@ duplication/reversal and rounding/error controls passed all 140 applicable T805G
 TVS1 cases: 180,480 input packets and 7,280,640 output bytes, compared byte for
 byte without masks. This historical milestone covers that subset, including
 all rounding variants; it does not include the subsequently integrated
-numerical engines or overlap. The
-[tracked qualification summary](investigations/t805-fpu-state-qualification.json)
-records source, schema, external-file and configuration hashes and each result.
-It was captured before the implementation commit, so `source_dirty` is true;
-the source hashes identify the tested tree. No downloaded reference bytes are
-included.
+numerical engines or overlap. This result belongs to its historical source
+and does not qualify the later integrated numerical engines.
 
 `scripts/run_tvs1.py --reference t805g --t805-fpu` explicitly selects that
 reference family; the default remains T425A. Reviewed schemas cover all 14 FP
@@ -2776,11 +2791,10 @@ TVS1 T805G cases pass in full: 1,819,648 input packets and 74,821,120 output
 bytes, compared byte for byte without masks. This includes all supplied
 rounding variants and the high-level INT64 conversion sequences. Every case
 consumed its complete input and produced exactly the expected output length.
-The [qualification summary](investigations/t805-fpu-qualification.json) records
-source/configuration hashes, reviewed schemas, external program/input/reference
-hashes and every result, without external reference bytes. Its source hashes
-match the tested RTL; `source_dirty` records capture before the implementation
-commit. The historical 140-case summary remains a separate earlier milestone.
+These results apply to the tested source and reference corpus. The historical
+140-case stack and control result remains a separate earlier milestone; the
+[FPU acceptance decision](decisions.md#fpga-implementation) summarises the
+later combined qualification.
 
 Synthesis passes with the FPU enabled and disabled. The pure-model smoke
 suite passes 232 tests, and the expanded focused suite passes 74 tests. The full repository regression passes 744 tests without skips.
@@ -2843,8 +2857,7 @@ auxiliary ownership while retaining the live bank under the implemented warm
 lifecycle policy. Physical Reset/Analyse during an in-flight operation remains
 subject to the [reference limits](design/t805-fpu-numerics.md#scheduling-interrupt-state-and-lifecycle-limits).
 
-The tracked summary records the tested source and configuration hashes,
-complete case inventory and every result. Numerical acceptance, CPU/FPU
+Numerical acceptance, CPU/FPU
 progress, priority state restoration, instruction-cycle timing and physical
 T805 compatibility remain separately stated claims. The
 [numerical contract](design/t805-fpu-numerics.md) records the observed NaN,
@@ -2853,10 +2866,9 @@ requirements.
 
 ### FPU helper implementation qualification
 
-The [helper qualification record](investigations/fpu-helper-qualification.json)
-separates binary function proofs, numerical/cycle comparisons, four-state
-simulation and vendor unit measurements. Existing `tests.test_fp_convert` and
-`tests.test_fp_arith` check exact numerical results. The standalone arithmetic
+The helper assessment separated binary function proofs, numerical/cycle
+comparisons, four-state simulation and vendor unit measurements. Existing
+`tests.test_fp_convert` and `tests.test_fp_arith` check exact numerical results. The standalone arithmetic
 comparison retained all 65,160 transactions and matched results, error/quotient
 outputs and completion-cycle counts.
 
@@ -2887,16 +2899,17 @@ estimated period remains 16.277 ns; converter combinational delay changes
 from 40.296 to 41.361 ns. Quartus maps arithmetic from 8,477 to 7,222 LEs and
 converter from 3,755 to 3,403 LEs, without a fit/timing run. These unit savings
 are not an integrated-core resource or routed-clock claim. Prior external
-reference-packet qualification records remain pinned to their original source;
-a later [combined integration qualification](investigations/optimisation-integration-qualification.json)
-adds fresh full packet replay for the integrated source.
+reference-packet results remain pinned to their original source; later
+combined integration received a fresh full packet replay. See the
+[FPGA implementation decision](decisions.md#fpga-implementation) for the
+adoption boundary.
 
 
 ### Same-edge timer deadline lookahead
 
 Timer expiry uses a same-edge lookahead instead of placing a clock increment before the deadline subtraction. For `d = now - deadline`, computed modulo 2^32, the existing inclusive predicate is `!d[31]`. The helper evaluates `(~d[31]) ^ (increment & (&d[30:0]))`, where increment is the original one-bit in-flight tick. Both sign transitions, `0x7fffffff → 0x80000000` and `0xffffffff → 0`, are covered. TIN still queues literal deadline plus one; there is no extra `+1`, cached queue-head decision or interrupt pipeline. No architectural state or instruction cycle is added.
 
-When an argument contains X/Z, simulation uses the original arithmetic and `deadline_reached` expression. Both `SYNTHESIS` and `synthesis translate_off/on` exclude that fallback from hardware. Scoped binary and four-state checks are recorded separately from whole-core regression and external packet replay in the [qualification record](investigations/timer-lookahead-qualification.json).
+When an argument contains X/Z, simulation uses the original arithmetic and `deadline_reached` expression. Both `SYNTHESIS` and `synthesis translate_off/on` exclude that fallback from hardware. Scoped binary and four-state checks were separate from whole-core regression and external packet replay.
 
 The tracked regressions cover rollover, preservation of the remaining queue-head deadline, high-priority timer/Event interruption and resumption, reset invalidation and exact instruction timing:
 
@@ -2917,7 +2930,7 @@ The first partial full-gate attempt was aborted while compiler processes stalled
 
 Architectural read consumers select data from the registered transfer address and fetch classification. A private asynchronous read-only port observes the existing 20-word core register bank. Scheduler fast restores select their explicit read address. The original CPU/engine ports, byte-write priority, initial zero contents and reset retention remain unchanged. StFetch keeps its original body-data expression, and raw request/prefetch data selection, capture and adoption are unchanged. No architectural register, state or memory cycle is added.
 
-The ownership argument covers sequenced foreground capture and every audited data-consuming state, including indirect writeback selections and FP memory/restore consumers. The binary leaf proves data equality and the read-ownership guard for the fixed 4 KB internal-RAM window, supplemented by complete bank next-state checks and nonvacuous negative controls. Directed checks exercise X/Z data and addresses with known ownership controls. These are bounded checks; they do not prove whole-core induction, arbitrary unknown control equivalence or equality of inactive internal operand values. The [qualification record](investigations/completion-read-qualification.json) separates these results from fresh full-core regression and external packet replay.
+The ownership argument covers sequenced foreground capture and every audited data-consuming state, including indirect writeback selections and FP memory/restore consumers. The binary leaf proves data equality and the read-ownership guard for the fixed 4 KB internal-RAM window, supplemented by complete bank next-state checks and nonvacuous negative controls. Directed checks exercise X/Z data and addresses with known ownership controls. These are bounded checks; they do not prove whole-core induction, arbitrary unknown control equivalence or equality of inactive internal operand values. Fresh full-core regression and external packet replay supplied separate acceptance.
 
 The physical comparison uses the same 41 benchmark source files and matched settings as the merged timer baseline: tracked `tb/ebaz_t425.v`, accurate T425 with T800/FPU/observation off, test operations on, 1,024 RAM words, all algorithm selectors zero, SELF_TICK/SYNC_TICK zero, MEMORY_BACKEND 2, one parallel C012 host and B008-style controls, no external memory, and CLOCK_HZ=50000000. The 20 ns internal-clock constraint uses tool-assigned 2.5 V pins without external I/O delay budgets. Bank draft PR #28 is excluded.
 
@@ -2937,7 +2950,7 @@ An initial container startup failed before any gate because its bootstrap refere
 
 Building on completion PR #29, the core selects its architectural link-page completion data through a private read-only engine port indexed by the registered transaction address. The original live read and request pins remain unchanged. The eight-word bank retains CPU/boot/DMA priority separately for each byte lane, its original MinInt initialisation, writes during reset, and pre-edge old-data behavior. StFetch, raw request/prefetch consumers and the inherited core-bank tap are unchanged. Held bank draft #28 is excluded.
 
-Binary leaf checks cover owned completion equality and all 256 bank next-state bits; directed checks report 2,009 bank comparisons and 1,600 mux comparisons. The inherited consumer audit remains source-bound. The proof uses the fixed 4 KB window, and mux X/Z checks have known ownership controls. Neither whole-core induction nor arbitrary inactive-value equivalence is claimed. Fresh regression and complete TVS replay, including enabled-FPU functional profiles, passed independently as recorded in [link qualification](investigations/link-completion-qualification.json); enabled-FPU physical performance is unmeasured.
+Binary leaf checks cover owned completion equality and all 256 bank next-state bits; directed checks report 2,009 bank comparisons and 1,600 mux comparisons. The inherited consumer audit remains source-bound. The proof uses the fixed 4 KB window, and mux X/Z checks have known ownership controls. Neither whole-core induction nor arbitrary inactive-value equivalence is claimed. Fresh regression and complete TVS replay, including enabled-FPU functional profiles, passed independently; enabled-FPU physical performance is unmeasured.
 
 The baseline is exact **unmerged PR #29**, commit `f40dab41129e0d217aac0b981c8b72424640121e`, rather than main or the earlier timer-only core. The physical comparison keeps all 41 benchmark sources/settings matched apart from the three hardware changes. Tracked `tb/ebaz_t425.v` supplies the accurate T425/C012/B008 profile with 1,024 RAM words, no external memory, FPU/T800/observation off, test operations on, algorithm selectors zero, SELF_TICK/SYNC_TICK zero, MEMORY_BACKEND 2 and CLOCK_HZ=50000000. Both flows use a 20 ns internal-clock constraint and tool-assigned 2.5 V pins without external I/O delay budgets.
 
@@ -2961,7 +2974,7 @@ ISE adds four Xst:387 warnings on the unchanged user-RAM `b_byte_we` nets, stati
 
 On exact PR #30 (`3916b5a23aecf0fb9ad3d27ef500ba6f15bedf21`), Quartus mapped the eight-word link bank to eight tiny 8×8 M10Ks, in addition to four user-RAM M10Ks. An array-local `ramstyle="logic"` request plus `INFER_RAMS_FROM_RAW_LOGIC OFF` on the existing explicit engine instance removes the eight link RAM instances. Actual synthesis keeps global raw-RAM recognition On and preserves all four sibling user-RAM banks with identical parameters. The earlier array-only and per-bit-option attempts remained synthesis-only mapping negatives; no fit or acceptance result is transferred from them.
 
-The two metadata-bearing files have complete source inverses and identical SIM/XST functional tokens. Quartus views differ only by the guarded assignments. Bound reused byte-state/completion proofs and fresh directed checks preserve the original initialisation, write priority, old-edge data and cycle behaviour. Each Quartus macro mode repeats 2,009 bank comparisons and 1,600 inherited mux comparisons. This is neither whole-core induction nor 7,218 distinct vectors; inherited fixed 4 KB and known-control mux X/Z limits remain explicit. Fresh full regression and TVS acceptance are recorded independently in [Quartus link-bank qualification](investigations/quartus-link-bank-qualification.json).
+The two metadata-bearing files have complete source inverses and identical SIM/XST functional tokens. Quartus views differ only by the guarded assignments. Bound reused byte-state/completion proofs and fresh directed checks preserve the original initialisation, write priority, old-edge data and cycle behaviour. Each Quartus macro mode repeats 2,009 bank comparisons and 1,600 inherited mux comparisons. This is neither whole-core induction nor 7,218 distinct vectors; inherited fixed 4 KB and known-control mux X/Z limits remain explicit. Fresh full regression and TVS replay supplied separate acceptance.
 
 The matched physical profile is the accurate T425/C012/B008 benchmark: one host link, 1,024 RAM words, no external memory, FPU/T800/observation off, test operations on, all algorithm selectors zero, SELF_TICK/SYNC_TICK zero, MEMORY_BACKEND 2 and CLOCK_HZ=50000000. Forty-one hardware source inputs are matched apart from the two metadata files. Quartus 13.0sp1 uses a 20 ns internal clock and tool-assigned 2.5 V pins, with no external-I/O delay budget.
 
@@ -2991,7 +3004,7 @@ A separate matched ISE 14.7 study reused the PR #29 and PR #30 synthesis netlist
 
 The 18 ns PR #30 report has zero setup/hold errors and only 16 ps margin; PR #29 misses with 5,737 reported setup errors. The baseline became worse under the tighter constraint, so these single fits do not establish a robust percentage speedup, the fastest achievable clock or a 55.6 MHz deployment claim. Tool-assigned pins, absent external-I/O budgets and board/PCIe qualification limits still apply. No gain is assumed to compose with another implementation change.
 
-The study used fresh translate/MAP/PAR/TRCE stages from source-bound, previously qualified XST netlists. Device, seed and effort were matched; only the physical period constraint changed. At 18 ns, PR #29 used 24,821 LUTs and 5,598 FF; PR #30 used 25,525 LUTs and 5,590 FF. Both retained one RAMB36 and zero DSPs. Full hashes and stage outcomes are preserved in the separate antecedent-study section of the [qualification record](investigations/quartus-link-bank-qualification.json).
+The study used fresh translate/MAP/PAR/TRCE stages from source-bound, previously qualified XST netlists. Device, seed and effort were matched; only the physical period constraint changed. At 18 ns, PR #29 used 24,821 LUTs and 5,598 FF; PR #30 used 25,525 LUTs and 5,590 FF. Both retained one RAMB36 and zero DSPs. This antecedent study is separate from the later Quartus-only bank policy.
 
 ### Parked prefetch comparison probe
 
@@ -2999,18 +3012,18 @@ A separate experiment distributed prefetch-word comparisons ahead of the origina
 
 Under the same 20 ns constraint, Virtex-6 changed from 24,827 to 24,999 LUTs and 19.972 to 19.954 ns; Cyclone V changed from 13,582 to 13,673 ALMs and 31.62 to 31.52 MHz. Memory and DSP use were unchanged. These single fits show no useful gain for this profile, so the RTL remains a parked experiment. They do not establish the maximum achievable frequency under a tighter constraint or a combined result with the link-bank tap.
 
-The [parked-probe record](investigations/prefetch-hit-probe.json) identifies its source, physical measurements and limited checks; it is not release qualification.
+This limited probe was parked without full release qualification. The [FPGA implementation decision](decisions.md#fpga-implementation) explains why its measured trade-off was not adopted.
 
 ### Parent placement characterisation and bounded clock search
 
-The separate [parent characterisation record](investigations/core-window-parent-characterisation.json) describes three selected observations per platform on the qualified PR31-equivalent hardware. Reused observations are explicitly labelled; they are not fabricated fresh runs or a statistical population.
+The parent characterisation selected three observations per platform on the qualified PR31-equivalent hardware. Reused observations are explicitly labelled; they are not fabricated fresh runs or a statistical population.
 
 | Platform / constraint | Observed Fmax range | Median |
 | --- | ---: | ---: |
 | XC6VLX365T-1FF1156 / 18 ns | 55.568–55.608 MHz | 55.605 MHz |
 | 5CGXFC7C7F23C8 / 20 ns | 37.59–40.62 MHz | 38.45 MHz |
 
-All three Virtex-6 observations close 18 ns; the three Cyclone V observations miss 20 ns. The Cyclone V range divided by its median is 7.88%, describing these selected results rather than confidence bounds. The evidence record retains the original extraction failures and separate successful report-only repairs; original physical checkpoints are unchanged.
+All three Virtex-6 observations close 18 ns; the three Cyclone V observations miss 20 ns. The Cyclone V range divided by its median is 7.88%, describing these selected results rather than confidence bounds. Report-only extraction repairs left the original physical checkpoints unchanged.
 
 The allowed two parent tightening attempts, both at MAP cost table 3, close 17 ns and 16 ns with observed routed minimum periods 16.992 ns and 15.993 ns (58.851 and 62.527 MHz). The bounded budget is exhausted without a failing ceiling. This does not establish maximum attainable Fmax or robust 62.5 MHz deployment: margins are only 8/7 ps, functional CLOCK_HZ remains 50 MHz, and board/external-I/O timing is unqualified. The candidate comparison uses the selected 16 ns/cost-3 parent; parent tightening results remain separate.
 
@@ -3018,7 +3031,7 @@ The allowed two parent tightening attempts, both at MAP cost table 3, close 17 n
 
 On exact PR31 `2c3d9f91a31ac7ddf24d2e5dc2f525a66fa5ec41`, the only functional source change is `is_core_adr`: a bit predicate replaces the fixed subtraction/comparison for every byte in `0x80000020..0x8000006f`. Unaligned addresses remain accepted. Any-address-X/Z simulation retains the exact original comparator. All five call sites, their guards, the link decoder and all other RTL source bytes are unchanged; no state, ownership, port or cycle changes.
 
-Actual-source binary SAT covers all 32 address bits without prefix, alignment or transaction assumptions. The four modes are XST/Quartus macros with explicit SYNTHESIS and with `-nosynthesis` isolating pragma-only exclusion. Review closed the initial Yosys implicit-SYNTHESIS coverage gap; an independent replay checked the corrected views using pinned-image Yosys 0.52 and host Icarus 12.0. Each of three simulation modes repeats 4,959 distinct vectors: 2,005 binary and 2,954 X/Z, including all 80 accepted bytes and X/Z at every bit. Boundary mutants yield `0x80000020`/`0x80000070`; fallback-guard inversion fails 1,702 examples. These are leaf equivalence/source-inverse proofs and finite four-state tests, not whole-core induction. Fresh qualification passed 372 smoke tests, 1,013 regression tests with zero skips, 19 synthesis profiles and all five complete TVS profiles. The final verifier checked 518 functional inputs, 3,929 reference corpus files, actual executable/configuration identities, complete input consumption and unmasked byte-exact outputs. Results are recorded in [core-window qualification](investigations/core-window-decoder-qualification.json).
+Actual-source binary SAT covers all 32 address bits without prefix, alignment or transaction assumptions. The four modes are XST/Quartus macros with explicit SYNTHESIS and with `-nosynthesis` isolating pragma-only exclusion. Review closed the initial Yosys implicit-SYNTHESIS coverage gap; an independent replay checked the corrected views using pinned-image Yosys 0.52 and host Icarus 12.0. Each of three simulation modes repeats 4,959 distinct vectors: 2,005 binary and 2,954 X/Z, including all 80 accepted bytes and X/Z at every bit. Boundary mutants yield `0x80000020`/`0x80000070`; fallback-guard inversion fails 1,702 examples. These are leaf equivalence/source-inverse proofs and finite four-state tests, not whole-core induction. Fresh qualification passed 372 smoke tests, 1,013 regression tests with zero skips, 19 synthesis profiles and all five complete TVS profiles. The final verifier checked 518 functional inputs, 3,929 reference corpus files, actual executable/configuration identities, complete input consumption and unmasked byte-exact outputs. The [FPGA implementation decision](decisions.md#fpga-implementation) summarises the bounded adoption case.
 
 The current completed Cyclone V 5CGXFC7C7F23C8 result uses Quartus 13.0sp1 with the accurate T425/C012/B008 benchmark, 1,024 RAM words, no external memory, T800/FPU/observation off, algorithm selectors zero and functional CLOCK_HZ=50000000. It retains the same four user M10Ks and 20 ns internal-clock constraint. Tool-assigned pins have no external-I/O timing budget.
 
@@ -3050,31 +3063,26 @@ Actual path audits cover the V6 constrained top 20 and C5's 20 setup/20 hold pat
 
 ## Historical selector and FPU qualification
 
-The following records preserve the original PR23, PR24 and PR25 qualification
-and measurements. Their JSON files are imported byte-for-byte from commits
-`868c621`, `bd66ca9` and `045e73d`, including original capture revisions,
-dirty flags, source hashes and historical status labels. No capture field is
-rewritten to identify the current integration. Earlier raw probe figures remain
-labelled as superseded where applicable.
+The following PR23, PR24 and PR25 results are historical and source-specific.
+Earlier raw probe figures remain labelled as superseded where applicable.
 
-These source-specific results do not qualify the FPU-only combination with
-the later PR29–32 core. Fresh FPU-only smoke/full/synthesis/TVS acceptance is
-pending, and current enabled-FPU physical performance is unmeasured. PR23 and
-PR28 remain held; the current core is unchanged from qualified PR32.
+These source-specific results did not qualify the FPU-only combination with
+the later PR29–32 core; fresh combined acceptance is described below. Current
+enabled-FPU physical performance is unmeasured. PR23 and PR28 were
+later closed without merging; the current core is unchanged from qualified PR32.
 The [comparison policy](maintenance.md#fpga-comparison-policy) governs new
 measurements; standalone and historical enabled-FPU estimates do not add to
 the newer FPU-disabled V6/C5 results.
 
-### Remaining write-selection area qualification — held
+### Remaining write-selection area qualification — closed unmerged
 
 Original PR23 source and capture; the following outcomes are historical. The
 implementation is not included in current main or the FPU-only proposal. The
 current portable probe below is separate and has no full current selector TVS
 acceptance.
 
-The [qualification record](investigations/remaining-selection-qualification.json)
-identifies the source, benchmark settings and matched vendor measurements for
-12 further register write selectors and removal of unused serial SHL/SHR
+The original PR23 assessment covers source, benchmark settings and matched
+vendor measurements for 12 further register write selectors and removal of unused serial SHL/SHR
 combinational results. Independent source review checks all 54 write sites,
 selector widths/defaults, old-value dependencies, task callers and serial-shift
 control flow. Reversing the selector transformation and the two shift guards
@@ -3105,8 +3113,8 @@ unmasked byte equality and ordered TVS2 session metadata.
 TVS1 stock and fast T425A each pass all 54 cases and 3,179,360 packets;
 T805G passes 481 cases and 4,680,928 packets, including 432 FP cases and
 1,819,648 packets. TVS2 T425C and T805G each pass all 690 ordered cases.
-The earlier [main integration acceptance](investigations/optimisation-integration-qualification.json)
-remains pinned to its own source; its packet results were not transferred.
+The earlier main integration acceptance remains pinned to its own source;
+its packet results were not transferred.
 This documentation-only follow-up preserves the replay's clean-source capture
 and changes no functional inputs. Vivado comparison and physical fit remain
 separate qualifications.
@@ -3115,9 +3123,7 @@ separate qualifications.
 
 Original PR24 source and capture; the following outcomes are historical.
 
-The [datapath qualification record](investigations/fpu-datapath-qualification.json)
-separates Dispatch operand selection, rounding-decision proofs, finite numerical
-and completion-cycle comparisons, and matched vendor measurements. The manual
+The original PR24 assessment separated Dispatch operand selection, rounding-decision proofs, finite numerical and completion-cycle comparisons, and matched vendor measurements. The manual
 fixtures extract the actual current RTL and validate caller/type bindings.
 Independent references retain the original procedural arithmetic. Parser
 negatives and arithmetic mutants check that the comparisons are non-vacuous.
@@ -3196,8 +3202,7 @@ qualification below; neither probe supplies acceptance for that source.
 
 Original PR25 source and capture; the following outcomes are historical.
 
-The [converter qualification record](investigations/fpu-converter-qualification.json)
-pins final converter source
+The final converter assessment used source
 `401995c8a9cb1e0cfb817276822844d1bf495edd051148d4dd5f9a4b0f113c1a`
 and its arithmetic parent, PR #24 at `bd66ca98`. The optional manual fixtures
 extract the current helper, raw-source unpack expressions and actual caller
@@ -3276,13 +3281,11 @@ binaries/configurations, all 531 frozen inputs and 3,929 corpus files.
 The capture revision is the arithmetic parent with `source_dirty=true`:
 the frozen hashes identify the converter source tested before its commit.
 No arithmetic-parent packet acceptance is transferred to this implementation.
-The qualification record contains per-profile parameters, executable and
-manifest hashes, paired measurement provenance and reproduction commands.
+The outcomes above belong to the stated source and measurement profiles.
 
 ### Current portable selector probe — held, not adopted
 
-The [curated record](investigations/current-selector-portability-probe.json)
-compares a selector/FPU source proposal with qualified PR32. Both physical
+The held selector assessment compares a source proposal with qualified PR32. Both physical
 profiles disable the FPU, so these results evaluate the default T425 hardware
 and do not measure the enabled-FPU proposal. The current source inverse and
 leaf checks passed, and eight focused retry tests passed. No full current
@@ -3306,16 +3309,16 @@ restricted Fmax falls 5.17%; setup worsens to −5.233 ns and still misses
 50 MHz. Memory stays one RAMB36 on V6 and four M10Ks/32,768 bits on C5;
 both use zero DSPs. These are single-fit trade-offs, not robust maximum clocks
 or board closure. Warning changes are not curated in this negative record.
-PR23 remains held and its original historical qualification JSON is unchanged.
+PR23 was not adopted; its original measurements remain historical.
 
 ### Current FPU-only integration acceptance
 
 The exact PR24/25 numerical modules and thirteen optional manual fixtures
 are integrated with the merged PR29–32 core. The core remains byte-identical
 to qualified PR32; PR23's selectors and serial pruning are excluded.
-The [current record](investigations/fpu-current-integration-qualification.json)
-preserves fresh acceptance of this combination, separately from the original
-historical records and held selector probe.
+Fresh acceptance of this combination is separate from the historical PR24/25
+results and the parked selector probe. See the
+[FPU acceptance decision](decisions.md#fpga-implementation).
 
 All 372 smoke tests, 1,013 full tests without skips and nineteen synthesis
 profiles passed. TVS1 passed 54 stock and 54 fast T425A cases and all 481
@@ -3670,7 +3673,7 @@ effort. Keep rejected sources parked and established defaults. Repository
 close-out subsequently closed PRs [#23](https://github.com/philpem/veriputer/pull/23),
 [#28](https://github.com/philpem/veriputer/pull/28) and
 [#34](https://github.com/philpem/veriputer/pull/34) without merging, retaining
-their source-specific qualification records. No further optimisation is queued;
+their source-specific outcomes. No further optimisation is queued;
 the next code-review, cleanup and documentation pass starts with a plan for
 review before implementation.
 

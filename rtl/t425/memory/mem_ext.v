@@ -2,7 +2,7 @@
 //
 // Any address outside the internal Fast RAM window (base 0x80000000, size
 // INT_RAM_WORDS*4) decodes here instead of the old fatal ram_ok trap
-// (PLAN.md 4.1). It completes every transfer with the same 2-cycle
+// (docs/architecture.md). It completes every transfer with the same 2-cycle
 // req->ready shape as mem_bram and returns 0 for reads: a well-defined
 // placeholder so an out-of-range access can never hang the core.
 //

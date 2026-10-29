@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "T425 RTL: execution, links and memory",
+    "output": "docs/diagrams/architecture-t425-core-20261028-234800/t425-core.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "git@github.com:philpem/veriputer.git",
+      "revision": "7c2303e28b8dd8e7a730d8fbb72aad338cca47d1",
+      "link_mode": "local-only"
+    }
+  },
+  "components": [
+    {
+      "id": "cpu",
+      "type": "backend",
+      "label": "t425_core",
+      "sublabel": "instruction and process state",
+      "pos": [
+        40,
+        280
+      ],
+      "size": [
+        170,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 332,
+          "end_line": 375
+        },
+        {
+          "path": "rtl/t425/core/t425_core.v",
+          "line": 3255,
+          "end_line": 3255
+        }
+      ]
+    },
+    {
+      "id": "ram",
+      "type": "database",
+      "label": "mem_core",
+      "sublabel": "dual-port internal user RAM",
+      "pos": [
+        40,
+        65
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 535,
+          "end_line": 564
+        },
+        {
+          "path": "rtl/t425/memory/mem_core.v",
+          "line": 1,
+          "end_line": 35
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "link_engine",
+      "sublabel": "boot, channels and DMA",
+      "pos": [
+        345,
+        65
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 455,
+          "end_line": 508
+        },
+        {
+          "path": "rtl/t425/links/link_engine.v",
+          "line": 705,
+          "end_line": 739
+        }
+      ]
+    },
+    {
+      "id": "arb",
+      "type": "messagebus",
+      "label": "mem_arb",
+      "sublabel": "external-only arbitration",
+      "pos": [
+        675,
+        280
+      ],
+      "size": [
+        170,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 282,
+          "end_line": 320
+        }
+      ]
+    },
+    {
+      "id": "links",
+      "type": "external",
+      "label": "Four link lanes",
+      "sublabel": "parallel byte/ACK interfaces",
+      "pos": [
+        675,
+        65
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/links/link_engine.v",
+          "line": 306,
+          "end_line": 354
+        },
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 509,
+          "end_line": 532
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "type": "external",
+      "label": "External memory",
+      "sublabel": "native request/ready port",
+      "pos": [
+        1010,
+        280
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_top.v",
+          "line": 566,
+          "end_line": 603
+        },
+        {
+          "path": "rtl/t425/wrappers/t425_hw.v",
+          "line": 26,
+          "end_line": 39
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cpu_data",
+      "from": "cpu",
+      "to": "ram",
+      "label": "data / fetch"
+    },
+    {
+      "id": "cpu_commands",
+      "from": "cpu",
+      "to": "engine",
+      "label": "channel commands"
+    },
+    {
+      "id": "engine_ram",
+      "from": "engine",
+      "to": "ram",
+      "label": "boot + DMA port B"
+    },
+    {
+      "id": "cpu_external",
+      "from": "cpu",
+      "to": "arb",
+      "label": "external request"
+    },
+    {
+      "id": "engine_external",
+      "from": "engine",
+      "to": "arb",
+      "label": "external DMA"
+    },
+    {
+      "id": "link_lanes",
+      "from": "engine",
+      "to": "links",
+      "label": "four byte lanes"
+    },
+    {
+      "id": "native_port",
+      "from": "arb",
+      "to": "native",
+      "label": "request / ready"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Internal RAM",
+      "items": [
+        "CPU data uses port A; instruction fetch shares port B with engine DMA.",
+        "Engine requests take priority over a simultaneous fetch."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "External access",
+      "items": [
+        "Only external CPU and engine requests enter mem_arb.",
+        "t425_hw selects the native port; t425_top also offers a legacy simulation stub."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Boot selection",
+      "items": [
+        "BootFromROM is sampled on reset or START.",
+        "Link boot holds CPU execution until the receiver completes count-load."
+      ]
+    }
+  ]
+}

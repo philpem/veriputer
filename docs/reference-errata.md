@@ -714,28 +714,24 @@ installing the link-poll workspace; Peek/Poke returns restore A without
 recapturing B. A bounded, isolated retained-context prototype plus ordinary
 Reset before loading reproduced all 12 startup snapshots byte-for-byte. Analyse
 also matched those snapshots; independent flag/TESTPRANAL probes distinguished
-the reset modes. See the [loader-reset experiment](investigations/tvs2-qualification.md#loader-reset-experiment-leading-hypothesis-reproduced)
-and its tracked metadata. This is evidence for the proposed lifecycle, not a
+the reset modes. The [reset findings](decisions.md#reset-and-silicon-compatibility) summarise
+the outcome; detailed experiment records remain in Git history. This is evidence for the proposed lifecycle, not a
 production reset correction or proof of the original host loader's pin activity.
 
-The later [START lifecycle resolution](investigations/tvs2-qualification.md#start-lifecycle-resolution)
-verified that the author's published loader calls ResetLink by default and
+A later published-loader audit verified that the author's published loader calls ResetLink by default and
 AnalyseLink for `-a`; its LINKUSB backend drives external subsystem Reset.
 The apparent late-B alternative was an incorrect combination of abstraction
 levels. The appendix's link branch keeps the caller workspace until its B copy;
 the ROM saves B before using Wdesc as bootstrap scratch. Both preserve caller B
 without a further START entry. Explicit control-column audits of T425C and T805G
-found only early B capture, with no subsequent B load or shift. The tracked
-[resolution metadata](investigations/tvs2-start-resolution.json) records the
-observations and inspected binary versions. The flag-path qualification above
+found only early B capture, with no subsequent B load or shift. The [reset findings](decisions.md#reset-and-silicon-compatibility) identify the
+inspected loader version and outcome. The flag-path qualification above
 remains separate; this is a corrected interpretation, not an appendix erratum.
 
 **Evidence and limits:** original tests in `tests/test_tvs2_register_tails.py`,
 `tests/test_tvs2_move_golden.py`, `tests/test_tvs2_start.py` and
-`tests/test_tvs2_transport.py` discriminate the changes. The tracked
-[TVS2 investigation](investigations/tvs2-qualification.md) and
-[qualification metadata](investigations/tvs2-qualification.json) preserve the
-678/690 isolated baseline and record the production ordered lifecycle at
+`tests/test_tvs2_transport.py` discriminate the changes. The investigation progressed from a 678/690 isolated baseline to a production
+ordered lifecycle at
 690/690 exact matches for both T425C and T805G integer reference sets. The reset
 correction captures live I/W once on release, retains sequential context and
 drains the final Poke write before the next loader reset. Held-reset originals

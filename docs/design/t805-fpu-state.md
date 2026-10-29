@@ -3,10 +3,9 @@
 This contract covers tagged floating-point register state, raw loads and stores,
 stack manipulation and rounding selectors. The integrated numerical engines,
 CPU/FPU overlap and auxiliary priority state are described in the
-[numerical contract](t805-fpu-numerics.md). All 432 FP-related TVS1 T805G
-cases and synthesis pass; the full repository regression passes 744 tests without skips.
-The historical 140-case state milestone keeps its separate scope in the
-[FPU implementation plan](t805-fpu-plan.md).
+[numerical contract](t805-fpu-numerics.md). Historical qualification, including the initial
+140-case state milestone, is recorded separately in
+[Verification](../verification.md#t805-fpu-stack-and-data-movement).
 
 The primary sources are [Inmos (1988)](../reference.md#inmos-acwg), sections
 7.2–7.5, 9.2 and appendix G, and

@@ -1,5 +1,5 @@
 // core_regs - reserved low-page core register bank (stage B1 of the
-// memory-interface refactor; PLAN.md 4.1).
+// memory-interface refactor; docs/architecture.md).
 //
 // The T425's reserved low page words #80000020..#8000006F are special
 // registers, not user memory: Event (#20), TPtrLoc0/1 (#24/#28), the

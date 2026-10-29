@@ -327,7 +327,7 @@ module link_port #(
                     OP_STATUS: begin
                         // enquiry supersedes any pending wake and disarms
                         // Enable; an out link has no enquiry handler and
-                        // answers ReadyFALSE (FINDINGS.md)
+                        // answers ReadyFALSE (docs/reference-errata.md)
                         if (apply_out) begin
                             o_pri <= apply_pri;
                             o_evt <= EVT_NONE;

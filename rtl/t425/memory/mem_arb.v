@@ -1,9 +1,9 @@
 // mem_arb - CPU/engine memory-bus arbiter for the T425 native memory
-// interface (stage B2; PLAN.md 4.1).
+// interface (stage B2; docs/architecture.md).
 //
 // One backend port (the address-decoded mem_bram / mem_ext pair behind it)
 // is shared by two masters: the CPU (whose request already includes the
-// instruction prefetch) and the link engine. PLAN.md 4.1 requires the CPU to
+// instruction prefetch) and the link engine. docs/architecture.md requires the CPU to
 // have higher priority than link-engine DMA - the T425-20A contention
 // measurements in *The Parallel Protocol Engine* show concurrent link
 // activity costs the processor no more than ~10%, i.e. the engine never

@@ -1,4 +1,4 @@
-"""M0 throughput regression (pipelined-core plan, docs/design/pipelined-core.md).
+"""M0 throughput regression (pipelined-core plan, docs/architecture.md).
 
 The commit trace is cycle-agnostic, so it cannot see a throughput regression.
 This test measures cycles/commit directly: it builds t425_top once, assembles a
@@ -17,7 +17,7 @@ not the average - is what proves the integer rate.)
 
     adc/ldc 1   stl 1   ldl 2   ldnl 2   stnl 2   taken j 3   prefix ldc 7
 
-CAVEAT (FINDINGS F55; docs/design/faithful-fetch.md). The datasheet integer is
+CAVEAT (FINDINGS F55; docs/architecture.md). The datasheet integer is
 the instruction's EXECUTION latency, not a sustained rate. The real T425
 internal RAM is single-access-per-cycle (Inmos patent US4724517: one shared
 memory interface; T805/T425 datapath figures: one RAM, one address bus), so a

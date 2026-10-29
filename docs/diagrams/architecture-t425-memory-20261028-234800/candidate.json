@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Attached T425 external-memory path",
+    "output": "docs/diagrams/architecture-t425-memory-20261028-234800/t425-memory.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "git@github.com:philpem/veriputer.git",
+      "revision": "7c2303e28b8dd8e7a730d8fbb72aad338cca47d1",
+      "link_mode": "local-only"
+    }
+  },
+  "components": [
+    {
+      "id": "cpu",
+      "type": "backend",
+      "label": "t425_top",
+      "sublabel": "native request/ready",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        160,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_memory_top.v",
+          "line": 177,
+          "end_line": 208
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "type": "messagebus",
+      "label": "mem_t425_bridge",
+      "sublabel": "CPU \u2194 Tm ownership",
+      "pos": [
+        330,
+        300
+      ],
+      "size": [
+        190,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 162,
+          "end_line": 183
+        },
+        {
+          "path": "rtl/t425/memory/mem_t425_bridge.v",
+          "line": 1,
+          "end_line": 12
+        }
+      ]
+    },
+    {
+      "id": "controller",
+      "type": "backend",
+      "label": "mem_t425bus",
+      "sublabel": "T1\u2013T6, refresh and DMA",
+      "pos": [
+        650,
+        300
+      ],
+      "size": [
+        185,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 184,
+          "end_line": 224
+        },
+        {
+          "path": "rtl/t425/memory/mem_t425bus.v",
+          "line": 1,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "pads",
+      "type": "external",
+      "label": "Memory pins / ROM",
+      "sublabel": "board-side data and strobes",
+      "pos": [
+        1020,
+        300
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_memory_top.v",
+          "line": 47,
+          "end_line": 63
+        },
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 48,
+          "end_line": 59
+        }
+      ]
+    },
+    {
+      "id": "startup",
+      "type": "security",
+      "label": "Configuration owner",
+      "sublabel": "scan, initial cycles, hold",
+      "pos": [
+        650,
+        65
+      ],
+      "size": [
+        190,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 1,
+          "end_line": 10
+        },
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 68,
+          "end_line": 75
+        },
+        {
+          "path": "rtl/t425/wrappers/t425_memory_top.v",
+          "line": 203,
+          "end_line": 208
+        }
+      ]
+    },
+    {
+      "id": "clocks",
+      "type": "external",
+      "label": "Board clock logic",
+      "sublabel": "related CPU / Tm clocks",
+      "pos": [
+        1020,
+        65
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_memory_top.v",
+          "line": 47,
+          "end_line": 50
+        },
+        {
+          "path": "rtl/t425/memory/t425_memory.v",
+          "line": 6,
+          "end_line": 7
+        }
+      ]
+    },
+    {
+      "id": "dma",
+      "type": "external",
+      "label": "External DMA",
+      "sublabel": "MemReq / MemGranted",
+      "pos": [
+        1020,
+        535
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "sources": [
+        {
+          "path": "rtl/t425/wrappers/t425_memory_top.v",
+          "line": 53,
+          "end_line": 54
+        },
+        {
+          "path": "rtl/t425/memory/mem_t425bus.v",
+          "line": 43,
+          "end_line": 51
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "native_req",
+      "from": "cpu",
+      "to": "bridge",
+      "label": "request / ready"
+    },
+    {
+      "id": "bridged_req",
+      "from": "bridge",
+      "to": "controller",
+      "label": "held transaction"
+    },
+    {
+      "id": "pin_cycles",
+      "from": "controller",
+      "to": "pads",
+      "label": "pin cycles"
+    },
+    {
+      "id": "config_cycles",
+      "from": "startup",
+      "to": "controller",
+      "label": "config + init"
+    },
+    {
+      "id": "startup_hold",
+      "from": "startup",
+      "to": "cpu",
+      "label": "execution hold"
+    },
+    {
+      "id": "clock_feed",
+      "from": "clocks",
+      "to": "controller",
+      "label": "Tm + ClockIn"
+    },
+    {
+      "id": "dma_grant",
+      "from": "dma",
+      "to": "controller",
+      "label": "request / grant"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Ownership",
+      "items": [
+        "Configuration reads and eight initial cycles own the controller before native traffic.",
+        "Normal CPU requests cross the bridge after memory readiness."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Physical boundary",
+      "items": [
+        "The board supplies related clocks and pad timing.",
+        "Functional simulation does not qualify FPGA board timing."
+      ]
+    }
+  ]
+}

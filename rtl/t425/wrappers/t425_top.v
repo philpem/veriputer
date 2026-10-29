@@ -1,7 +1,7 @@
 // t425_top - core + on-chip RAM + link engine + trace/write channels.
 //
 // The commit-trace and write-channel ports are the harness contract shared
-// with the Phase 1 stub (see PLAN.md). External memory interface lands in
+// with the Phase 1 stub (see docs/architecture.md). External memory interface lands in
 // Phase 2c; the Phase 4b link engine is instantiated here so its parallel
 // byte lanes are the top-level transport contract.
 
@@ -14,7 +14,7 @@ module t425_top #(
     // Product identity returned by lddevid; retain the historical default.
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     // internal Fast RAM size in 32-bit words (0 = no user RAM; all internal
-    // addresses then fall through to the external stub). See PLAN.md 4.1.
+    // addresses then fall through to the external stub). See docs/architecture.md.
     parameter integer INT_RAM_WORDS = 1024,
     // decode the undocumented register-test group (see t425_core); default on
     // to match silicon. Set 0 to omit their decode/handlers (the opcodes then
@@ -123,7 +123,7 @@ module t425_top #(
     output wire        boot_done_o,       // link count-load complete (Phase 4d)
 
     // parallel link lanes: 4 links x (out data/valid/ack, in data/valid/ack)
-    // (flat ports by design - see PLAN.md section 2 link-model decision)
+    // (flat ports by design - see docs/architecture.md)
     output wire [7:0]  link0_out_d_o,
     output wire        link0_out_valid_o,
     input  wire        link0_out_ack_i,
@@ -227,7 +227,7 @@ module t425_top #(
     wire        eng_pend0_valid, eng_pend1_valid;
     wire [2:0]  eng_pend0_hc, eng_pend0_tok, eng_pend1_hc, eng_pend1_tok;
 
-    // reserved low-page register ports (stage B1; PLAN.md 4.1)
+    // reserved low-page register ports (stage B1; docs/architecture.md)
     wire        cpu_eng_valid, cpu_eng_wr;
     wire [3:0]  cpu_eng_wbe;
     wire [2:0]  cpu_eng_hc;
@@ -279,7 +279,7 @@ module t425_top #(
     // core's output above, so when SELF_TICK == 0 the external input is used.
     wire core_tick = (SELF_TICK != 0) ? tmr_step_o : tick_i;
 
-    // External-bus arbiter (stage B2; PLAN.md 4.1): CPU-external wins, the
+    // External-bus arbiter (stage B2; docs/architecture.md): CPU-external wins, the
     // engine's external DMA is lower priority. After S1 the engine's internal
     // traffic bypasses this arbiter (port B); CPU-internal bypasses it too
     // (port A). The engine write observation for the testbench mirror is

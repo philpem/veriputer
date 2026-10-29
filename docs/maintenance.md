@@ -9,9 +9,9 @@ New CPU harnesses should use [ROM boot](verification.md#booting-a-cpu-test-from-
 or the existing parallel-link bootstrap. Initialise CPU workspace and test data
 with executed setup code. Keep the complete startup trace and validate the
 entry state before applying test-body assertions. Module unit tests can still
-drive their own interfaces. The [migration inventory](design/cpu-harness-cleanup.md)
-records the migration and remaining simulation-observer work. CPU preload
-ports and injected entry overrides have been removed.
+drive their own interfaces. CPU preload ports and injected entry overrides
+have been removed. See the [architecture](architecture.md) for the boot and
+observation interfaces.
 
 `ENABLE_OBSERVATION` gates metadata, never instruction execution. Keep
 `retire_valid_r`, `retire_deschedules_r`, deferred scheduler control, functional
@@ -33,6 +33,25 @@ Analyse can latch a descheduling point after its instruction retires, and virtua
 timers count that same registered event. Deferred scheduler retirement retains
 the outgoing process's metadata while valid is suppressed. Do not rebuild it
 from the new process's live registers or add a second retirement detector.
+
+## Where maintained support code lives
+
+| Location | Purpose |
+| --- | --- |
+| `rtl/` | Synthesizable processor, memory controllers and link adaptors; simulation compositions are under `rtl/simulation/` |
+| `tb/` | Verilator HDL/C++ harnesses and software bootstrap support |
+| `tests/test_*.py` | Discoverable regression assertions, run by `make test`; `tests/asm/`, `tests/occam/` and `tests/fixtures/` hold their inputs |
+| Other modules under `tests/` | Shared fixture construction, process coordination and scoreboards; imported by the test modules |
+| `tools/` | Instruction model, assembler, image builders, host protocols and reference arithmetic |
+| `scripts/` | User runners, external-tool setup, CI selection, build caching and qualification commands |
+| `scripts/vendor/` | Reusable source-snapshot and licensed vendor synthesis recipes |
+| `third_party/INMOS-ispy/` | Pinned upstream submodule used for diagnostic software acceptance |
+| `obj/`, `obj_dir*/`, `sim/build/` | Ignored, disposable build products and test results |
+
+Python regression files are executable acceptance checks, rather than historical
+investigation scripts. Preserve test discovery and existing assertions when
+consolidating helpers. External references, the optional compiler and TVS have
+separate [acquisition instructions](reference.md#other-useful-documents-and-tools).
 
 ## Maintaining booted control fixtures
 
@@ -254,8 +273,7 @@ changes to instruction timing and stalls. Do not predict multicore deployment
 by dividing total device resources by one-core use; qualify the actual composed
 top and its shared infrastructure separately.
 
-The [parent characterisation](investigations/core-window-parent-characterisation.json)
-records a bounded example of placement and tighter-constraint checks. Preserve
+Past [FPGA findings](decisions.md#fpga-implementation) inform this policy. Preserve
 the unchanged 50 MHz functional profile separately from 16/17/18 ns headroom
 constraints. Small single-fit clock differences do not establish robust speed
 gains or a deployment frequency. A completed bounded attempt budget does not
@@ -540,7 +558,7 @@ undocumented test instructions follow their elaboration parameters.
 | ISPY discovery coverage | Preserve exact full maps and ALT wake and START polling regressions |
 | Whole-design FPGA fit, timing closure and physical operation remain unvalidated | Vendor implementation and board bring-up |
 | TVS2 startup context | Preserve ordered loader Reset/Analyse, retained I/W, held-reset capture and final Poke drain; both integer sets pass 690/690 |
-| Complete FP instruction inventory, numerical engines, asynchronous completion and auxiliary priority state are integrated | Preserve full FP acceptance, smoke/full regression, synthesis and focused concurrency checks; audit device-level timing/interfaces separately following the [FPU plan](design/t805-fpu-plan.md) |
+| Complete FP instruction inventory, numerical engines, asynchronous completion and auxiliary priority state are integrated | Preserve full FP acceptance, smoke/full regression, synthesis and focused concurrency checks; audit device-level timing/interfaces separately following the [FP numerical contract](design/t805-fpu-numerics.md) |
 
 Bounded BRAM checks establish memory inference only. Separate arithmetic
 mapping reports count resources for standalone units; neither check establishes
@@ -943,7 +961,7 @@ padding. The core has no BITREV algorithm selector. Check native one-clock
 execution separately from BITREVWORD's 36-clock accurate count and
 BITREVNBITS's `n+4` count for zero through 32. Preserve out-of-domain
 compatibility values without extending the reference timing claim. See the
-[serial-area investigation](investigations/bitrev-serial-area.md) for the
+[findings and decisions](decisions.md#parallel-bitrev) for the
 decision.
 
 ## MOVE2D filter restoration
@@ -992,10 +1010,14 @@ spelling and sentence-case headings. Keep commands, signal names and quoted
 interfaces unchanged. Preserve incoming section links when you rename a
 heading, or update the links in the same change.
 
-Record completed design investigations in `docs/investigations/`, with the
-question, method, measured results, limits and decision. Include the important
-results in the committed note; ignored development logs are supporting
-evidence and may not be available from another checkout.
+Summarise completed investigations in [Findings and decisions](decisions.md),
+with the question, checks, important findings, limits and resulting decision.
+Keep the page concise and link to maintained technical contracts where needed.
+Track unresolved defects and qualification tasks in GitHub issues, including
+reproduction details. Historical logs and intermediate JSON belong in Git
+history or local working output; avoid committing machine-oriented reports as
+reader documentation. Retain machine-readable source only where a maintained
+tool requires it, such as the Archify diagram specifications.
 
 Use Harvard author–date citations linked to the [References](reference.md)
 page. Give the source section or printed page where it helps locate the

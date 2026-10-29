@@ -5,7 +5,7 @@ and documentation. Entries are alphabetical by author and use Harvard
 author–date notation. Letter suffixes distinguish works by the same author with
 the same year or no known date. Dates identify the cited edition where known;
 `n.d.` means that a publication date has not been established. Online references
-were accessed on 14 October 2026.
+were accessed in October 2026.
 
 The T414 transcription supplies instruction procedures. Hardware data sheets
 supply device-specific behaviour, and independent encoders and implementations
@@ -19,6 +19,82 @@ The [Source errata](reference-errata.md) page records errors and ambiguous
 readings that affect this implementation. It identifies each source location,
 our corrected interpretation and the tracked test evidence. Compatibility
 choices for undefined results are labelled separately from source errors.
+
+## Other useful documents and tools
+
+| Resource | What it is useful for | Obtain it |
+| --- | --- | --- |
+| ACWG instruction manual, summary and published errata | Stack effects, instruction domains and documented timings | Reference downloader below |
+| T414 high-level microcode transcription and Harriman appendix | Scheduler/channel procedures, START and test-instruction interpretation | Reference downloader below |
+| T425/T805 datasheets | Device pins, clocks, memory configuration and external bus protocol | Reference downloader below |
+| C011/C012 datasheets and technical notes 29/51/61 | Host adaptors, TRAM conventions and debugging interfaces | Reference downloader below |
+| Recovered ROMs and decoded listings | Cross-checking reference interpretations; never implementation ROMs | Reference downloader and [microcode comparison tools](https://github.com/philpem/transputer-microcode-comparison) |
+| D7205A Occam toolset and pahihu t4 emulator | Compiling the end-to-end Occam fixtures and checking the bootstrap/model against an independent emulator | Pinned installer below |
+| Michael Brüstle's TVS | Comparing RTL results with real transputer silicon captures | Request the suite from Michael; supply its unpacked path |
+
+### Download reference documents
+
+```sh
+bash scripts/fetch_docs.sh
+# Or choose a local directory outside the checkout:
+bash scripts/fetch_docs.sh /path/to/reference-documents
+```
+
+The default destination is ignored `docs/external/`. Existing nonempty files
+are reused; downloads are not needed for ordinary builds. These are the
+publishers' reference materials and retain their original attribution and
+rights. Do not commit them or use recovered microcode as RTL.
+
+### Install the optional Occam toolchain
+
+On Linux x86-64 with Python 3.12 or later:
+
+```sh
+python3 scripts/setup_occam.py
+bash scripts/build_occam.sh compute
+make test-one T=tests.test_occam_virtual
+make test-one T=tests.test_occam_btl
+```
+
+The installer downloads t4's Linux executable and the D7205A distribution from
+[pahihu/t4](https://github.com/pahihu/t4) at pinned revision
+`2f1bade58941c8e8f810a260d933b77714288bae`, verifying both SHA-256 digests.
+It installs under `~/.local/opt/t4` and `~/d7205` and writes
+`~/.local/opt/t4-env.sh`. It refuses to overwrite an existing installation.
+These third-party binaries and compiler libraries remain outside Git. The
+upstream distribution documents its authorship and toolset origin.
+
+For a separate installation, pass `--root /path/to/installation-home` and set
+`VERIPUTER_OCCAM_ENV` to that root's `.local/opt/t4-env.sh` when invoking
+`build_occam.sh`. The existing test modules check the default home locations.
+Other host architectures need a separately built or supported t4 executable;
+the pinned installer deliberately rejects them.
+
+Hosted CI's HDL setup installs Verilator, Yosys and ordinary build packages.
+The manual **regression** and **full** selections additionally run the Occam
+installer before `make test`. Routine quick checks do not install the compiler.
+The separate toolchain-cache diagnostic measures HDL APT packages, not Occam.
+Without the optional compiler, local Occam fixtures report skips; those skips
+are not evidence of compiled-program acceptance.
+
+### Obtain TVS separately
+
+Ask Michael Brüstle for the suite and retain it as distributed. It is not
+bundled here, downloaded by the reference script or reconstructed from our
+fixtures. Unpack it outside the checkout and pass its root to the runners:
+
+```sh
+make tvs1 TVS_DIR=/path/to/unpacked/tvs
+make tvs2 TVS_DIR=/path/to/unpacked/tvs
+```
+
+The expected root contains the original `one/` and `two/` directories. The
+runners read programs, inputs and reference outputs in place; generated
+results go to the checkout's ignored build area. Use the
+[verification guide](verification.md#external-tvs1-silicon-references) for
+profile selection and full-suite acceptance. The optional hosted TVS workflow
+requires a maintainer-provided private archive and checksum; it does not
+provide public access to the suite.
 
 ## Bibliography
 
@@ -42,9 +118,10 @@ external Reset control from interface initialisation.
 Brüstle, M. (2022) *Transputer host utilities*. Software build 26 September;
 `tboldr` version 1.1.0.0 and Peek/Poke version 1.0.0.6. Available at:
 [author's binary archive](https://bin.transputer.net/bin2/bin.zip).
-The pinned archive and binary hashes, mocked API observations and source-ROM
-audits are recorded in [START resolution evidence](investigations/tvs2-start-resolution.json).
-This identifies the inspected release, not the unavailable original capture executable.
+The [reset findings](decisions.md#reset-and-silicon-compatibility) summarise
+mocked API observations and source-ROM audits. This identifies the inspected
+release; the original capture executable was unavailable. Detailed audit
+inventories remain in Git history.
 
 <a id="inmos-t414-microcode"></a>
 <a id="inmos-microcode"></a>

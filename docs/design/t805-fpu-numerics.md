@@ -6,8 +6,7 @@ CPU. Exact scalar calculations, standalone RTL engines and architectural
 integration have separate verification scopes. The standalone checks cited
 here do not establish complete CPU/FPU overlap, interrupt handling or external
 whole-core numerical qualification. Numerical execution, CPU overlap and
-auxiliary interrupt-state preservation are integrated. All 432 FP-related
-TVS1 T805G cases pass in full, and synthesis passes; the full repository regression passes 744 tests without skips. The
+auxiliary interrupt-state preservation are integrated. The
 [verification record](../verification.md#t805-fpu-numerical-execution-and-overlap)
 separates the focused original checks from those final qualification scopes.
 

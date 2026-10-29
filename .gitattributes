@@ -1,0 +1,2 @@
+# Standalone Archify HTML is generated; preserve its verified renderer bytes.
+docs/diagrams/**/*.html linguist-generated=true whitespace=-blank-at-eol

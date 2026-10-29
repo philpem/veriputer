@@ -2,7 +2,7 @@
 
 Unit-style: seed RAM/workspaces directly, preset A/B/C, invoke secondary
 ops via _secondary(). Each test mirrors one t414b.occ Input/Output path;
-expected values come from the microcode (see FINDINGS notes in PLAN.md).
+expected values come from the microcode (see docs/reference-errata.md).
 
 Golden-ONLY for now: RTL gains channel ops in the same phase; the asm
 corpus (tests/channels/) is the trace-equivalence gate.
@@ -530,7 +530,7 @@ class TestHardDisc(unittest.TestCase):
 
     def test_disc_hard_on_out_channel(self):
         # out-direction enquiry: LinkOut has no StatusEnquiry handler in the
-        # microcode; our rule answers ReadyFALSE (see FINDINGS.md)
+        # microcode; our rule answers ReadyFALSE (see docs/reference-errata.md)
         m = hard_machine()
         set_proc(m, WS_A, a=0x55, b=1, c=L0OUT)
         m._secondary(0x2F)

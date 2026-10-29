@@ -202,6 +202,8 @@ def plan_changes(paths):
                     'rtl/t425/core/t425_core.v', 'rtl/t425/wrappers/t425_top.v',
                     'tests/test_fp_preemption_rtl.py', 'tests/test_fpu_stack_rtl.py'):
             tests.add('tests.test_observation_equivalence')
+        if path in ('scripts/configure_hindsight.py', 'scripts/setup_occam.py'):
+            tests.add('tests.test_maintenance_setup')
         if path == 'scripts/measure_observation.py':
             tests.add('tests.test_measure_observation')
         if path in ('scripts/run_sim.py', 'scripts/run_link.py', 'tests/test_sim_t425.py'):
