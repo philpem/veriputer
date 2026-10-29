@@ -166,4 +166,3 @@ The capture revision is the arithmetic parent with `source_dirty=true`:
 the frozen hashes identify the converter source tested before its commit.
 No arithmetic-parent packet acceptance is transferred to this implementation.
 The outcomes above belong to the stated source and measurement profiles.
-
