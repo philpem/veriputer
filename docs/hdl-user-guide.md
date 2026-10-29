@@ -56,7 +56,7 @@ memory backend before executing external code or accessing external data.
 `t425_top` retains the legacy zero-read placeholder by default for existing
 simulation harnesses; select `MEMORY_NATIVE` to use its external ports.
 The attached physical-memory path and remaining board work are described in the
-[configurable-memory design](hdl-user-guide.md).
+[attached controller interface](#attach-the-physical-memory-controller).
 
 ## Common configuration parameters
 

@@ -80,7 +80,7 @@ not assign a hardware alignment exception (Inmos, 1988, pp.130,151–152).
 
 `fpstnlsn` requires a single-length `FA`; `fpstnldb` requires a double-length
 `FA`. Section 7.4 states that the FPU does not check the length and that a
-mismatched store has undefined behaviour. The initial implementation rejects a
+mismatched store has undefined behaviour. The implementation rejects a
 mismatched tag as a scoped implementation policy; this is neither a numerical
 conversion nor a silicon precision-checking exception (Inmos, 1988, p.52;
 appendix G, p.152).
@@ -132,8 +132,7 @@ p.150; appendix G.4, pp.152–153).
 | `fpurm` | `05` | Towards negative infinity |
 
 The selected mode persists through ordinary integer instructions. Another
-rounding selector replaces it. Every other FP operation in this milestone,
-including raw stack movement and the existing error controls, resets the mode
+rounding selector replaces it. The raw stack operations and error controls described here reset the mode
 to nearest at completion. Thus a load or `fpdup` between a selector and a
 future rounding operation consumes the selection even though the intervening
 instruction performs no numerical rounding. The source requires the selector

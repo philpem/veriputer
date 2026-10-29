@@ -852,7 +852,7 @@ The boot tests (Phase 4d) check boot-from-link over the parallel link interface
 and, from Phase 4d-2, end to end over the bit-serial wire. The boot receiver
 lives in the link engine, not in CPU microcode: `rtl/t425/links/link_boot.v` is instantiated inside `rtl/t425/links/link_engine.v`
 and owns a link's RX lane, the peek-reply TX lane, and the engine RAM port
-until the load completes. `t425_top` holds the core in its fetch state while boot
+until the load completes. `t425_top` holds the core in `StStart` while boot
 reception is in progress and releases it at MemStart (0x80000070) once the
 engine signals completion.
 
@@ -894,9 +894,9 @@ link.
 
 `tb/tb_boot.cpp` is the iserver-like host peer: it drives the RX lane and the peek-reply TX
 lane, performs the control-byte protocol, then lets the core run and records
-the commit trace. It loads no image through the RAM port (only
-software-initialised timer-queue heads), so a successful run proves the bytes
-really arrived over the link. With `--race-win`/`--race-lose` it drives two peers at once to
+the commit trace. It does not inject an image or timer-queue heads through a private RAM port.
+Booted software initialises any timer queues it uses, so the test exercises
+the actual link-loading path. With `--race-win`/`--race-lose` it drives two peers at once to
 exercise the cross-link arbitration.
 
 `tools/boot.py` is the host-peer and boot-receiver golden model, and `tools/golden_boot_trace.py` runs it and emits
@@ -976,9 +976,9 @@ a generated build output, not a checked-in test input:
   11231 for `compute.btl`.
 - Final on-chip RAM matches the golden model word for word, including the
   eight results from `compute.occ`. Loader DMA bypasses the CPU-write mirror,
-  so the harness dumps the `mem_core` user RAM array directly. The
-  `/*verilator public*/` annotation exposes it to C++ without affecting
-  synthesis.
+  so the harness reads actual user RAM through the Verilator-only
+  `mem_core.peek_word(index)` inspector. The inspector reads the selected
+  storage form on demand and is omitted from synthesis.
 - Every commit record matches in pc/fn/op/A/B/C/Wptr and write *new* values.
   The test excludes write *old* values because loader DMA bypasses the CPU
   write channel.
@@ -1183,13 +1183,14 @@ between the parallel and serial interfaces.
 ## The golden model's limits
 
 The golden model implements T425 integer behaviour, the scheduler, timers,
-channels and the fixed-point/software-floating support exercised by TVS1. The
-six support instructions missing in the initial baseline are now implemented.
+channels and fixed-point/software-floating support. Its optional T805 FPU
+implements numerical operations, stack state and priority context; the
+[numerical contract](design/t805-fpu-numerics.md) describes its scope.
 Unsupported secondary opcodes raise `NotImplementedError`; optional instruction groups follow
 their configuration gates. The default memory model is bounded and raises `MemoryError`
 outside its supported window. This differs from the RTL external-memory
-placeholder, which acknowledges accesses and returns zero for reads. Physical
-external memory behaviour remains Phase 8 work.
+placeholder, which acknowledges accesses and returns zero for reads. The instruction model does not reproduce the attached RTL controller's
+physical pin waveforms or establish board timing.
 
 Cold timer-queue heads are unspecified. Software and test bootstraps initialise
 them before enabling alarms; Analyse and `start` preserve low-page memory,
@@ -2243,9 +2244,9 @@ python3 scripts/run_tvs2.py --tvs-dir "$TVS_CORPUS" --reference t805g \
 ```
 
 These runs use the default 20-clock external microsecond tick. TVS2 retains
-its persistent production ordering and default cycle/recovery limits. The
-older release wrapper's provenance source inventory needs updating; the direct
-runners and retained manifests provide this qualification's evidence.
+its persistent production ordering and default cycle/recovery limits. The direct runners cover this five-profile matrix. The release wrapper below
+qualifies T425A stock/fast output and ISPY maps; it does not add the T805G
+TVS1 or ordered TVS2 runs.
 
 ## Frozen release qualification
 
@@ -3063,6 +3064,12 @@ Actual path audits cover the V6 constrained top 20 and C5's 20 setup/20 hold pat
 
 ## Historical selector and FPU qualification
 
+The following records describe completed experiments. Local scratch sources,
+compiled checkpoints and raw-report archives were retired during maintenance
+cleanup; statements about archived inputs describe what each historical run
+used. Tracked source history and the findings below remain available. New
+measurements need fresh source snapshots and tool runs.
+
 The following PR23, PR24 and PR25 results are historical and source-specific.
 Earlier raw probe figures remain labelled as superseded where applicable.
 
@@ -3267,9 +3274,8 @@ class appears.
 Fresh qualification on 531 frozen source/proof inputs passes all 372 smoke
 checks, all 1,013 full-regression tests without skips in 2,421.486 seconds,
 and all 19 generic synthesis profiles. An earlier syntax/lint attempt failed
-because simulation-local names shadowed module registers. That attempt is
-archived separately; the final source renames those locals and completes
-every required gate.
+because simulation-local names shadowed module registers. The final source
+renames those locals and completes every required gate.
 
 Independent acceptance verification confirms all five fresh TVS profiles:
 T425A stock and fast each pass 54 cases and 3,179,360 packets; T805G passes
@@ -3403,9 +3409,9 @@ justify the full qualification cost: no full 1,013-test regression, nineteen
 profile synthesis campaign or five-suite TVS acceptance was run for this
 source. The unchanged required landing gates remain available for a worthwhile
 finalist. Single-fit points do not establish robustness, a frequency ceiling
-or board I/O closure. Raw reports and hashes remain retained as experiment
-evidence; the conclusions above do not depend on transferring acceptance from
-another source.
+or board I/O closure. The local raw-report archive was retired during maintenance cleanup. The
+conclusions above describe this historical experiment and do not transfer
+acceptance from another source.
 
 
 ### Store/prefetch comparison screening — parked
@@ -3501,7 +3507,7 @@ Using the same independent T425 profile and retained parent as above:
 | C5 worst restricted Fmax | 41.79 MHz | 41.78 MHz |
 | C5 worst setup slack at 20 ns | −3.931 ns | −3.933 ns |
 
-Park the source uncommitted. V6 saves 249 LUTs but occupies 19.02% more slices
+The source was rejected without a production commit. V6 saves 249 LUTs but occupies 19.02% more slices
 without a clock improvement. C5 adds 67 ALMs with essentially unchanged speed
 at displayed precision. V6 has zero reported timing errors; C5 still misses
 50 MHz, with +0.139 ns worst hold slack. RAM/MIF contents, block counts and
@@ -3559,7 +3565,7 @@ for the preceding screens give these independent physical points:
 | C5 worst restricted Fmax | 41.79 MHz | 39.36 MHz |
 | C5 worst setup slack at 20 ns | −3.931 ns | −5.404 ns |
 
-Park the probe uncommitted. V6 saves 493 LUTs but occupies 13.82% more slices
+The probe was rejected without a production commit. V6 saves 493 LUTs but occupies 13.82% more slices
 without a clock gain. C5 saves six ALMs while losing 5.81% Fmax at this fit
 point. RAM/MIF contents remain unchanged: one RAMB36 or four M10Ks/32,768 bits,
 with zero DSPs. V6 reports zero timing errors; C5 still misses 50 MHz, with
@@ -3669,7 +3675,7 @@ screens saved roughly 1–2.5% of V6 LUTs but occupied roughly 6–19% more slic
 with mixed or adverse C5 clock results. Physical register duplication changes
 the critical path for only 42 ps at extra area. Together these results make
 further nearby selector rewrites a poor expected return on qualification
-effort. Keep rejected sources parked and established defaults. Repository
+effort. Retain the established production defaults; the rejected probes were not adopted. Repository
 close-out subsequently closed PRs [#23](https://github.com/philpem/veriputer/pull/23),
 [#28](https://github.com/philpem/veriputer/pull/28) and
 [#34](https://github.com/philpem/veriputer/pull/34) without merging, retaining

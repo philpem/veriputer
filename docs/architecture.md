@@ -78,7 +78,7 @@ remain unqualified.
   `t425_hw` selects this interface by default. `t425_top` defaults to
   `MEMORY_LEGACY_STUB`, which acknowledges transfers, returns zero for reads
   and stores no data. An explicit attached wrapper provides the configuration/pin path and external DMA ownership;
-  physical board qualification remains Phase 8 work.
+  physical board qualification remains outstanding.
   A routed store retains its request, data and byte mask while background
   prefetch occupies the sequencer. The pending request stalls further FSM
   work and coupled decode accesses until capture; architectural write
@@ -88,7 +88,7 @@ remain unqualified.
 - The reserved low page (`0x80000000..#6F`) is **not** RAM and never appears
   on the memory bus: the eight link channel words live in `link_engine` and
   the Event + scheduler words in a core register bank, reached through
-  CPU-to-engine and engine-to-core register ports (Phase 6, stage B1).
+  CPU-to-engine and engine-to-core register ports.
 - `t425_core` is the machine. Everything below describes it.
 
 ## Direct parallel host link
@@ -348,8 +348,7 @@ unsigned value; it does not compute an absolute value.
 ### Undocumented test instructions
 
 The register-test group (`testlds` / `testlde` / `testldd` #23..#25, `teststs`
-/ `testste` / `teststd` #26..#28, `testhardchan` #2D) is present on every
-transputer but is omitted from the T425 data sheet opcode tables; the authoritative
+/ `testste` / `teststd` #26..#28, `testhardchan` #2D) is implemented here but is omitted from the T425 data sheet opcode tables; the authoritative
 source is [Harriman (1988), *Transputer Instruction Set Appendix*](reference.md#harriman). The load forms rotate the stack and push an internal
 register (`StatusReg`, `Ereg`, or `Dreg`); the store forms write `A` into
 the register and pop. `testhardchan` reads and pushes the link engine's
@@ -374,7 +373,7 @@ state definitions live in the RTL.
 | `StDecode` | Consume a prefix or decode and execute an instruction |
 | `StRead` | Complete a routed memory read |
 | `StWrite` | Complete a routed memory write |
-| `StCallw` | Write the call frame |
+| `StCallw` / `StCallFast` | Routed / direct internal-RAM call-frame writes |
 | `StError` | Halt on an unsupported secondary instruction |
 
 Fetch position lives in three registers: `ibase` (word address of `ireg`),
@@ -384,14 +383,63 @@ next-instruction address is `ibase + ibyte + 1`; `j`, `cj` (taken) and `call`
 compute their target from it and restart the fetch at the new `Iptr`, which
 may be byte-granular within a word.
 
+### Fetch, execution and memory ownership
+
+The core is a multicycle FSM with overlapped instruction fetch. It has a current
+instruction word (`ireg`) and one speculative word (`pf_word`, `pf_addr`,
+`pf_valid`), rather than an instruction queue or a general execute pipeline.
+Register-only operations can retire from decode; routed operations retain their
+operands and continuation state across later FSM states.
+
+The following paths have different ownership rules:
+
+| Path | Implementation and completion |
+| --- | --- |
+| CPU internal data | `mem_core` port A; eligible `ldl`/`ldnl` reads issue during decode and complete in `StRead`; eligible `stl`/`stnl` writes use the direct write strobe |
+| Instruction words | Demand fetch and speculative fetch use the dedicated fetch interface on RAM port B |
+| Link-engine internal DMA | Shares port B and has priority over instruction fetch; a same-word write collision with port A defers the engine transfer |
+| External CPU/engine requests | The external-only `mem_arb` selects a master; native request payload remains stable until completion |
+| Reserved registers | Dedicated core/link register-bank interfaces bypass user RAM and the external bus |
+
+Fast data accesses require an internal user-RAM address, an available data port
+and an idle engine. A fetch occupying port B does not itself occupy port A.
+Other data operations use the registered memory sequencer. Its single outstanding
+transfer records address, read/write direction and fetch classification. A
+background prefetch can overlap decode; a foreground request waits for that
+transfer to drain. `body_en` combines this memory progress with command-interface
+readiness, so a stall preserves the architectural operation.
+
+Sequential prefetch targets the next word. Direct `j`, taken `cj` and `gcall`
+can request their target word; CALL retains its separate frame-write and demand
+fetch path. Prefetch issue is conditional on instruction routing, address,
+engine state and outstanding requests. It may be skipped without changing
+instruction results. Store/coherence checks reject stale instruction data,
+including a prefetch completing on a conflicting write. Engine activity also
+suppresses speculative adoption.
+
+Foreground read completion selects data using the registered transfer's address
+and classification (`completion_rdata`). Read-only completion views of the core
+and link banks prevent a new speculative address from selecting the preceding
+transfer's result. Scheduler fast reads select their own explicit address.
+These views add no write port or architectural register.
+
+Source: `rtl/t425/core/t425_core.v` (fetch controls, `body_en`,
+`completion_rdata` and retirement registers), `rtl/t425/wrappers/t425_top.v`
+(memory routing), and `rtl/t425/memory/mem_core.v` (port arbitration).
+Relevant regressions include `tests/test_throughput.py`,
+`tests/test_current_word_coherence.py`, `tests/test_native_store_order.py`,
+`tests/test_memory_reset.py` and `tests/test_observation_equivalence.py`.
+
 ### The commit-path checklist
 
 Every path that finishes an instruction must complete these steps. The trace
 comparison checks the resulting instruction record:
 
 1. Clear `oreg` (the operand register resets after use).
-2. Assert `trace_valid` for one cycle with the *post*-execution register
-   values, `insn_pc` for `pc`, and the function/operand as executed.
+2. Record architectural retirement internally. With `ENABLE_OBSERVATION=1`,
+   expose the retirement through `trace_valid_o`, with *post*-execution register
+   values, `insn_pc` for `pc`, and the executed function/operand. With observation
+   disabled, public trace outputs are zero; functional retirement still runs.
 3. Set `insn_first <= 1`, so the next decode latches a fresh `insn_pc`.
 4. Advance `ibyte`, or restart the fetch on a word boundary or jump target.
 
@@ -881,8 +929,10 @@ summarised below; LB/SB, other memory operations, channel/queue subcases and
 unaligned MOVE still require separate timing evidence. BITCNT zero and
 out-of-domain counts have no published timing claim. Functional TVS1/ISPY
 passes do not prove whole-ISA timing accuracy. Native external transfers may
-take two clocks; the T425 external bus, with a minimum three-clock transfer and
-configurable waits, remains optional Phase 8 work.
+use backend-dependent latency. The implemented attached T425 controller
+emits pin cycles through a clock bridge; its pin-cycle duration and
+processor-visible transaction latency are different quantities. See
+[external pin timing](#standalone-external-pin-timing-foundation).
 
 ## Historical control-flow and scheduler timing assessment
 
