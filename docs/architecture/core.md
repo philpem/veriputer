@@ -157,7 +157,7 @@ The following paths have different ownership rules:
 
 | Path | Implementation and completion |
 | --- | --- |
-| CPU internal data | `mem_core` port A; eligible `ldl`/`ldnl` reads issue during decode and complete in `StRead`; eligible `stl`/`stnl` writes use the direct write strobe |
+| CPU internal data | `mem_core` port A; eligible `ldl`/`ldnl` reads issue during decode and complete in `StRead`; `lb` also uses this path when accurate instruction timing is disabled; eligible `stl`/`stnl` writes use the direct write strobe |
 | Instruction words | Demand fetch and speculative fetch use the dedicated fetch interface on RAM port B |
 | Link-engine internal DMA | Shares port B and has priority over instruction fetch; a same-word write collision with port A defers the engine transfer |
 | External CPU/engine requests | The external-only `mem_arb` selects a master; native request payload remains stable until completion |
@@ -165,6 +165,9 @@ The following paths have different ownership rules:
 
 Fast data accesses require an internal user-RAM address, an available data port
 and an idle engine. A fetch occupying port B does not itself occupy port A.
+Direct byte loads retain the original address's byte lane and adopt a completed
+sequential prefetch at word boundaries. With accurate instruction timing enabled,
+byte loads retain their routed path and its existing alignment-dependent timing.
 Other data operations use the registered memory sequencer. Its single outstanding
 transfer records address, read/write direction and fetch classification. A
 background prefetch can overlap decode; a foreground request waits for that
@@ -274,7 +277,7 @@ Memory data selection follows this precedence:
 | --- | --- |
 | Fast ENDP, dequeue or activation | An issued fixed-latency port-A read; the saved fast-path flag selects RAM data |
 | Scheduler core-bank read | The explicit `rd_addr` bank view, without a routed transaction |
-| Fast LDL/LDNL | An issued port-A read selected by `fast_ld_wait` |
+| Fast LDL/LDNL/LB | An issued port-A read selected by `fast_ld_wait` |
 | Captured read | `mem_rdone` selects `mem_rdata_r` from the preceding read phase |
 | Sequenced completion | `mem_xaddr`, direction and fetch classification select the owned response |
 

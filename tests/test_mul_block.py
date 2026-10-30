@@ -10,6 +10,19 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
 class TestMulBlock(unittest.TestCase):
 
+    @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'Icarus required')
+    def test_four_state_reset_and_restart(self):
+        with tempfile.TemporaryDirectory(prefix='mul-reset-') as tmp:
+            executable = Path(tmp) / 'reset.vvp'
+            subprocess.run(['iverilog', '-g2005-sv', '-s', 'tb_t425_mul_reset',
+                            '-I' + str(ROOT / 'rtl/t425'), '-o', str(executable),
+                            str(ROOT / 'rtl/t425/arithmetic/t425_mul.v'),
+                            str(ROOT / 'tb/tb_t425_mul_reset.v')], check=True,
+                           capture_output=True, text=True)
+            result = subprocess.run(['vvp', str(executable)],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_values_native_edges_busy_and_reset(self):
         for algorithm in (0, 1, 2):
             with self.subTest(algorithm=algorithm):

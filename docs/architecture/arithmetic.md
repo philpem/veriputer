@@ -126,6 +126,15 @@ decoding and instruction-fetch waits are additional. Counts are unsigned 32-bit
 values. Counts of 32 or more produce zero, but the iterative implementation
 continues for the full count.
 
+The core shares one 64-bit serial datapath between word and long shifts, which
+cannot execute concurrently. Word operands enter with a zero high half and
+retain the full 32-bit iteration count. Long operands retain their existing
+word-skip preparation. Each accepted start replaces the complete operand and
+count; the core consumes the low word for SHL/SHR and both words for LSHL/LSHR.
+The standalone `t425_shift` defaults to 32 bits; its `VALUE_WIDTH` parameter
+provides the core's shared 64-bit instance. Barrel implementations retain their
+existing paths and latency.
+
 A and B update together at completion; C and Error remain unchanged. Reset
 cancels an unfinished shift. External timer ticks continue while it runs.
 Engine pumping and scheduler dispatch retain the existing instruction-boundary
@@ -263,6 +272,12 @@ PROD retains early exit: its absolute operand needs
 `floor(bit_length(abs(A))/2)+1` groups, including one group for zero.
 Requests while busy are ignored and reset cancels an operation.
 
+The stock shift/add multiplier resets control and its visible held result.
+Its private accumulator, shifted addend and multiplier have no reset: every
+accepted start replaces all 160 bits before they can contribute a visible result.
+Reset clears busy, so cancelled or uninitialised partial state cannot escape
+through completion or the idle result.
+
 A non-zero arithmetic algorithm bypasses artificial instruction timing padding
 even when `ACCURATE_INSTRUCTION_TIMING=1`. Booth MUL, LMUL and FMUL therefore
 take 18 execution clocks; PROD takes its group count plus one. Stock algorithms
@@ -315,7 +330,8 @@ logic. The RTL instantiates no manufacturer-specific primitives.
 
 ## Selectable long shifts
 
-`SHIFT_ALGORITHM=SHIFTER_SERIAL` (0) uses `t425_longshift` for LSHL/LSHR.
+`SHIFT_ALGORITHM=SHIFTER_SERIAL` (0) uses the shared core shifter for LSHL/LSHR;
+the standalone `t425_longshift` retains the equivalent word-skip implementation.
 For counts from 32 through 64, operand capture first transfers a whole word
 and supplies zeros; subsequent clocks shift one bit each. Smaller counts shift
 the complete double word one bit per clock. Native serial execution takes

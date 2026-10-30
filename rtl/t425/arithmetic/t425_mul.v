@@ -42,9 +42,9 @@ module t425_mul #(
                     short_q <= 1'b0;
                     negate_q <= 1'b0;
                     remaining_q <= 6'd0;
-                    acc_q <= 64'd0;
-                    addend_q <= 64'd0;
-                    multiplier_q <= 32'd0;
+                    // Private partial state is overwritten by every accepted
+                    // start. busy_q masks it until then; result_q remains the
+                    // defined reset/idle output.
                     result_q <= 64'd0;
                 end else if (busy_q) begin
                     // Ignore new requests until this operation has completed.

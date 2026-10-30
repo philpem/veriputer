@@ -387,3 +387,145 @@ restricted Fmax falls 5.17%; setup worsens to −5.233 ns and still misses
 both use zero DSPs. These are single-fit trade-offs, not robust maximum clocks
 or board closure. Warning changes are not curated in this negative record.
 PR23 was not adopted; its original measurements remain historical.
+
+## Architecture review improvements, 30 October 2026
+
+Issues [54](https://github.com/philpem/veriputer/issues/54),
+[55](https://github.com/philpem/veriputer/issues/55) and
+[56](https://github.com/philpem/veriputer/issues/56) track direct internal byte
+loads, shared serial shifts and multiplier partial-state reset. This is a new
+bounded comparison against merged main `0deb7cd`, following the earlier closed
+FPGA campaign. The candidate retains public defaults and interfaces.
+
+### Datapath selection
+
+Standalone synthesis compares separate word/long units, a shared bidirectional
+unit and a direction-normalised unit. Normalisation reverses bits around a
+single-direction shifter. Serial implementations retain the full unsigned word
+count and the long instruction's word skip. The barrel screen uses combinational
+results and the same width/count guards.
+
+| Standalone architecture | ISE LUTs | ISE flip-flops | Quartus ALUTs | Quartus registers |
+| --- | ---: | ---: | ---: | ---: |
+| Separate serial units | 363 | 140 | 235 | 139 |
+| Shared bidirectional serial | 371 | 99 | 222 | 99 |
+| Shared normalised serial | 404 | 99 | 308 | 99 |
+| Separate barrels | 527 | 0 | 522 | 0 |
+| Shared bidirectional barrel | 517 | 0 | 538 | 0 |
+| Shared normalised barrel | 384 | 0 | 377 | 0 |
+
+These counts include each wrapper's operand/output selection; the serial
+wrappers retain an output-width mode bit. ISE duplicates one baseline register.
+The shared bidirectional serial architecture saves registers with modest logic
+cost on ISE and lower logic use on Quartus. It is the integrated candidate.
+Normalisation increases serial logic. Its barrel result is promising, but has
+no integrated physical qualification; existing barrel paths remain in use.
+The [issue's screen record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517273203)
+preserves the prototype sources and synthesis recipes.
+
+The standalone stock multiplier retains 473 LUTs and 235 registers on ISE.
+Leaving its 160 private partial-state bits unreset reduces Quartus combinational
+ALUTs from 317 to 249. Control and the visible held result still reset. These
+are synthesis-only leaf counts, separate from fitted whole-core results.
+
+### Matched accurate-timing profile
+
+Both snapshots use `tb/ebaz_t425.v`, renamed `t425_hw`, with T800 and FPU
+disabled, accurate instruction timing enabled, 4 KB RAM, one parallel C012 host,
+observation disabled and all algorithm selectors zero. The wrapper retains
+50 MHz tick-divider configuration, `SELF_TICK=0`, `SYNC_TICK=0` and test operations
+enabled. External memory is absent. The new byte-load fast path is compiled out
+in this profile, so the pair screens shared shifts and multiplier reset together.
+
+ISE 14.7 uses XC6VLX365T-1FF1156, speed optimisation level 1, I/O buffers,
+16 ns, MAP high effort/cost 3 and PAR high effort. Quartus II 13.0sp1 uses
+5CGXFC7C7F23C8, 20 ns, seed 1, one compilation processor and virtual pins for
+every non-clock port. Source, wrapper and settings match within each pair.
+
+| Accurate-timing single fit | Main baseline | Candidate |
+| --- | ---: | ---: |
+| Virtex-6 MAP LUTs | 23,856 | 23,855 |
+| Virtex-6 flip-flops | 5,562 | 5,513 |
+| Virtex-6 slice register sites | 5,714 | 5,665 |
+| Virtex-6 occupied slices | 8,322 | 6,670 |
+| Virtex-6 control sets | 178 | 176 |
+| Virtex-6 routed minimum period | 15.989 ns | 15.989 ns |
+| Cyclone V fitted ALMs | 14,033 | 13,824 |
+| Cyclone V registers | 5,562 | 5,521 |
+| Cyclone V restricted Fmax, slow 85°C | 41.28 MHz | 42.75 MHz |
+| Cyclone V restricted Fmax, slow 0°C | 41.67 MHz | 42.85 MHz |
+| Cyclone V worst setup slack | −4.223 ns | −3.391 ns |
+
+V6 meets 16 ns with zero setup, hold and switching errors. Its register-site
+totals include 152 AND/OR sites in both builds; the flip-flop row excludes them.
+C5 saves 209 ALMs (1.49%) and reports a 3.56% higher worst-corner clock point,
+but still misses 50 MHz. Memory remains one RAMB36 on V6 and four M10Ks/32,768
+bits on C5; DSP use is zero. Warning-class counts are unchanged, including
+C5's unassigned-clock-pin and unmet-timing critical warnings. External I/O timing
+is unbudgeted. These are single-fit results, without a repeatability, maximum
+frequency, enabled-FPU or board-closure claim.
+
+The ISE image digest is
+`sha256:c2826dcae2a61f23d5f379f9a0640f8e42f9d295855972026a87dd164f6902c3`;
+the Quartus image digest is
+`sha256:7ecda9fbb86ea6fbdfa77c3d785be181a722830a03b0d9c4900f390bc69a14b6`.
+
+### Byte-load throughput
+
+The non-accurate profile admits eligible internal-RAM LB reads to the decode
+data port and sequential prefetch adoption. The lane/alignment regression checks
+`ldlp 0; adc lane; lb` for all four byte lanes: four triplets take 16 clocks.
+The accurate profile retains its routed path and measured 23-clock group rate.
+These are fixture-specific model rates. Reserved link-bank byte reads retain
+their original path and pass independently specified value checks.
+
+The review's repeated `ldlp 0; lb` baseline took five clocks per pair. A fresh
+candidate measurement takes three in non-accurate mode and retains five with
+accurate timing: a 40% cycle reduction for this byte loop.
+
+### Matched non-accurate profile
+
+A second pair uses the same sources, parts, wrappers and implementation settings,
+with `ACCURATE_INSTRUCTION_TIMING=0` in both snapshots. It includes the new LB
+path as well as the shared shifter and multiplier reset changes. This profile
+uses stock arithmetic algorithms; it is distinct from the all-fast TVS profile.
+
+| Non-accurate single fit | Main baseline | Candidate |
+| --- | ---: | ---: |
+| Virtex-6 MAP LUTs | 21,275 | 21,279 |
+| Virtex-6 flip-flops | 5,348 | 5,298 |
+| Virtex-6 slice register sites | 5,499 | 5,450 |
+| Virtex-6 occupied slices | 6,695 | 7,516 |
+| Virtex-6 control sets | 175 | 174 |
+| Virtex-6 routed minimum period | 15.965 ns | 15.983 ns |
+| Cyclone V fitted ALMs | 12,952 | 12,977 |
+| Cyclone V registers | 5,411 | 5,380 |
+| Cyclone V restricted Fmax, slow 85°C | 42.45 MHz | 43.21 MHz |
+| Cyclone V restricted Fmax, slow 0°C | 42.72 MHz | 43.32 MHz |
+| Cyclone V worst setup slack | −3.558 ns | −3.142 ns |
+
+Both V6 builds meet 16 ns with zero setup, hold and switching errors. The
+candidate uses four more LUTs and 50 fewer flip-flops, but occupied slices
+increase by 821 (12.26%). Register-site totals include 151 baseline and 152
+candidate AND/OR sites. C5 uses 25 more ALMs (0.19%) and 31 fewer registers,
+with a 1.79% higher reported worst-corner clock point; it still misses 50 MHz.
+Memory and DSP use remain unchanged. There are no new warning classes; ISE
+has two fewer constant-register trimming warnings and C5 warning counts match.
+
+The non-accurate candidate trades higher V6 occupied-slice use in this fit for
+the measured byte-loop cycle reduction. Its small LUT/ALM changes and reduced
+register counts support the bounded implementation, without establishing a
+universal area reduction. The accurate-profile packing gain does not transfer
+to this profile. Neither pair establishes repeatability, maximum frequency or
+board timing closure.
+
+Functional qualification passed 378 smoke tests, 1,031 regression tests with
+zero skips and all nineteen generic synthesis profiles. Complete TVS1 runs
+passed 54 stock T425A cases, 54 fast T425A cases and 481 enabled-FPU T805G
+cases. Both ordered TVS2 sessions passed all 690 snapshots. Independent checks
+verified executable and parameter identities, complete input consumption,
+unmasked byte-exact outputs and unchanged hashes for 546 functional inputs and
+3,929 corpus files. The candidate RTL hashes and exact vendor recipes are
+preserved in the [combined physical record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517960580).
+These functional results include FPU-enabled execution; both physical profiles
+above disable the FPU.
