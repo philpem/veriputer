@@ -15,7 +15,7 @@ from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import verilator_cache
 
-PACKAGES = ('verilator', 'yosys')
+PACKAGES = ('verilator', 'yosys', 'iverilog')
 
 
 def digest(path):
@@ -92,11 +92,13 @@ def identify():
     toolchain = verilator_cache.toolchain()
     tools = {}
     for name, command in (('verilator', ['verilator', '-V']), ('yosys', ['yosys', '-V']),
+                          ('iverilog', ['iverilog', '-V']), ('vvp', ['vvp', '-V']),
                           ('g++', ['g++', '--version']), ('make', ['make', '--version'])):
         path = shutil.which(name)
         if not path:
             raise RuntimeError('Installed tool unavailable: ' + name)
-        output = checked(command, capture=True).stdout
+        process = checked(command, capture=True)
+        output = process.stdout + process.stderr
         tools[name] = {'path': str(Path(path).resolve()), 'sha256': digest(Path(path)),
                        'version': output}
     packages = checked(['dpkg-query', '-W',

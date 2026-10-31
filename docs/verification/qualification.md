@@ -1,5 +1,11 @@
 # Qualification results
 
+The 30 October 2026 architecture improvements passed fresh smoke, full regression,
+generic synthesis and all five complete TVS profiles. The
+[architecture optimisation record](fpga-experiments.md#architecture-review-improvements-30-october-2026)
+describes the source binding, shared-shifter alternatives, byte-load throughput
+and matched FPGA results, including the non-accurate Virtex-6 packing cost.
+
 ## Frozen release qualification
 
 Run both profiles from a fresh checkout with an external unpacked suite:

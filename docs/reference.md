@@ -70,7 +70,8 @@ For a separate installation, pass `--root /path/to/installation-home` and set
 Other host architectures need a separately built or supported t4 executable;
 the pinned installer deliberately rejects them.
 
-Hosted CI's HDL setup installs Verilator, Yosys and ordinary build packages.
+Hosted CI's HDL setup installs Verilator, Yosys, Icarus Verilog and ordinary
+build packages.
 The manual **regression** and **full** selections additionally run the Occam
 installer before `make test`. Routine quick checks do not install the compiler.
 The separate toolchain-cache diagnostic measures HDL APT packages, not Occam.

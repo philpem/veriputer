@@ -2290,7 +2290,12 @@ module t425_core #(
     // fast-store engine gate - a one-cycle-earlier access must never overtake an
     // engine DMA write to the same word. eng_idle is shared with the fast-store
     // gate below.
-    wire [31:0] dec_ld_addr = (dfn == 4'h3) ? a_nonloc : a_local;
+    // Byte loads use A directly. Keep their existing routed timing when the
+    // reference-oriented timing profile is selected.
+    wire        dec_lb_fast_op = (ACCURATE_INSTRUCTION_TIMING == 0) &&
+                                (dfn == 4'hF) && (op_now == SEC_LB);
+    wire [31:0] dec_ld_addr = dec_lb_fast_op ? areg :
+                             (dfn == 4'h3) ? a_nonloc : a_local;
     wire        dec_ld_ram  = (dec_ld_addr >= MEM_START) && (dec_ld_addr < INT_END);
     wire        eng_idle    = !eng_pump_active_i && !eng_busy_i &&
                               !eng_pend0_valid_i && !eng_pend1_valid_i;
@@ -2303,7 +2308,7 @@ module t425_core #(
     // mem_busy. A background prefetch (mem_busy && mem_pf) owns port B, leaving
     // port A free. Filled in below (portA_busy); forward-referenced here.
     wire        dec_ld_fast = (state == StDecode) &&
-                              ((dfn == 4'h7) || (dfn == 4'h3)) &&
+                              ((dfn == 4'h7) || (dfn == 4'h3) || dec_lb_fast_op) &&
                               dec_ld_ram && !portA_busy && eng_idle;
 
     // F54/S5: also refill on the *fast store* decode. The store's write pulse
@@ -2348,11 +2353,12 @@ module t425_core #(
     // A sequential foreground memory op that reaches the word boundary
     // (ldl/ldnl completing in StRead, stl/stnl in StWrite) continues to the
     // sequential successor, so it may adopt the buffered word exactly like a
-    // register op. Routed reads in StRead (ret/lb/endp/lend) have exe_fn 4'hF
-    // and are excluded; a store that hit pf_addr has already cleared pf_valid
+    // register op. Direct byte loads also continue sequentially. Other routed
+    // secondary reads are excluded; a store that hit pf_addr cleared pf_valid
     // via wr_hits_pf before this boundary is reached.
     wire        dec_mem_seq  = ((state == StRead)  &&
-                                ((exe_fn == 4'h7) || (exe_fn == 4'h3))) ||
+                                ((exe_fn == 4'h7) || (exe_fn == 4'h3) ||
+                                 (fast_ld_r && (exe_fn == 4'hF) && (exe_op == SEC_LB)))) ||
                                ((state == StWrite) &&
                                 ((exe_fn == 4'hD) || (exe_fn == 4'hE)));
 
@@ -3321,22 +3327,48 @@ module t425_core #(
         ((op_now == SEC_SHL) || (op_now == SEC_SHR)) && dec_op_ok;
     wire [31:0] shift_result;
     wire shift_done;
-    t425_shift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) shifter (
-        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(shift_start),
-        .count_i(areg), .value_i(breg), .right_i(op_now == SEC_SHR),
-        .result_o(shift_result), .done_o(shift_done)
-    );
-
     wire longshift_start = (SHIFT_ALGORITHM == SHIFTER_SERIAL) && lshift_ok &&
         body_en && (state == StDecode) && (dfn == 4'hF) &&
         ((op_now == SEC_LSHL) || (op_now == SEC_LSHR)) && dec_op_ok;
     wire [63:0] longshift_result;
     wire longshift_done;
-    t425_longshift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) long_shifter (
-        .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(longshift_start),
-        .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
-        .result_o(longshift_result), .done_o(longshift_done)
-    );
+    generate
+        if (SHIFT_ALGORITHM == SHIFTER_SERIAL) begin : g_shared_shift
+            // Word and long shifts cannot overlap. Long shifts capture the
+            // existing word skip here; word shifts retain the full count.
+            wire long_right = (op_now == SEC_LSHR);
+            wire [63:0] long_value = (areg > 32'd64) ? 64'd0 :
+                (areg >= 32'd32) ? (long_right ? {32'd0, lshift_t[63:32]} :
+                                                {lshift_t[31:0], 32'd0}) : lshift_t;
+            wire [31:0] long_count = (areg > 32'd64) ? 32'd0 :
+                (areg >= 32'd32) ? areg - 32'd32 : areg;
+            wire [63:0] result;
+            wire done;
+            t425_shift #(.SHIFT_ALGORITHM(SHIFTER_SERIAL), .VALUE_WIDTH(64)) shifter (
+                .clk_i(clk_i), .rst_i(rst_i || start_rst_r),
+                .start_i(shift_start || longshift_start),
+                .count_i(longshift_start ? long_count : areg),
+                .value_i(longshift_start ? long_value : {32'd0, breg}),
+                .right_i(longshift_start ? long_right : (op_now == SEC_SHR)),
+                .result_o(result), .done_o(done)
+            );
+            assign shift_result = result[31:0];
+            assign longshift_result = result;
+            assign shift_done = done;
+            assign longshift_done = done;
+        end else begin : g_separate_fast_shift
+            t425_shift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) shifter (
+                .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(shift_start),
+                .count_i(areg), .value_i(breg), .right_i(op_now == SEC_SHR),
+                .result_o(shift_result), .done_o(shift_done)
+            );
+            t425_longshift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) long_shifter (
+                .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(longshift_start),
+                .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
+                .result_o(longshift_result), .done_o(longshift_done)
+            );
+        end
+    endgenerate
     wire bitcnt_start = (BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
         (INCLUDE_T800_OPS != 0) && (areg != 32'd0) && body_en &&
         (state == StDecode) && (dfn == 4'hF) && (op_now == SEC_BITCNT) &&
@@ -4835,6 +4867,7 @@ module t425_core #(
                                             exe_fn  <= 4'hF;
                                             exe_op_tmp_src = OpcodeSrcDecoded;
                                             wb_rd_addr_src = ReadAddrSrcAreg;
+                                            fast_ld_r <= dec_fast_ld;
                                             state   <= StRead;
                                         end
                                     end else if (op_now == SEC_SB) begin

@@ -43,7 +43,7 @@ class TestSetupHdlTools(unittest.TestCase):
             self.assertTrue(self.updated)
             self.assertIn('Dir::Cache::archives=' + str(self.archives), command)
             self.assertIn('APT::Keep-Downloaded-Packages=true', command)
-            self.assertEqual(command[-3:], ['install', 'verilator', 'yosys'])
+            self.assertEqual(command[-4:], ['install', 'verilator', 'yosys', 'iverilog'])
             self.assertNotIn('--no-install-recommends', command)
             self.assertNotIn('--allow-unauthenticated', command)
             if self.install_error:
@@ -65,6 +65,7 @@ class TestSetupHdlTools(unittest.TestCase):
                     self.archive.write_bytes(self.good)
                 report = self.provision()
                 self.assertTrue(report['success'])
+                self.assertEqual(report['packages'], ['verilator', 'yosys', 'iverilog'])
                 self.assertEqual(report['archives_before'], {self.archive.name: self.good_hash} if cached else {})
                 self.assertEqual(report['archives_after'], {self.archive.name: self.good_hash})
                 self.assertEqual(report['removed_archives'], [])
@@ -182,13 +183,17 @@ class TestSetupHdlTools(unittest.TestCase):
         def run(command, **options):
             output = ('verilator\t5.020-1\tamd64\tinstalled\nold\t1\tamd64\tconfig-files\n'
                       if command[0] == 'dpkg-query' else command[0] + ' actual version\n')
-            return subprocess.CompletedProcess(command, 0, output, '')
+            # vvp reports its version on stderr, unlike the other tools.
+            return subprocess.CompletedProcess(command, 0,
+                                               '' if command[0] == 'vvp' else output,
+                                               output if command[0] == 'vvp' else '')
         with mock.patch.object(setup.verilator_cache, 'toolchain', return_value={'exact': 'fingerprint'}), \
              mock.patch.object(setup.shutil, 'which', return_value=str(binary)), \
              mock.patch.object(setup.subprocess, 'run', side_effect=run):
             identity, tools, packages = setup.identify()
         self.assertEqual(identity, {'exact': 'fingerprint'})
-        self.assertEqual(set(tools), {'verilator', 'yosys', 'g++', 'make'})
+        self.assertEqual(set(tools), {'verilator', 'yosys', 'iverilog', 'vvp', 'g++', 'make'})
+        self.assertEqual(tools['vvp']['version'], 'vvp actual version\n')
         self.assertTrue(all(value['sha256'] == hashlib.sha256(binary.read_bytes()).hexdigest()
                             for value in tools.values()))
         self.assertEqual(packages, [{'name': 'verilator', 'version': '5.020-1', 'architecture': 'amd64'}])

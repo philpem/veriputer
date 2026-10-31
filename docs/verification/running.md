@@ -15,6 +15,33 @@ The verification tools have these roles:
 - `scripts/run_sim.py` builds and runs the Verilator model, then compares its
   commit trace against the golden model's trace.
 
+### Four-state reset checks
+
+Verilator is the main regression simulator. Targeted Icarus Verilog checks
+exercise literal `X` propagation where the property depends on unknown state.
+Verilator's mostly two-state model replaces unknowns with binary values;
+its `--x-initial` and `--x-assign` options support initialisation stress testing,
+but do not preserve general four-state propagation (Snyder et al.,
+n.d., [Unknown States](https://verilator.org/guide/latest/languages.html#unknown-states)).
+
+The stock multiplier intentionally leaves private partial-state registers
+unreset. `tests.test_mul_block.TestMulBlock.test_four_state_reset_and_restart`
+uses `iverilog` and `vvp` to check that those unknown bits cannot escape through
+`done_o` or the visible result after reset. It starts with unknown operands,
+cancels the operation, checks that the public result remains known zero, then
+requires a fresh request to produce and hold the correct product. The Verilator
+multiplier tests separately check numerical results, native completion edges,
+busy isolation and reset across all three algorithms.
+
+Run the focused four-state check with:
+
+```sh
+make test-one T=tests.test_mul_block.TestMulBlock.test_four_state_reset_and_restart
+```
+
+The shared CI HDL setup installs Icarus for this test. Required quick coverage
+rejects skipped tests, so an unavailable four-state simulator fails the gate.
+
 ## Running the gates
 
 Choose a gate for the checks you need:
@@ -219,7 +246,9 @@ these paths and reject an unterminated quoted record.
 ### Reusing hosted HDL packages
 
 The quick, regression, packaging and performance jobs use
-`.github/actions/setup-hdl-tools/action.yml` to reuse downloaded Verilator and Yosys packages. Standard GitHub-hosted jobs
+`.github/actions/setup-hdl-tools/action.yml` to reuse downloaded Verilator, Yosys
+and Icarus Verilog packages. Icarus supplies `iverilog` and `vvp` for four-state
+checks; the setup report records both executables and their versions. Standard GitHub-hosted jobs
 start in fresh VMs; the cache retains package archives across those jobs
 (GitHub, n.d., [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 and [Dependency caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching)).
@@ -260,8 +289,8 @@ The first job skips package-cache restoration, installs and saves its archives.
 The second requires the exact cache key from the first job. This diagnostic
 uses an isolated run/attempt generation; rerun the complete pair. Artifacts
 retain setup timings,
-package hashes, installed package versions and actual compiler, Verilator and
-Yosys identities. The diagnostic compares both identities and archive bytes;
+package hashes, installed package versions and actual compiler, Verilator,
+Yosys and Icarus identities. The diagnostic compares both identities and archive bytes;
 its ten-minute setup-only ceiling is separate from routine quick checks.
 An index refresh still uses the package network. A prebuilt tool image would
 also need its own image transfer and compatibility measurements.

@@ -125,6 +125,30 @@ class TestThroughput(unittest.TestCase):
                     f'{name}: steady-state rate {(c2 - c1) / STEP:.3f} '
                     f'cycles/commit, model rate {per_commit}')
 
+    def test_byte_load_lanes_values_and_rate(self):
+        # Three one-byte opcodes rotate LB through every instruction lane.
+        # Native timing uses the direct two-cycle data port. The accurate
+        # profile retains the routed path and its measured alignment effects.
+        # Twelve commits cover four triplets and every instruction lane.
+        for timing, cycles_per_group in ((0, 16), (1, 23)):
+            self.exe = str(build('cpu_link_boot', accurate_instruction_timing=timing))
+            for lane in range(4):
+                with self.subTest(timing=timing, lane=lane):
+                    name = f'lb-{timing}-{lane}'
+                    source = ('ajw -4\nldc 0xd4c3b2a1\nstl 0\n' +
+                              f'ldlp 0\nadc {lane}\nlb\n' * 150)
+                    binary = self.assemble(name, source)
+                    _, first = self.measure(name, binary, 300)
+                    _, second = self.measure(name, binary, 396)
+                    self.assertEqual(second - first, 8 * cycles_per_group)
+                    trace = Path(self.bindir, f'{name}-396.jsonl')
+                    records = [json.loads(line) for line in trace.read_text().splitlines()]
+                    loads = [row for row in records if row['fn'] == 15 and row['op'] == 1]
+                    self.assertGreater(len(loads), 100)
+                    self.assertEqual({row['A'] for row in loads},
+                                     {(0xd4c3b2a1 >> (8 * lane)) & 255})
+                    self.assertEqual({row['pc'] % 4 for row in loads}, {0, 1, 2, 3})
+
 
 if __name__ == '__main__':
     unittest.main()
