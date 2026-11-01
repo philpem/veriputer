@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,6 +111,41 @@ def parse_map(out):
             'links': m.group(3).split(),
         }
     return rows
+
+
+def _progress_cycle(path):
+    """Read only complete heartbeat records; a concurrent append may be partial."""
+    try:
+        with open(path) as stream:
+            lines = stream.read().splitlines(keepends=True)
+    except FileNotFoundError:
+        return -1
+    for line in reversed(lines):
+        if line.endswith('\n') and line.strip().isdigit():
+            return int(line)
+    return -1
+
+
+def _wait_for_check(client, progress_path, stall_seconds=180):
+    """Bound host stalls, not the duration of a progressing RTL simulation.
+
+    The harness independently bounds execution with --max-cycles. Repeated
+    communicate calls keep draining the client pipe and retain its full output.
+    Only advancing simulated cycles renew this watchdog, not client chatter.
+    """
+    cycle = _progress_cycle(progress_path)
+    last_progress = time.monotonic()
+    while True:
+        remaining = stall_seconds - (time.monotonic() - last_progress)
+        try:
+            return client.communicate(timeout=max(0, min(1, remaining)))
+        except subprocess.TimeoutExpired:
+            current = _progress_cycle(progress_path)
+            if current > cycle:
+                cycle = current
+                last_progress = time.monotonic()
+            elif time.monotonic() - last_progress >= stall_seconds:
+                raise
 
 
 class _TopologyOverlap:
@@ -225,7 +261,8 @@ class TestIspyTopologies(unittest.TestCase):
              '--steps', '800000', '--max-cycles', '200000000',
              '--trace-out', os.path.join(tmp, 'rtl0.jsonl'),
              '--trace-out2', os.path.join(tmp, 'rtl1.jsonl'),
-             '--trace-out3', os.path.join(tmp, 'rtl2.jsonl'),
+              '--trace-out3', os.path.join(tmp, 'rtl2.jsonl'),
+              '--progress-out', os.path.join(tmp, 'progress.txt'),
              '--timeout-secs', '30'],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -267,22 +304,23 @@ class TestIspyTopologies(unittest.TestCase):
     def _finish(self, top, proc, checkproc, tmp):
         """Collect a check's output/rc, then require the harness to exit 0."""
         try:
-            out, _ = checkproc.communicate(timeout=180)
+            out, _ = _wait_for_check(checkproc, os.path.join(tmp, 'progress.txt'))
         except subprocess.TimeoutExpired as error:
             # Preserve raw evidence before fixture cleanup removes the socket
-            # directory. Keep the original timeout and diagnostic unchanged.
+            # directory, including the last observed clock-progress heartbeat.
             artifact_root = os.path.join(ROOT, 'sim', 'build', 'cpu-cleanup', 'ispy-failures')
             os.makedirs(artifact_root, exist_ok=True)
             saved = tempfile.mkdtemp(prefix=top+'-', dir=artifact_root)
             for name in os.listdir(tmp):
-                if name.endswith(('.json', '.jsonl')):
+                if name.endswith(('.json', '.jsonl')) or name == 'progress.txt':
                     shutil.copyfile(os.path.join(tmp, name), os.path.join(saved, name))
             output = error.output or ''
             if isinstance(output, bytes):
                 output = output.decode(errors='replace')
             with open(os.path.join(saved, 'check-output.txt'), 'w') as stream:
                 stream.write(output)
-            self.fail(f'ispy_net {top} check exceeded 180 seconds; raw artifacts: {saved}\n{output}')
+            self.fail(f'ispy_net {top} made no simulator progress for 180 seconds; '
+                      f'raw artifacts: {saved}\n{output}')
         try:
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:

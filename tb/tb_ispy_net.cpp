@@ -449,6 +449,7 @@ int main(int argc, char **argv) {
     long nominal_clock_mhz = 0;
     long link_delay = 0, tick_period = 20, max_link_events = 100000;
     const char *link_trace_path = nullptr;
+    const char *progress_path = nullptr;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--socket") && i + 1 < argc) sock_path = argv[++i];
@@ -465,6 +466,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--tick-period") && i + 1 < argc) tick_period = atol(argv[++i]);
         else if (!strcmp(argv[i], "--link-trace-out") && i + 1 < argc) link_trace_path = argv[++i];
         else if (!strcmp(argv[i], "--max-link-events") && i + 1 < argc) max_link_events = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--progress-out") && i + 1 < argc) progress_path = argv[++i];
         else if (!strcmp(argv[i], "--clock-mhz")) {
             if (i + 1 >= argc) {
                 fprintf(stderr, "--clock-mhz requires a positive integer\n");
@@ -487,7 +489,7 @@ int main(int argc, char **argv) {
                         "[--trace-out F] [--trace-out2 F] [--trace-out3 F] "
                         "[--mem-out F] [--mem-out2 F] [--mem-out3 F] "
                         "[--timeout-secs S] [--clock-mhz MHz] [--link-delay CLOCKS] [--tick-period CLOCKS] "
-                        "[--link-trace-out PATH] [--max-link-events N]\n");
+                        "[--link-trace-out PATH] [--max-link-events N] [--progress-out PATH]\n");
         return 2;
     }
 
@@ -585,6 +587,15 @@ int main(int argc, char **argv) {
     h.cfd = cfd;
 
     // ---- service loop ---------------------------------------------------
+    // Optional host-watchdog heartbeat. This reports actual clock progress,
+    // including idle cycles, without changing trace records or read deadlines.
+    FILE *progress = progress_path ? fopen(progress_path, "w") : nullptr;
+    if (progress_path && !progress) {
+        perror(progress_path);
+        close(cfd); unlink(sock_path); delete m;
+        return 2;
+    }
+    if (progress) { fprintf(progress, "%ld\n", h.cycles); fflush(progress); }
     int exit_code = 3;
     auto wall_start = std::chrono::steady_clock::now();
     for (;;) {
@@ -612,6 +623,10 @@ int main(int argc, char **argv) {
         }
         h.progress_reads();
         h.flush_out();
+        if (progress && (h.cycles & 65535) == 0) {
+            fprintf(progress, "%ld\n", h.cycles);
+            fflush(progress);
+        }
 
         if (m->error0_o || m->error1_o || m->error2_o) {
             fprintf(stderr, "CORE ERROR (fatal halt) core%d\n",
@@ -624,6 +639,10 @@ int main(int argc, char **argv) {
     if (tr0.tr) fclose(tr0.tr);
     if (tr1.tr) fclose(tr1.tr);
     if (tr2.tr) fclose(tr2.tr);
+    if (progress) {
+        fprintf(progress, "%ld\n", h.cycles);
+        fclose(progress);
+    }
     close(cfd);
     unlink(sock_path);
 

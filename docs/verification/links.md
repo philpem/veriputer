@@ -268,6 +268,30 @@ are unchanged. Host arrival and final disconnect can vary timer values,
 scheduler writes and terminal trace length between runs. The
 [harness decision](../decisions.md#test-harness) explains the retained coverage.
 
+Discovery has two independent execution bounds. The simulator still stops at
+200 million processor cycles. The test's host watchdog expires after 180 seconds
+without an advancing cycle heartbeat, rather than after 180 seconds for the
+whole discovery run. CPU contention can slow a progressing simulation beyond
+the former wall-time limit. A stalled simulator still fails, and an RTL loop
+that keeps clocking reaches the cycle limit. Neither bound changes the exact
+map assertions or the simulated-time `ReadLink` deadlines.
+
+The optional `ispy_net_sim --progress-out PATH` diagnostic appends a cycle count
+after connection, every 65,536 clocks and on normal termination. It is separate
+from instruction traces and does not require an instruction to retire. The
+watchdog reads complete records and renews only when the count increases;
+client output and repeated counts do not renew it. Timeout artifacts retain
+this file alongside the traces and client output. Protocol queries retain the
+separate transport watchdog described below.
+
+A controlled scheduling check alternated 60 ms of simulator execution with
+60 ms of process suspension. Ring3 discovery completed its exact three-node
+map in 448.9 seconds and 17,454,647 cycles, using the production 180-second
+no-progress watchdog. A separate run with a 200,000-cycle limit stopped at
+exactly that count with the expected failure exit status. Deterministic watchdog
+tests also cover missing or partial heartbeat records, repeated and decreasing
+counts, and a simulator that advances before stalling.
+
 The scheduler repair clears stale `ch_run_after` state when a soft input parks in `StChanW`.
 Previously, a worker could resume without its feeder running and rendezvous
 with its own descriptor. Independent timed and untimed regressions in `tests/test_soft_channel_alt.py` fail
@@ -340,8 +364,8 @@ includes reset clocks and never resets during a connection.
 complete read or protocol query. Partial frames and bytes do not restart it. It
 detects a hung simulator, socket failure or unusable transport, reports a
 transport fault and closes the connection; it does not report simulated expiry.
-The former `T425_READ_TIMEOUT_MS` workaround is removed. Keep the harness cycle limit and overall
-test-run watchdog as independent bounds.
+The former `T425_READ_TIMEOUT_MS` workaround is removed. Keep the harness cycle
+limit and the topology test's no-progress watchdog as independent bounds.
 
 The negotiated extension uses `V`/framed `v` for version 1, `r` followed by a
 little-endian 32-bit count and 64-bit timeout in microseconds, framed `d` data
