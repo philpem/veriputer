@@ -193,6 +193,17 @@ and complete-method benefit were not established. Current cache operation and
 CI policy are described in [Verification](verification/running.md#reusing-regression-executables)
 and [Maintenance](maintenance.md).
 
+The ISPY discovery test's fixed 180-second whole-run deadline could expire under
+CPU contention while the simulator was still advancing. Both the untouched
+starting revision and modified FPU source completed the exact three-node ring
+map in isolated runs, at about 171 and 170 seconds respectively; the starting
+revision also timed out under concurrent load. The test now uses 180 seconds
+without an advancing simulator-cycle heartbeat to detect a host stall. The
+existing 200-million-cycle execution bound catches clocking RTL loops. Exact
+discovery maps, concurrent topology coverage and simulated-time read deadlines
+are retained. See [link verification](verification/links.md) for the heartbeat
+and independent transport watchdog.
+
 ## Observation
 
 CPU fixtures migrated from direct state preload to ROM or parallel-link boot,
