@@ -11,8 +11,40 @@ module t805_fp_convert (
     input wire target_double_i,
     input wire unsigned_i,
     input wire [1:0] round_i,
+    output wire [63:0] result_o,
+    output wire error_o
+);
+    wire unused_ready;
+    t805_fp_convert_datapath #(.PIPELINED(0)) datapath (
+        .clk_i(1'b0), .rst_i(1'b0), .start_i(1'b0), .ready_o(unused_ready),
+        .op_i(op_i), .a_i(a_i), .source_double_i(source_double_i),
+        .extended_i(extended_i), .extended_data_i(extended_data_i),
+        .target_double_i(target_double_i), .unsigned_i(unsigned_i), .round_i(round_i),
+        .result_o(result_o), .error_o(error_o));
+endmodule
+
+// The processor uses the registered prepare/pack boundary. The combinational
+// wrapper above remains the numerical specification interface for helpers and
+// standalone qualification. PIPELINED is an internal elaboration choice, not a
+// processor configuration option. One outstanding job owns all captured data.
+/* verilator lint_off DECLFILENAME */
+module t805_fp_convert_datapath #(
+    parameter integer PIPELINED = 0
+) (
+    input wire clk_i,
+    input wire rst_i,
+    input wire start_i,
+    input wire [3:0] op_i,
+    input wire [63:0] a_i,
+    input wire source_double_i,
+    input wire extended_i,
+    input wire [63:0] extended_data_i,
+    input wire target_double_i,
+    input wire unsigned_i,
+    input wire [1:0] round_i,
     output reg [63:0] result_o,
-    output reg error_o
+    output reg error_o,
+    output wire ready_o
 );
     localparam [3:0] IntLoad = 4'd0, Convert = 4'd1, Integral = 4'd2,
                      RoundCheck32 = 4'd3, Check32 = 4'd4, Check64 = 4'd5,
@@ -28,9 +60,67 @@ module t805_fp_convert (
     reg [10:0] exponent_field;
     reg [7:0] rebased;
     reg guard_bit, sticky_bit, inexact, increment, overflow;
-    integer exponent2, source_fraction, source_bias;
-    integer target_fraction, target_bias, leading, leading_exponent;
-    integer quantum, shift_count, rounded_exponent, i;
+    // Unpack gives exponent2 in [-1074, 972], including exponent-all-ones
+    // encodings. Integral rounding can replace it with zero. With leading
+    // in [0,63], leading_exponent is in [-1074,1035], quantum in
+    // [-1074,1012], and quantum-exponent2 in [-2046,2086]. Carry adjustment
+    // and final biasing also fit signed13. Keep signed arithmetic throughout;
+    // widening these intermediates to integer creates long exponent carries.
+    reg signed [12:0] exponent2, source_fraction, source_bias;
+    reg signed [12:0] target_fraction, target_bias, leading, leading_exponent;
+    reg signed [12:0] quantum, shift_count, rounded_exponent;
+    reg [63:0] direct_result;
+    reg direct_error, pack_required;
+    wire [63:0] pack_significand, pack_direct_result;
+    wire signed [12:0] pack_exponent2;
+    wire pack_sign, pack_double, pack_enable, pack_direct_error, pack_is_convert;
+    wire [1:0] pack_round;
+    generate
+        if (PIPELINED != 0) begin : g_registered
+            reg ready_r;
+            reg [63:0] significand_r, direct_result_r;
+            reg signed [12:0] exponent_r;
+            reg sign_r, double_r, enable_r, error_r, convert_r;
+            reg [1:0] round_r;
+            always @(posedge clk_i) begin
+                if (rst_i) ready_r <= 1'b0;
+                else ready_r <= start_i;
+                // Validity cancels on reset; datapath registers need no reset.
+                if (start_i) begin
+                    significand_r <= significand;
+                    exponent_r <= exponent2;
+                    sign_r <= sign_value;
+                    double_r <= target_double;
+                    round_r <= round_i;
+                    enable_r <= pack_required;
+                    direct_result_r <= direct_result;
+                    error_r <= direct_error;
+                    convert_r <= op_i == Convert;
+                end
+            end
+            assign ready_o = ready_r;
+            assign pack_significand = significand_r;
+            assign pack_exponent2 = exponent_r;
+            assign pack_sign = sign_r;
+            assign pack_double = double_r;
+            assign pack_round = round_r;
+            assign pack_enable = enable_r;
+            assign pack_direct_result = direct_result_r;
+            assign pack_direct_error = error_r;
+            assign pack_is_convert = convert_r;
+        end else begin : g_combinational
+            assign ready_o = 1'b0;
+            assign pack_significand = significand;
+            assign pack_exponent2 = exponent2;
+            assign pack_sign = sign_value;
+            assign pack_double = target_double;
+            assign pack_round = round_i;
+            assign pack_enable = pack_required;
+            assign pack_direct_result = direct_result;
+            assign pack_direct_error = direct_error;
+            assign pack_is_convert = op_i == Convert;
+        end
+    endgenerate
 
     // Compare the exact value against MinINT <= x < 2**(n-1). For integer
     // inputs this is the signed range check. ACWG requires integral check
@@ -158,6 +248,55 @@ module t805_fp_convert (
         end
     endfunction
 
+    // Balanced six-level leading-bit selection. Zero maps to zero, as in the
+    // original ascending loop; zero significands are handled by the packer.
+    function [5:0] leading_bit;
+        input [63:0] value;
+        reg [63:0] remaining;
+        reg [5:0] position;
+`ifndef SYNTHESIS
+        // synthesis translate_off
+        integer bit_index;
+        // synthesis translate_on
+`endif
+        begin
+            remaining = value;
+            position = 6'd0;
+            if (|remaining[63:32]) begin
+                position[5] = 1'b1;
+                remaining = remaining >> 32;
+            end
+            if (|remaining[31:16]) begin
+                position[4] = 1'b1;
+                remaining = remaining >> 16;
+            end
+            if (|remaining[15:8]) begin
+                position[3] = 1'b1;
+                remaining = remaining >> 8;
+            end
+            if (|remaining[7:4]) begin
+                position[2] = 1'b1;
+                remaining = remaining >> 4;
+            end
+            if (|remaining[3:2]) begin
+                position[1] = 1'b1;
+                remaining = remaining >> 2;
+            end
+            position[0] = remaining[1];
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // Match the original procedural-if policy for unknown bits.
+            if ((^value) === 1'bx) begin
+                position = 6'd0;
+                for (bit_index = 0; bit_index < 64; bit_index = bit_index + 1)
+                    if (value[bit_index]) position = bit_index;
+            end
+            // synthesis translate_on
+`endif
+            leading_bit = position;
+        end
+    endfunction
+
     always @* begin
         source_fraction = numeric_double ? 52 : 23;
         source_bias = numeric_double ? 1023 : 127;
@@ -174,8 +313,9 @@ module t805_fp_convert (
             exponent2 = {21'd0, exponent_field} - source_bias - source_fraction;
         end
 
-        result_o = source_double_i ? a_i : {32'd0, a_i[31:0]};
-        error_o = 1'b0;
+        direct_result = source_double_i ? a_i : {32'd0, a_i[31:0]};
+        direct_error = 1'b0;
+        pack_required = 1'b0;
         target_double = source_double_i;
         rounded = 64'd0;
         integer_value = 64'd0;
@@ -188,18 +328,12 @@ module t805_fp_convert (
         inexact = 1'b0;
         increment = 1'b0;
         overflow = 1'b0;
-        target_fraction = 23;
-        target_bias = 127;
-        leading = 0;
-        leading_exponent = 0;
-        quantum = 0;
         shift_count = 0;
-        rounded_exponent = 0;
 
         if (op_i == Absolute) begin
-            result_o = source_double_i ? {1'b0, a_i[62:0]} :
+            direct_result = source_double_i ? {1'b0, a_i[62:0]} :
                                         {33'd0, a_i[30:0]};
-            error_o = nonfinite;
+            direct_error = nonfinite;
         end else if (op_i == NoRound) begin
             // This instruction is specified for REAL64. Raw exponent
             // rebiasing wraps to eight bits, including nonfinite/subnormal
@@ -207,8 +341,8 @@ module t805_fp_convert (
             // Low eight bits of (exponent - 896): 896 modulo 256 is 128.
             rebased = a_i[59:52] - 8'd128;
             if (a_i[62:52] == 0) rebased = 8'd0;
-            result_o = {32'd0, a_i[63], rebased, a_i[51:29]};
-            if (a_i[62:0] == 0) result_o = {32'd0, a_i[63], 31'd0};
+            direct_result = {32'd0, a_i[63], rebased, a_i[51:29]};
+            if (a_i[62:0] == 0) direct_result = {32'd0, a_i[63], 31'd0};
         end else if (op_i == TruncStore) begin
             // ACWG's removed range precondition permits unbounded truncation
             // followed by low-word extraction. T805G rounds negative fractions
@@ -223,25 +357,61 @@ module t805_fp_convert (
                  (|(significand << (64 + exponent2)))))
                 integer_value = integer_value + 64'd1;
             if (sign_value) integer_value = (~integer_value) + 64'd1;
-            result_o = nonfinite ? 64'd0 : {32'd0, integer_value[31:0]};
+            direct_result = nonfinite ? 64'd0 : {32'd0, integer_value[31:0]};
         end else if (op_i == Check32 || op_i == Check64) begin
-            error_o = nonfinite || outside_integer(significand, exponent2,
+            direct_error = nonfinite || outside_integer(significand, exponent2,
                                                    sign_value, op_i == Check32 ? 31 : 63);
         end else if ((op_i == Integral || op_i == RoundCheck32) && nonfinite) begin
-            error_o = 1'b1;
+            direct_error = 1'b1;
         end else if (op_i == Convert && nonfinite) begin
-            error_o = 1'b1;
+            direct_error = 1'b1;
             if (source_double_i == target_double_i) begin
-                result_o = source_double_i ? a_i : {32'd0, a_i[31:0]};
+                direct_result = source_double_i ? a_i : {32'd0, a_i[31:0]};
             end else if (target_double_i) begin
-                result_o = {a_i[31], 11'h7ff, a_i[22:0], 29'd0};
+                direct_result = {a_i[31], 11'h7ff, a_i[22:0], 29'd0};
             end else if (nan_value) begin
                 // ACWG 7.9: every REAL64 NaN becomes this positive REAL32
                 // NaN; retain neither its sign nor its original payload.
-                result_o = 64'h000000007f820000;
+                direct_result = 64'h000000007f820000;
             end else begin
-                result_o = {32'd0, a_i[63], 8'hff, 23'd0};
+                direct_result = {32'd0, a_i[63], 8'hff, 23'd0};
             end
+        end else if ((op_i == Integral || op_i == RoundCheck32) && !extended_i) begin
+            // Ordinary IEEE inputs can round directly in their encoding. The
+            // retained exponent/fraction already is normalized; do not round
+            // an integer significand and then normalize and pack it again.
+            packed_value = numeric_data & (numeric_double ?
+                64'h7fffffffffffffff : 64'h000000007fffffff);
+            if (exponent_field < source_bias) begin
+                inexact = |packed_value;
+                guard_bit = exponent_field == source_bias - 1;
+                sticky_bit = |(numeric_data & fraction_mask);
+                increment = (round_i == 0 && guard_bit && sticky_bit) ||
+                            (round_i == 2 && !sign_value && inexact) ||
+                            (round_i == 3 && sign_value && inexact);
+                packed_value = increment ? (numeric_double ?
+                    64'h3ff0000000000000 : 64'h000000003f800000) : 64'd0;
+            end else if (exponent2 < 0) begin
+                shift_count = -exponent2;
+                magnitude_mask = (64'd1 << shift_count) - 64'd1;
+                guard_bit = |(packed_value & (64'd1 << (shift_count - 1)));
+                sticky_bit = |(packed_value & (magnitude_mask >> 1));
+                inexact = guard_bit || sticky_bit;
+                increment = (round_i == 0 && guard_bit &&
+                             (sticky_bit || |(packed_value & (64'd1 << shift_count)))) ||
+                            (round_i == 2 && !sign_value && inexact) ||
+                            (round_i == 3 && sign_value && inexact);
+                packed_value = (packed_value & ~magnitude_mask) +
+                               (increment ? (64'd1 << shift_count) : 64'd0);
+            end
+            if (op_i == RoundCheck32) begin
+                magnitude_mask = numeric_double ? 64'h41e0000000000000 :
+                                                  64'h000000004f000000;
+                direct_error = sign_value ? packed_value > magnitude_mask :
+                                       packed_value >= magnitude_mask;
+            end
+            direct_result = packed_value | (sign_value ? (numeric_double ?
+                64'h8000000000000000 : 64'h0000000080000000) : 64'd0);
         end else if (op_i == IntLoad || op_i == Convert ||
                      op_i == Integral || op_i == RoundCheck32) begin
             target_double = (op_i == IntLoad || op_i == Convert) ?
@@ -263,56 +433,83 @@ module t805_fp_convert (
                 exponent2 = 0;
             end
             if (op_i == RoundCheck32)
-                error_o = outside_integer(significand, exponent2, sign_value, 31);
+                direct_error = outside_integer(significand, exponent2, sign_value, 31);
+
+            pack_required = 1'b1;
+        end
+    end
+
+    reg [63:0] pack_rounded, pack_value, pack_mask, pack_exponent;
+    reg pack_guard, pack_sticky, pack_inexact, pack_increment, pack_overflow;
+    reg signed [12:0] pack_shift;
+    always @* begin
+        result_o = pack_direct_result;
+        error_o = pack_direct_error;
+        pack_rounded = 64'd0;
+        pack_value = 64'd0;
+        pack_mask = 64'd0;
+        pack_exponent = 64'd0;
+        pack_guard = 1'b0;
+        pack_sticky = 1'b0;
+        pack_inexact = 1'b0;
+        pack_increment = 1'b0;
+        pack_overflow = 1'b0;
+        target_fraction = pack_double ? 52 : 23;
+        target_bias = pack_double ? 1023 : 127;
+        leading = 0;
+        leading_exponent = 0;
+        quantum = 0;
+        pack_shift = 0;
+        rounded_exponent = 0;
+        if (pack_enable) begin
 
             // Pack exact sig*2**exponent2 to the destination format. Quantize
             // subnormals at their fixed minimum quantum, using guard/sticky
             // bits even when the source is far smaller than one output ulp.
-            target_fraction = target_double ? 52 : 23;
-            target_bias = target_double ? 1023 : 127;
-            for (i = 0; i < 64; i = i + 1)
-                if (significand[i]) leading = i;
-            leading_exponent = leading + exponent2;
-            quantum = ((leading_exponent > 1-target_bias) ? leading_exponent :
-                       1-target_bias) - target_fraction;
-            shift_count = quantum - exponent2;
-            rounded = significand;
-            guard_bit = 1'b0;
-            sticky_bit = 1'b0;
-            if (shift_count > 0) begin
-                {rounded, guard_bit, sticky_bit} = right_shift_parts(significand, shift_count);
+            leading = $signed({7'd0, leading_bit(pack_significand)});
+            leading_exponent = leading + pack_exponent2;
+            // In the normal case exponent2 cancels from the shift distance.
+            // Do not send the shifter control through add/max/sub/sub first.
+            pack_shift = (leading_exponent > 1-target_bias) ?
+                          leading - target_fraction :
+                          (1-target_bias-target_fraction) - pack_exponent2;
+            quantum = pack_exponent2 + pack_shift;
+            pack_rounded = pack_significand;
+            if (pack_shift > 0) begin
+                {pack_rounded, pack_guard, pack_sticky} = right_shift_parts(pack_significand, pack_shift);
             end else begin
-                rounded = significand << (-shift_count);
+                pack_rounded = pack_significand << (-pack_shift);
             end
-            inexact = guard_bit || sticky_bit;
-            increment = (round_i == 2'd0 && guard_bit && (sticky_bit || rounded[0])) ||
-                        (round_i == 2'd2 && !sign_value && inexact) ||
-                        (round_i == 2'd3 && sign_value && inexact);
-            rounded = rounded + {63'd0, increment};
-            if (rounded >= (64'd1 << (target_fraction+1))) begin
-                rounded = rounded >> 1;
+            pack_inexact = pack_guard || pack_sticky;
+            pack_increment = (pack_round == 2'd0 && pack_guard && (pack_sticky || pack_rounded[0])) ||
+                        (pack_round == 2'd2 && !pack_sign && pack_inexact) ||
+                        (pack_round == 2'd3 && pack_sign && pack_inexact);
+            pack_rounded = pack_rounded + {63'd0, pack_increment};
+            if (pack_rounded >= (64'd1 << (target_fraction+1))) begin
+                pack_rounded = pack_rounded >> 1;
                 quantum = quantum + 1;
             end
             rounded_exponent = quantum + target_fraction;
-            overflow = significand != 0 && rounded_exponent > target_bias;
-            if (significand == 0) begin
-                packed_value = 64'd0;
-            end else if (overflow) begin
-                magnitude_mask = target_double ? 64'h7ff0000000000000 : 64'h000000007f800000;
-                if (round_i == 2'd0 || (round_i == 2'd2 && !sign_value) ||
-                    (round_i == 2'd3 && sign_value)) packed_value = magnitude_mask;
-                else packed_value = magnitude_mask - 64'd1;
-            end else if (rounded < (64'd1 << target_fraction)) begin
-                packed_value = rounded;
+            pack_overflow = pack_significand != 0 && rounded_exponent > target_bias;
+            if (pack_significand == 0) begin
+                pack_value = 64'd0;
+            end else if (pack_overflow) begin
+                pack_mask = pack_double ? 64'h7ff0000000000000 : 64'h000000007f800000;
+                if (pack_round == 2'd0 || (pack_round == 2'd2 && !pack_sign) ||
+                    (pack_round == 2'd3 && pack_sign)) pack_value = pack_mask;
+                else pack_value = pack_mask - 64'd1;
+            end else if (pack_rounded < (64'd1 << target_fraction)) begin
+                pack_value = pack_rounded;
             end else begin
-                packed_value = rounded - (64'd1 << target_fraction);
+                pack_value = pack_rounded - (64'd1 << target_fraction);
                 rounded_exponent = rounded_exponent + target_bias;
-                packed_exponent = {32'd0, rounded_exponent[31:0]} << target_fraction;
-                packed_value = packed_value | packed_exponent;
+                pack_exponent = {51'd0, rounded_exponent} << target_fraction;
+                pack_value = pack_value | pack_exponent;
             end
-            if (target_double) result_o = packed_value | {sign_value, 63'd0};
-            else result_o = {32'd0, packed_value[31:0] | {sign_value, 31'd0}};
-            if (op_i == Convert) error_o = overflow;
+            if (pack_double) result_o = pack_value | {pack_sign, 63'd0};
+            else result_o = {32'd0, pack_value[31:0] | {pack_sign, 31'd0}};
+            if (pack_is_convert) error_o = pack_overflow;
         end
     end
 endmodule
+/* verilator lint_on DECLFILENAME */

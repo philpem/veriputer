@@ -79,16 +79,18 @@ def finite_samples(precision):
 
 @unittest.skipUnless(shutil.which('verilator'), 'verilator not installed')
 class TestFpConvert(unittest.TestCase):
+    registered = False
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix='t805-fp-convert-')
         cls.addClassCleanup(cls.directory.cleanup)
         directory = Path(cls.directory.name)
-        harness = ROOT / 'tests/fixtures/fp-convert/convert.cpp'
+        harness = ROOT / 'tests/fixtures/fp-convert' / ('registered.cpp' if cls.registered else 'convert.cpp')
         build = directory / 'obj'
         cls.exe = str(build_model([
             'verilator', '--cc', '--exe', '--build', '-j', '2', '-Wno-fatal',
-            '--top-module', 't805_fp_convert', '--Mdir', str(build),
+            '--top-module', 't805_fp_convert_datapath' if cls.registered else 't805_fp_convert',
+            *(['-GPIPELINED=1'] if cls.registered else []), '--Mdir', str(build),
             str(ROOT/'rtl/t805/fpu/t805_fp_convert.v'), str(harness),
             '-o', 'convert'], timeout=120))
 
@@ -152,6 +154,35 @@ class TestFpConvert(unittest.TestCase):
                         error = op == 3 and not -(1 << 31) <= rounded <= (1 << 31)-1
                         vectors.append((op, bits, precision == 64, 0, 0,
                                         mode, expected, int(error)))
+        self.check_vectors(vectors)
+
+    def test_all_finite_exponents_and_significand_leading_positions(self):
+        # Sweep the complete unpack exponent domain, including extreme shift
+        # counts, carry into the next exponent, and every subnormal leading
+        # position. Fraction expectations do not depend on RTL widths/LZD.
+        vectors = []
+        for precision, width, exponent_bits in ((32, 23, 8), (64, 52, 11)):
+            samples = {(exponent << width) | fraction
+                       for exponent in range((1 << exponent_bits)-1)
+                       for fraction in (0, 1, (1 << width)-1)}
+            samples.update(1 << bit for bit in range(width))
+            for magnitude in sorted(samples):
+                for sign in (0, 1):
+                    bits = magnitude | (sign << (precision-1))
+                    value = exact_value(bits, precision)
+                    for mode, name in enumerate(MODES):
+                        converted, overflow = pack_fraction(value, 96-precision,
+                                                            name, sign)
+                        vectors.append((1, bits, precision == 64,
+                                        precision != 64, 0, mode,
+                                        converted, int(overflow)))
+                        rounded = integral(value, name)
+                        packed, _ = pack_fraction(Fraction(rounded), precision,
+                                                  name, sign)
+                        for op in (2, 3):
+                            error = op == 3 and not -(1 << 31) <= rounded < (1 << 31)
+                            vectors.append((op, bits, precision == 64, 0, 0,
+                                            mode, packed, int(error)))
         self.check_vectors(vectors)
 
     def test_checks_and_unbounded_truncation_low_word(self):
@@ -281,3 +312,8 @@ class TestFpConvert(unittest.TestCase):
                  (0x0010000000000000, 0x40800000)]
         self.check_vectors([(7, bits, 1, 0, 0, mode, expected, 0)
                             for bits, expected in cases for mode in range(4)])
+
+
+class TestFpConvertRegistered(TestFpConvert):
+    """Same independent numerical corpus across capture, mutation and reset."""
+    registered = True

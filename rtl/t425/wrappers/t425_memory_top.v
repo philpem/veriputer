@@ -15,6 +15,7 @@ module t425_memory_top #(
     parameter integer INCLUDE_TEST_OPS = 1,
     parameter integer INCLUDE_T800_OPS = 0,
     parameter integer INCLUDE_T805_FPU = 0,
+    parameter integer FPU_USE_DSP = 1,
     parameter integer SELF_TICK = 0,
     parameter integer SYNC_TICK = 0,
     // Serial algorithms preserve the documented counted execution timing.
@@ -195,6 +196,7 @@ module t425_memory_top #(
         .INCLUDE_TEST_OPS(INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
+        .FPU_USE_DSP(FPU_USE_DSP),
         .DEVICE_ID(DEVICE_ID),
         .SELF_TICK(SELF_TICK),
         .SYNC_TICK(SYNC_TICK),

@@ -45,13 +45,13 @@ module fp_helper_four_state;
         reg old_result,new_result;
         begin
             old_result=reference_range(sig,exp2,negative,sign_position);
-            new_result=range_dut.outside_integer(sig,exp2,negative,sign_position);
+            new_result=range_dut.datapath.outside_integer(sig,exp2,negative,sign_position);
             if (old_result !== new_result) begin
                 $display("RANGE MISMATCH sig=%h exp=%h neg=%b pos=%h old=%b new=%b",
                           sig,exp2,negative,sign_position,old_result,new_result);
                 $fatal(1);
             end
-            if (old_result !== range_no_guard.outside_integer(sig,exp2,negative,sign_position))
+            if (old_result !== range_no_guard.datapath.outside_integer(sig,exp2,negative,sign_position))
                 range_negative=range_negative+1;
             range_count=range_count+1;
         end

@@ -53,6 +53,12 @@ def main():
                                   'module ' + module + '_unguarded', negative.read_text())
             if count != 1:
                 raise RuntimeError(f'expected one module declaration in {source}, got {count}')
+            if module == 't805_fp_convert':
+                text = re.sub(r'\bt805_fp_convert_datapath\b',
+                              't805_fp_convert_datapath_unguarded', text)
+            if module == 't805_fp_arith':
+                text = re.sub(r'\bt805_fp_multiply_tile\b',
+                              't805_fp_multiply_tile_unguarded', text)
             negative.write_text(text)
             negative_sources.append(negative)
         executable = build / 'check.vvp'
