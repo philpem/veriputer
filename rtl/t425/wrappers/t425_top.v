@@ -24,6 +24,7 @@ module t425_top #(
     // move2d*, crc*, bit*, wsubdb) in t425_core; default off. See t425_core.
     parameter integer INCLUDE_T800_OPS = 0,
     parameter integer INCLUDE_T805_FPU = 0,
+    parameter integer FPU_USE_DSP = 1,
     // SELF_TICK: 1 (default) drives the core's tick_i from the core's own
     // tmr_step_o quantum pulse (fast mode) - every existing testbench uses
     // the default and its trace is unchanged. 0 selects the external tick_i
@@ -335,6 +336,7 @@ module t425_top #(
         .INCLUDE_TEST_OPS (INCLUDE_TEST_OPS),
         .INCLUDE_T800_OPS (INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU (INCLUDE_T805_FPU),
+        .FPU_USE_DSP (FPU_USE_DSP),
         .DEVICE_ID        (DEVICE_ID),
         .SYNC_TICK  (SYNC_TICK),
         .INT_RAM_WORDS (INT_RAM_WORDS),

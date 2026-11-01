@@ -135,7 +135,7 @@ The hardware contract covers positive signed 32-bit counts. Integral and
 RoundCheck32 negate a negative unpacked exponent, whose bound is `[-1074, 972]`
 for arbitrary raw visible and hidden-shadow encodings, tags and operation
 values. Its negation at this caller is positive and at most 1074. The packing
-caller retains an explicit `shift_count > 0` guard; nonpositive packing shifts
+caller retains an explicit `pack_shift > 0` guard; nonpositive packing shifts
 keep the existing left-shift path.
 
 Unknown arguments and nonpositive private calls use the original extraction
@@ -143,11 +143,76 @@ expression in simulation, excluded from hardware by both `SYNTHESIS` and
 synthesis translation guards. Nonpositive calls have no hardware-equivalence
 claim. Function-local defaults keep temporary values defined on every path;
 they add no clocked state. Conversion formats, rounding and range/error
-policies, and interface timing remain unchanged.
+policies remain unchanged. The standalone combinational interface is retained;
+the processor's registered boundary is described below.
 
 The source-specific qualification history for these implementations is recorded
 in [verification](../verification/fpga-history.md#historical-selector-and-fpu-qualification).
 Fresh acceptance of their combined integration with the later PR32 core passed
 full regression, synthesis and all five TVS profiles. See the
 [findings and decisions](../decisions.md#fpga-implementation).
-Current enabled-FPU Virtex-6/Cyclone V physical performance is unmeasured.
+The timing changes below have separate source-specific functional and physical
+measurements.
+
+### FPU timing implementation
+
+The implementation exposes `FPU_USE_DSP` through the processor, hardware,
+memory and simulation wrappers. Its default, `1`, selects four registered
+16-bit portable inferred multiplier tiles. Set it to `0` to implement the same
+tiles using explicit logic without DSP blocks. The inferred branch uses `*` with Xilinx and Altera synthesis
+attributes; it instantiates no vendor primitive. The explicit logic branch
+contains no multiplication operator. Both settings use the same sequencing and
+instruction-cycle counts. This resource choice is independent of the
+integer multiplier's `MUL_ALGORITHM`.
+
+The tiled engine processes two operand rows for ordinary binary32 and four
+for binary64 or hidden extended operands. Each row has a product edge and an
+accumulation edge. Most-significant rows are accumulated first, using fixed
+16-bit shifts. Operand capture and reset cancellation follow the existing
+job interface. Arithmetic also uses bulk normalisation and packing, and
+division skips the known-zero quotient prefix before processing several
+restoring steps per clock.
+
+The processor shares one registered converter between memory-sourced integer
+loads and FP-register conversion. Preparation captures the significand,
+exponent, sign, destination precision, rounding mode and direct-result/error
+metadata at dispatch. The following combinational stage normalises, quantises,
+rounds and packs from that captured job. The existing outstanding-job interlock
+protects ownership; reset and START invalidate its ready flag. Captured
+datapath registers do not need reset.
+
+ABS and NOROUND use small direct paths and retain two-cycle completion.
+General register conversions complete in three cycles; memory-fed integer
+loads take five cycles in the internal-RAM timing fixture. Integer stores keep
+a constant-operation combinational extraction path because their data is
+written during CPU execution. The standalone `t805_fp_convert` numerical
+interface remains combinational. Its internal `PIPELINED` elaboration setting
+is not exposed as a processor option.
+
+Ordinary integral rounding operates directly on the IEEE encoding; hidden
+extended operands retain the full-significand path. Balanced leading-bit
+selection, bounded signed exponent intermediates and cancellation of redundant
+exponent arithmetic shorten the remaining packing network.
+
+The DSP-default implementation passes the complete source-bound TVS1 and TVS2
+matrix, including all numerical FP cases. Both resource modes also pass the
+independent numerical and instruction-timing fixtures. This establishes the
+recorded functional scope; the current arithmetic and square-root/remainder
+sequence implementation still has outstanding INMOS cycle-budget gaps.
+See [timing implementation and qualification](../verification/fpu.md#timing-implementation-and-qualification)
+for the measured resources, functional coverage and remaining regression blocker.
+
+#### Configuration scope
+
+There is one FPU resource switch, independent of integer arithmetic, and no
+conversion pipeline or sharing selector. Use the DSP default on Xilinx and
+Altera; select `FPU_USE_DSP=0` when DSP blocks must be reserved for other logic.
+Tile width, row order and converter stage boundaries are internal design choices.
+
+The experimental three-way `FPU_MUL_ALGORITHM` selector and its serial
+multiplier have been removed. The serial path required 59 engine cycles for
+the normal multiplication fixture, exceeding the reference multiplication budgets.
+There is no compatibility alias for this uncommitted experimental interface.
+Both retained modes use the tiled engine, including its operand ownership and
+reset-cancellation contract. Current physical qualification is recorded in the
+[timing implementation and qualification](../verification/fpu.md#timing-implementation-and-qualification).

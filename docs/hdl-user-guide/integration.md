@@ -59,6 +59,7 @@ The attached physical-memory path and remaining board work are described in the
 | `INCLUDE_TEST_OPS` | `1` | Enables the undocumented register-test instruction group used by diagnostic software |
 | `INCLUDE_T800_OPS` | `0` | Enables additional integer instructions, including MOVE2D, CRC, bit operations and `wsubdb`; does not add a floating-point unit |
 | `INCLUDE_T805_FPU` | `0` | Selects T805 FP instructions, arithmetic/conversions, stack and rounding/error state, CPU overlap and priority auxiliary context; requires `INCLUDE_T800_OPS=1` |
+| `FPU_USE_DSP` | `1` | FPU multiplier resources: `1` portable inferred DSP tiles, `0` explicit LUT-only tiles with the same sequencing; independent of integer `MUL_ALGORITHM`. See [FPU architecture](../architecture/fpu.md#fpu-timing-implementation) for qualification limits. |
 | `SELF_TICK` | `0` in `t425_hw`, `1` in `t425_top` | Selects an external timer pulse or the simulation's virtual execution ticks |
 | `SYNC_TICK` | `0` | Synchronises an external tick input from another clock domain |
 | `ACCURATE_INSTRUCTION_TIMING` | `0` | Adds reference overhead on supported stock paths; `1` enables it |

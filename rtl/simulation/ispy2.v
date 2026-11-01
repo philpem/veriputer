@@ -25,6 +25,7 @@ module ispy2 #(
     parameter [31:0] DEVICE_ID = DEVICE_ID_T425_A,
     parameter integer INCLUDE_T800_OPS = 0,
     parameter integer INCLUDE_T805_FPU = 0,
+    parameter integer FPU_USE_DSP = 1,
     // Serial algorithms preserve the documented counted execution timing.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
@@ -119,6 +120,7 @@ module ispy2 #(
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
+        .FPU_USE_DSP(FPU_USE_DSP),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),
@@ -209,6 +211,7 @@ module ispy2 #(
         .DEVICE_ID(DEVICE_ID),
         .INCLUDE_T800_OPS(INCLUDE_T800_OPS),
         .INCLUDE_T805_FPU(INCLUDE_T805_FPU),
+        .FPU_USE_DSP(FPU_USE_DSP),
         .SHIFT_ALGORITHM(SHIFT_ALGORITHM),
         .NORM_ALGORITHM(NORM_ALGORITHM),
         .BITCNT_ALGORITHM(BITCNT_ALGORITHM),

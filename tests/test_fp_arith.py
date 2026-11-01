@@ -58,6 +58,8 @@ def expected(op, precision, mode, scale, a, b, a_extended=0, b_extended=0):
 
 @unittest.skipUnless(shutil.which('verilator'), 'Verilator is required')
 class TestFpArith(unittest.TestCase):
+    # Exercise the DSP default without an override, and explicit LUT-only below.
+    use_dsp = None
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(prefix='transputer-fp-arith-')
@@ -67,11 +69,40 @@ class TestFpArith(unittest.TestCase):
                    '--Mdir', str(cls.build),
                    str(ROOT / 'rtl/t805/fpu/t805_fp_arith.v'),
                    str(ROOT / 'tests/fp_arith_tb.cpp')]
+        if cls.use_dsp is not None:
+            command.insert(1, '-GFPU_USE_DSP=' + str(cls.use_dsp))
         cls.exe = build_model(command)
 
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    def test_engine_latency_for_normal_dependent_arithmetic(self):
+        # Engine clocks after the launch edge, as counted by fp_arith_tb.cpp.
+        # These are regression ceilings, not INMOS instruction-cycle claims.
+        vectors = []
+        ceilings = []
+        for precision in (32, 64):
+            a = round_ratio(0, 3, 2, 0, precision)[0]
+            b = round_ratio(0, 5, 2, 0, precision)[0]
+            for op in (0, 1, 2, 3):
+                vectors.append((op, precision, 0, 0, a, b, 0, 0))
+                ceilings.append({0: 7, 1: 7,
+                                  2: 11 if precision == 32 else 15,
+                                 3: 15 if precision == 32 else 20}[op])
+        source = ''.join(f'{op} {p} {mode} {scale} {a:x} {b:x} {ae} {be}\n'
+                         for op, p, mode, scale, a, b, ae, be in vectors)
+        result = subprocess.run([str(self.exe)], input=source,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), len(vectors))
+        for vector, ceiling, line in zip(vectors, ceilings, lines):
+            bits, overflow, quotient, cycles = line.split()
+            with self.subTest(vector=vector, use_dsp=self.use_dsp):
+                self.assertEqual((int(bits, 16), int(overflow, 16),
+                                  int(quotient, 16)), expected(*vector))
+                self.assertLessEqual(int(cycles), ceiling)
 
     def test_exact_finite_vectors_and_transaction_contract(self):
         rng = random.Random(0x805)
@@ -164,6 +195,10 @@ class TestFpArith(unittest.TestCase):
             with self.subTest(vector=vector):
                 self.assertEqual((int(bits, 16), int(overflow, 16), int(quotient, 16)), expected(*vector))
                 self.assertLess(int(cycles), 2500)
+
+
+class TestFpArithLogicTiles(TestFpArith):
+    use_dsp = 0
 
 
 if __name__ == '__main__':

@@ -233,6 +233,23 @@ constraints and individual fits do not establish maximum achievable frequency,
 repeatability or board closure. The incremental campaign ended with production
 settings retained; larger redesigns require separate evidence and scope.
 
+### FPU multiplier resource choice
+
+The FPU timing investigation retains one multiplier resource switch:
+`FPU_USE_DSP=1` infers registered multipliers and is the default;
+`FPU_USE_DSP=0` uses explicit logic tiles with the same sequencing and latency.
+This keeps the implementation portable across Xilinx and Altera devices while
+allowing integration without DSP resources. Tile width, accumulation order and
+converter staging remain internal implementation details.
+
+The experimental three-way selector and its bit-serial multiplier were removed.
+The serial implementation exceeded the measured multiplication cycle budgets;
+its removal does not establish that it caused the original clock bottleneck.
+That bottleneck ran through conversion and result selection. The uncommitted
+experimental selector has no compatibility alias. See the
+[FPU verification record](verification/fpu.md) for source-specific timing,
+resource measurements and remaining qualification limits.
+
 ## Release qualification
 
 An earlier complete T425/ISPY qualification at `d8e3870` also passed locally

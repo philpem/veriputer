@@ -77,6 +77,7 @@ module t425_core #(
     // operations are added in later bring-up stages; unsupported FP opcodes
     // take StError. The default retains the complete T425 software-FP group.
     parameter integer INCLUDE_T805_FPU = 0,
+    parameter integer FPU_USE_DSP = 1,
     // Stock serial algorithms are zero; accelerated implementations are opt-in.
     parameter integer SHIFT_ALGORITHM = SHIFTER_SERIAL,
     parameter integer NORM_ALGORITHM = NORMALIZER_SERIAL,
@@ -2828,7 +2829,11 @@ module t425_core #(
            (areg == 32'h0D))) ? (areg == 32'h07) : fp_double[0])));
     wire fp_special_handled, fp_special_error, fp_arith_done, fp_arith_overflow;
     wire [63:0] fp_special_result, fp_arith_result, fp_convert_result, fp_arith_quotient, fp_special_quotient;
-    wire fp_convert_error;
+    wire fp_convert_error, fp_convert_ready;
+    wire [63:0] fp_convert_job_result;
+    wire fp_convert_job_error;
+    wire fp_convert_short = (fp_numeric_opcode == SEC_FPENTRY) &&
+        ((areg == 32'h0B) || (areg == 32'h0D));
     reg fp_exec_ready_r, fp_exec_error_r, fp_exec_double_r, fp_exec_pop_r;
     reg [63:0] fp_exec_value_r;
     reg [3:0] fp_exec_stack_r;
@@ -2836,6 +2841,10 @@ module t425_core #(
     reg fp_exec_rem_r, fp_exec_sqrt_r;
     reg [63:0] fp_exec_quotient_r;
     reg [63:0] fp_exec_extended_value_r;
+    // NOROUND uses a raw eight-bit rebias, not the numeric converter's
+    // rounding result. Derive its shadow metadata directly from FA.
+    wire [7:0] fp_noround_exponent = (fp_fa[62:52] == 0) ? 8'd0 :
+        fp_fa[59:52] - 8'd128;
     generate
         if (INCLUDE_T805_FPU != 0) begin : g_fp_numeric
             wire unused_rem_handled, unused_rem_error, unused_arith_busy;
@@ -2847,14 +2856,34 @@ module t425_core #(
                 .op_i(3'd3), .a_i(fp_numeric_a), .b_i(fp_numeric_b),
                 .double_i(fp_numeric_double), .handled_o(unused_rem_handled),
                 .result_o(fp_special_quotient), .error_o(unused_rem_error));
-            t805_fp_convert conversions (
-                .op_i(fp_numeric_convert_op), .a_i(fp_numeric_a),
+            t805_fp_convert_datapath #(.PIPELINED(1)) conversions (
+                .clk_i(clk_i),
+                .rst_i(rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r),
+                .start_i(fp_dispatch && !fp_numeric_arithmetic && !fp_convert_short),
+                .ready_o(fp_convert_ready),
+                .op_i(fp_numeric_convert_op),
+                .a_i(fp_numeric_intload ? {32'd0, body_rdata} : fp_fa),
                 .extended_i(!fp_numeric_intload && fp_extended[0]),
                 .extended_data_i(fp_fa_extended),
                 .source_double_i(fp_double[0]), .target_double_i(fp_numeric_target_double),
                 .unsigned_i(fp_numeric_opcode == SEC_FPB32TOR64), .round_i(fp_round_r),
-                .result_o(fp_convert_result), .error_o(fp_convert_error));
-            t805_fp_arith arithmetic (
+                .result_o(fp_convert_job_result), .error_o(fp_convert_job_error));
+            // Integer stores write at decode; keep only their constant-operation
+            // extraction path combinational. ABS and NOROUND have short bypasses.
+            wire [63:0] store_result;
+            wire unused_store_error;
+            t805_fp_convert integer_store (
+                .op_i(4'd6), .a_i(fp_fa), .extended_i(fp_extended[0]),
+                .extended_data_i(fp_fa_extended), .source_double_i(fp_double[0]),
+                .target_double_i(1'b0), .unsigned_i(1'b0), .round_i(2'd0),
+                .result_o(store_result), .error_o(unused_store_error));
+            assign fp_convert_result = !fp_convert_short ? store_result :
+                ((areg == 32'h0B) ? (fp_double[0] ? {1'b0,fp_fa[62:0]} :
+                    {33'd0,fp_fa[30:0]}) :
+                 {32'd0,fp_fa[63],fp_noround_exponent,fp_fa[51:29]});
+            assign fp_convert_error = fp_convert_short && (areg == 32'h0B) &&
+                (fp_double[0] ? (&fp_fa[62:52]) : (&fp_fa[30:23]));
+            t805_fp_arith #(.FPU_USE_DSP(FPU_USE_DSP)) arithmetic (
                 .clk_i(clk_i), .rst_i(rst_i || start_rst_r || reset_boot_pending_r || boot_entry_pending_r),
                 .start_i(fp_dispatch && fp_numeric_arithmetic && !fp_special_handled),
                 .op_i(fp_numeric_arith_op),
@@ -2878,6 +2907,9 @@ module t425_core #(
             assign fp_special_quotient = 64'd0;
             assign fp_convert_result = 64'd0;
             assign fp_convert_error = 1'b0;
+            assign fp_convert_ready = 1'b0;
+            assign fp_convert_job_result = 64'd0;
+            assign fp_convert_job_error = 1'b0;
             assign fp_arith_done = 1'b0;
             assign fp_arith_result = 64'd0;
             assign fp_arith_overflow = 1'b0;
@@ -2916,7 +2948,7 @@ module t425_core #(
             fp_exec_quotient_r <= 64'd0;
             fp_exec_extended_value_r <= 64'd0;
         end else if (fp_dispatch) begin
-            fp_exec_ready_r <= !fp_numeric_arithmetic || fp_special_handled;
+            fp_exec_ready_r <= fp_numeric_arithmetic ? fp_special_handled : fp_convert_short;
             fp_exec_value_r <= fp_numeric_arithmetic ? fp_special_result : fp_convert_result;
             fp_exec_error_r <= fp_numeric_arithmetic ? fp_special_error : fp_convert_error;
             fp_exec_double_r <= fp_numeric_target_double;
@@ -2938,10 +2970,14 @@ module t425_core #(
             end else begin
                 fp_exec_extended_r <= (fp_numeric_opcode == SEC_FPENTRY) && (areg == 32'h0D) &&
                     (fp_fa[62:52] != 0) && (fp_fa[62:52] != 11'h7ff) &&
-                    (fp_convert_result[30:23] != 0) && (fp_convert_result[30:23] != 8'hff);
+                    (fp_noround_exponent != 0) && (fp_noround_exponent != 8'hff);
                 fp_exec_extended_value_r <= {fp_fa[63],
-                    (11'd896 + {3'd0,fp_convert_result[30:23]}), fp_fa[51:0]};
+                    (11'd896 + {3'd0,fp_noround_exponent}), fp_fa[51:0]};
             end
+        end else if (fp_convert_ready) begin
+            fp_exec_ready_r <= 1'b1;
+            fp_exec_value_r <= fp_convert_job_result;
+            fp_exec_error_r <= fp_convert_job_error;
         end else if (fp_arith_done) begin
             fp_exec_ready_r <= 1'b1;
             fp_exec_value_r <= fp_arith_result;

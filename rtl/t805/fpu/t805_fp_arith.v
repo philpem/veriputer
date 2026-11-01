@@ -1,9 +1,12 @@
 // Finite IEEE arithmetic for T805. ACWG appendix G supplies the abstract
 // unpack/arithmetic/round/pack contract. The caller handles nonfinite values
 // and division by zero. All operands and controls are captured on start.
-// Serial multiplication/division avoid a combinational FP datapath. Reset
+// Registered multiplier tiles and iterative division bound arithmetic paths. Reset
 // cancels work; it does not initialise the architectural FPU register stack.
-module t805_fp_arith (
+module t805_fp_arith #(
+    // 1: portable inferred DSP tiles; 0: explicit LUT-only tiles.
+    parameter integer FPU_USE_DSP = 1
+) (
     input wire clk_i,
     input wire rst_i,
     input wire start_i,
@@ -24,7 +27,8 @@ module t805_fp_arith (
     localparam [3:0] Idle = 0, NormalizeA = 1, NormalizeB = 2,
                      Dispatch = 3, Multiply = 4, Divide = 5,
                      Pack = 6, Round = 7, SquareRoot = 8,
-                     Remainder = 9, RemainderFinish = 10, QuotientStart = 11;
+                      Remainder = 9, RemainderFinish = 10, QuotientStart = 11,
+                      MultiplyAccumulate = 12, MultiplyFinish = 13;
     // NOROUND values retain the full binary64 significand behind an SN
     // tag. Source decoding is independent of the target rounding format.
     wire source_double_a = double_i || a_extended_i;
@@ -32,6 +36,7 @@ module t805_fp_arith (
     reg [3:0] state_q;
     reg [2:0] op_q;
     reg double_q;
+    reg multiply_single_q;
     reg [1:0] round_q;
     reg signed [14:0] scale_q;
     reg sign_a_q, sign_b_q, sign_q;
@@ -42,8 +47,18 @@ module t805_fp_arith (
     // for binary64 and 32 rounding bits for binary32.
     reg [52:0] sig_a_q, sig_b_q;
     reg signed [14:0] exp_a_q, exp_b_q, exp_q;
-    reg [127:0] work_q, product_q, multiplicand_q;
-    reg [52:0] multiplier_q;
+    reg [127:0] work_q;
+    reg [63:0] tile_a_q, tile_b_q;
+    reg [79:0] tile_sum0_q, tile_sum1_q, tile_sum2_q, tile_sum3_q;
+    wire [31:0] tile_product0, tile_product1, tile_product2, tile_product3;
+    t805_fp_multiply_tile #(.USE_DSP(FPU_USE_DSP)) tile0
+        (clk_i, tile_a_q[63:48], tile_b_q[15:0], tile_product0);
+    t805_fp_multiply_tile #(.USE_DSP(FPU_USE_DSP)) tile1
+        (clk_i, tile_a_q[63:48], tile_b_q[31:16], tile_product1);
+    t805_fp_multiply_tile #(.USE_DSP(FPU_USE_DSP)) tile2
+        (clk_i, tile_a_q[63:48], tile_b_q[47:32], tile_product2);
+    t805_fp_multiply_tile #(.USE_DSP(FPU_USE_DSP)) tile3
+        (clk_i, tile_a_q[63:48], tile_b_q[63:48], tile_product3);
     reg [108:0] dividend_q, quotient_q;
     reg [52:0] remainder_q;
     reg [6:0] count_q;
@@ -56,6 +71,27 @@ module t805_fp_arith (
     reg rem_adjust_q, rem_quotient_valid_q;
     reg rem_quotient_pending_q, rem_division_q;
     reg [63:0] rem_result_q;
+
+    function [6:0] leading_bit128;
+        input [127:0] value;
+        reg [127:0] stage;
+        reg [6:0] position;
+        begin
+            stage = value;
+            position = 0;
+            if (|stage[127:64]) begin stage = stage >> 64; position = position + 64; end
+            if (|stage[63:32]) begin stage = stage >> 32; position = position + 32; end
+            if (|stage[31:16]) begin stage = stage >> 16; position = position + 16; end
+            if (|stage[15:8]) begin stage = stage >> 8; position = position + 8; end
+            if (|stage[7:4]) begin stage = stage >> 4; position = position + 4; end
+            if (|stage[3:2]) begin stage = stage >> 2; position = position + 2; end
+            if (stage[1]) position = position + 1'b1;
+            leading_bit128 = position;
+        end
+    endfunction
+    wire [6:0] leading_a = leading_bit128({75'd0, sig_a_q});
+    wire [6:0] leading_b = leading_bit128({75'd0, sig_b_q});
+    wire [6:0] leading_work = leading_bit128(work_q);
 
     // The architecturally useful quotient range fits exactly in either
     // format. Outside the guaranteed exponent-difference range the TVS
@@ -255,6 +291,10 @@ module t805_fp_arith (
     reg [53:0] rem_trial;
     reg [63:0] rem_trial_quotient, rem_nearest_quotient;
     reg rem_negative;
+    reg [108:0] next_dividend;
+    reg [52:0] division_remainder;
+    reg [2:0] division_steps;
+    integer division_step;
     always @* begin
         aligned_a = {72'd0, sig_a_q, 3'd0};
         aligned_b = {72'd0, sig_b_q, 3'd0};
@@ -275,11 +315,26 @@ module t805_fp_arith (
             dispatch_right = aligned_a;
             dispatch_subtract = 1'b1;
         end
-        trial_remainder = {remainder_q, dividend_q[108]};
-        next_quotient = quotient_q << 1;
-        if (trial_remainder >= {1'b0, sig_a_q}) begin
-            trial_remainder = trial_remainder - {1'b0, sig_a_q};
-            next_quotient[0] = 1'b1;
+        // The normalized B prefix is strictly less than normalized A.
+        // Dispatch preloads it as the remainder, skipping 53 leading zero
+        // quotient bits. Generate four DB or three SN quotient bits/edge.
+        next_dividend = dividend_q;
+        next_quotient = quotient_q;
+        division_remainder = remainder_q;
+        trial_remainder = {1'b0, remainder_q};
+        division_steps = (multiply_single_q && !rem_division_q) ? 3'd3 : 3'd4;
+        if (count_q < {4'd0, division_steps}) division_steps = count_q[2:0];
+        for (division_step = 0; division_step < 4; division_step = division_step + 1) begin
+            if (division_step < division_steps) begin
+                trial_remainder = {division_remainder, next_dividend[108]};
+                next_dividend = next_dividend << 1;
+                next_quotient = next_quotient << 1;
+                if (trial_remainder >= {1'b0, sig_a_q}) begin
+                    trial_remainder = trial_remainder - {1'b0, sig_a_q};
+                    next_quotient[0] = 1'b1;
+                end
+                division_remainder = trial_remainder[52:0];
+            end
         end
         root_trial_remainder = (root_remainder_q << 2) | {112'd0, root_input_q[111:110]};
         root_trial_divisor = {56'd0, root_q, 2'b01};
@@ -347,6 +402,7 @@ module t805_fp_arith (
                     rem_division_q <= 1'b0;
                     op_q <= op_i;
                     double_q <= double_i;
+                    multiply_single_q <= !double_i && !a_extended_i && !b_extended_i;
                     // Remainder is independent of the selected rounding mode.
                     // Ordinary SN/DB remainders are exact, but NOROUND can
                     // retain extra bits behind an SN tag: quantize those
@@ -373,14 +429,14 @@ module t805_fp_arith (
                 end
                 NormalizeA: begin
                     if ((|sig_a_q) && !sig_a_q[52]) begin
-                        sig_a_q <= sig_a_q << 1;
-                        exp_a_q <= exp_a_q - 1'b1;
+                        sig_a_q <= sig_a_q << (7'd52 - leading_a);
+                        exp_a_q <= exp_a_q - $signed({8'd0, 7'd52 - leading_a});
                     end else state_q <= NormalizeB;
                 end
                 NormalizeB: begin
                     if ((|sig_b_q) && !sig_b_q[52]) begin
-                        sig_b_q <= sig_b_q << 1;
-                        exp_b_q <= exp_b_q - 1'b1;
+                        sig_b_q <= sig_b_q << (7'd52 - leading_b);
+                        exp_b_q <= exp_b_q - $signed({8'd0, 7'd52 - leading_b});
                     end else state_q <= Dispatch;
                 end
                 Dispatch: begin
@@ -401,22 +457,35 @@ module t805_fp_arith (
                             end
                         end
                         2: begin
-                            product_q <= 0;
-                            multiplicand_q <= {75'd0, sig_b_q};
-                            multiplier_q <= sig_a_q;
-                            count_q <= 53;
                             exp_q <= exp_a_q + exp_b_q - 15'sd104;
                             state_q <= Multiply;
+                            tile_a_q <= {11'd0, sig_a_q};
+                            tile_b_q <= {11'd0, sig_b_q};
+                            tile_sum0_q <= 0;
+                            tile_sum1_q <= 0;
+                            tile_sum2_q <= 0;
+                            tile_sum3_q <= 0;
+                            count_q <= 4;
+                            if (multiply_single_q) begin
+                                // Normalized SN significands carry 29 zero
+                                // low bits. Remove them before tiling.
+                                tile_a_q <= {8'd0, sig_a_q[52:29], 32'd0};
+                                tile_b_q <= {40'd0, sig_b_q[52:29]};
+                                count_q <= 2;
+                                exp_q <= exp_a_q + exp_b_q - 15'sd46;
+                            end
                         end
                         3: begin
                             // Restoring integer division of B * 2**55 by A.
                             // The final nonzero remainder is jammed into bit
                             // zero so pack retains the exact rounding side.
-                            dividend_q <= {1'd0, sig_b_q, 55'd0};
+                            dividend_q <= {sig_b_q[0], 108'd0};
                             quotient_q <= 0;
-                            remainder_q <= 0;
-                            count_q <= 109;
+                            remainder_q <= {1'b0, sig_b_q[52:1]};
+                            count_q <= multiply_single_q ? 27 : 56;
                             exp_q <= exp_b_q - exp_a_q - 15'sd55;
+                            if (multiply_single_q)
+                                exp_q <= exp_b_q - exp_a_q - 15'sd26;
                             state_q <= Divide;
                         end
                         5: begin
@@ -459,21 +528,32 @@ module t805_fp_arith (
                     endcase
                 end
                 Multiply: begin
-                    if (multiplier_q[0]) product_q <= product_q + multiplicand_q;
-                    multiplicand_q <= multiplicand_q << 1;
-                    multiplier_q <= multiplier_q >> 1;
+                    // Tile products register on this edge; consume them
+                    // on the next, independently of changing input ports.
+                    state_q <= MultiplyAccumulate;
+                end
+                MultiplyAccumulate: begin
+                    // Most-significant row first: Horner accumulation uses
+                    // fixed shifts rather than four variable barrel shifters.
+                    tile_sum0_q <= {tile_sum0_q[63:0], 16'd0} + {48'd0, tile_product0};
+                    tile_sum1_q <= {tile_sum1_q[63:0], 16'd0} + {48'd0, tile_product1};
+                    tile_sum2_q <= {tile_sum2_q[63:0], 16'd0} + {48'd0, tile_product2};
+                    tile_sum3_q <= {tile_sum3_q[63:0], 16'd0} + {48'd0, tile_product3};
+                    tile_a_q <= tile_a_q << 16;
                     count_q <= count_q - 1'b1;
-                    if (count_q == 1) begin
-                        work_q <= product_q + (multiplier_q[0] ? multiplicand_q : 128'd0);
-                        state_q <= Pack;
-                    end
+                    state_q <= (count_q == 1) ? MultiplyFinish : Multiply;
+                end
+                MultiplyFinish: begin
+                    work_q <= ({48'd0, tile_sum0_q} + {32'd0, tile_sum1_q, 16'd0}) +
+                              ({16'd0, tile_sum2_q, 32'd0} + {tile_sum3_q, 48'd0});
+                    state_q <= Pack;
                 end
                 Divide: begin
                     remainder_q <= trial_remainder[52:0];
-                    dividend_q <= dividend_q << 1;
+                    dividend_q <= next_dividend;
                     quotient_q <= next_quotient;
-                    count_q <= count_q - 1'b1;
-                    if (count_q == 1) begin
+                    count_q <= count_q - {4'd0, division_steps};
+                    if (count_q <= {4'd0, division_steps}) begin
                         work_q <= {19'd0, next_quotient} | {127'd0, |trial_remainder};
                         state_q <= Pack;
                     end
@@ -506,10 +586,10 @@ module t805_fp_arith (
                     state_q <= Pack;
                 end
                 QuotientStart: begin
-                    dividend_q <= {1'd0, sig_b_q, 55'd0};
+                    dividend_q <= {sig_b_q[0], 108'd0};
                     quotient_q <= 0;
-                    remainder_q <= 0;
-                    count_q <= 109;
+                    remainder_q <= {1'b0, sig_b_q[52:1]};
+                    count_q <= 56;
                     exp_q <= exp_b_q - exp_a_q - 15'sd55;
                     sign_q <= sign_a_q ^ sign_b_q;
                     round_q <= 0;
@@ -533,11 +613,11 @@ module t805_fp_arith (
                             state_q <= Idle;
                         end
                     end else if (|work_q[127:56]) begin
-                        work_q <= shift_jam(work_q, 1);
-                        exp_q <= exp_q + 1'b1;
+                        work_q <= shift_jam(work_q, $signed({8'd0, leading_work - 7'd55}));
+                        exp_q <= exp_q + $signed({8'd0, leading_work - 7'd55});
                     end else if (!work_q[55]) begin
-                        work_q <= work_q << 1;
-                        exp_q <= exp_q - 1'b1;
+                        work_q <= work_q << (7'd55 - leading_work);
+                        exp_q <= exp_q - $signed({8'd0, 7'd55 - leading_work});
                     end else if (exp_q < minimum_exp - 15'sd55) begin
                         work_q <= shift_jam(work_q, minimum_exp - 15'sd55 - exp_q);
                         exp_q <= minimum_exp - 15'sd55;
@@ -564,3 +644,44 @@ module t805_fp_arith (
         end
     end
 endmodule
+
+// Unsigned registered 16x16 tiles fit native multipliers on both target
+// families. The logic branch uses explicit partial products, so its resource
+// policy does not depend on a vendor honouring a DSP-disable attribute.
+/* verilator lint_off DECLFILENAME */
+module t805_fp_multiply_tile #(
+    parameter integer USE_DSP = 1
+) (
+    input wire clk_i,
+    input wire [15:0] a_i,
+    input wire [15:0] b_i,
+    output reg [31:0] product_o
+);
+    generate
+        if (USE_DSP != 0) begin : g_dsp
+            (* use_dsp = "yes", use_dsp48 = "yes", multstyle = "dsp" *)
+            wire [31:0] product = a_i * b_i;
+            always @(posedge clk_i) product_o <= product;
+        end else begin : g_logic
+            wire [31:0] level0 [0:15];
+            wire [31:0] level1 [0:7];
+            wire [31:0] level2 [0:3];
+            wire [31:0] level3 [0:1];
+            genvar bit_index;
+            for (bit_index = 0; bit_index < 16; bit_index = bit_index + 1) begin : g_partial
+                assign level0[bit_index] = ({16'd0, a_i} & {32{b_i[bit_index]}}) << bit_index;
+            end
+            for (bit_index = 0; bit_index < 8; bit_index = bit_index + 1) begin : g_add1
+                assign level1[bit_index] = level0[2*bit_index] + level0[2*bit_index+1];
+            end
+            for (bit_index = 0; bit_index < 4; bit_index = bit_index + 1) begin : g_add2
+                assign level2[bit_index] = level1[2*bit_index] + level1[2*bit_index+1];
+            end
+            for (bit_index = 0; bit_index < 2; bit_index = bit_index + 1) begin : g_add3
+                assign level3[bit_index] = level2[2*bit_index] + level2[2*bit_index+1];
+            end
+            always @(posedge clk_i) product_o <= level3[0] + level3[1];
+        end
+    endgenerate
+endmodule
+/* verilator lint_on DECLFILENAME */
