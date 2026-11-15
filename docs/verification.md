@@ -17,6 +17,7 @@ measurements; qualification results retain their source and configuration limits
 
 - [Running checks and CI](verification/running.md)
 - [CPU boot and compiled programs](verification/boot.md)
+- [TN27 comparative benchmark](verification/benchmarks.md)
 - [Links and networks](verification/links.md)
 - [TVS silicon validation](verification/silicon.md)
 - [Instruction and timing coverage](verification/instructions.md)
