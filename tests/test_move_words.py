@@ -39,14 +39,21 @@ class MoveWordsTest(unittest.TestCase):
     def test_trace_and_timing(self):
         D = BUILD
         cases = []
-        for n in [4, 8, 16, 32, 64]:
+        for n in [1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 29, 30, 31, 32, 33, 63, 64, 65]:
             cases.append((f'aligned{n}', 2147485952, 2147486208, n, True))
         for delta in [0, 4, 8, -4, -8, 2, 3]:
             cases.append((f'overlap{delta}', 2147486016, 2147486016 + delta, 32, delta % 4 == 0))
-        for n in [0, 1, 2, 3, 5, 17, -1]:
+        for n in [0, -1]:
             cases.append((f'length{n}', 2147485952, 2147486208, n, False))
         for delta in [1, 2, 3]:
             cases.append((f'unaligned{delta}', 2147485952 + delta, 2147486208, 16, False))
+        for n in [1, 2, 3, 5, 7, 17, 30, 31]:
+            for delta in [0, 4, -4]:
+                cases.append((f'partial_overlap_{n}_{delta}', 2147486016,
+                              2147486016 + delta, n, True))
+        for n in [1, 2, 3, 5, 6, 7]:
+            cases.append((f'partial_end_{n}', 0x80001000 - ((n + 3) & ~3),
+                          0x80000f00, n, True))
         cases += [('internal_end', 2147487728, 2147487488, 16, True), ('cross_end_src', 2147487736, 2147485952, 16, False), ('cross_end_dst', 2147485952, 2147487736, 16, False), ('external_src', 2147488768, 2147486208, 16, False), ('external_dst', 2147485952, 2147488768, 16, False), ('wrap_source', 4294967292, 2147486208, 4, False)]
         rows = []
         for name, src, dst, count, eligible in cases:
@@ -99,8 +106,8 @@ class MoveWordsTest(unittest.TestCase):
                 metric = re.search('MOVE_EDGE begin=(\\d+) end=(\\d+) latency=(\\d+) words=(\\d+)', r.stderr)
                 latency = int(metric[3]) if metric else None
                 words = int(metric[4]) if metric else None
-                record = {'case': name, 'mode': mode, 'src': src, 'dst': dst, 'count': count, 'returncode': r.returncode, 'trace_equal': actual == gold, 'latency': latency, 'word_writes': words, 'eligible': eligible, 'expected_word_latency': 2 * (count // 4) + 8 if eligible and mode == 'real' else None}
-                record['pass'] = r.returncode == 0 and actual == gold and (latency == record['expected_word_latency'] and words == count // 4 if eligible and mode == 'real' else words == 0)
+                record = {'case': name, 'mode': mode, 'src': src, 'dst': dst, 'count': count, 'returncode': r.returncode, 'trace_equal': actual == gold, 'latency': latency, 'word_writes': words, 'eligible': eligible, 'expected_word_latency': 2 * ((count + 3) // 4) + 8 if eligible and mode == 'real' else None}
+                record['pass'] = r.returncode == 0 and actual == gold and (latency == record['expected_word_latency'] and words == (count + 3) // 4 if eligible and mode == 'real' else words == 0)
                 rows.append(record)
                 print(name, mode, record['pass'], 'latency', latency, 'words', words, flush=True)
                 if not record['pass']:
@@ -126,8 +133,8 @@ class MoveWordsTest(unittest.TestCase):
         program = build_link_image(binary.read_bytes())
         binary.with_name(binary.name + '.boot').write_bytes(program.stream)
 
-    def _wake(self, name, wait, link=False, midword=False):
-        source = 'ajw -16\nldc high - here\nldpi\nhere: ldc 0x80000cfc\nstnl 0\nldc 0x80000d00\nrunp\nldc 0x80000500\nldc 0x80000600\nldc 128\nmove\nldc 123\nloop: j loop\nhigh: ' + wait + '\nldc 77\nstopp\n'
+    def _wake(self, name, wait, link=False, midword=False, count=128):
+        source = 'ajw -16\nldc high - here\nldpi\nhere: ldc 0x80000cfc\nstnl 0\nldc 0x80000d00\nrunp\nldc 0x80000500\nldc 0x80000600\nldc ' + str(count) + '\nmove\nldc 123\nloop: j loop\nhigh: ' + wait + '\nldc 77\nstopp\n'
         source = self._source_setup() + source
         blob, _ = assemble(source)
         binary = BUILD / (name + '.bin')
@@ -141,7 +148,7 @@ class MoveWordsTest(unittest.TestCase):
         lines = [x.split() for x in r.stdout.splitlines()]
         writes = [x for x in lines if x[0] == 'W' and 2147485184 <= int(x[1], 16) < 2147485440]
         data = [int(x[2], 16) >> 8 * (int(x[3], 16).bit_length() - 1) & 255 for x in writes]
-        self.assertEqual(data, list(range(128)))
+        self.assertEqual(data, list(range(count)))
         high = next((i for i, x in enumerate(lines) if x[0] == 'T' and x[4] == '0000004d'))
         low = next((i for i, x in enumerate(lines) if x[0] == 'T' and x[4] == '0000007b'))
         commits = [i for i, x in enumerate(lines) if x[0] == 'T' and x[2:4] == ['f', '4a']]
@@ -149,14 +156,23 @@ class MoveWordsTest(unittest.TestCase):
         self.assertLess(high, low)
         copied = sum((x[0] == 'W' and 2147485184 <= int(x[1], 16) < 2147485440 for x in lines[:commits[0]]))
         self.assertGreater(copied, 0)
-        self.assertLess(copied, 128)
+        self.assertLess(copied, count)
         self.assertEqual(copied % 4, 0)
         if not timer:
             self.assertEqual(copied, 12 if midword else 8)
         journal = {int(x[1], 16): int(x[2], 16) for x in lines[commits[0]:high] if x[0] == 'W'}
         self.assertEqual(journal[2147483720], 2147484928 + copied)
         self.assertEqual(journal[2147483724], 2147485184 + copied)
-        self.assertEqual(journal[2147483728], 128 - copied)
+        self.assertEqual(journal[2147483728], count - copied)
+
+    def test_partial_tail_after_resume(self):
+        for count in [125, 126, 127]:
+            for link in [False, True]:
+                with self.subTest(count=count, link=link):
+                    channel = 0x80000010 if link else 0x80000020
+                    self._wake(f'partial-wake-{count}-{link}',
+                               f'ldc 0x80000800\nldc {channel}\nldc 1\nin',
+                               link, True, count)
 
     def test_pin_and_link_wakes(self):
         for link in [False, True]:

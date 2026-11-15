@@ -66,12 +66,15 @@ verify accurate-mode overhead.
 
 ### Aligned MOVE checks
 
-`tests/test_move_words.py` compares 56 full instruction traces against the golden model in real and
-virtual timer modes. It checks `2*w+8` clocks for 4/8/16/32/64 bytes, aligned
+`tests/test_move_words.py` compares full instruction traces against the golden model in real and
+virtual timer modes. It checks `2*ceil(bytes/4)+8` clocks for aligned positive
+lengths, including one-, two- and three-byte tails, aligned
 forward/backward overlap, byte-order write tuples, boundary selection and
 fallback. Pin/link wakes before a read and between read/write, three real timer
 deadlines, and reset in all four word-copy phases check exact cursor journals,
-complete ordered resumed bytes and a single MOVE record. External-range
+complete ordered resumed bytes and a single MOVE record. Partial tails after
+pin/link interruption check exact byte masks and remaining-count journals.
+External-range
 fixtures use the existing zero-return stub; they establish unchanged fallback
 selection, not arbitrary external-memory wait behaviour. The pre-existing
 unaligned +1 overlap disagreement is excluded from this word repair and remains

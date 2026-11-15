@@ -1061,7 +1061,7 @@ module t425_core #(
             src_end = {1'b0, src} + {1'b0, count};
             dst_end = {1'b0, dst} + {1'b0, count};
             move_word_ok = COPY_WORDS_ENABLED && !count[31] &&
-                (count != 32'd0) && (count[1:0] == 2'd0) &&
+                (count != 32'd0) &&
                 (src[1:0] == 2'd0) && (dst[1:0] == 2'd0) &&
                 (src >= MEM_START) && (dst >= MEM_START) &&
                 (src_end <= {1'b0, INT_END}) &&
@@ -1070,12 +1070,20 @@ module t425_core #(
     endfunction
     wire mv_word_ok = move_word_ok(mv_src, mv_dst, mv_len);
     wire m2d_word_ok = (m2d_col[1:0] == 2'd0) &&
+        (m2d_width[1:0] == 2'd0) &&
         move_word_ok(m2d_src - m2d_col, m2d_dst - m2d_col, m2d_width);
+    // A partial final MOVE word is read within internal RAM and written only
+    // through its valid lanes. MOVE2D keeps its complete-row eligibility above.
+    wire [31:0] mv_word_step = (mv_len < 32'd4) ? mv_len : 32'd4;
+    wire [3:0] mv_word_be = (mv_len == 32'd1) ? 4'b0001 :
+                          (mv_len == 32'd2) ? 4'b0011 :
+                          (mv_len == 32'd3) ? 4'b0111 : 4'b1111;
     wire [31:0] copy_word_src = m2d_word_active ? m2d_src : mv_src;
     wire [31:0] copy_word_dst = m2d_word_active ? m2d_dst : mv_dst;
     wire [3:0] m2d_nonzero = {|cpu_ram_rdata_i[31:24], |cpu_ram_rdata_i[23:16],
                               |cpu_ram_rdata_i[15:8], |cpu_ram_rdata_i[7:0]};
-    wire [3:0] copy_word_be = !m2d_word_active || m2d_variant == 2'd0 ? 4'hF :
+    wire [3:0] copy_word_be = !m2d_word_active ? mv_word_be :
+                             m2d_variant == 2'd0 ? 4'hF :
                              m2d_variant == 2'd1 ? m2d_nonzero : ~m2d_nonzero;
     wire [7:0] mv_byte = body_rdata[8*mv_src[1:0] +: 8];
     // 2D move: source byte from the m2d_src lane of the word being read
@@ -6304,7 +6312,7 @@ module t425_core #(
                         mv_src_ptr_src = MoveSourceSrcWordStep;
                         mv_dst_ptr_src = MoveDestSrcWordStep;
                         mv_len_tmp_src = MoveLengthSrcWordStep;
-                        if (mv_len == 32'd4) begin
+                        if (mv_len <= 32'd4) begin
                             mv_pad <= 2'd2;
                             state <= StMovePost;
                         end else state <= StMoveRd;
@@ -9122,7 +9130,7 @@ module t425_core #(
             MoveSourceSrcZero: mv_src <= 32'h0;
             MoveSourceSrcCreg: mv_src <= creg;
             MoveSourceSrcByteStep: mv_src <= mv_src + 32'd1;
-            MoveSourceSrcWordStep: mv_src <= mv_src + 32'd4;
+            MoveSourceSrcWordStep: mv_src <= mv_src + mv_word_step;
             MoveSourceSrcReadData: mv_src <= body_rdata;
             default: begin
                 // synthesis translate_off
@@ -9139,7 +9147,7 @@ module t425_core #(
             MoveDestSrcZero: mv_dst <= 32'h0;
             MoveDestSrcBreg: mv_dst <= breg;
             MoveDestSrcByteStep: mv_dst <= mv_dst + 32'd1;
-            MoveDestSrcWordStep: mv_dst <= mv_dst + 32'd4;
+            MoveDestSrcWordStep: mv_dst <= mv_dst + mv_word_step;
             MoveDestSrcReadData: mv_dst <= body_rdata;
             MoveDestSrcCreg: mv_dst <= creg;
             default: begin
@@ -9365,7 +9373,7 @@ module t425_core #(
             MoveLengthSrcZero: mv_len <= 32'h0;
             MoveLengthSrcPositiveCount: mv_len <= (~areg[31] & |areg) ? areg : 32'h0;
             MoveLengthSrcByteStep: mv_len <= mv_len - 32'd1;
-            MoveLengthSrcWordStep: mv_len <= mv_len - 32'd4;
+            MoveLengthSrcWordStep: mv_len <= mv_len - mv_word_step;
             MoveLengthSrcAreg: mv_len <= areg;
             MoveLengthSrcReadData: mv_len <= body_rdata;
             default: begin

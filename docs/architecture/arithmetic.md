@@ -195,12 +195,14 @@ cancels unfinished multiplication.
 
 ## Aligned internal-RAM MOVE
 
-With external ticks (`SELF_TICK=0`), positive word-multiple MOVE lengths and
+With external ticks (`SELF_TICK=0`), positive MOVE lengths and
 aligned source/destination ranges wholly inside internal user RAM use one read
-clock and one write clock per word. Setup and completion add eight clocks,
-giving `2*w+8` basic execution clocks (T425 table 11.14). A 16-byte copy takes
-16 clocks instead of the byte path's 80. Prefixes, fetch refill and contention
-remain additional. The reserved register page, unaligned ranges, partial words,
+clock and one write clock per word, including a partial final word. The final
+write enables only the requested byte lanes; cursors advance by that byte count.
+Setup and completion add eight clocks, giving `2*w+8` basic execution clocks
+where `w=ceil(bytes/4)` (T425 table 11.14). A 16-byte copy takes 16 clocks and a
+30-byte copy takes 24. Prefixes, fetch refill and contention remain additional.
+The reserved register page, unaligned ranges,
 nonpositive counts and external ranges retain the existing byte path.
 
 Reads follow the preceding word write, preserving forward overlap for aligned

@@ -52,9 +52,11 @@ int main(int argc, char **argv) {
         if(accepted_link_byte)link_done=true;
         if(m.wr_valid_o){
             if (m.wr_copy_word_o) {
-                for(unsigned lane=0;lane<4;lane++)printf("W %08x %08x %x\n",m.wr_addr_o,m.wr_data_o,1u<<lane);
+                for(unsigned lane=0;lane<4;lane++) if(m.wr_be_o & (1u<<lane))printf("W %08x %08x %x\n",m.wr_addr_o,m.wr_data_o,1u<<lane);
             } else printf("W %08x %08x %x\n",m.wr_addr_o,m.wr_data_o,m.wr_be_o);
-            if(m.wr_addr_o>=0x80000600&&m.wr_addr_o<0x80000700)copies+=m.wr_copy_word_o?4:1;
+            if(m.wr_addr_o>=0x80000600&&m.wr_addr_o<0x80000700) {
+                for(unsigned lane=0;lane<4;lane++) if(m.wr_be_o & (1u<<lane))copies++;
+            }
         }
         printf("P %d %d %d %d %d\n",c,commits,m.eventreq_i,m.eventwaiting_o,m.eventack_o);
         if(m.trace_valid_o){printf("T %08x %x %x %08x %08x %08x %08x\n",m.trace_pc_o,m.trace_fn_o,m.trace_op_o,m.trace_a_o,m.trace_b_o,m.trace_c_o,m.trace_wptr_o);commits++;}
