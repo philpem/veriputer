@@ -156,6 +156,29 @@ class TestFpConvert(unittest.TestCase):
                                         mode, expected, int(error)))
         self.check_vectors(vectors)
 
+    def test_roundcheck32_halfway_and_directed_boundaries(self):
+        # Nearest has asymmetric equality at the two signed endpoints.
+        # Test neighbours of B-1, B-1/2, B, B+1/2 and B+1, not just B.
+        vectors = []
+        for precision in (32, 64):
+            magnitudes = set()
+            for offset in (Fraction(-1), Fraction(-1, 2), Fraction(0),
+                           Fraction(1, 2), Fraction(1)):
+                bits, _ = pack_fraction(Fraction(1 << 31)+offset,
+                                        precision, 'nearest')
+                magnitudes.update((bits-1, bits, bits+1))
+            for magnitude in magnitudes:
+                for sign in (0, 1):
+                    bits = magnitude | (sign << (precision-1))
+                    for mode, name in enumerate(MODES):
+                        rounded = integral(exact_value(bits, precision), name)
+                        expected, _ = pack_fraction(Fraction(rounded), precision,
+                                                    'nearest', sign)
+                        error = not -(1 << 31) <= rounded < (1 << 31)
+                        vectors.append((3, bits, precision == 64, 0, 0,
+                                        mode, expected, int(error)))
+        self.check_vectors(vectors)
+
     def test_all_finite_exponents_and_significand_leading_positions(self):
         # Sweep the complete unpack exponent domain, including extreme shift
         # counts, carry into the next exponent, and every subnormal leading

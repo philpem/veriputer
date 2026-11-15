@@ -1,5 +1,20 @@
 # FPU validation
 
+## RoundCheck32 boundary regression
+
+`tests/test_fp_convert.py` exercises ordinary IEEE REAL32 and REAL64 encodings
+around signed 32-bit limits, including neighbours of `2^31 - 1`, `2^31 - 0.5`,
+`2^31`, `2^31 + 0.5` and `2^31 + 1`, both signs and all four rounding modes.
+The expected error is computed from an exact rational rounded integer, rather
+than from the converter's packed-result implementation. Both combinational and
+registered converter configurations run these cases. Existing tests retain
+coverage of non-finite values, hidden extended precision and unknown inputs.
+
+These checks support an ordinary-value error predicate independent of rounded
+result generation. They do not establish physical timing improvement or full
+silicon qualification for a modified converter; those require source-bound
+implementation and acceptance evidence.
+
 ## Timing implementation and qualification
 
 The DSP-default timing implementation passes complete TVS1 and TVS2 functional

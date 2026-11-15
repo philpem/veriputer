@@ -297,6 +297,47 @@ module t805_fp_convert_datapath #(
         end
     endfunction
 
+    // Exact range of the rounded REAL32 integer result. For ordinary IEEE
+    // operands compare the original magnitude against the rounding boundary;
+    // error must not wait for the variable mask, rounded value and carry chain.
+    // REAL32 has no representable fractional neighbours at 2**31. REAL64
+    // distinguishes the half-way and one-unit boundaries (ties to even).
+    function rounded_outside32;
+        input [63:0] value;
+        input is_double;
+        input [1:0] mode;
+        reg negative;
+        reg [63:0] magnitude, bound;
+        reg inclusive;
+        begin
+            negative = is_double ? value[63] : value[31];
+            magnitude = is_double ? {1'b0, value[62:0]} : {33'd0, value[30:0]};
+            bound = is_double ? 64'h41e0000000000000 : 64'h000000004f000000;
+            inclusive = !negative;
+            if (is_double) begin
+                case (mode)
+                    2'd0: begin
+                        bound = negative ? 64'h41e0000000100000 : 64'h41dfffffffe00000;
+                        inclusive = !negative;
+                    end
+                    2'd1: begin
+                        bound = negative ? 64'h41e0000000200000 : 64'h41e0000000000000;
+                        inclusive = 1'b1;
+                    end
+                    2'd2: begin
+                        bound = negative ? 64'h41e0000000200000 : 64'h41dfffffffc00000;
+                        inclusive = negative;
+                    end
+                    2'd3: begin
+                        bound = 64'h41e0000000000000;
+                        inclusive = !negative;
+                    end
+                endcase
+            end
+            rounded_outside32 = inclusive ? magnitude >= bound : magnitude > bound;
+        end
+    endfunction
+
     always @* begin
         source_fraction = numeric_double ? 52 : 23;
         source_bias = numeric_double ? 1023 : 127;
@@ -405,10 +446,17 @@ module t805_fp_convert_datapath #(
                                (increment ? (64'd1 << shift_count) : 64'd0);
             end
             if (op_i == RoundCheck32) begin
-                magnitude_mask = numeric_double ? 64'h41e0000000000000 :
-                                                  64'h000000004f000000;
-                direct_error = sign_value ? packed_value > magnitude_mask :
-                                       packed_value >= magnitude_mask;
+                direct_error = rounded_outside32(numeric_data, numeric_double, round_i);
+`ifndef SYNTHESIS
+                // synthesis translate_off
+                if ((^{numeric_data, numeric_double, round_i}) === 1'bx) begin
+                    magnitude_mask = numeric_double ? 64'h41e0000000000000 :
+                                                      64'h000000004f000000;
+                    direct_error = sign_value ? packed_value > magnitude_mask :
+                                               packed_value >= magnitude_mask;
+                end
+                // synthesis translate_on
+`endif
             end
             direct_result = packed_value | (sign_value ? (numeric_double ?
                 64'h8000000000000000 : 64'h0000000080000000) : 64'd0);
