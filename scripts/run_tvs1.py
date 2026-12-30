@@ -79,6 +79,14 @@ def model_sources():
     return {str(p.relative_to(ROOT)):digest(p) for p in [*sorted(all_sources(ROOT)), *sorted((ROOT/'rtl/t425').glob('*.vh')), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py', ROOT/'tools/device_ids.py']}
 
 
+def report_sources():
+    """Return every source that determines the TVS executable or result schema."""
+    sources = model_sources()
+    for path in (ROOT/'scripts/run_tvs1.py', ROOT/'scripts/tvs1_schemas.py'):
+        sources[str(path.relative_to(ROOT))] = digest(path)
+    return sources
+
+
 def model_parameters(accurate_instruction_timing=0, mul_algorithm='serial', div_algorithm='serial', shift_algorithm='serial', norm_algorithm='serial', bitcnt_algorithm='serial', move2d_algorithm='t425', crc_algorithm='serial', device_id=DEVICE_ID_T425_A, include_t805_fpu=False):
     device_id = parse_device_id(device_id)
     if crc_algorithm not in ('serial', 'parallel'):
@@ -376,7 +384,7 @@ def main(argv=None):
                 'manifest_sha256':digest(args.tvs_dir.resolve()/f'one/ref/{args.reference}.cmd'),
                 'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                 'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--','rtl','tb','scripts'],cwd=ROOT)),
-                'source_sha256':{str(p.relative_to(ROOT)):digest(p) for p in [*all_sources(ROOT), *(ROOT/'rtl/t425').glob('*.vh'), ROOT/'tb/tb_tvs1.cpp', ROOT/'scripts/rtl_sources.py', ROOT/'scripts/run_tvs1.py', ROOT/'scripts/tvs1_schemas.py']},
+                'source_sha256':report_sources(),
                 'device_id':args.device_id,
                 'include_t805_fpu':args.t805_fpu,
                 'accurate_instruction_timing':args.accurate_instruction_timing,

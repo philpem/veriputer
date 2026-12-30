@@ -199,9 +199,12 @@ With external ticks (`SELF_TICK=0`), positive MOVE lengths and
 aligned source/destination ranges wholly inside internal user RAM use one read
 clock and one write clock per word, including a partial final word. The final
 write enables only the requested byte lanes; cursors advance by that byte count.
-Setup and completion add eight clocks, giving `2*w+8` basic execution clocks
-where `w=ceil(bytes/4)` (T425 table 11.14). A 16-byte copy takes 16 clocks and a
-30-byte copy takes 24. Prefixes, fetch refill and contention remain additional.
+With `ACCURATE_INSTRUCTION_TIMING=1`, setup and completion add eight clocks,
+giving `2*w+8` basic execution clocks where `w=ceil(bytes/4)` (T425 table
+11.14). A 16-byte copy takes 16 clocks and a 30-byte copy takes 24. Native mode
+omits the six artificial setup/completion padding clocks and takes `2*w+2`:
+10 clocks for 16 bytes and 18 for 30 bytes. Prefixes, fetch refill and
+contention remain additional.
 The reserved register page, unaligned ranges,
 nonpositive counts and external ranges retain the existing byte path.
 
@@ -245,9 +248,10 @@ final opcode through architectural commit, excluding prefixes and fetch waits.
 Bit and CRC operations retain their `INCLUDE_T800_OPS` feature gate. Serial
 SHL/SHR and CRC already supply their reference counts. Selecting barrel
 SHL/SHR, barrel LSHL/LSHR or parallel CRC still gives one-clock execution with
-accurate mode on. Aligned MOVE's independent `2*w+8` path requires
-`SELF_TICK=0`; virtual timer compatibility retains byte copying. Use external
-ticks to relate execution clocks to physical timer time.
+accurate mode on. Aligned MOVE's independent word path requires `SELF_TICK=0`;
+it takes `2*w+8` in accurate mode and `2*w+2` in native mode. Virtual timer
+compatibility retains byte copying. Use external ticks to relate execution
+clocks to physical timer time.
 
 Timing coverage remains partial. The audited internal-RAM control paths are
 summarised in [audited control timing](scheduling.md#current-audited-timing-coverage); LB/SB, other memory operations, channel/queue subcases and

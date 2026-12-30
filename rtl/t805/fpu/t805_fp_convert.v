@@ -17,7 +17,8 @@ module t805_fp_convert (
     wire unused_ready;
     t805_fp_convert_datapath #(.PIPELINED(0)) datapath (
         .clk_i(1'b0), .rst_i(1'b0), .start_i(1'b0), .ready_o(unused_ready),
-        .op_i(op_i), .a_i(a_i), .source_double_i(source_double_i),
+        .op_i(op_i), .a_i(a_i), .integer_data_i(a_i[31:0]),
+        .source_double_i(source_double_i),
         .extended_i(extended_i), .extended_data_i(extended_data_i),
         .target_double_i(target_double_i), .unsigned_i(unsigned_i), .round_i(round_i),
         .result_o(result_o), .error_o(error_o));
@@ -27,6 +28,8 @@ endmodule
 // wrapper above remains the numerical specification interface for helpers and
 // standalone qualification. PIPELINED is an internal elaboration choice, not a
 // processor configuration option. One outstanding job owns all captured data.
+// IntLoad takes its word from integer_data_i so the CPU's late memory read
+// does not feed floating-point unpacking or the prepared bypass result.
 /* verilator lint_off DECLFILENAME */
 module t805_fp_convert_datapath #(
     parameter integer PIPELINED = 0
@@ -36,6 +39,7 @@ module t805_fp_convert_datapath #(
     input wire start_i,
     input wire [3:0] op_i,
     input wire [63:0] a_i,
+    input wire [31:0] integer_data_i,
     input wire source_double_i,
     input wire extended_i,
     input wire [63:0] extended_data_i,
@@ -497,9 +501,9 @@ module t805_fp_convert_datapath #(
             target_double = (op_i == IntLoad || op_i == Convert) ?
                             target_double_i : source_double_i;
             if (op_i == IntLoad) begin
-                sign_value = !unsigned_i && a_i[31];
-                significand = {32'd0, a_i[31:0]};
-                if (sign_value) significand = {32'd0, (~a_i[31:0]) + 32'd1};
+                sign_value = !unsigned_i && integer_data_i[31];
+                significand = {32'd0, integer_data_i};
+                if (sign_value) significand = {32'd0, (~integer_data_i) + 32'd1};
                 exponent2 = 0;
             end else if ((op_i == Integral || op_i == RoundCheck32) && exponent2 < 0) begin
                 // Round to an integer first, retaining the original zero sign.

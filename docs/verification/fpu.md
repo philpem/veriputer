@@ -53,7 +53,38 @@ and recurrence-width experiments were also combined separately with the new
 packer. Both recovered Cyclone V timing but reduced Virtex-6 Fmax, so neither
 is included. The figures are matched single fits for internal-clock timing.
 The selected fit meets 50 MHz on Virtex-6 and still misses the Cyclone V
-50 MHz constraint.
+50 MHz constraint. These measurements use the original packing and range
+implementation before separating the integer-load input.
+
+### Separate integer-load input
+
+A memory-fed integer conversion supplies its word on a dedicated input.
+The IEEE unpacking, visible-value classification and prepared bypass
+result use the floating-point stack operand. This keeps the RAM readback
+delay out of those paths while preserving converter start, completion
+and reset timing. The standalone combinational interface continues to
+use the low 32 bits of its operand for integer loads.
+
+The registered conversion fixture drives different values on the two input
+ports and changes both after the acceptance edge. Its exact numerical
+expectations check both source selection and ownership at completion.
+
+The source-bound integration screen starts at `d52a303`, which includes
+the aligned MOVE timing change. Both timing modes use the enabled-FPU
+configuration and the same device, constraint and placement settings as
+the original converter screen above. The split converter's SHA-256 is
+`527cf1a5024ba4103ab68e5742d7fe88873d7676455e1186e38ac21c2c8361c4`.
+The paired builds differ in the core and converter RTL.
+
+| Timing mode | Virtex-6 Fmax (MHz) | Virtex-6 LUTs | Virtex-6 occupied slices | Cyclone V Fmax, slow 85 °C / 0 °C (MHz) | Cyclone V ALMs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accurate | 53.062 → 53.014 | 38,770 → 38,376 | 11,237 → 11,325 | 30.14 / 29.59 → 31.24 / 30.88 | 24,778 → 24,564 |
+| Native | 46.217 → 54.936 | 35,932 → 35,736 | 10,998 → 10,554 | 28.88 / 28.50 → 32.84 / 32.45 | 23,966 → 23,238 |
+
+These are routed internal-clock figures from matched single fits. The
+accurate Virtex-6 period changes from 18.846 to 18.863 ns. The native
+Virtex-6 period changes from 21.637 to 18.203 ns. Both Virtex-6 profiles
+miss the 16 ns fit constraint, and both Cyclone V profiles miss 20 ns.
 
 ## Timing implementation and qualification
 

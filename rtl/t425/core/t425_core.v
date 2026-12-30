@@ -2870,7 +2870,8 @@ module t425_core #(
                 .start_i(fp_dispatch && !fp_numeric_arithmetic && !fp_convert_short),
                 .ready_o(fp_convert_ready),
                 .op_i(fp_numeric_convert_op),
-                .a_i(fp_numeric_intload ? {32'd0, body_rdata} : fp_fa),
+                .a_i(fp_fa),
+                .integer_data_i(body_rdata),
                 .extended_i(!fp_numeric_intload && fp_extended[0]),
                 .extended_data_i(fp_fa_extended),
                 .source_double_i(fp_double[0]), .target_double_i(fp_numeric_target_double),
@@ -5011,8 +5012,12 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (move_word_ok(creg, breg, areg)) begin
-                                            mv_pad <= 2'd2;
-                                            state <= StMovePre;
+                                            if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                                mv_pad <= 2'd2;
+                                                state <= StMovePre;
+                                            end else begin
+                                                state <= StMoveRd;
+                                            end
                                         end else state <= StMove;
                                     end else if (op_now == SEC_MOVE2DINIT) begin
                                         // move2dinit: write A/B/C to the
@@ -6241,8 +6246,10 @@ module t425_core #(
                     end
                 end
 
-                // Physical-time-only aligned internal-RAM MOVE. Decode plus
-                // three setup edges, two edges per word, four completion edges.
+                // Physical-time-only aligned internal-RAM MOVE. Accurate mode
+                // surrounds the two-edge word transfers with three setup and
+                // three completion padding edges. Native mode enters the read
+                // state directly and returns to StMove for the commit edge.
                 StMovePre: begin
                     if (mv_pad != 2'd0) mv_pad <= mv_pad - 2'd1;
                     else state <= StMoveRd;
@@ -6313,8 +6320,12 @@ module t425_core #(
                         mv_dst_ptr_src = MoveDestSrcWordStep;
                         mv_len_tmp_src = MoveLengthSrcWordStep;
                         if (mv_len <= 32'd4) begin
-                            mv_pad <= 2'd2;
-                            state <= StMovePost;
+                            if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                mv_pad <= 2'd2;
+                                state <= StMovePost;
+                            end else begin
+                                state <= StMove;
+                            end
                         end else state <= StMoveRd;
                     end
                 end
