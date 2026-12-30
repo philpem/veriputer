@@ -62,13 +62,13 @@ module t805_fp_convert_datapath #(
     reg guard_bit, sticky_bit, inexact, increment, overflow;
     // Unpack gives exponent2 in [-1074, 972], including exponent-all-ones
     // encodings. Integral rounding can replace it with zero. With leading
-    // in [0,63], leading_exponent is in [-1074,1035], quantum in
-    // [-1074,1012], and quantum-exponent2 in [-2046,2086]. Carry adjustment
-    // and final biasing also fit signed13. Keep signed arithmetic throughout;
-    // widening these intermediates to integer creates long exponent carries.
+    // in [0,63], leading_exponent is in [-1074,1035]. The minimum output
+    // exponent clamps base_exponent to at least -1022. Adding the bias and
+    // the rounding carry gives at most 2059. Keep the arithmetic signed and
+    // 13 bits wide to avoid long exponent carries.
     reg signed [12:0] exponent2, source_fraction, source_bias;
     reg signed [12:0] target_fraction, target_bias, leading, leading_exponent;
-    reg signed [12:0] quantum, shift_count, rounded_exponent;
+    reg signed [12:0] shift_count, rounded_exponent;
     reg [63:0] direct_result;
     reg direct_error, pack_required;
     wire [63:0] pack_significand, pack_direct_result;
@@ -297,8 +297,33 @@ module t805_fp_convert_datapath #(
         end
     endfunction
 
-    // Exact range of the rounded REAL32 integer result. For ordinary IEEE
-    // operands compare the original magnitude against the rounding boundary;
+    // IEEE magnitude fields are ordered for each encoding. The asymmetric
+    // signed range includes -2**(n-1) and excludes +2**(n-1).
+    function encoded_outside_integer;
+        input [63:0] value;
+        input is_double;
+        input wide;
+        reg [10:0] exponent_bits, bound_exponent;
+        reg fraction_nonzero, negative;
+        begin
+            if (is_double) begin
+                exponent_bits = value[62:52];
+                bound_exponent = wide ? 11'd1086 : 11'd1054;
+                fraction_nonzero = |value[51:0];
+                negative = value[63];
+            end else begin
+                exponent_bits = {3'd0, value[30:23]};
+                bound_exponent = wide ? 11'd190 : 11'd158;
+                fraction_nonzero = |value[22:0];
+                negative = value[31];
+            end
+            encoded_outside_integer = (exponent_bits > bound_exponent) ||
+                ((exponent_bits == bound_exponent) && (!negative || fraction_nonzero));
+        end
+    endfunction
+
+    // Exact range of the rounded signed 32-bit integer result. Compare the
+    // visible IEEE operand or exact binary64 shadow to the rounding boundary;
     // error must not wait for the variable mask, rounded value and carry chain.
     // REAL32 has no representable fractional neighbours at 2**31. REAL64
     // distinguishes the half-way and one-unit boundaries (ties to even).
@@ -400,8 +425,15 @@ module t805_fp_convert_datapath #(
             if (sign_value) integer_value = (~integer_value) + 64'd1;
             direct_result = nonfinite ? 64'd0 : {32'd0, integer_value[31:0]};
         end else if (op_i == Check32 || op_i == Check64) begin
-            direct_error = nonfinite || outside_integer(significand, exponent2,
-                                                   sign_value, op_i == Check32 ? 31 : 63);
+            direct_error = nonfinite ||
+                encoded_outside_integer(numeric_data, numeric_double, op_i == Check64);
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            if ((^{numeric_data, numeric_double, op_i}) === 1'bx)
+                direct_error = nonfinite || outside_integer(significand, exponent2,
+                    sign_value, op_i == Check32 ? 31 : 63);
+            // synthesis translate_on
+`endif
         end else if ((op_i == Integral || op_i == RoundCheck32) && nonfinite) begin
             direct_error = 1'b1;
         end else if (op_i == Convert && nonfinite) begin
@@ -480,23 +512,37 @@ module t805_fp_convert_datapath #(
                 significand = rounded + {63'd0, increment};
                 exponent2 = 0;
             end
-            if (op_i == RoundCheck32)
-                direct_error = outside_integer(significand, exponent2, sign_value, 31);
+            if (op_i == RoundCheck32) begin
+                direct_error = rounded_outside32(numeric_data, numeric_double, round_i);
+`ifndef SYNTHESIS
+                // synthesis translate_off
+                if ((^{numeric_data, numeric_double, round_i, extended_i}) === 1'bx)
+                    direct_error = outside_integer(significand, exponent2, sign_value, 31);
+                // synthesis translate_on
+`endif
+            end
 
             pack_required = 1'b1;
         end
     end
 
-    reg [63:0] pack_rounded, pack_value, pack_mask, pack_exponent;
+    reg [63:0] pack_rounded, pack_value, pack_mask;
     reg pack_guard, pack_sticky, pack_inexact, pack_increment, pack_overflow;
     reg signed [12:0] pack_shift;
+    reg signed [12:0] base_exponent, biased_exponent;
+    reg pack_carry;
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    reg signed [12:0] legacy_exponent;
+    reg [63:0] legacy_rounded;
+    // synthesis translate_on
+`endif
     always @* begin
         result_o = pack_direct_result;
         error_o = pack_direct_error;
         pack_rounded = 64'd0;
         pack_value = 64'd0;
         pack_mask = 64'd0;
-        pack_exponent = 64'd0;
         pack_guard = 1'b0;
         pack_sticky = 1'b0;
         pack_inexact = 1'b0;
@@ -506,9 +552,17 @@ module t805_fp_convert_datapath #(
         target_bias = pack_double ? 1023 : 127;
         leading = 0;
         leading_exponent = 0;
-        quantum = 0;
         pack_shift = 0;
         rounded_exponent = 0;
+        base_exponent = 0;
+        biased_exponent = 0;
+        pack_carry = 1'b0;
+`ifndef SYNTHESIS
+        // synthesis translate_off
+        legacy_exponent = 0;
+        legacy_rounded = 64'd0;
+        // synthesis translate_on
+`endif
         if (pack_enable) begin
 
             // Pack exact sig*2**exponent2 to the destination format. Quantize
@@ -521,7 +575,9 @@ module t805_fp_convert_datapath #(
             pack_shift = (leading_exponent > 1-target_bias) ?
                           leading - target_fraction :
                           (1-target_bias-target_fraction) - pack_exponent2;
-            quantum = pack_exponent2 + pack_shift;
+            base_exponent = (leading_exponent > 1-target_bias) ?
+                            leading_exponent : 1-target_bias;
+            biased_exponent = base_exponent + target_bias;
             pack_rounded = pack_significand;
             if (pack_shift > 0) begin
                 {pack_rounded, pack_guard, pack_sticky} = right_shift_parts(pack_significand, pack_shift);
@@ -532,13 +588,50 @@ module t805_fp_convert_datapath #(
             pack_increment = (pack_round == 2'd0 && pack_guard && (pack_sticky || pack_rounded[0])) ||
                         (pack_round == 2'd2 && !pack_sign && pack_inexact) ||
                         (pack_round == 2'd3 && pack_sign && pack_inexact);
+            // Quantisation leaves at most the hidden bit and the destination
+            // fraction. Only incrementing an all-ones retained significand
+            // can carry into the next exponent. Determine the carry and the
+            // two exponent outcomes in parallel with the fraction increment.
+            pack_carry = pack_increment && (pack_double ?
+                         (&pack_rounded[52:0]) : (&pack_rounded[23:0]));
             pack_rounded = pack_rounded + {63'd0, pack_increment};
-            if (pack_rounded >= (64'd1 << (target_fraction+1))) begin
-                pack_rounded = pack_rounded >> 1;
-                quantum = quantum + 1;
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            legacy_rounded = pack_rounded;
+            // synthesis translate_on
+`endif
+            if (pack_carry) pack_rounded = pack_rounded >> 1;
+            rounded_exponent = pack_carry ? biased_exponent + 13'sd1 : biased_exponent;
+            pack_overflow = pack_significand != 0 && ((base_exponent > target_bias) ||
+                            (pack_carry && (base_exponent == target_bias)));
+            if (pack_double) begin
+                pack_value = {1'b0, pack_rounded[52] ? rounded_exponent[10:0] : 11'd0,
+                              pack_rounded[51:0]};
+            end else begin
+                pack_value = {33'd0, pack_rounded[23] ? rounded_exponent[7:0] : 8'd0,
+                              pack_rounded[22:0]};
             end
-            rounded_exponent = quantum + target_fraction;
-            pack_overflow = pack_significand != 0 && rounded_exponent > target_bias;
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // The shared carry/format decisions assume known inputs. For
+            // X/Z, retain the original procedural comparisons and packing.
+            if ((^{pack_significand, pack_exponent2, pack_double, pack_round, pack_sign}) === 1'bx) begin
+                legacy_exponent = pack_exponent2 + pack_shift + target_fraction;
+                if (legacy_rounded >= (64'd1 << (target_fraction+1))) begin
+                    legacy_rounded = legacy_rounded >> 1;
+                    legacy_exponent = legacy_exponent + 13'sd1;
+                end
+                pack_overflow = pack_significand != 0 && legacy_exponent > target_bias;
+                if (legacy_rounded < (64'd1 << target_fraction)) begin
+                    pack_value = legacy_rounded;
+                end else begin
+                    legacy_exponent = legacy_exponent + target_bias;
+                    pack_value = (legacy_rounded - (64'd1 << target_fraction)) |
+                                 ({51'd0, legacy_exponent} << target_fraction);
+                end
+            end
+            // synthesis translate_on
+`endif
             if (pack_significand == 0) begin
                 pack_value = 64'd0;
             end else if (pack_overflow) begin
@@ -546,13 +639,6 @@ module t805_fp_convert_datapath #(
                 if (pack_round == 2'd0 || (pack_round == 2'd2 && !pack_sign) ||
                     (pack_round == 2'd3 && pack_sign)) pack_value = pack_mask;
                 else pack_value = pack_mask - 64'd1;
-            end else if (pack_rounded < (64'd1 << target_fraction)) begin
-                pack_value = pack_rounded;
-            end else begin
-                pack_value = pack_rounded - (64'd1 << target_fraction);
-                rounded_exponent = rounded_exponent + target_bias;
-                pack_exponent = {51'd0, rounded_exponent} << target_fraction;
-                pack_value = pack_value | pack_exponent;
             end
             if (pack_double) result_o = pack_value | {pack_sign, 63'd0};
             else result_o = {32'd0, pack_value[31:0] | {pack_sign, 31'd0}};

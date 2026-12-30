@@ -233,6 +233,15 @@ constraints and individual fits do not establish maximum achievable frequency,
 repeatability or board closure. The incremental campaign ended with production
 settings retained; larger redesigns require separate evidence and scope.
 
+### FPU converter packing and range checks
+
+Simplify the existing converter stages without changing their cycle budget.
+The packer works out the exponent carry alongside fraction rounding, and
+integer range errors use the encoded input magnitude and rounding boundary.
+The [matched implementation results](verification/fpu.md#converter-packing-and-range-check-timing)
+show better Fmax and lower LUT/ALM use on both FPGA targets in the tested
+profile. Keep the established remainder and recurrence implementations.
+
 ### FPU multiplier resource choice
 
 The FPU timing investigation retains one multiplier resource switch:

@@ -10,10 +10,50 @@ than from the converter's packed-result implementation. Both combinational and
 registered converter configurations run these cases. Existing tests retain
 coverage of non-finite values, hidden extended precision and unknown inputs.
 
-These checks support an ordinary-value error predicate independent of rounded
-result generation. They do not establish physical timing improvement or full
-silicon qualification for a modified converter; those require source-bound
-implementation and acceptance evidence.
+These checks cover the range predicates independently of rounded result
+generation. The integer check instructions compare the encoded exponent and
+fraction against the signed range boundary. RoundCheck32 compares the
+original numeric operand against the selected rounding boundary, including
+the exact binary64 shadow when present.
+
+## Converter packing and range-check timing
+
+The converter prepares and then packs each accepted job at the existing
+register boundary. The pack stage determines the exponent carry from the
+retained significand and increment decision in parallel with fraction
+rounding. Fixed exponent and fraction fields assemble the result. This
+removes the serial dependency from fraction rounding through exponent
+adjustment while keeping the capture, completion and reset timing.
+
+The matched baseline at `9240dc9` uses 4 KiB of internal RAM, T805G identity,
+T800 and FPU instructions enabled, DSP multiplier tiles, test operations and
+observation disabled, external ticks and native instruction timing with the
+stock arithmetic selectors. Virtex-6 uses XC6VLX365T-1FF1156, MAP high effort
+and cost table 3, PAR high effort and a 16 ns constraint. Cyclone V uses
+5CGXFC7C7F23C8, seed 1, a 20 ns constraint and virtual pins for all non-clock
+ports. The candidate converter SHA-256 is
+`e8e406c15880e9d26d874dc0ce7a61c322449cd907130c196d5797014b3aa9f9`.
+
+| Metric | Baseline | Range checks and packer |
+| --- | ---: | ---: |
+| Virtex-6 LUTs | 36,017 | 35,393 |
+| Virtex-6 slice registers | 8,985 | 9,038 |
+| Virtex-6 occupied slices | 10,785 | 10,379 |
+| Virtex-6 routed period | 20.722 ns | 18.601 ns |
+| Virtex-6 Fmax | 48.258 MHz | 53.761 MHz |
+| Cyclone V ALMs | 24,002 | 23,521 |
+| Cyclone V registers | 8,979 | 8,980 |
+| Cyclone V slow 85 °C Fmax | 30.70 MHz | 32.30 MHz |
+| Cyclone V slow 0 °C Fmax | 29.78 MHz | 31.69 MHz |
+
+The packer-only experiment improved the worst clock point on both targets,
+but moved Cyclone V's longest path to the range-error register. The combined
+trial improves both slow Cyclone V corners. The earlier remainder-isolation
+and recurrence-width experiments were also combined separately with the new
+packer. Both recovered Cyclone V timing but reduced Virtex-6 Fmax, so neither
+is included. The figures are matched single fits for internal-clock timing.
+The selected fit meets 50 MHz on Virtex-6 and still misses the Cyclone V
+50 MHz constraint.
 
 ## Timing implementation and qualification
 
