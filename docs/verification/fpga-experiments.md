@@ -529,3 +529,39 @@ unmasked byte-exact outputs and unchanged hashes for 546 functional inputs and
 preserved in the [combined physical record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517960580).
 These functional results include FPU-enabled execution; both physical profiles
 above disable the FPU.
+
+## Accurate-timing prefetch routing
+
+The secondary timing decoder supplies an explicit prefetch inhibit for
+instructions that leave decode to consume reference-timing padding. This
+removes `prod` cycle-count arithmetic from the instruction-register path.
+A seed-1 TimeQuest query at slow 85 °C found two baseline setup paths through
+named `msb64` pins to the instruction register and none on the candidate.
+The candidate's longest path at that corner crosses fetch-address selection
+and readback routing. Issue, ownership and retirement decisions are equivalent
+to the baseline. TN27 retained identical cycles and retirement hashes in
+all three accurate-mode image variants.
+
+The matched baseline is `9240dc9`. The candidate core has SHA-256
+`f69bd128c36feda45abccb36b097bee69bd63da161b5f3de7680d2c01fd36096`.
+The comparisons use 4 KiB of internal RAM,
+the stock arithmetic selectors, accurate instruction timing, external
+ticks, test operations enabled and T800, FPU and observation disabled.
+Virtex-6 uses XC6VLX365T-1FF1156 with a 16 ns constraint, MAP high effort
+and cost table 3, and PAR high effort. Both sides meet the constraint.
+The baseline-to-candidate change is 62.543 to 62.520 MHz, 25,494 to 25,334
+LUTs, and 8,919 to 8,778 occupied slices.
+
+Cyclone V uses 5CGXFC7C7F23C8 with a 20 ns constraint and virtual pins for all
+non-clock ports. Each row shows one matched placement pair.
+
+| Seed | Slow 85 °C Fmax | Slow 0 °C Fmax | Fitted ALMs |
+| ---: | ---: | ---: | ---: |
+| 1 | 42.23 → 41.71 MHz | 42.46 → 42.24 MHz | 14,523 → 14,580 |
+| 2 | 40.91 → 41.86 MHz | 41.40 → 42.11 MHz | 14,518 → 14,528 |
+| 3 | 40.85 → 41.50 MHz | 41.32 → 42.04 MHz | 14,469 → 14,556 |
+
+The candidate improves the median at both slow corners and takes more ALMs
+at every seed. All Cyclone V fits miss 50 MHz. These bounded comparisons
+characterise the routing separation and its area trade-off. They provide
+internal-clock estimates for this profile and do not qualify board timing.

@@ -2104,14 +2104,33 @@ module t425_core #(
     endtask
     reg [6:0] timing_elapsed_r, timing_target_r;
     reg [6:0] timed_sec_target;
+    reg timed_sec_blocks_prefetch;
     wire [31:0] prod_magnitude = areg[31] ? -areg : areg;
+    wire [6:0] testerr_cycles = status_reg[31] ? 7'd3 : 7'd2;
+    // Reference timing pads some instructions that ordinarily retire in decode.
+    // Classify those instructions alongside their cycle counts so prefetch
+    // ignores the timing arithmetic for instructions that already leave decode.
     always @* begin
         timed_sec_target = 7'd1;
+        timed_sec_blocks_prefetch = 1'b0;
         case (op_now)
-            SEC_GT, SEC_LADD, SEC_LSUB, SEC_CSUB0, SEC_TESTJ0BREAK: timed_sec_target = 7'd2;
-            SEC_TIMERENABLEH, SEC_TIMERENABLEL: timed_sec_target = 7'd6;
-            SEC_LSUM, SEC_LDIFF, SEC_CCNT1: timed_sec_target = 7'd3;
-            SEC_TESTERR: timed_sec_target = status_reg[31] ? 7'd3 : 7'd2;
+            SEC_GT, SEC_LADD, SEC_LSUB, SEC_CSUB0, SEC_TESTJ0BREAK: begin
+                timed_sec_target = 7'd2;
+                timed_sec_blocks_prefetch = 1'b1;
+            end
+            SEC_TIMERENABLEH, SEC_TIMERENABLEL: begin
+                timed_sec_target = 7'd6;
+                timed_sec_blocks_prefetch = 1'b1;
+            end
+            SEC_LSUM, SEC_LDIFF, SEC_CCNT1: begin
+                timed_sec_target = 7'd3;
+                timed_sec_blocks_prefetch = 1'b1;
+            end
+            SEC_TESTERR: begin
+                timed_sec_target = testerr_cycles;
+                // Preserve the original prefetch decision for an unknown Error bit.
+                timed_sec_blocks_prefetch = testerr_cycles > 7'd1;
+            end
             SEC_MUL: timed_sec_target = 7'd38;
             SEC_LMUL: timed_sec_target = 7'd33;
             SEC_FMUL: timed_sec_target = 7'd35; // rounding branch chosen at result
@@ -2122,9 +2141,18 @@ module t425_core #(
             SEC_LDIVX: timed_sec_target = 7'd35;
             SEC_LSHL, SEC_LSHR: if ((SHIFT_ALGORITHM == SHIFTER_SERIAL) && (areg <= 32'd64))
                 timed_sec_target = areg[6:0] < 7'd32 ? areg[6:0] + 7'd3 : areg[6:0] - 7'd28;
-            SEC_BITREVWORD: if (INCLUDE_T800_OPS != 0) timed_sec_target = 7'd36;
-            SEC_BITREVNBITS: if ((INCLUDE_T800_OPS != 0) && (areg <= 32'd32))
-                timed_sec_target = areg[6:0] + 7'd4;
+            SEC_BITREVWORD: begin
+                if (INCLUDE_T800_OPS != 0) begin
+                    timed_sec_target = 7'd36;
+                    timed_sec_blocks_prefetch = 1'b1;
+                end
+            end
+            SEC_BITREVNBITS: begin
+                if ((INCLUDE_T800_OPS != 0) && (areg <= 32'd32)) begin
+                    timed_sec_target = areg[6:0] + 7'd4;
+                    timed_sec_blocks_prefetch = 1'b1;
+                end
+            end
             default: timed_sec_target = 7'd1;
         endcase
     end
@@ -2219,7 +2247,7 @@ module t425_core #(
     // single-outstanding memory port. Conservative: an opcode listed here
     // simply skips the prefetch that cycle.
     wire sec_routes =
-        ((ACCURATE_INSTRUCTION_TIMING != 0) && (timed_sec_target > 7'd1)) ||
+        ((ACCURATE_INSTRUCTION_TIMING != 0) && timed_sec_blocks_prefetch) ||
         ((BITCNT_ALGORITHM == BITCOUNTER_SERIAL) && (INCLUDE_T800_OPS != 0) &&
          (areg != 32'd0) && (op_now == SEC_BITCNT)) ||
         ((NORM_ALGORITHM == NORMALIZER_SERIAL) && (op_now == SEC_NORM)) ||
