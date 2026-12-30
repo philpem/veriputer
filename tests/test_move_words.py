@@ -31,6 +31,7 @@ class MoveWordsTest(unittest.TestCase):
                    'accurate': BUILD / 'obj_accurate/probe_sim',
                    'virtual': BUILD / 'obj_virtual/probe_sim',
                    'wake': BUILD / 'wake_probe',
+                   'wake_accurate': BUILD / 'wake_accurate_probe',
                    'reset': BUILD / 'reset_probe',
                    'reset_accurate': BUILD / 'reset_accurate_probe'}
         for name, alias in aliases.items():
@@ -149,7 +150,8 @@ class MoveWordsTest(unittest.TestCase):
         program = build_link_image(binary.read_bytes())
         binary.with_name(binary.name + '.boot').write_bytes(program.stream)
 
-    def _wake(self, name, wait, link=False, midword=False, count=128):
+    def _wake(self, name, wait, link=False, midword=False, count=128,
+              mode='real'):
         source = 'ajw -16\nldc high - here\nldpi\nhere: ldc 0x80000cfc\nstnl 0\nldc 0x80000d00\nrunp\nldc 0x80000500\nldc 0x80000600\nldc ' + str(count) + '\nmove\nldc 123\nloop: j loop\nhigh: ' + wait + '\nldc 77\nstopp\n'
         source = self._source_setup() + source
         blob, _ = assemble(source)
@@ -157,7 +159,14 @@ class MoveWordsTest(unittest.TestCase):
         binary.write_bytes(blob)
         self._boot_sidecar(binary)
         timer = wait.startswith('ldtimer')
-        cmd = [str(BUILD / 'wake_probe'), str(binary), '-1', '-1', '-1', '-1' if timer else '8', str(int(link)), '-1', '-1', str(int(midword))]
+        wake_executables = {
+            'real': BUILD / 'wake_probe',
+            'accurate': BUILD / 'wake_accurate_probe',
+        }
+        self.assertIn(mode, wake_executables)
+        cmd = [str(wake_executables[mode]), str(binary), '-1', '-1', '-1',
+               '-1' if timer else '8', str(int(link)), '-1', '-1',
+               str(int(midword))]
         r = subprocess.run(cmd, capture_output=True, text=True)
         (BUILD / (name + '.log')).write_text(r.stdout + r.stderr)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -189,6 +198,11 @@ class MoveWordsTest(unittest.TestCase):
                     self._wake(f'partial-wake-{count}-{link}',
                                f'ldc 0x80000800\nldc {channel}\nldc 1\nin',
                                link, True, count)
+        # One accurate-mode link wake represents the partial-word tail path;
+        # the native matrix above retains every tail size and wake source.
+        self._wake('partial-wake-125-accurate',
+                   'ldc 0x80000800\nldc 0x80000010\nldc 1\nin',
+                   link=True, midword=True, count=125, mode='accurate')
 
     def test_pin_and_link_wakes(self):
         for link in [False, True]:
@@ -196,6 +210,13 @@ class MoveWordsTest(unittest.TestCase):
                 with self.subTest(link=link, midword=mid):
                     channel = 2147483664 if link else 2147483680
                     self._wake(f'wake-{link}-{mid}', f'ldc 0x80000800\nldc {channel}\nldc 1\nin', link, mid)
+        # The event input provides representative accurate-mode suspension
+        # immediately before a read and between its read and write phases.
+        for mid in [False, True]:
+            with self.subTest(mode='accurate', link=False, midword=mid):
+                self._wake(f'wake-accurate-{mid}',
+                           'ldc 0x80000800\nldc 0x80000020\nldc 1\nin',
+                           midword=mid, mode='accurate')
 
     def test_timer_wakes(self):
         for deadline in [3, 4, 5]:

@@ -88,12 +88,12 @@ class TestMoveBuildCache(unittest.TestCase):
     def describe(self):
         return bundle.describe_bundle(root=self.root)
 
-    def test_exact_six_roles_reuse_and_no_compiler_artifacts_publish(self):
+    def test_exact_seven_roles_reuse_and_no_compiler_artifacts_publish(self):
         result = self.build()
         self.assertEqual(set(result),
-                         {'real', 'accurate', 'virtual', 'wake', 'reset',
-                          'reset_accurate'})
-        self.assertEqual(len(self.commands), 6)
+                         {'real', 'accurate', 'virtual', 'wake',
+                          'wake_accurate', 'reset', 'reset_accurate'})
+        self.assertEqual(len(self.commands), 7)
         parent = result['real'].parent
         self.assertEqual({path.name for path in parent.iterdir()}, {*result, 'manifest.json'})
         self.commands.clear()
@@ -114,7 +114,9 @@ class TestMoveBuildCache(unittest.TestCase):
             for name, relative_alias in {'real':'obj_real/probe_sim',
                                          'accurate':'obj_accurate/probe_sim',
                                          'virtual':'obj_virtual/probe_sim',
-                                         'wake':'wake_probe', 'reset':'reset_probe',
+                                         'wake':'wake_probe',
+                                         'wake_accurate':'wake_accurate_probe',
+                                         'reset':'reset_probe',
                                          'reset_accurate':'reset_accurate_probe'}.items():
                 alias = fixture.BUILD/relative_alias
                 self.assertTrue(alias.is_symlink())
@@ -139,8 +141,8 @@ class TestMoveBuildCache(unittest.TestCase):
             self.assertEqual(command[-2:], ['-CFLAGS', '-O2 -std=c++17'])
         real = Path(self.commands[0][0][self.commands[0][0].index('--Mdir')+1])
         accurate = Path(self.commands[1][0][self.commands[1][0].index('--Mdir')+1])
-        for index, (command, options) in enumerate(self.commands[3:]):
-            objects = accurate if index == 2 else real
+        linked_objects = [real, accurate, real, accurate]
+        for (command, options), objects in zip(self.commands[3:], linked_objects):
             self.assertEqual(command[:6], ['g++', '-O2', '-std=c++17', '-I'+str(objects), '-I'+str(self.runtime), '-I'+str(self.runtime/'vltstd')])
             self.assertEqual(command[7:11], [str(objects/name) for name in ('Vt425_top__ALL.a', 'verilated.o', 'verilated_dpi.o', 'verilated_threads.o')])
             self.assertEqual(command[11], '-pthread')

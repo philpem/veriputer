@@ -1,10 +1,11 @@
 """Immutable executables for the fixed internal-RAM MOVE fixture.
 
-Three models share an instrumented production driver: native and accurate
-physical-time models plus the virtual-tick model. Wake/reset link only the
-native physical-time model, with a second reset probe linked to the accurate
-model. Private headers, archives and runtime objects never publish. Callers own
-runtime artifacts and receive six immutable paths.
+Schema 2 publishes seven roles. Three models share an instrumented production
+driver: ``real`` and ``accurate`` physical-time probes plus the ``virtual``
+tick probe. ``wake``/``wake_accurate`` and ``reset``/``reset_accurate`` link
+the two physical-time models to their matching native drivers. Private
+headers, archives and runtime objects never publish. Callers own runtime
+artifacts and receive immutable paths for all seven roles.
 """
 import fcntl
 import hashlib
@@ -20,7 +21,8 @@ from scripts import verilator_cache as cache
 from scripts.rtl_sources import all_sources
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ('real', 'accurate', 'virtual', 'wake', 'reset', 'reset_accurate')
+ROLES = ('real', 'accurate', 'virtual', 'wake', 'wake_accurate',
+         'reset', 'reset_accurate')
 _RUNTIME_OBJECTS = ('verilated.o', 'verilated_dpi.o', 'verilated_threads.o')
 _REPLACEMENTS = (
     (
@@ -97,6 +99,9 @@ def _native_commands(root, real_objects, accurate_objects, runtime, outputs):
     return {
         'wake': _native_command(root, real_objects, runtime,
                                 'tb_t425_move_wake.cpp', outputs / 'wake'),
+        'wake_accurate': _native_command(
+            root, accurate_objects, runtime, 'tb_t425_move_wake.cpp',
+            outputs / 'wake_accurate'),
         'reset': _native_command(root, real_objects, runtime,
                                  'tb_t425_move_reset.cpp', outputs / 'reset'),
         'reset_accurate': _native_command(
@@ -176,7 +181,7 @@ def _run(command, root, timeout):
 
 
 def build_bundle(*, root=ROOT, cache_dir=None, timeout=None, allow_build=True):
-    """Build/reuse exactly real, virtual, wake and reset final executables."""
+    """Build or reuse the seven final executables in schema-2 ``ROLES``."""
     root = Path(root).resolve()
     directory = Path(cache_dir).resolve() if cache_dir is not None else root / 'obj/test-cache/move-bundles'
     directory.mkdir(parents=True, exist_ok=True)
