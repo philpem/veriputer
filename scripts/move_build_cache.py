@@ -1,8 +1,10 @@
 """Immutable executables for the fixed internal-RAM MOVE fixture.
 
-Two models share an instrumented production driver; wake/reset link only the
-real-timer model. Private headers, archives and runtime objects never publish.
-Callers own runtime artifacts and receive four immutable executable paths.
+Three models share an instrumented production driver: native and accurate
+physical-time models plus the virtual-tick model. Wake/reset link only the
+native physical-time model, with a second reset probe linked to the accurate
+model. Private headers, archives and runtime objects never publish. Callers own
+runtime artifacts and receive six immutable paths.
 """
 import fcntl
 import hashlib
@@ -18,7 +20,7 @@ from scripts import verilator_cache as cache
 from scripts.rtl_sources import all_sources
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ('real', 'virtual', 'wake', 'reset')
+ROLES = ('real', 'accurate', 'virtual', 'wake', 'reset', 'reset_accurate')
 _RUNTIME_OBJECTS = ('verilated.o', 'verilated_dpi.o', 'verilated_threads.o')
 _REPLACEMENTS = (
     (
@@ -73,23 +75,34 @@ def instrument_source(source):
     return source
 
 
-def _model_command(root, virtual, objects, driver):
+def _model_command(root, virtual, accurate, objects, driver):
     return ['verilator', '--cc', '--exe', '--build', '--public-flat-rw',
             '-j', '1', '-Wno-fatal', '-I' + str(root / 'rtl/t425'),
             '--top-module', 't425_top', f'-GSELF_TICK={int(virtual)}',
+            f'-GACCURATE_INSTRUCTION_TIMING={int(accurate)}',
             '-GENABLE_OBSERVATION=1',
             '--Mdir', str(objects), '-o', 'probe_sim',
             *map(str, sorted(all_sources(root))), str(driver), '-CFLAGS', '-O2 -std=c++17']
 
 
-def _native_commands(root, objects, runtime, outputs):
-    return {name: ['g++', '-O2', '-std=c++17', '-I' + str(objects),
-                   '-I' + str(runtime), '-I' + str(runtime / 'vltstd'),
-                   str(root / 'tb' / ('tb_t425_move_' + name + '.cpp')),
-                   str(objects / 'Vt425_top__ALL.a'),
-                   *(str(objects / item) for item in _RUNTIME_OBJECTS),
-                   '-pthread', '-o', str(outputs / name)]
-            for name in ('wake', 'reset')}
+def _native_command(root, objects, runtime, source, output):
+    return ['g++', '-O2', '-std=c++17', '-I' + str(objects),
+            '-I' + str(runtime), '-I' + str(runtime / 'vltstd'),
+            str(root / 'tb' / source), str(objects / 'Vt425_top__ALL.a'),
+            *(str(objects / item) for item in _RUNTIME_OBJECTS),
+            '-pthread', '-o', str(output)]
+
+
+def _native_commands(root, real_objects, accurate_objects, runtime, outputs):
+    return {
+        'wake': _native_command(root, real_objects, runtime,
+                                'tb_t425_move_wake.cpp', outputs / 'wake'),
+        'reset': _native_command(root, real_objects, runtime,
+                                 'tb_t425_move_reset.cpp', outputs / 'reset'),
+        'reset_accurate': _native_command(
+            root, accurate_objects, runtime, 'tb_t425_move_reset.cpp',
+            outputs / 'reset_accurate'),
+    }
 
 
 def _native_identity():
@@ -108,14 +121,20 @@ def describe_bundle(*, root=ROOT):
     generated = instrument_source(original.read_text()).encode()
     models = {}
     recipes = {}
-    for name, virtual in (('real', False), ('virtual', True)):
+    for name, virtual, accurate in (('real', False, False),
+                                    ('accurate', False, True),
+                                    ('virtual', True, False)):
         objects = Path('$OBJECTS-' + name)
-        _, models[name] = cache.describe(_model_command(root, virtual, objects, original), root)
-        recipes[name] = _model_command(root, virtual, objects, Path('$GENERATED/tb_probe.cpp'))
-    native = _native_commands(root, Path('$OBJECTS-real'), Path('$RUNTIME'), Path('$OUTPUTS'))
+        _, models[name] = cache.describe(
+            _model_command(root, virtual, accurate, objects, original), root)
+        recipes[name] = _model_command(
+            root, virtual, accurate, objects, Path('$GENERATED/tb_probe.cpp'))
+    native = _native_commands(root, Path('$OBJECTS-real'),
+                              Path('$OBJECTS-accurate'), Path('$RUNTIME'),
+                              Path('$OUTPUTS'))
     normalize = lambda commands: {name: [arg.replace(str(root), '$ROOT') for arg in command]
                                   for name, command in commands.items()}
-    inputs = {'schema': 1, 'roles': list(ROLES),
+    inputs = {'schema': 2, 'roles': list(ROLES),
               'implementation_sha256': cache.digest(__file__),
               'original_source_sha256': cache.digest(original),
               'generated_source_sha256': hashlib.sha256(generated).hexdigest(),
@@ -134,7 +153,7 @@ def _verified(target, inputs):
         if metadata_path.is_symlink():
             return False
         metadata = json.loads(metadata_path.read_text())
-        if (not isinstance(metadata, dict) or metadata.get('schema') != 1 or
+        if (not isinstance(metadata, dict) or metadata.get('schema') != 2 or
                 metadata.get('inputs') != inputs or
                 not isinstance(metadata.get('executables'), dict) or
                 set(metadata['executables']) != set(ROLES)):
@@ -192,12 +211,17 @@ def build_bundle(*, root=ROOT, cache_dir=None, timeout=None, allow_build=True):
                 raise RuntimeError('MOVE bundle generated source changed before compilation')
             outputs = stage / 'executables'
             outputs.mkdir()
-            for name, virtual in (('real', False), ('virtual', True)):
+            for name, virtual, accurate in (('real', False, False),
+                                            ('accurate', False, True),
+                                            ('virtual', True, False)):
                 objects = stage / ('objects-' + name)
-                _run(_model_command(root, virtual, objects, driver), root, timeout)
+                _run(_model_command(root, virtual, accurate, objects, driver),
+                     root, timeout)
                 shutil.copy2(objects / 'probe_sim', outputs / name)
             runtime = Path(inputs['models']['real']['toolchain']['verilator_runtime_root'])
-            for command in _native_commands(root, stage / 'objects-real', runtime, outputs).values():
+            for command in _native_commands(
+                    root, stage / 'objects-real', stage / 'objects-accurate',
+                    runtime, outputs).values():
                 _run(command, root, timeout)
             if describe_bundle(root=root) != (key, inputs):
                 raise RuntimeError('MOVE bundle inputs changed during compilation')
@@ -209,7 +233,7 @@ def build_bundle(*, root=ROOT, cache_dir=None, timeout=None, allow_build=True):
                     any(not (outputs / name).is_file() or (outputs / name).is_symlink() or
                         not (outputs / name).stat().st_mode & 0o111 for name in ROLES)):
                 raise RuntimeError('MOVE bundle compiler did not produce a complete executable family')
-            metadata = {'schema': 1, 'inputs': inputs,
+            metadata = {'schema': 2, 'inputs': inputs,
                         'executables': {name: cache.digest(outputs / name) for name in ROLES}}
             (outputs / 'manifest.json').write_text(json.dumps(metadata, sort_keys=True, indent=2) + '\n')
             if not _verified(outputs, inputs):

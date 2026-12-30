@@ -74,7 +74,8 @@ class TestMoveBuildCache(unittest.TestCase):
             executable = objects / 'probe_sim'
         else:
             self.assertEqual(command[0], 'g++')
-            self.assertIn('objects-real', command[3])
+            self.assertTrue('objects-real' in command[3] or
+                            'objects-accurate' in command[3])
             self.assertTrue(Path(command[7]).is_file())
             executable = Path(command[command.index('-o')+1])
         executable.write_text('#!/bin/sh\nexit 0\n')
@@ -87,10 +88,12 @@ class TestMoveBuildCache(unittest.TestCase):
     def describe(self):
         return bundle.describe_bundle(root=self.root)
 
-    def test_exact_four_roles_reuse_and_no_compiler_artifacts_publish(self):
+    def test_exact_six_roles_reuse_and_no_compiler_artifacts_publish(self):
         result = self.build()
-        self.assertEqual(set(result), {'real', 'virtual', 'wake', 'reset'})
-        self.assertEqual(len(self.commands), 4)
+        self.assertEqual(set(result),
+                         {'real', 'accurate', 'virtual', 'wake', 'reset',
+                          'reset_accurate'})
+        self.assertEqual(len(self.commands), 6)
         parent = result['real'].parent
         self.assertEqual({path.name for path in parent.iterdir()}, {*result, 'manifest.json'})
         self.commands.clear()
@@ -108,8 +111,11 @@ class TestMoveBuildCache(unittest.TestCase):
             fixture.MoveWordsTest.setUpClass()
             family = build(allow_build=False)
             self.assertTrue(all(path.is_absolute() for path in family.values()))
-            for name, relative_alias in {'real':'obj_real/probe_sim', 'virtual':'obj_virtual/probe_sim',
-                                         'wake':'wake_probe', 'reset':'reset_probe'}.items():
+            for name, relative_alias in {'real':'obj_real/probe_sim',
+                                         'accurate':'obj_accurate/probe_sim',
+                                         'virtual':'obj_virtual/probe_sim',
+                                         'wake':'wake_probe', 'reset':'reset_probe',
+                                         'reset_accurate':'reset_accurate_probe'}.items():
                 alias = fixture.BUILD/relative_alias
                 self.assertTrue(alias.is_symlink())
                 self.assertEqual(alias.resolve(), family[name])
@@ -122,17 +128,21 @@ class TestMoveBuildCache(unittest.TestCase):
 
     def test_exact_model_and_native_flags_order_and_unbounded_timeout(self):
         self.build()
-        for index, virtual in ((0, 0), (1, 1)):
+        for index, virtual, accurate in ((0, 0, 0), (1, 0, 1), (2, 1, 0)):
             command, options = self.commands[index]
             self.assertEqual(command[:8], ['verilator', '--cc', '--exe', '--build', '--public-flat-rw', '-j', '1', '-Wno-fatal'])
             self.assertIn(f'-GSELF_TICK={virtual}', command)
             self.assertEqual([word for word in command if word.startswith('-G')],
-                             [f'-GSELF_TICK={virtual}', '-GENABLE_OBSERVATION=1'])
+                             [f'-GSELF_TICK={virtual}',
+                              f'-GACCURATE_INSTRUCTION_TIMING={accurate}',
+                              '-GENABLE_OBSERVATION=1'])
             self.assertEqual(command[-2:], ['-CFLAGS', '-O2 -std=c++17'])
         real = Path(self.commands[0][0][self.commands[0][0].index('--Mdir')+1])
-        for command, options in self.commands[2:]:
-            self.assertEqual(command[:6], ['g++', '-O2', '-std=c++17', '-I'+str(real), '-I'+str(self.runtime), '-I'+str(self.runtime/'vltstd')])
-            self.assertEqual(command[7:11], [str(real/name) for name in ('Vt425_top__ALL.a', 'verilated.o', 'verilated_dpi.o', 'verilated_threads.o')])
+        accurate = Path(self.commands[1][0][self.commands[1][0].index('--Mdir')+1])
+        for index, (command, options) in enumerate(self.commands[3:]):
+            objects = accurate if index == 2 else real
+            self.assertEqual(command[:6], ['g++', '-O2', '-std=c++17', '-I'+str(objects), '-I'+str(self.runtime), '-I'+str(self.runtime/'vltstd')])
+            self.assertEqual(command[7:11], [str(objects/name) for name in ('Vt425_top__ALL.a', 'verilated.o', 'verilated_dpi.o', 'verilated_threads.o')])
             self.assertEqual(command[11], '-pthread')
         self.assertTrue(all(options['timeout'] is None and options['cwd'] == self.root for _, options in self.commands))
 
@@ -292,7 +302,7 @@ class TestMoveBuildCache(unittest.TestCase):
                     self.assertEqual(worker.exitcode, 0)
                 self.assertTrue(all(status=='ok' for status,_ in outcomes), outcomes)
                 self.assertEqual(len({value for _,value in outcomes}), 1)
-                self.assertEqual(count.value, 2)
+                self.assertEqual(count.value, 3)
             finally:
                 for worker in workers:
                     if worker.is_alive(): worker.terminate()

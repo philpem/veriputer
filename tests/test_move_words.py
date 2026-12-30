@@ -1,8 +1,9 @@
 """Independent internal-RAM MOVE trace, physical write and timing checks.
 
-Both timer policies are built separately. The accepted-final-opcode through
-commit metric excludes prefixes and fetch refill. Unaligned +1 overlap is a
-separate pre-existing golden/RTL discrepancy, outside this word-path repair.
+Native, accurate and virtual timing profiles are built separately. The
+accepted-final-opcode through commit metric excludes prefixes and fetch refill.
+Unaligned +1 overlap is a separate pre-existing golden/RTL discrepancy,
+outside this word-path repair.
 """
 from scripts.move_build_cache import build_bundle
 
@@ -27,8 +28,11 @@ class MoveWordsTest(unittest.TestCase):
         BUILD.mkdir(parents=True, exist_ok=True)
         executables = build_bundle(timeout=None)
         aliases = {'real': BUILD / 'obj_real/probe_sim',
+                   'accurate': BUILD / 'obj_accurate/probe_sim',
                    'virtual': BUILD / 'obj_virtual/probe_sim',
-                   'wake': BUILD / 'wake_probe', 'reset': BUILD / 'reset_probe'}
+                   'wake': BUILD / 'wake_probe',
+                   'reset': BUILD / 'reset_probe',
+                   'reset_accurate': BUILD / 'reset_accurate_probe'}
         for name, alias in aliases.items():
             alias.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix='.move-alias-', dir=alias.parent) as temporary:
@@ -93,7 +97,7 @@ class MoveWordsTest(unittest.TestCase):
             m.run(500)
             gold = [{k: [list(w) for w in r[k]] if k == 'writes' else r[k] for k in ['pc', 'fn', 'op', 'A', 'B', 'C', 'Wptr', 'writes']} for r in m.trace]
             (case / 'golden.json').write_text(json.dumps(gold, indent=2) + '\n')
-            for mode in ['real', 'virtual']:
+            for mode in ['real', 'accurate', 'virtual']:
                 trace = case / (mode + '.jsonl')
                 cmd = [str(D / ('obj_' + mode) / 'probe_sim'), '--link-stream', str(stream), '--max-instructions', str(len(gold) - startup_count), '--max-cycles', '200000', '--trace-out', str(trace)]
                 r = subprocess.run(cmd, capture_output=True, text=True)
@@ -106,8 +110,20 @@ class MoveWordsTest(unittest.TestCase):
                 metric = re.search('MOVE_EDGE begin=(\\d+) end=(\\d+) latency=(\\d+) words=(\\d+)', r.stderr)
                 latency = int(metric[3]) if metric else None
                 words = int(metric[4]) if metric else None
-                record = {'case': name, 'mode': mode, 'src': src, 'dst': dst, 'count': count, 'returncode': r.returncode, 'trace_equal': actual == gold, 'latency': latency, 'word_writes': words, 'eligible': eligible, 'expected_word_latency': 2 * ((count + 3) // 4) + 8 if eligible and mode == 'real' else None}
-                record['pass'] = r.returncode == 0 and actual == gold and (latency == record['expected_word_latency'] and words == (count + 3) // 4 if eligible and mode == 'real' else words == 0)
+                word_count = (count + 3) // 4
+                expected_latency = {
+                    'real': 2 * word_count + 2,
+                    'accurate': 2 * word_count + 8,
+                }.get(mode) if eligible else None
+                record = {'case': name, 'mode': mode, 'src': src, 'dst': dst,
+                          'count': count, 'returncode': r.returncode,
+                          'trace_equal': actual == gold, 'latency': latency,
+                          'word_writes': words, 'eligible': eligible,
+                          'expected_word_latency': expected_latency}
+                word_path = eligible and mode in ('real', 'accurate')
+                timing_matches = latency == expected_latency and words == word_count
+                record['pass'] = (r.returncode == 0 and actual == gold and
+                                  (timing_matches if word_path else words == 0))
                 rows.append(record)
                 print(name, mode, record['pass'], 'latency', latency, 'words', words, flush=True)
                 if not record['pass']:
@@ -192,9 +208,18 @@ class MoveWordsTest(unittest.TestCase):
         binary = BUILD / 'reset.bin'
         binary.write_bytes(blob)
         self._boot_sidecar(binary)
-        for phase in [113, 114, 115, 116]:
-            with self.subTest(phase=phase):
-                r = subprocess.run([str(BUILD / 'reset_probe'), str(binary), str(phase)], capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # Native mode bypasses the two padding states, so only its live
+        # read/write states are reachable. Accurate mode retains the complete
+        # four-state reset matrix that protects the T425 timing contract.
+        reset_profiles = {
+            'real': (BUILD / 'reset_probe', [114, 115]),
+            'accurate': (BUILD / 'reset_accurate_probe', [113, 114, 115, 116]),
+        }
+        for mode, (executable, phases) in reset_profiles.items():
+            for phase in phases:
+                with self.subTest(mode=mode, phase=phase):
+                    r = subprocess.run([str(executable), str(binary), str(phase)],
+                                       capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 if __name__ == '__main__':
     unittest.main()

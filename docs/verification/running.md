@@ -192,9 +192,9 @@ assertions still execute. Their shared runtime directory,
 `sim/build/test_control_records/`, remains serialised.
 
 The MOVE-word fixture uses `scripts/move_build_cache.py` to reuse a fixed
-four-executable bundle under `obj/test-cache/move-bundles/`: real- and
-virtual-tick instrumented probes plus wake and reset drivers linked against
-the real model. Its key includes both the original production driver and the
+six-executable bundle under `obj/test-cache/move-bundles/`: native, accurate
+and virtual-tick instrumented probes, a native wake driver and reset drivers
+for both physical-time profiles. Its key includes both the original production driver and the
 exact generated instrumentation, model/native-link recipes, repository inputs
 and actual tools. Each instrumentation anchor must occur exactly once.
 Matching model headers, archives and runtime objects stay in private staging;
