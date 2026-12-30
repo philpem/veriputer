@@ -132,8 +132,15 @@ retain the full 32-bit iteration count. Long operands retain their existing
 word-skip preparation. Each accepted start replaces the complete operand and
 count; the core consumes the low word for SHL/SHR and both words for LSHL/LSHR.
 The standalone `t425_shift` defaults to 32 bits; its `VALUE_WIDTH` parameter
-provides the core's shared 64-bit instance. Barrel implementations retain their
-existing paths and latency.
+provides the core's shared 64-bit instance.
+
+In the core, `SHIFTER_BARREL` shares one 64-bit combinational left shifter
+between word and long shifts. A logical
+right shift reverses the input and the shifted output. Word shifts supply
+a zero high word so a right shift cannot bring bits from C into the low
+result. The full unsigned count still selects the architectural result at
+writeback. The accelerated selector commits in one decode clock in both
+timing modes.
 
 A and B update together at completion; C and Error remain unchanged. Reset
 cancels an unfinished shift. External timer ticks continue while it runs.
