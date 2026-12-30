@@ -40,11 +40,15 @@ class ReleaseContracts(unittest.TestCase):
         expected={f'case{i}':dict(input_packets=3179307 if i==0 else 1,
                   program_sha256='boot',input_sha256='inputs',reference_sha256='silicon')
                   for i in range(54)}
-        sources={'rtl/t425/core.v':'rtl','tb/tb_tvs1.cpp':'bench','scripts/run_tvs1.py':'runner'}
+        sources={'rtl/t425/core.v':'rtl','tb/tb_tvs1.cpp':'bench',
+                 'scripts/run_tvs1.py':'runner','scripts/tvs1_schemas.py':'schemas',
+                 'tools/device_ids.py':'device ids'}
         params=tvs.model_parameters(1,**release.PROFILES['fast'])
         report=dict(revision='frozen',clk_mhz=20,manifest_sha256='manifest',
                     source_sha256=sources.copy(),
-                    build_manifest=dict(parameters=params,sources={k:v for k,v in sources.items() if k!='scripts/run_tvs1.py'}),
+                    build_manifest=dict(parameters=params,sources={k:v for k,v in sources.items()
+                                                                  if k not in ('scripts/run_tvs1.py',
+                                                                               'scripts/tvs1_schemas.py')}),
                     results=[dict(case=name,status='pass',coverage='full',input_packets_tested=case['input_packets'],
                                   input_packets_total=case['input_packets'],**{k:v for k,v in case.items() if k!='input_packets'})
                              for name,case in expected.items()])
@@ -62,7 +66,10 @@ class ReleaseContracts(unittest.TestCase):
                        lambda value:value.update(manifest_sha256='different'),
                        lambda value:value['source_sha256'].update({'rtl/t425/core.v':'changed'}),
                        lambda value:value['results'][0].update(reference_sha256='different'),
-                       lambda value:value['source_sha256'].pop('scripts/run_tvs1.py')]
+                       lambda value:value['source_sha256'].pop('scripts/run_tvs1.py'),
+                       lambda value:value['source_sha256'].pop('scripts/tvs1_schemas.py'),
+                       lambda value:value['source_sha256'].pop('tools/device_ids.py'),
+                       lambda value:value['build_manifest']['sources'].pop('tools/device_ids.py')]
         for change in modifications:
             altered=copy.deepcopy(report);change(altered)
             self.assertFalse(release.validate_tvs_report(altered,expected,params,'frozen',sources,'manifest'))
