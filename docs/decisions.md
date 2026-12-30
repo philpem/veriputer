@@ -132,6 +132,25 @@ have separate acceptance requirements. Known gaps are tracked on GitHub.
 The [verification guide](verification/silicon.md#external-tvs1-silicon-references)
 provides replay commands, coverage rules and configuration details.
 
+## December 2026 area and performance triage
+
+Matched Virtex-6 and Cyclone V screens were used to decide four recommendations
+from an area/performance review. MOVE2D state gating was rejected during source
+analysis because scheduler restoration may resume a saved transfer even when
+new T800 opcodes are disabled. Two enabled-FPU changes were then parked after
+their Virtex-6 improvements came with lower Cyclone V Fmax: direct remainder
+operands reduced the 85 °C point from 30.70 to 29.65 MHz, and recurrence width
+pruning reduced it to 28.91 MHz. Area savings do not justify a clock regression
+on a supported target.
+
+Aligned internal-RAM MOVE is accelerated only when
+`ACCURATE_INSTRUCTION_TIMING=0`. That profile bypasses six reference-timing
+padding clocks and changes the basic count from `2*w+8` to `2*w+2`. Accurate
+mode retains the T425 count, including interrupted and resumed copies. The
+accepted change preserved or improved routed Fmax on both screened devices and
+reduced Cyclone V ALM use. The complete configurations and results are in the
+[December 2026 optimisation triage](verification/fpga-experiments.md#december-2026-optimisation-triage).
+
 ## Parallel BITREV
 
 A serial bit-reversal prototype tested whether sharing work over several

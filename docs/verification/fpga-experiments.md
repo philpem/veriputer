@@ -529,3 +529,78 @@ unmasked byte-exact outputs and unchanged hashes for 546 functional inputs and
 preserved in the [combined physical record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517960580).
 These functional results include FPU-enabled execution; both physical profiles
 above disable the FPU.
+
+## December 2026 optimisation triage
+
+Three localised recommendations were implemented and measured against
+`9240dc9`; a fourth was rejected during source analysis. All physical screens
+use 4 KiB of internal RAM, observation disabled, the stock arithmetic
+selectors, `SELF_TICK=0` and `SYNC_TICK=0`. Virtex-6 uses
+XC6VLX365T-1FF1156, a 16 ns constraint, MAP high effort/cost 3 and PAR high
+effort. Cyclone V uses 5CGXFC7C7F23C8, a 20 ns constraint, seed 1 and virtual
+pins for every non-clock port. The figures are matched single fits rather than
+repeatability, maximum-frequency or board-closure claims.
+
+The enabled-FPU profile has test operations disabled, T800 instructions and
+the T805 FPU enabled, `FPU_USE_DSP=1` and native instruction timing. Both FPU
+candidates preserve arithmetic state sequencing and instruction-cycle counts.
+
+| Enabled-FPU single fit | Main baseline | Remainder operand isolation | Width pruning |
+| --- | ---: | ---: | ---: |
+| Virtex-6 MAP LUTs | 36,017 | 36,197 | 35,644 |
+| Virtex-6 registers | 8,985 | 8,985 | 8,919 |
+| Virtex-6 occupied slices | 10,785 | 11,055 | 10,295 |
+| Virtex-6 minimum period | 20.722 ns | 19.704 ns | 19.679 ns |
+| Virtex-6 reported Fmax | 48.258 MHz | 50.751 MHz | 50.816 MHz |
+| Cyclone V fitted ALMs | 24,002 | 24,036 | 23,738 |
+| Cyclone V registers | 8,979 | 8,974 | 8,764 |
+| Cyclone V Fmax, slow 85 °C | 30.70 MHz | 29.65 MHz | 28.91 MHz |
+| Cyclone V Fmax, slow 0 °C | 29.78 MHz | 29.29 MHz | 28.83 MHz |
+
+Direct remainder operands remove a long core-register-to-quotient dependency
+and improve the Virtex-6 fit, but add area and reduce Cyclone V Fmax. Narrowing
+the division and square-root recurrence storage saves area on both devices and
+also improves Virtex-6 Fmax, but reduces Cyclone V Fmax by 5.83% at 85 °C and
+3.19% at 0 °C. Neither candidate is adopted: the first is a mixed target
+trade-off, while the second fails the requirement that an area optimisation
+must not reduce clock performance.
+
+Gating MOVE2D save/resume state when T800 opcode decoding is disabled was not
+implemented. A saved in-flight MOVE2D operation is allowed to resume through
+the scheduler restore path independently of whether new T800 opcodes can be
+decoded. Removing that state would change the saved-frame contract rather than
+eliminate unreachable logic.
+
+The accepted high-performance MOVE candidate uses test operations enabled,
+T800 instructions and the FPU disabled, and native instruction timing. It
+removes only the six artificial setup/completion padding clocks. Accurate mode
+retains the T425 `2*w+8` timing contract; native mode takes `2*w+2`, where
+`w=ceil(bytes/4)`. The transfer, interruption, resume, write masking and commit
+machinery remain shared.
+
+| Native-T425 single fit | Main baseline | Fast MOVE |
+| --- | ---: | ---: |
+| Virtex-6 MAP LUTs | 22,774 | 22,740 |
+| Virtex-6 registers | 5,642 | 5,655 |
+| Virtex-6 occupied slices | 7,777 | 7,949 |
+| Virtex-6 minimum period | 16.247 ns | 16.193 ns |
+| Virtex-6 reported Fmax | 61.550 MHz | 61.755 MHz |
+| Cyclone V fitted ALMs | 13,708 | 13,533 |
+| Cyclone V registers | 5,570 | 5,581 |
+| Cyclone V Fmax, slow 85 °C | 41.94 MHz | 42.50 MHz |
+| Cyclone V Fmax, slow 0 °C | 42.43 MHz | 42.63 MHz |
+
+Fast MOVE therefore preserves or improves routed clock performance on both
+targets while reducing aligned native latency. A one-word copy changes from 10
+to 4 clocks, 8 bytes from 12 to 6, 16 bytes from 16 to 10 and 30 bytes from 24
+to 18. These counts cover accepted final opcode through commit and exclude
+prefix and fetch-refill time. Unaligned, reserved-page, external-memory and
+virtual-timer transfers retain the byte path.
+
+The ISE image digest for these screens is
+`sha256:9860dac5d140ffc9f05d13e7747a961efd83a4ad21006e51f872fea2b717c430`;
+the Quartus all-device image digest is
+`sha256:35f5fa06a48b7043820b04fa8750a6b46dab811b3f1c960b007e354c55f63580`.
+The measured fast-MOVE RTL is `f75a6fb`; the FPU probes are `aa06ddf` and
+`a15040a` respectively. Test-only commits do not alter those measured RTL
+sources.
