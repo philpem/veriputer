@@ -419,7 +419,9 @@ wrappers retain an output-width mode bit. ISE duplicates one baseline register.
 The shared bidirectional serial architecture saves registers with modest logic
 cost on ISE and lower logic use on Quartus. It is the integrated candidate.
 Normalisation increases serial logic. Its barrel result is promising, but has
-no integrated physical qualification; existing barrel paths remain in use.
+no integrated physical qualification in this October screen. See the
+[December barrel trial](#shared-direction-normalised-barrel-shifter) for the
+matched core comparison.
 The [issue's screen record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517273203)
 preserves the prototype sources and synthesis recipes.
 
@@ -604,3 +606,33 @@ the Quartus all-device image digest is
 The measured fast-MOVE RTL is `f75a6fb`; the FPU probes are `aa06ddf` and
 `a15040a` respectively. Test-only commits do not alter those measured RTL
 sources.
+
+## Shared direction-normalised barrel shifter
+
+The core's opt-in `SHIFTER_BARREL` setting uses one 64-bit barrel for SHL,
+SHR, LSHL and LSHR. Right shifts reverse the input and the output around
+the left shifter. The serial implementation remains the default. The
+barrel instructions still commit on the decode edge in both timing modes.
+
+The matched comparison uses baseline `d52a303` and candidate core SHA-256
+`be320dc11f2f121883e61c8aea08ca49080fcfb1728644556ab34c2f1b8d22f2`.
+The profile uses 4 KiB of internal RAM, external ticks, accurate
+instruction timing, barrel shifts and stock selectors for the other
+arithmetic units. Test operations were enabled. T800 instructions, the
+FPU and observation ports were disabled.
+
+| Target and timing corner | Clock point, baseline → shared | Fitted logic, baseline → shared |
+| --- | ---: | --- |
+| Virtex-6 | 62.578 → 62.559 MHz | 25,832 → 25,485 LUTs and 9,146 → 8,639 slices |
+| Cyclone V slow 85 °C | 40.48 → 42.38 MHz | 14,606 → 14,476 ALMs |
+| Cyclone V slow 0 °C | 41.27 → 43.07 MHz | Same fit as slow 85 °C |
+
+Virtex-6 used ISE 14.7, XC6VLX365T-1FF1156, a 16 ns clock constraint, high
+MAP effort with cost table 3, and high PAR effort. Both sides passed setup,
+hold and switching checks. Cyclone V used Quartus II 13.0 SP1, 5CGXFC7C7F23C8,
+a 20 ns constraint, seed 1, and virtual pins for non-clock ports. Both
+Cyclone V fits missed the setup constraint and had positive hold slack
+at every corner. These paired fits measure internal clock and area for the
+selected profile and placement settings. The earlier trial from `9240dc9`
+reported the same clock points and Cyclone V ALM counts, and a Virtex-6
+LUT reduction from 25,810 to 25,470.
