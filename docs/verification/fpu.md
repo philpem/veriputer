@@ -10,10 +10,81 @@ than from the converter's packed-result implementation. Both combinational and
 registered converter configurations run these cases. Existing tests retain
 coverage of non-finite values, hidden extended precision and unknown inputs.
 
-These checks support an ordinary-value error predicate independent of rounded
-result generation. They do not establish physical timing improvement or full
-silicon qualification for a modified converter; those require source-bound
-implementation and acceptance evidence.
+These checks cover the range predicates independently of rounded result
+generation. The integer check instructions compare the encoded exponent and
+fraction against the signed range boundary. RoundCheck32 compares the
+original numeric operand against the selected rounding boundary, including
+the exact binary64 shadow when present.
+
+## Converter packing and range-check timing
+
+The converter prepares and then packs each accepted job at the existing
+register boundary. The pack stage determines the exponent carry from the
+retained significand and increment decision in parallel with fraction
+rounding. Fixed exponent and fraction fields assemble the result. This
+removes the serial dependency from fraction rounding through exponent
+adjustment while keeping the capture, completion and reset timing.
+
+The matched baseline at `9240dc9` uses 4 KiB of internal RAM, T805G identity,
+T800 and FPU instructions enabled, DSP multiplier tiles, test operations and
+observation disabled, external ticks and native instruction timing with the
+stock arithmetic selectors. Virtex-6 uses XC6VLX365T-1FF1156, MAP high effort
+and cost table 3, PAR high effort and a 16 ns constraint. Cyclone V uses
+5CGXFC7C7F23C8, seed 1, a 20 ns constraint and virtual pins for all non-clock
+ports. The candidate converter SHA-256 is
+`e8e406c15880e9d26d874dc0ce7a61c322449cd907130c196d5797014b3aa9f9`.
+
+| Metric | Baseline | Range checks and packer |
+| --- | ---: | ---: |
+| Virtex-6 LUTs | 36,017 | 35,393 |
+| Virtex-6 slice registers | 8,985 | 9,038 |
+| Virtex-6 occupied slices | 10,785 | 10,379 |
+| Virtex-6 routed period | 20.722 ns | 18.601 ns |
+| Virtex-6 Fmax | 48.258 MHz | 53.761 MHz |
+| Cyclone V ALMs | 24,002 | 23,521 |
+| Cyclone V registers | 8,979 | 8,980 |
+| Cyclone V slow 85 °C Fmax | 30.70 MHz | 32.30 MHz |
+| Cyclone V slow 0 °C Fmax | 29.78 MHz | 31.69 MHz |
+
+The packer-only experiment improved the worst clock point on both targets,
+but moved Cyclone V's longest path to the range-error register. The combined
+trial improves both slow Cyclone V corners. The earlier remainder-isolation
+and recurrence-width experiments were also combined separately with the new
+packer. Both recovered Cyclone V timing but reduced Virtex-6 Fmax, so neither
+is included. The figures are matched single fits for internal-clock timing.
+The selected fit meets 50 MHz on Virtex-6 and still misses the Cyclone V
+50 MHz constraint. These measurements use the original packing and range
+implementation before separating the integer-load input.
+
+### Separate integer-load input
+
+A memory-fed integer conversion supplies its word on a dedicated input.
+The IEEE unpacking, visible-value classification and prepared bypass
+result use the floating-point stack operand. This keeps the RAM readback
+delay out of those paths while preserving converter start, completion
+and reset timing. The standalone combinational interface continues to
+use the low 32 bits of its operand for integer loads.
+
+The registered conversion fixture drives different values on the two input
+ports and changes both after the acceptance edge. Its exact numerical
+expectations check both source selection and ownership at completion.
+
+The source-bound integration screen starts at `d52a303`, which includes
+the aligned MOVE timing change. Both timing modes use the enabled-FPU
+configuration and the same device, constraint and placement settings as
+the original converter screen above. The split converter's SHA-256 is
+`527cf1a5024ba4103ab68e5742d7fe88873d7676455e1186e38ac21c2c8361c4`.
+The paired builds differ in the core and converter RTL.
+
+| Timing mode | Virtex-6 Fmax (MHz) | Virtex-6 LUTs | Virtex-6 occupied slices | Cyclone V Fmax, slow 85 °C / 0 °C (MHz) | Cyclone V ALMs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accurate | 53.062 → 53.014 | 38,770 → 38,376 | 11,237 → 11,325 | 30.14 / 29.59 → 31.24 / 30.88 | 24,778 → 24,564 |
+| Native | 46.217 → 54.936 | 35,932 → 35,736 | 10,998 → 10,554 | 28.88 / 28.50 → 32.84 / 32.45 | 23,966 → 23,238 |
+
+These are routed internal-clock figures from matched single fits. The
+accurate Virtex-6 period changes from 18.846 to 18.863 ns. The native
+Virtex-6 period changes from 21.637 to 18.203 ns. Both Virtex-6 profiles
+miss the 16 ns fit constraint, and both Cyclone V profiles miss 20 ns.
 
 ## Timing implementation and qualification
 
