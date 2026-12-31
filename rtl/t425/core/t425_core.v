@@ -718,6 +718,7 @@ module t425_core #(
     // Coupled MOVE states also serve aligned internal 2D rows. Keep the
     // journalled 2D cursor separate so scheduler saves retain their layout.
     reg        m2d_word_active;
+    reg        m2d_row_word_ok_r;
     reg [4:0]  m2d_row_pad;
     reg        m2d_first_row;
 
@@ -1070,9 +1071,64 @@ module t425_core #(
         end
     endfunction
     wire mv_word_ok = move_word_ok(mv_src, mv_dst, mv_len);
-    wire m2d_word_ok = (m2d_col[1:0] == 2'd0) &&
+
+    // The final transfer advances both cursors from the last byte or word
+    // to the next row. Use the same addresses for writeback and eligibility.
+    wire [31:0] m2d_row_step = (state == StMoveWr) ? 32'd4 : 32'd1;
+    wire [31:0] m2d_next_row_src = m2d_src + m2d_row_step + m2d_sstr - m2d_width;
+    wire [31:0] m2d_next_row_dst = m2d_dst + m2d_row_step + m2d_dstr - m2d_width;
+    reg [31:0] m2d_row_check_src, m2d_row_check_dst, m2d_row_check_width;
+    always @* begin
+        m2d_row_check_src = m2d_next_row_src;
+        m2d_row_check_dst = m2d_next_row_dst;
+        m2d_row_check_width = m2d_width;
+        case (state)
+            StM2dL2: begin
+                m2d_row_check_src = creg;
+                m2d_row_check_dst = breg;
+                m2d_row_check_width = areg;
+            end
+            StM2dRes1: begin
+                // The saved cursors may already be partway through the row.
+                m2d_row_check_src = m2d_src - m2d_col;
+                m2d_row_check_dst = m2d_dst - m2d_col;
+                m2d_row_check_width = areg;
+            end
+            default: ;
+        endcase
+    end
+    wire m2d_row_word_ok_at_boundary = (m2d_row_check_width[1:0] == 2'd0) &&
+        move_word_ok(m2d_row_check_src, m2d_row_check_dst, m2d_row_check_width);
+
+    // An in-row step advances the addresses and the column by the same
+    // amount. The row bases and width are therefore invariant until the
+    // next row, including decode re-entry with a retained cursor. The
+    // column still selects whether a word transfer can start on this edge.
+    wire m2d_word_ok =
+        // synthesis translate_off
+`ifndef SYNTHESIS
+        m2d_row_inputs_unknown ? m2d_word_ok_reference :
+`endif
+        // synthesis translate_on
+        ((m2d_col[1:0] == 2'd0) && m2d_row_word_ok_r);
+
+    // Retain the live predicate for unknown simulation inputs and use it
+    // to check that every usable cursor has matching cached eligibility.
+    // synthesis translate_off
+`ifndef SYNTHESIS
+    wire m2d_row_inputs_unknown = (^{m2d_src, m2d_dst, m2d_col, m2d_width}) === 1'bx;
+    wire m2d_word_ok_reference = (m2d_col[1:0] == 2'd0) &&
         (m2d_width[1:0] == 2'd0) &&
         move_word_ok(m2d_src - m2d_col, m2d_dst - m2d_col, m2d_width);
+    always @(posedge clk_i) begin
+        if (!rst_i && !start_rst_r && (state == StM2dCopy) &&
+            (m2d_word_ok !== m2d_word_ok_reference)) begin
+            $display("core contract: MOVE2D word eligibility disagrees with the current row");
+            $stop;
+        end
+    end
+`endif
+    // synthesis translate_on
     // A partial final MOVE word is read within internal RAM and written only
     // through its valid lanes. MOVE2D keeps its complete-row eligibility above.
     wire [31:0] mv_word_step = (mv_len < 32'd4) ? mv_len : 32'd4;
@@ -2551,15 +2607,36 @@ module t425_core #(
     // current priority's clock
     wire [31:0] clk_now  = pri ? clk1_r : clk0_r;
 
-    // Scheduler save/restore uses the existing combinational CPU bank port.
-    // Drain all routed traffic first; never steal the port from a transfer or
-    // an armed write. Other addresses retain the ordinary sequencer path.
+    // Scheduler save/restore uses the combinational CPU bank port when the
+    // memory sequencer is idle. A save also waits for any armed write or
+    // outstanding link command.
+    // Restore starts at SAVE_BASE and advances through up to nine following slots.
+    // All values of the four-bit save count also address this fixed bank.
     wire [31:0] sched_save_addr = SAVE_BASE + {26'b0, save_cnt, 2'b00};
-    wire sched_bank_free = !rst_i && !mem_busy && !ram_wr_o && ecmd_can_step;
-    wire sched_bank_read = sched_bank_free &&
-        ((state == StSnpRst) || (state == StSnpRstN)) && is_core_adr(rd_addr);
-    wire sched_bank_save = sched_bank_free && (state == StSaveW) &&
-        is_core_adr(sched_save_addr);
+    wire sched_bank_idle = !rst_i && !mem_busy;
+    // StSnp enters restore only when body_en permits it. It issues no command
+    // on that edge, so any completing command clears ecmd_wait_r. An armed
+    // write can survive that edge only during prefetch, when body_en requires
+    // no write. Neither restore state issues a command or arms a write.
+    wire sched_bank_read = sched_bank_idle &&
+        ((state == StSnpRst) || (state == StSnpRstN))
+        // Preserve the original arbitration for unknown simulation inputs.
+        // synthesis translate_off
+`ifndef SYNTHESIS
+        && (((^{state, rd_addr, rst_i, mem_busy, ram_wr_o,
+                ecmd_wait_r, eng_cmd_done_i}) !== 1'bx) ||
+            (!ram_wr_o && ecmd_can_step && is_core_adr(rd_addr)))
+`endif
+        // synthesis translate_on
+        ;
+    wire sched_bank_save = sched_bank_idle && !ram_wr_o && ecmd_can_step &&
+        (state == StSaveW)
+        // synthesis translate_off
+`ifndef SYNTHESIS
+        && (((^save_cnt) !== 1'bx) || is_core_adr(sched_save_addr))
+`endif
+        // synthesis translate_on
+        ;
     wire sched_bank_write = sched_bank_save &&
         ((save_cnt == 4'd0) || (wdesc != (NOT_PROCESS | 32'h1)));
     reg [31:0] sched_save_data;
@@ -3851,18 +3928,16 @@ module t425_core #(
     localparam [2:0] Move2dSourceSrcHold = 3'd0,
         Move2dSourceSrcZero = 3'd1,
         Move2dSourceSrcWordStep = 3'd2,
-        Move2dSourceSrcWordRow = 3'd3,
+        Move2dSourceSrcNextRow = 3'd3,
         Move2dSourceSrcCreg = 3'd4,
         Move2dSourceSrcByteStep = 3'd5,
-        Move2dSourceSrcByteRow = 3'd6,
         Move2dSourceSrcReadData = 3'd7;
     localparam [2:0] Move2dDestSrcHold = 3'd0,
         Move2dDestSrcZero = 3'd1,
         Move2dDestSrcWordStep = 3'd2,
-        Move2dDestSrcWordRow = 3'd3,
+        Move2dDestSrcNextRow = 3'd3,
         Move2dDestSrcBreg = 3'd4,
         Move2dDestSrcByteStep = 3'd5,
-        Move2dDestSrcByteRow = 3'd6,
         Move2dDestSrcReadData = 3'd7;
     localparam [2:0] Move2dColumnSrcHold = 3'd0,
         Move2dColumnSrcZero = 3'd1,
@@ -4082,6 +4157,7 @@ module t425_core #(
             m2d_dst_tmp_src = Move2dDestSrcZero;
             m2d_rows_tmp_src = Move2dRowsSrcZero;
             m2d_col_tmp_src = Move2dColumnSrcZero;
+            m2d_row_word_ok_r <= 1'b0;
             m2d_width    <= 32'h0;
             m2d_sstr     <= 32'h0;
             m2d_dstr     <= 32'h0;
@@ -6374,10 +6450,11 @@ module t425_core #(
                         m2d_dst_tmp_src = Move2dDestSrcWordStep;
                         m2d_col_tmp_src = Move2dColumnSrcWordStep;
                         if (m2d_col + 32'd4 == m2d_width) begin
-                            m2d_src_tmp_src = Move2dSourceSrcWordRow;
-                            m2d_dst_tmp_src = Move2dDestSrcWordRow;
+                            m2d_src_tmp_src = Move2dSourceSrcNextRow;
+                            m2d_dst_tmp_src = Move2dDestSrcNextRow;
                             m2d_col_tmp_src = Move2dColumnSrcRowStart;
                             m2d_rows_tmp_src = Move2dRowsSrcRowStep;
+                            m2d_row_word_ok_r <= m2d_row_word_ok_at_boundary;
                             m2d_word_active <= 1'b0;
                             // T425 table 11.21: (2p + 23) clocks per row.
                             // Decode/parameter loads and final completion
@@ -6473,6 +6550,7 @@ module t425_core #(
                 end
 
                 StM2dL2: begin
+                    m2d_row_word_ok_r <= m2d_row_word_ok_at_boundary;
                     m2d_sstr   <= body_rdata;
                     m2d_width  <= areg;
                     m2d_src_tmp_src = Move2dSourceSrcCreg;
@@ -6561,10 +6639,11 @@ module t425_core #(
                         m2d_col_tmp_src = Move2dColumnSrcByteStep;
                         if ((m2d_col + 32'd1) == m2d_width) begin
                             // last column of the row: add stride - width
-                            m2d_src_tmp_src = Move2dSourceSrcByteRow;
-                            m2d_dst_tmp_src = Move2dDestSrcByteRow;
+                            m2d_src_tmp_src = Move2dSourceSrcNextRow;
+                            m2d_dst_tmp_src = Move2dDestSrcNextRow;
                             m2d_col_tmp_src = Move2dColumnSrcZero;
                             m2d_rows_tmp_src = Move2dRowsSrcRowStep;
+                            m2d_row_word_ok_r <= m2d_row_word_ok_at_boundary;
                         end
                     end
                 end
@@ -6600,6 +6679,7 @@ module t425_core #(
                 end
 
                 StM2dRes1: begin
+                    m2d_row_word_ok_r <= m2d_row_word_ok_at_boundary;
                     m2d_sstr  <= body_rdata;
                     m2d_width <= areg;
                     // The high-priority handler may also execute MOVE2D.
@@ -9480,10 +9560,9 @@ module t425_core #(
         case (m2d_src_tmp_src)
             Move2dSourceSrcZero: m2d_src <= 32'h0;
             Move2dSourceSrcWordStep: m2d_src <= m2d_src + 32'd4;
-            Move2dSourceSrcWordRow: m2d_src <= m2d_src + 32'd4 + m2d_sstr - m2d_width;
+            Move2dSourceSrcNextRow: m2d_src <= m2d_next_row_src;
             Move2dSourceSrcCreg: m2d_src <= creg;
             Move2dSourceSrcByteStep: m2d_src <= m2d_src + 32'd1;
-            Move2dSourceSrcByteRow: m2d_src <= m2d_src + 32'd1 + m2d_sstr - m2d_width;
             Move2dSourceSrcReadData: m2d_src <= body_rdata;
             default: begin
                 // synthesis translate_off
@@ -9499,10 +9578,9 @@ module t425_core #(
         case (m2d_dst_tmp_src)
             Move2dDestSrcZero: m2d_dst <= 32'h0;
             Move2dDestSrcWordStep: m2d_dst <= m2d_dst + 32'd4;
-            Move2dDestSrcWordRow: m2d_dst <= m2d_dst + 32'd4 + m2d_dstr - m2d_width;
+            Move2dDestSrcNextRow: m2d_dst <= m2d_next_row_dst;
             Move2dDestSrcBreg: m2d_dst <= breg;
             Move2dDestSrcByteStep: m2d_dst <= m2d_dst + 32'd1;
-            Move2dDestSrcByteRow: m2d_dst <= m2d_dst + 32'd1 + m2d_dstr - m2d_width;
             Move2dDestSrcReadData: m2d_dst <= body_rdata;
             default: begin
                 // synthesis translate_off
@@ -9561,6 +9639,29 @@ module t425_core #(
             check_ram_read_r <= 1'b0;
             check_adopt_r <= 1'b0;
         end else begin
+            case (state)
+                StSnpRst, StSnpRstN: begin
+                    if (is_core_adr(rd_addr) !== 1'b1) begin
+                        $display("core contract: scheduler restore address outside core bank: %h", rd_addr);
+                        $stop;
+                    end
+                    if (ram_wr_o === 1'b1) begin
+                        $display("core contract: armed write during scheduler restore: state=%0d", state);
+                        $stop;
+                    end
+                    if (ecmd_wait_r === 1'b1) begin
+                        $display("core contract: outstanding link command during scheduler restore: state=%0d", state);
+                        $stop;
+                    end
+                end
+                StSaveW: begin
+                    if (is_core_adr(sched_save_addr) !== 1'b1) begin
+                        $display("core contract: scheduler save address outside core bank: %h", sched_save_addr);
+                        $stop;
+                    end
+                end
+                default: ;
+            endcase
             if (check_wait_r &&
                 (!mem_busy || mem_xaddr !== check_addr_r || mem_xwdata !== check_data_r ||
                  mem_xwbe !== check_be_r || mem_xwr !== check_write_r ||

@@ -424,6 +424,19 @@ path for that row. Reserved-register-page accesses, partial words, unaligned
 rows and external ranges retain the byte path. Nonpositive dimensions retain
 their existing no-copy behaviour.
 
+The core records a row's eligibility when it loads the first row, advances to
+the next row, or reloads the strides after a scheduler restore. Each in-row
+transfer advances both addresses and the column by the same amount, so
+subtracting the column from each address gives the same row bases throughout
+the row. Entry to the word path uses both the saved eligibility bit and the
+live column alignment. The last transfer in a row uses the same next-row
+addresses to update the cursors and check the next row.
+
+A copy that re-enters from decode keeps its live cursor and eligibility bit.
+A scheduler restore reconstructs eligibility from the restored cursor and
+width in A, even with new T800 opcodes disabled. The bit is private to the
+core and occupies no scheduler save slot.
+
 Each word takes one read clock and one write clock. MOVE2DALL enables all four
 byte lanes. MOVE2DNONZERO enables lanes containing nonzero source bytes;
 MOVE2DZERO enables lanes containing zero bytes. A word with no enabled lanes
