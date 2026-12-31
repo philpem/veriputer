@@ -671,3 +671,40 @@ Both T425 Virtex-6 fits meet 16 ns. Both T805 Virtex-6 fits meet the
 Cyclone V fits miss 20 ns. The T425 Cyclone V clock effect varies between
 the fixed seeds. On accurate T805 the small logic change raises the
 reported clock on both devices, with a higher slice count on Virtex-6.
+
+## Native CALL target prefetch
+
+Accepted decode checks whether the target is in internal RAM and can be
+read during the final frame write. The final write issues the target read
+on the second RAM port when the memory interlocks allow it. An alias with
+the return slot uses the demand fetch after the write. The focused test
+measures five clocks through commit in both modes. Successor occupancy is
+six clocks with the native prefetch and seven with the accurate demand
+refill. The latter matches the basic timing in the T425 and T805 data
+sheets ([SGS-Thomson Microelectronics, 1996a, table 11.9](../reference.md#sgs-thomson-t425),
+[1996b, table 12.9](../reference.md#sgs-thomson-t805)).
+
+The matched native T425 profile uses baseline `a9add116` and candidate
+core SHA-256 `9709e7b2367f62a44530b0a735cc047a6abf7287ba9f4fafee3a33ff751ce531`.
+Both use 4 KiB internal RAM, external ticks, test operations enabled,
+stock arithmetic selectors, and T800 instructions, the FPU and
+observation disabled. Virtex-6 uses XC6VLX365T-1FF1156 and a 16 ns
+constraint with ISE 14.7 high MAP effort, cost table 3 and high PAR effort.
+Cyclone V uses 5CGXFC7C7F23C8, a 20 ns constraint and Quartus II 13.0sp1.
+
+| Fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| Virtex-6 | 61.755 → 62.555 MHz | 22,740 → 23,299 LUTs and 7,949 → 8,031 occupied slices |
+| Cyclone V seed 1, slow 85/0 °C | 42.50/42.63 → 42.74/42.92 MHz | 13,533 → 13,515 ALMs |
+| Cyclone V seed 2, slow 85/0 °C | 42.41/42.76 → 44.49/44.89 MHz | 13,587 → 13,551 ALMs |
+
+The Virtex-6 candidate meets the 16 ns setup target. The Cyclone V fits
+miss the 20 ns setup target. These fits measure internal clock timing.
+
+The checked TN27 Dhrystone workload took 2,095,411 body clocks on the
+baseline and 2,073,403 with target prefetch. Architectural retirement and
+output matched. This measures 1.06% more throughput at an equal clock. Using
+the matched routed clocks estimates gains of 2.37% on Virtex-6,
+1.63%/1.75% at the Cyclone V seed 1 slow corners, and 6.02%/6.10% at
+seed 2. The range-checks-off and all-checks-off images also take fewer
+cycles with matching output.

@@ -252,6 +252,21 @@ constraints and individual fits do not establish maximum achievable frequency,
 repeatability or board closure. The incremental campaign ended with production
 settings retained; larger redesigns require separate evidence and scope.
 
+### Native CALL target prefetch
+
+An internal CALL can overlap its final frame write with a target read on
+the second RAM port in native mode. Accepted decode checks that the
+target is in internal RAM and distinct from the final store word. The
+final write cycle selects the read address, and the existing memory
+interlocks decide whether the read can issue. The alias case fetches the
+target after the final write. The first trial checked the alias during
+the final write and reduced routed clocks on both devices. Capturing
+eligibility at decode shortened that path. The address mux feeding the
+shared read-data path now selects its input before the request strobe.
+Both Cyclone V seeds and the Virtex-6 fit improved
+with both changes. See the
+[matched implementation and workload results](verification/fpga-experiments.md#native-call-target-prefetch).
+
 ### FPU converter packing and range checks
 
 Simplify the existing converter stages without changing their cycle budget.

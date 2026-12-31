@@ -679,6 +679,7 @@ module t425_core #(
     reg [31:0] exe_next;                // next-instruction address (for j/cj/call)
     reg [31:0] rd_addr;
     reg [1:0]  call_idx;
+    reg        call_pf_eligible_r;      // accepted fast CALL has a safe RAM target
     reg [3:0]  wr_be_r;                 // lane mask for the current write
 
     // logical write payload, armed by the FSM body and latched by the memory
@@ -2195,9 +2196,7 @@ module t425_core #(
     // j/cj; A for gcall): no re-derivation. `j` is excluded when the j0-break
     // or the low-priority timeslice sub-case takes over (they do not redirect
     // to the target); `cj` only when taken (A == 0); gcall (opr 0x06) targets
-    // A. CALL has separate fast/routed stack-store states and keeps ordinary
-    // demand target fetch. Its basic internal cost includes that refill; this
-    // decode prefetch is reserved for the direct branches above.
+    // A. Native CALL can issue a separate target read during its frame stores.
     wire [31:0] br_target = (dfn == 4'hF) ? areg : tgt_now;
     wire        dec_br    = (state == StDecode) && dec_op_ok &&
         ( ((dfn == 4'h0) && !((op_now == 32'h0) && j0break_r) &&
@@ -2235,8 +2234,14 @@ module t425_core #(
     wire branch_tail_pf = (state == StFetch) && br_pf && !mem_busy &&
         pf_valid && (pf_addr == fetch_addr) && (fetch_ibyte == 2'd3) &&
         ((pf_word[31:28] == 4'h2) || (pf_word[31:28] == 4'h6));
-    wire [31:0] pf_issue_addr = branch_tail_pf ? pf_addr + 32'd4 :
-                               (dec_br ? br_word : pf_next_addr);
+    // The final fast CALL store selects the fetch address independently of
+    // Port B acceptance. The interlocks below still own the request strobe.
+    wire call_pf_window = (ACCURATE_INSTRUCTION_TIMING == 0) &&
+                          (state == StCallFast) && (call_idx == 2'd2);
+    wire [31:0] call_target_word = tgt_latch & 32'hFFFFFFFC;
+    wire [31:0] pf_issue_addr = call_pf_window ? call_target_word :
+                               branch_tail_pf ? pf_addr + 32'd4 :
+                               dec_br ? br_word : pf_next_addr;
     // Speculate only into internal user RAM. External reads can have side
     // effects or wait forever, even when this successor is never consumed.
     // Demand fetch still reaches external memory through the normal route.
@@ -2383,7 +2388,7 @@ module t425_core #(
                               (pf_issue_addr < INT_END) &&
                               !rd_act && !wr_act && eng_idle;
     wire        pf_any = !memory_init_hold_i && !reset_boot_pending_r &&
-                         !boot_entry_pending_r && (pf_issue || pf_issue_ld);
+                         !boot_entry_pending_r && (pf_issue || pf_issue_ld || call_pf_issue);
 
     // Precise store invalidation (M2). Moved below (with the fast-store
     // decode) so it can also cover the decode-issued direct store; see the
@@ -2654,8 +2659,15 @@ module t425_core #(
     // low-page transfer is answered by the engine/core register bank with no
     // ready handshake: a register write is always ready, a register read
     // ready the cycle after it is requested.
+    // In native mode, select the speculative address before the Port B
+    // strobe. A foreground write owns this address when no read is active.
+    // StFetch can consume the live read-data view without a new request.
+    // Keep its idle address, except when it adopts a buffered branch word
+    // and may issue a tail prefetch. Other consumers use an owned transfer.
+    wire select_prefetch_addr = (ACCURATE_INSTRUCTION_TIMING != 0) ? pf_any :
+                                !wr_act && ((state != StFetch) || branch_tail_pf);
     wire [31:0] start_addr = rd_act ? rd_addr_mux :
-                             (pf_any ? pf_issue_addr : ram_waddr_o);
+                             select_prefetch_addr ? pf_issue_addr : ram_waddr_o;
     wire [31:0] x_addr  = mem_busy ? mem_xaddr  : start_addr;
     wire        x_wr    = mem_busy ? mem_xwr    : (!rd_act && !pf_any);
     wire [3:0]  x_wbe   = mem_busy ? mem_xwbe   : wr_be_r;
@@ -3291,6 +3303,18 @@ module t425_core #(
                                 (call_idx == 2'd1) ? areg : exe_next) :
         (state == StLendCount) ? cpu_ram_rdata_i - 32'd1 :
                                 cpu_ram_rdata_i + 32'd1;
+    // Check the target at decode, when the CALL fixes its workspace and
+    // destination. By the final write the earlier three stores are visible.
+    // Only the return slot can collide with the simultaneous Port B read.
+    wire [31:0] call_decode_target_word = tgt_now & 32'hFFFFFFFC;
+    wire [31:0] call_return_slot_word = (wptr - 32'd16) & 32'hFFFFFFFC;
+    wire call_pf_eligible = (ACCURATE_INSTRUCTION_TIMING == 0) &&
+        (call_decode_target_word >= MEM_START) && (call_decode_target_word < INT_END) &&
+        (call_decode_target_word != call_return_slot_word);
+    wire call_pf_issue = call_pf_window && call_pf_eligible_r && control_port_ok &&
+        !mem_busy && !rd_act && !wr_act && eng_idle && !boot_hold_i &&
+        !analyse_rom_wait;
+
     // Precise prefetch invalidation (M2) also covers the fast store: the word
     // containing the stored address is compared against the buffered word.
     wire [31:0] st_word_addr = (mv_word_write ? copy_word_dst :
@@ -4020,6 +4044,7 @@ module t425_core #(
             ram_wr_o      <= 1'b0;
             wr_be_r     <= 4'hF;
             call_idx    <= 2'd0;
+            call_pf_eligible_r <= 1'b0;
             div_start_r <= 1'b0;
             // fetch/decode/move/channel working state and the div/mul input
             // latches: reset them too so the "reset every register"
@@ -4290,13 +4315,14 @@ module t425_core #(
                     mem_wr_be   <= wr_be_r;
                     mem_wr_data <= ram_wdata_o;
                     mem_xwr     <= ~(rd_act || pf_any);  // read first / prefetch is a read
-                    mem_xaddr   <= pf_any ? pf_issue_addr :
-                                   (rd_act ? rd_addr_mux : ram_waddr_o);
+                    mem_xaddr   <= start_addr;
                     mem_xwbe    <= (rd_act || pf_any) ? 4'hF : wr_be_r;
                     mem_xwdata  <= (rd_act || pf_any) ? 32'h0 : ram_wdata_o;
                     if (pf_any) begin
                         pf_addr <= pf_issue_addr;
                         br_pf   <= dec_br;   // M3: adopt target in StFetch
+                        // A CALL target can replace a buffered sequential word.
+                        if (call_pf_issue) pf_valid <= 1'b0;
                     end
                     // S4: a fast-load boundary prefetch is a *sequential*
                     // read; the StFetch that follows waits for it (seq_pf_wait)
@@ -4874,8 +4900,10 @@ module t425_core #(
                                         wr_addr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd4) : 32'd0;
                                         wr_data_o <= (ENABLE_OBSERVATION != 0) ? (creg) : 32'd0;
                                         call_idx <= 2'd0;
-                                        if (call_fast_decode) state <= StCallFast;
-                                        else begin
+                                        if (call_fast_decode) begin
+                                            call_pf_eligible_r <= call_pf_eligible;
+                                            state <= StCallFast;
+                                        end else begin
                                             ram_wr_o <= 1'b1;
                                             wb_ram_waddr_o_src = WriteAddrSrcIptrSlot;
                                             wb_ram_wdata_o_src = WriteDataSrcCreg;
@@ -7467,8 +7495,9 @@ module t425_core #(
 
                 // CALL's four writes remain ordered and individually visible
                 // on the write trace. Internal RAM accepts one store per edge;
-                // the fifth edge commits and the ordinary target fetch follows,
-                // giving the documented seven basic clocks (table11.9).
+                // the fifth edge commits. StFetch can adopt a matching native
+                // prefetch or perform the ordinary refill (seven basic clocks
+                // with a demand refill, as documented in table11.9).
                 StCallFast: begin
                     if (control_port_ok) begin
                         if (call_idx == 2'd3) begin
@@ -7484,6 +7513,9 @@ module t425_core #(
                             trace_wptr_o <= (ENABLE_OBSERVATION != 0) ? (wptr - 32'd16) : 32'd0;
                             fetch_addr_wb_source = FetchSrcLatchedTarget;
                             fetch_ibyte <= tgt_latch[1:0];
+                            br_pf <= (ACCURATE_INSTRUCTION_TIMING == 0) && eng_idle &&
+                                ((pf_valid && (pf_addr == call_target_word)) ||
+                                 (mem_busy && mem_pf && (mem_xaddr == call_target_word)));
                             state <= StFetch;
                         end else begin
                             call_idx <= call_idx + 2'd1;
