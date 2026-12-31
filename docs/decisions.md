@@ -295,6 +295,16 @@ experimental selector has no compatibility alias. See the
 [FPU verification record](verification/fpu.md) for source-specific timing,
 resource measurements and remaining qualification limits.
 
+## Accurate-timing prefetch routing
+
+Keep the decision to inhibit speculative fetch with the timing decode,
+separate from the calculation of an instruction's cycle budget. This removes
+the `prod` arithmetic dependency and gives subsequent fetch work a direct
+routing input. The decision preserves cycle and retirement behaviour. The
+[matched implementation results](verification/fpga-experiments.md#accurate-timing-prefetch-routing)
+show a seed-dependent Cyclone V T425 clock effect and higher accurate T805
+clocks on both FPGA targets. The T805 Virtex-6 fit uses more slices.
+
 ## Release qualification
 
 An earlier complete T425/ISPY qualification at `d8e3870` also passed locally

@@ -637,6 +637,41 @@ selected profile and placement settings. The earlier trial from `9240dc9`
 reported the same clock points and Cyclone V ALM counts, and a Virtex-6
 LUT reduction from 25,810 to 25,470.
 
+## Accurate-timing prefetch routing
+
+The timing decode classifies the secondary instructions that leave decode
+to consume padding clocks. Prefetch issue and adoption use this class
+instead of comparing the computed cycle count. The two expressions
+agreed in binary proofs and 8,781,824 directed four-state cases across
+128 combinations of the relevant parameters. The comparison checks the
+secondary routing predicate and the exact seven-bit timing target.
+
+The following fits compare merged baseline `a9add116` with candidate core
+SHA-256 `07292bf680d055deec931c8243e2f07992a3e4328e57547e3e730b3248c454b5`.
+Both profiles enable accurate timing with 4 KiB internal RAM, external
+ticks, stock arithmetic selectors and observation disabled. The T425
+profile disables T800 instructions and the FPU and enables test operations.
+The T805 profile enables T800 instructions and the FPU in DSP tile mode
+and disables test operations. ISE 14.7 uses XC6VLX365T-1FF1156 with MAP
+high effort/cost table 3 and PAR high effort. Quartus II 13.0sp1 uses
+5CGXFC7C7F23C8 with a 20 ns constraint and virtual pins for non-clock ports.
+
+| Profile and fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| T425 Virtex-6, 16 ns | 62.543 → 62.520 MHz | 25,494 → 25,334 LUTs and 8,919 → 8,778 slices |
+| T425 Cyclone V seed 1, slow 85/0 °C | 42.23/42.46 → 41.71/42.24 MHz | 14,523 → 14,580 ALMs |
+| T425 Cyclone V seed 2, slow 85/0 °C | 40.91/41.40 → 41.86/42.11 MHz | 14,518 → 14,528 ALMs |
+| T425 Cyclone V seed 3, slow 85/0 °C | 40.85/41.32 → 41.50/42.04 MHz | 14,469 → 14,556 ALMs |
+| T805 Virtex-6, 16 ns | 53.014 → 54.645 MHz | 38,376 → 38,549 LUTs and 11,325 → 11,977 slices |
+| T805 Virtex-6, 20 ns | 50.043 → 50.358 MHz | 38,328 → 38,560 LUTs and 11,606 → 11,816 slices |
+| T805 Cyclone V seed 1, slow 85/0 °C | 31.24/30.88 → 32.28/32.31 MHz | 24,564 → 24,561 ALMs |
+
+Both T425 Virtex-6 fits meet 16 ns. Both T805 Virtex-6 fits meet the
+20 ns target and miss the 16 ns target in the corresponding runs. All
+Cyclone V fits miss 20 ns. The T425 Cyclone V clock effect varies between
+the fixed seeds. On accurate T805 the small logic change raises the
+reported clock on both devices, with a higher slice count on Virtex-6.
+
 ## Native CALL target prefetch
 
 Accepted decode checks whether the target is in internal RAM and can be
