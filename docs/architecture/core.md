@@ -188,6 +188,14 @@ instruction results. Store/coherence checks reject stale instruction data,
 including a prefetch completing on a conflicting write. Engine activity also
 suppresses speculative adoption.
 
+In accurate timing mode, some secondary instructions that normally retire
+in decode enter a padding state. The timing decode supplies a flag for these
+instructions so prefetch issue and adoption can check whether decode will
+retire the instruction on that edge. Instructions that already route to a
+later state keep their own routing conditions. This keeps the prefetch
+decision independent of the arithmetic that calculates the cycle budget for
+operations such as `prod`.
+
 Foreground read completion selects data using the registered transfer's address
 and classification (`completion_rdata`). Read-only completion views of the core
 and link banks prevent a new speculative address from selecting the preceding
