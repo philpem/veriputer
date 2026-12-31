@@ -181,9 +181,12 @@ internal RAM. This is an integration policy; the references do not establish
 the silicon's exact boundary-prefetch behaviour.
 
 Sequential prefetch targets the next word. Direct `j`, taken `cj` and `gcall`
-can request their target word; CALL retains its separate frame-write and demand
-fetch path. Prefetch issue is conditional on instruction routing, address,
-engine state and outstanding requests. It may be skipped without changing
+can request their target word. A native internal CALL can prefetch its target on
+port B during the final frame write on port A. If the target is the word that
+receives the return address, CALL fetches it after the write. The normal fetch
+boundary adopts the prefetched word when available. Native address selection
+precedes the request strobe. Prefetch issue is conditional on instruction
+routing, address, engine state and outstanding requests. It may be skipped without changing
 instruction results. Store/coherence checks reject stale instruction data,
 including a prefetch completing on a conflicting write. Engine activity also
 suppresses speculative adoption.

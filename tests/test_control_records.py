@@ -98,7 +98,7 @@ class ControlRecordsTest(unittest.TestCase):
                 nxt = min((t for t in accepted if t > r["commit"]))
                 occupancy = nxt - r["accept"]
                 if r["fn"] == 9:
-                    self.assertEqual((r["latency"], occupancy), (5, 7), r)
+                    self.assertEqual((r["latency"], occupancy), (5, 7 if mode == 1 else 6), r)
                 elif r["op"] == 32:
                     self.assertEqual((r["latency"], occupancy), (3, 5), r)
                 else:
@@ -196,6 +196,12 @@ class ControlRecordsTest(unittest.TestCase):
             "current_word_alias": "ldc 0\nldc 456\nldc 789\najw -480\ncall fn\nstopp\n"
             + "ldc 0\n" * 40
             + "fn:ret\n",
+            # MemStart + 55 is the last byte of the saved return address.
+            # The store replaces ldc 7 with adc 0 (the high address byte).
+            # The adjacent saved A word then supplies stopp (bytes 21 f5).
+            "target_word_alias": "ldc 123\nldc 456\nldc 0xf521\najw -467\ncall fn\nstopp\n"
+            + "ldc 0\n" * 39
+            + "fn:ldc 7\nret\n",
             "negative_count": "ldc 10\nstl 0\nldc -2\nstl 1\nldlp 0\nldc 2\nlend\nstopp\n",
             "lend_registers": "ldc 10\nstl 0\nldc 2\nstl 1\nldc 789\nldlp 0\nldc 2\nlend\nstopp\n",
         }
