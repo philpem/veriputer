@@ -472,9 +472,12 @@ per lane. Preserve the metadata for resumed writes even when they attach to
 the next instruction's record. Instruction-buffer invalidation follows actual
 stores, including partial masks; skipped words do not invalidate code.
 
-Keep accurate row padding separate from native transfer state. Its
-uninterrupted aligned-row contract with `MOVE2D_ALGORITHM=MOVE2D_T425` is T425
-table 11.21's `(2*p+23)*r`; native timing is `2*P+r+9`. MOVE2DINIT keeps
+Keep MOVE and MOVE2D accurate padding separate from native transfer state.
+Aligned MOVE takes `2*w+8` clocks with accurate timing and `2*w+2` natively;
+both profiles share the same two-edge word transfer and commit machinery.
+MOVE2D's uninterrupted aligned-row contract with
+`MOVE2D_ALGORITHM=MOVE2D_T425` is T425 table 11.21's `(2*p+23)*r`; native
+timing is `2*P+r+9`. MOVE2DINIT keeps
 three ordered parameter stores and delays its final store/commit only for the
 accurate eight-clock count. Reset must suppress direct word strobes, trace
 outputs and stale padding. A high-priority MOVE2D may change the live filter,

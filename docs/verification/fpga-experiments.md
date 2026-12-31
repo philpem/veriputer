@@ -419,7 +419,9 @@ wrappers retain an output-width mode bit. ISE duplicates one baseline register.
 The shared bidirectional serial architecture saves registers with modest logic
 cost on ISE and lower logic use on Quartus. It is the integrated candidate.
 Normalisation increases serial logic. Its barrel result is promising, but has
-no integrated physical qualification; existing barrel paths remain in use.
+no integrated physical qualification in this October screen. See the
+[December barrel trial](#shared-direction-normalised-barrel-shifter) for the
+matched core comparison.
 The [issue's screen record](https://github.com/philpem/veriputer/issues/55#issuecomment-6517273203)
 preserves the prototype sources and synthesis recipes.
 
@@ -530,38 +532,142 @@ preserved in the [combined physical record](https://github.com/philpem/veriputer
 These functional results include FPU-enabled execution; both physical profiles
 above disable the FPU.
 
+## December 2026 optimisation triage
+
+Three localised recommendations were implemented and measured against
+`9240dc9`; a fourth was rejected during source analysis. All physical screens
+use 4 KiB of internal RAM, observation disabled, the stock arithmetic
+selectors, `SELF_TICK=0` and `SYNC_TICK=0`. Virtex-6 uses
+XC6VLX365T-1FF1156, a 16 ns constraint, MAP high effort/cost 3 and PAR high
+effort. Cyclone V uses 5CGXFC7C7F23C8, a 20 ns constraint, seed 1 and virtual
+pins for every non-clock port. The figures are matched single fits rather than
+repeatability, maximum-frequency or board-closure claims.
+
+The enabled-FPU profile has test operations disabled, T800 instructions and
+the T805 FPU enabled, `FPU_USE_DSP=1` and native instruction timing. Both FPU
+candidates preserve arithmetic state sequencing and instruction-cycle counts.
+
+| Enabled-FPU single fit | Main baseline | Remainder operand isolation | Width pruning |
+| --- | ---: | ---: | ---: |
+| Virtex-6 MAP LUTs | 36,017 | 36,197 | 35,644 |
+| Virtex-6 registers | 8,985 | 8,985 | 8,919 |
+| Virtex-6 occupied slices | 10,785 | 11,055 | 10,295 |
+| Virtex-6 minimum period | 20.722 ns | 19.704 ns | 19.679 ns |
+| Virtex-6 reported Fmax | 48.258 MHz | 50.751 MHz | 50.816 MHz |
+| Cyclone V fitted ALMs | 24,002 | 24,036 | 23,738 |
+| Cyclone V registers | 8,979 | 8,974 | 8,764 |
+| Cyclone V Fmax, slow 85 °C | 30.70 MHz | 29.65 MHz | 28.91 MHz |
+| Cyclone V Fmax, slow 0 °C | 29.78 MHz | 29.29 MHz | 28.83 MHz |
+
+Direct remainder operands remove a long core-register-to-quotient dependency
+and improve the Virtex-6 fit, but add area and reduce Cyclone V Fmax. Narrowing
+the division and square-root recurrence storage saves area on both devices and
+also improves Virtex-6 Fmax, but reduces Cyclone V Fmax by 5.83% at 85 °C and
+3.19% at 0 °C. Neither candidate is adopted: the first is a mixed target
+trade-off, while the second fails the requirement that an area optimisation
+must not reduce clock performance.
+
+Gating MOVE2D save/resume state when T800 opcode decoding is disabled was not
+implemented. A saved in-flight MOVE2D operation is allowed to resume through
+the scheduler restore path independently of whether new T800 opcodes can be
+decoded. Removing that state would change the saved-frame contract rather than
+eliminate unreachable logic.
+
+The accepted high-performance MOVE candidate uses test operations enabled,
+T800 instructions and the FPU disabled, and native instruction timing. It
+removes only the six artificial setup/completion padding clocks. Accurate mode
+retains the T425 `2*w+8` timing contract; native mode takes `2*w+2`, where
+`w=ceil(bytes/4)`. The transfer, interruption, resume, write masking and commit
+machinery remain shared.
+
+| Native-T425 single fit | Main baseline | Fast MOVE |
+| --- | ---: | ---: |
+| Virtex-6 MAP LUTs | 22,774 | 22,740 |
+| Virtex-6 registers | 5,642 | 5,655 |
+| Virtex-6 occupied slices | 7,777 | 7,949 |
+| Virtex-6 minimum period | 16.247 ns | 16.193 ns |
+| Virtex-6 reported Fmax | 61.550 MHz | 61.755 MHz |
+| Cyclone V fitted ALMs | 13,708 | 13,533 |
+| Cyclone V registers | 5,570 | 5,581 |
+| Cyclone V Fmax, slow 85 °C | 41.94 MHz | 42.50 MHz |
+| Cyclone V Fmax, slow 0 °C | 42.43 MHz | 42.63 MHz |
+
+Fast MOVE therefore preserves or improves routed clock performance on both
+targets while reducing aligned native latency. A one-word copy changes from 10
+to 4 clocks, 8 bytes from 12 to 6, 16 bytes from 16 to 10 and 30 bytes from 24
+to 18. These counts cover accepted final opcode through commit and exclude
+prefix and fetch-refill time. Unaligned, reserved-page, external-memory and
+virtual-timer transfers retain the byte path.
+
+The ISE image digest for these screens is
+`sha256:9860dac5d140ffc9f05d13e7747a961efd83a4ad21006e51f872fea2b717c430`;
+the Quartus all-device image digest is
+`sha256:35f5fa06a48b7043820b04fa8750a6b46dab811b3f1c960b007e354c55f63580`.
+The measured fast-MOVE RTL is `f75a6fb`; the FPU probes are `aa06ddf` and
+`a15040a` respectively. Test-only commits do not alter those measured RTL
+sources.
+
+## Shared direction-normalised barrel shifter
+
+The core's opt-in `SHIFTER_BARREL` setting uses one 64-bit barrel for SHL,
+SHR, LSHL and LSHR. Right shifts reverse the input and the output around
+the left shifter. The serial implementation remains the default. The
+barrel instructions still commit on the decode edge in both timing modes.
+
+The matched comparison uses baseline `d52a303` and candidate core SHA-256
+`be320dc11f2f121883e61c8aea08ca49080fcfb1728644556ab34c2f1b8d22f2`.
+The profile uses 4 KiB of internal RAM, external ticks, accurate
+instruction timing, barrel shifts and stock selectors for the other
+arithmetic units. Test operations were enabled. T800 instructions, the
+FPU and observation ports were disabled.
+
+| Target and timing corner | Clock point, baseline → shared | Fitted logic, baseline → shared |
+| --- | ---: | --- |
+| Virtex-6 | 62.578 → 62.559 MHz | 25,832 → 25,485 LUTs and 9,146 → 8,639 slices |
+| Cyclone V slow 85 °C | 40.48 → 42.38 MHz | 14,606 → 14,476 ALMs |
+| Cyclone V slow 0 °C | 41.27 → 43.07 MHz | Same fit as slow 85 °C |
+
+Virtex-6 used ISE 14.7, XC6VLX365T-1FF1156, a 16 ns clock constraint, high
+MAP effort with cost table 3, and high PAR effort. Both sides passed setup,
+hold and switching checks. Cyclone V used Quartus II 13.0 SP1, 5CGXFC7C7F23C8,
+a 20 ns constraint, seed 1, and virtual pins for non-clock ports. Both
+Cyclone V fits missed the setup constraint and had positive hold slack
+at every corner. These paired fits measure internal clock and area for the
+selected profile and placement settings. The earlier trial from `9240dc9`
+reported the same clock points and Cyclone V ALM counts, and a Virtex-6
+LUT reduction from 25,810 to 25,470.
+
 ## Accurate-timing prefetch routing
 
-The secondary timing decoder supplies an explicit prefetch inhibit for
-instructions that leave decode to consume reference-timing padding. This
-removes `prod` cycle-count arithmetic from the instruction-register path.
-A seed-1 TimeQuest query at slow 85 °C found two baseline setup paths through
-named `msb64` pins to the instruction register and none on the candidate.
-The candidate's longest path at that corner crosses fetch-address selection
-and readback routing. Issue, ownership and retirement decisions are equivalent
-to the baseline. TN27 retained identical cycles and retirement hashes in
-all three accurate-mode image variants.
+The timing decode classifies the secondary instructions that leave decode
+to consume padding clocks. Prefetch issue and adoption use this class
+instead of comparing the computed cycle count. The two expressions
+agreed in binary proofs and 8,781,824 directed four-state cases across
+128 combinations of the relevant parameters. The comparison checks the
+secondary routing predicate and the exact seven-bit timing target.
 
-The matched baseline is `9240dc9`. The candidate core has SHA-256
-`f69bd128c36feda45abccb36b097bee69bd63da161b5f3de7680d2c01fd36096`.
-The comparisons use 4 KiB of internal RAM,
-the stock arithmetic selectors, accurate instruction timing, external
-ticks, test operations enabled and T800, FPU and observation disabled.
-Virtex-6 uses XC6VLX365T-1FF1156 with a 16 ns constraint, MAP high effort
-and cost table 3, and PAR high effort. Both sides meet the constraint.
-The baseline-to-candidate change is 62.543 to 62.520 MHz, 25,494 to 25,334
-LUTs, and 8,919 to 8,778 occupied slices.
+The following fits compare merged baseline `a9add116` with candidate core
+SHA-256 `07292bf680d055deec931c8243e2f07992a3e4328e57547e3e730b3248c454b5`.
+Both profiles enable accurate timing with 4 KiB internal RAM, external
+ticks, stock arithmetic selectors and observation disabled. The T425
+profile disables T800 instructions and the FPU and enables test operations.
+The T805 profile enables T800 instructions and the FPU in DSP tile mode
+and disables test operations. ISE 14.7 uses XC6VLX365T-1FF1156 with MAP
+high effort/cost table 3 and PAR high effort. Quartus II 13.0sp1 uses
+5CGXFC7C7F23C8 with a 20 ns constraint and virtual pins for non-clock ports.
 
-Cyclone V uses 5CGXFC7C7F23C8 with a 20 ns constraint and virtual pins for all
-non-clock ports. Each row shows one matched placement pair.
+| Profile and fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| T425 Virtex-6, 16 ns | 62.543 → 62.520 MHz | 25,494 → 25,334 LUTs and 8,919 → 8,778 slices |
+| T425 Cyclone V seed 1, slow 85/0 °C | 42.23/42.46 → 41.71/42.24 MHz | 14,523 → 14,580 ALMs |
+| T425 Cyclone V seed 2, slow 85/0 °C | 40.91/41.40 → 41.86/42.11 MHz | 14,518 → 14,528 ALMs |
+| T425 Cyclone V seed 3, slow 85/0 °C | 40.85/41.32 → 41.50/42.04 MHz | 14,469 → 14,556 ALMs |
+| T805 Virtex-6, 16 ns | 53.014 → 54.645 MHz | 38,376 → 38,549 LUTs and 11,325 → 11,977 slices |
+| T805 Virtex-6, 20 ns | 50.043 → 50.358 MHz | 38,328 → 38,560 LUTs and 11,606 → 11,816 slices |
+| T805 Cyclone V seed 1, slow 85/0 °C | 31.24/30.88 → 32.28/32.31 MHz | 24,564 → 24,561 ALMs |
 
-| Seed | Slow 85 °C Fmax | Slow 0 °C Fmax | Fitted ALMs |
-| ---: | ---: | ---: | ---: |
-| 1 | 42.23 → 41.71 MHz | 42.46 → 42.24 MHz | 14,523 → 14,580 |
-| 2 | 40.91 → 41.86 MHz | 41.40 → 42.11 MHz | 14,518 → 14,528 |
-| 3 | 40.85 → 41.50 MHz | 41.32 → 42.04 MHz | 14,469 → 14,556 |
-
-The candidate improves the median at both slow corners and takes more ALMs
-at every seed. All Cyclone V fits miss 50 MHz. These bounded comparisons
-characterise the routing separation and its area trade-off. They provide
-internal-clock estimates for this profile and do not qualify board timing.
+Both T425 Virtex-6 fits meet 16 ns. Both T805 Virtex-6 fits meet the
+20 ns target and miss the 16 ns target in the corresponding runs. All
+Cyclone V fits miss 20 ns. The T425 Cyclone V clock effect varies between
+the fixed seeds. On accurate T805 the small logic change raises the
+reported clock on both devices, with a higher slice count on Virtex-6.

@@ -132,6 +132,25 @@ have separate acceptance requirements. Known gaps are tracked on GitHub.
 The [verification guide](verification/silicon.md#external-tvs1-silicon-references)
 provides replay commands, coverage rules and configuration details.
 
+## December 2026 area and performance triage
+
+Matched Virtex-6 and Cyclone V screens were used to decide four recommendations
+from an area/performance review. MOVE2D state gating was rejected during source
+analysis because scheduler restoration may resume a saved transfer even when
+new T800 opcodes are disabled. Two enabled-FPU changes were then parked after
+their Virtex-6 improvements came with lower Cyclone V Fmax: direct remainder
+operands reduced the 85 °C point from 30.70 to 29.65 MHz, and recurrence width
+pruning reduced it to 28.91 MHz. Area savings do not justify a clock regression
+on a supported target.
+
+Aligned internal-RAM MOVE is accelerated only when
+`ACCURATE_INSTRUCTION_TIMING=0`. That profile bypasses six reference-timing
+padding clocks and changes the basic count from `2*w+8` to `2*w+2`. Accurate
+mode retains the T425 count, including interrupted and resumed copies. The
+accepted change preserved or improved routed Fmax on both screened devices and
+reduced Cyclone V ALM use. The complete configurations and results are in the
+[December 2026 optimisation triage](verification/fpga-experiments.md#december-2026-optimisation-triage).
+
 ## Parallel BITREV
 
 A serial bit-reversal prototype tested whether sharing work over several
@@ -233,6 +252,17 @@ constraints and individual fits do not establish maximum achievable frequency,
 repeatability or board closure. The incremental campaign ended with production
 settings retained; larger redesigns require separate evidence and scope.
 
+### FPU converter packing and range checks
+
+Simplify the existing converter stages without changing their cycle budget.
+The packer works out the exponent carry alongside fraction rounding, and
+integer range errors use the encoded input magnitude and rounding boundary.
+Memory-fed integer loads enter through a dedicated converter input, so the
+IEEE unpack and bypass paths do not also depend on RAM readback.
+The [matched implementation results](verification/fpu.md#converter-packing-and-range-check-timing)
+show higher Fmax and lower LUT and ALM use on both FPGA targets in native
+mode. Keep the established remainder and recurrence implementations.
+
 ### FPU multiplier resource choice
 
 The FPU timing investigation retains one multiplier resource switch:
@@ -257,8 +287,8 @@ separate from the calculation of an instruction's cycle budget. This removes
 the `prod` arithmetic dependency and gives subsequent fetch work a direct
 routing input. The decision preserves cycle and retirement behaviour. The
 [matched implementation results](verification/fpga-experiments.md#accurate-timing-prefetch-routing)
-show a modest, seed-dependent Cyclone V timing effect and a small area
-increase there, while retaining Virtex-6 16 ns closure.
+show a seed-dependent Cyclone V T425 clock effect and higher accurate T805
+clocks on both FPGA targets. The T805 Virtex-6 fit uses more slices.
 
 ## Release qualification
 

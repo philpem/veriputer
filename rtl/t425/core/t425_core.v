@@ -1511,11 +1511,13 @@ module t425_core #(
                 sec_a = ~areg; sec_known = 1'b1;
             end
             SEC_SHL: begin
-                sec_a = (areg < 32'd32) ? (breg << areg[4:0]) : 32'h0;
+                if (SHIFT_ALGORITHM == SHIFTER_BARREL) sec_a = shift_result;
+                else sec_a = (areg < 32'd32) ? (breg << areg[4:0]) : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_SHR: begin
-                sec_a = (areg < 32'd32) ? shr_v : 32'h0;
+                if (SHIFT_ALGORITHM == SHIFTER_BARREL) sec_a = shift_result;
+                else sec_a = (areg < 32'd32) ? shr_v : 32'h0;
                 sec_b = creg; sec_known = 1'b1;
             end
             SEC_BSUB: begin
@@ -2898,7 +2900,8 @@ module t425_core #(
                 .start_i(fp_dispatch && !fp_numeric_arithmetic && !fp_convert_short),
                 .ready_o(fp_convert_ready),
                 .op_i(fp_numeric_convert_op),
-                .a_i(fp_numeric_intload ? {32'd0, body_rdata} : fp_fa),
+                .a_i(fp_fa),
+                .integer_data_i(body_rdata),
                 .extended_i(!fp_numeric_intload && fp_extended[0]),
                 .extended_data_i(fp_fa_extended),
                 .source_double_i(fp_double[0]), .target_double_i(fp_numeric_target_double),
@@ -3428,17 +3431,34 @@ module t425_core #(
             assign longshift_result = result;
             assign shift_done = done;
             assign longshift_done = done;
-        end else begin : g_separate_fast_shift
-            t425_shift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) shifter (
-                .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(shift_start),
-                .count_i(areg), .value_i(breg), .right_i(op_now == SEC_SHR),
-                .result_o(shift_result), .done_o(shift_done)
-            );
-            t425_longshift #(.SHIFT_ALGORITHM(SHIFT_ALGORITHM)) long_shifter (
-                .clk_i(clk_i), .rst_i(rst_i || start_rst_r), .start_i(longshift_start),
-                .count_i(areg), .value_i(lshift_t), .right_i(op_now == SEC_LSHR),
-                .result_o(longshift_result), .done_o(longshift_done)
-            );
+        end else if (SHIFT_ALGORITHM == SHIFTER_BARREL) begin : g_shared_barrel
+            wire long_operand = (op_now == SEC_LSHL) || (op_now == SEC_LSHR);
+            wire shift_right = (op_now == SEC_SHR) || (op_now == SEC_LSHR);
+            wire [63:0] operand = long_operand ? lshift_t : {32'd0, breg};
+            wire [6:0] shift_count = long_operand ? areg[6:0] : {2'd0, areg[4:0]};
+            wire [63:0] reversed_operand;
+            wire [63:0] reversed_shifted;
+            wire [63:0] normalised_operand = shift_right ? reversed_operand : operand;
+            wire [63:0] shifted = normalised_operand << shift_count;
+            wire [63:0] result = shift_right ? reversed_shifted : shifted;
+
+            // Reversing at both ends turns a left shift into a logical right
+            // shift. Both operand widths share the one combinational barrel.
+            genvar bit_index;
+            for (bit_index = 0; bit_index < 64; bit_index = bit_index + 1) begin : g_reverse
+                assign reversed_operand[bit_index] = operand[63 - bit_index];
+                assign reversed_shifted[bit_index] = shifted[63 - bit_index];
+            end
+
+            // Keep the full unsigned count checks at the core writeback. The
+            // long path also keeps its reset qualification from the old unit.
+            assign shift_result = (areg < 32'd32) ? result[31:0] : 32'd0;
+            assign longshift_result = (rst_i || start_rst_r) ? 64'd0 :
+                (lshift_ok ? result : 64'd0);
+            assign shift_done = 1'b0;
+            assign longshift_done = 1'b0;
+        end else begin : g_invalid_shift
+            invalid_shift_algorithm invalid_configuration();
         end
     endgenerate
     wire bitcnt_start = (BITCNT_ALGORITHM == BITCOUNTER_SERIAL) &&
@@ -5039,8 +5059,12 @@ module t425_core #(
                                         exe_fn <= 4'hF;
                                         exe_op_tmp_src = OpcodeSrcDecoded;
                                         if (move_word_ok(creg, breg, areg)) begin
-                                            mv_pad <= 2'd2;
-                                            state <= StMovePre;
+                                            if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                                mv_pad <= 2'd2;
+                                                state <= StMovePre;
+                                            end else begin
+                                                state <= StMoveRd;
+                                            end
                                         end else state <= StMove;
                                     end else if (op_now == SEC_MOVE2DINIT) begin
                                         // move2dinit: write A/B/C to the
@@ -6269,8 +6293,10 @@ module t425_core #(
                     end
                 end
 
-                // Physical-time-only aligned internal-RAM MOVE. Decode plus
-                // three setup edges, two edges per word, four completion edges.
+                // Physical-time-only aligned internal-RAM MOVE. Accurate mode
+                // surrounds the two-edge word transfers with three setup and
+                // three completion padding edges. Native mode enters the read
+                // state directly and returns to StMove for the commit edge.
                 StMovePre: begin
                     if (mv_pad != 2'd0) mv_pad <= mv_pad - 2'd1;
                     else state <= StMoveRd;
@@ -6341,8 +6367,12 @@ module t425_core #(
                         mv_dst_ptr_src = MoveDestSrcWordStep;
                         mv_len_tmp_src = MoveLengthSrcWordStep;
                         if (mv_len <= 32'd4) begin
-                            mv_pad <= 2'd2;
-                            state <= StMovePost;
+                            if (ACCURATE_INSTRUCTION_TIMING != 0) begin
+                                mv_pad <= 2'd2;
+                                state <= StMovePost;
+                            end else begin
+                                state <= StMove;
+                            end
                         end else state <= StMoveRd;
                     end
                 end

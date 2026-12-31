@@ -4,6 +4,8 @@ The stock T425 table 11.12 and recovered ROM take n+3 clocks below 32,
 and n-28 for 32..64. BARREL retires in the ordinary decode edge. The
 measured silicon register contract is A=low and B=C=high in both directions,
 including all-zero output for unsigned counts above 64.
+The accelerated core shares its barrel with SHL/SHR. The word cases check
+that this sharing preserves both the zero-fill width and the decode latency.
 """
 from scripts.rtl_sources import all_sources
 from scripts.batch_args import encode_batch_record
@@ -68,9 +70,16 @@ class TestLongshiftAlgorithms(unittest.TestCase):
             for timing in (0, 1):
                 exe = self.executables[algorithm, timing]
                 commands = []
-                for name in ('lshl', 'lshr'):
-                    for count in COUNTS:
-                        for value in VALUES:
+                shifts = [('lshl', COUNTS, VALUES), ('lshr', COUNTS, VALUES)]
+                if algorithm == 1:
+                    word_counts = (0, 1, 31, 32, 33, 64, 0xffffffff)
+                    shifts.extend([('shl', word_counts, VALUES[-1:]),
+                                   ('shr', word_counts, VALUES[-1:])])
+                for name, counts, operands in shifts:
+                    long_shift = name in ('lshl', 'lshr')
+                    width = 64 if long_shift else 32
+                    for count in counts:
+                        for value in operands:
                             # Every count covers all four opcode alignments and
                             # combinations of sticky Error and HaltOnError. Extra
                             # patterns rotate alignment to avoid a redundant matrix.
@@ -79,10 +88,15 @@ class TestLongshiftAlgorithms(unittest.TestCase):
                                 old_error = bool(alignment & 1)
                                 halt = alignment >= 2
                                 b, c = value & MASK, value >> 32
-                                answer = 0 if count >= 64 else (
-                                    (value << count) & ((1 << 64) - 1)
-                                    if name == 'lshl' else value >> count)
-                                out = (answer & MASK, answer >> 32, answer >> 32)
+                                answer = 0
+                                if count < width:
+                                    shift_operand = value if long_shift else b
+                                    if name in ('lshl', 'shl'):
+                                        answer = (shift_operand << count) & ((1 << width) - 1)
+                                    else:
+                                        answer = shift_operand >> count
+                                high_word = answer >> 32 if long_shift else c
+                                out = (answer & MASK, high_word, high_word)
                                 prefix = assemble(('seterr\n' if old_error else 'testerr\n') +
                                                   ('sethalterr\n' if halt else '') +
                                                   f'ldc {c}\nldc {b}\nldc {count}\n')[0]

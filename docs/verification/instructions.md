@@ -66,11 +66,12 @@ verify accurate-mode overhead.
 
 ### Aligned MOVE checks
 
-`tests/test_move_words.py` compares full instruction traces against the golden model in real and
-virtual timer modes. It checks `2*ceil(bytes/4)+8` clocks for aligned positive
-lengths, including one-, two- and three-byte tails, aligned
-forward/backward overlap, byte-order write tuples, boundary selection and
-fallback. Pin/link wakes before a read and between read/write, three real timer
+`tests/test_move_words.py` compares full instruction traces against the golden
+model in native, accurate and virtual timer modes. For aligned positive
+lengths it checks `2*ceil(bytes/4)+2` native clocks and the T425
+`2*ceil(bytes/4)+8` accurate count, including one-, two- and three-byte tails,
+aligned forward/backward overlap, byte-order write tuples, boundary selection
+and fallback. Pin/link wakes before a read and between read/write, three real timer
 deadlines, and reset in all four word-copy phases check exact cursor journals,
 complete ordered resumed bytes and a single MOVE record. Partial tails after
 pin/link interruption check exact byte masks and remaining-count journals.

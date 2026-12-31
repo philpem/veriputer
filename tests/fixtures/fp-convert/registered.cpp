@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 int main() {
+    constexpr unsigned int_load = 0;
     Vt805_fp_convert_datapath dut;
     auto edge = [&]() { dut.clk_i = 1; dut.eval(); dut.clk_i = 0; dut.eval(); };
     dut.start_i = 0; dut.rst_i = 1; edge();
@@ -12,14 +13,21 @@ int main() {
     unsigned long long bits, shadow;
     while (std::scanf("%u %llx %u %u %u %u %u %llx", &op, &bits, &source,
                       &target, &unsign, &mode, &extended, &shadow) == 8) {
-        dut.op_i = op; dut.a_i = bits;
+        // Decouple the unused source from the expected operand so the same
+        // numeric corpus detects a conversion connected to the wrong port.
+        dut.op_i = op;
+        dut.a_i = op == int_load ? ~bits : bits;
+        dut.integer_data_i = static_cast<unsigned>(op == int_load ? bits : ~bits);
         dut.source_double_i = source; dut.target_double_i = target;
         dut.unsigned_i = unsign; dut.round_i = mode;
         dut.extended_i = extended; dut.extended_data_i = shadow;
         dut.start_i = 1; edge();
         // Every live operand/control changes after acceptance. The pack stage
         // must use the captured job, including precision, mode and bypass data.
-        dut.start_i = 0; dut.op_i = op ^ 15; dut.a_i = ~bits;
+        dut.start_i = 0;
+        dut.op_i = op ^ 15;
+        dut.a_i = ~dut.a_i;
+        dut.integer_data_i = ~dut.integer_data_i;
         dut.source_double_i = !source; dut.target_double_i = !target;
         dut.unsigned_i = !unsign; dut.round_i = mode ^ 3;
         dut.extended_i = !extended; dut.extended_data_i = ~shadow; dut.eval();
