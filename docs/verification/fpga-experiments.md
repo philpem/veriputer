@@ -708,3 +708,29 @@ the matched routed clocks estimates gains of 2.37% on Virtex-6,
 1.63%/1.75% at the Cyclone V seed 1 slow corners, and 6.02%/6.10% at
 seed 2. The range-checks-off and all-checks-off images also take fewer
 cycles with matching output.
+
+## T805 divider, converter and pack timing
+
+Sharing the quotient decision and remainder subtraction shortens the
+restoring divider. The converter's dedicated integer-load input removes
+integer-load decode from floating-point source selection. For a right
+normalisation shift, the packer uses the position of the lowest set bit
+to detect discarded bits. All 202 focused floating-point timing records
+match baseline `75839ec`, including result, operation cycles, dependency
+wait and retirement cycles.
+
+These matched accurate T805 fits use 4 KiB internal RAM, external ticks,
+stock arithmetic selectors and four DSP blocks. Test operations and
+observation are disabled. Both designs use ISE 14.7 on XC6VLX365T-1FF1156
+and Quartus II 13.0sp1 on 5CGXFC7C7F23C8 with a 20 ns clock constraint.
+Cyclone V clock pairs show the slow 85 °C and 0 °C corners in that order.
+
+| Fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| Virtex-6 | 50.020 → 50.060 MHz | 37,869 → 38,631 LUTs and 11,400 → 11,909 occupied slices |
+| Cyclone V seed 1 | 32.64/32.74 → 33.35/32.65 MHz | 24,527 → 23,941 ALMs |
+| Cyclone V seed 2 | 30.02/30.25 → 33.09/32.48 MHz | 24,555 → 23,977 ALMs |
+
+The Virtex-6 fit closes 20 ns with a higher slice count. The Cyclone V
+fits use fewer ALMs and improve the lowest frequency across the measured
+seeds and slow corners. Seed 1 at 0 °C loses 0.09 MHz.

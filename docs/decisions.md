@@ -151,6 +151,26 @@ accepted change preserved or improved routed Fmax on both screened devices and
 reduced Cyclone V ALM use. The complete configurations and results are in the
 [December 2026 optimisation triage](verification/fpga-experiments.md#december-2026-optimisation-triage).
 
+### T805 recurrence storage widths
+
+The width retry applies to the combined T805 divider, converter and pack
+source. It bounds the storage for quotient generation and square root
+while preserving the existing iteration and completion schedule. The
+accurate-mode comparison with `75839ec` matched 8,226 trace events from
+192 programs and all 202 timing records across DSP and logic tile builds.
+The [architecture](architecture/fpu.md#division-and-square-root-storage)
+describes the width bounds and four-state simulation behaviour.
+
+The initial matched native T805 fits compare combined source tree `8d346c8`
+with tree `321fdd0` after narrowing. Both use Quartus II 13.0sp1 on
+5CGXFC7C7F23C8, 4 KiB internal RAM, four DSP blocks and a 20 ns constraint.
+The clock pairs show the slow 85 °C and 0 °C corners in that order.
+
+| Cyclone V fit | Fmax combined → width retry | ALMs combined → width retry |
+| --- | ---: | ---: |
+| Seed 1 | 34.02/33.73 → 34.06/33.91 MHz | 23,069 → 22,798 |
+| Seed 2 | 32.09/31.44 → 33.91/33.31 MHz | 23,057 → 22,748 |
+
 ## Parallel BITREV
 
 A serial bit-reversal prototype tested whether sharing work over several
@@ -277,6 +297,18 @@ IEEE unpack and bypass paths do not also depend on RAM readback.
 The [matched implementation results](verification/fpu.md#converter-packing-and-range-check-timing)
 show higher Fmax and lower LUT and ALM use on both FPGA targets in native
 mode. Keep the established remainder and recurrence implementations.
+
+### T805 divider, converter and pack timing
+
+The restoring divider derives both the quotient digit and the candidate
+remainder from one subtraction. The arithmetic packer evaluates whether
+the right shift discards a set bit in parallel with the shift. The
+dedicated integer-load input also lets floating-point preparation select
+its visible or hidden extended source independently of the integer-load
+decode. The existing dispatch, iteration, pack and completion edges
+preserve the measured cycle and result contract. The
+[matched accurate T805 fits](verification/fpga-experiments.md#t805-divider-converter-and-pack-timing)
+record the clock and resource effects on both FPGA families.
 
 ### FPU multiplier resource choice
 

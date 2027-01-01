@@ -56,8 +56,10 @@ module t805_fp_convert_datapath #(
     // Source tag controls pass-through results and integral output format.
     // NOROUND's shadow instead supplies the exact numerical significand;
     // interpreting that source as DB must not change the architectural tag.
-    wire numeric_double = source_double_i || (extended_i && op_i != IntLoad);
-    wire [63:0] numeric_data = (extended_i && op_i != IntLoad) ? extended_data_i : a_i;
+    // IntLoad prepares its value from integer_data_i, leaving this
+    // floating-point source selection independent of opcode decode.
+    wire numeric_double = source_double_i || extended_i;
+    wire [63:0] numeric_data = extended_i ? extended_data_i : a_i;
     reg sign_value, nonfinite, nan_value, target_double;
     reg [63:0] significand, rounded, packed_value, magnitude_mask;
     reg [63:0] fraction_mask, integer_value, packed_exponent;

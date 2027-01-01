@@ -171,10 +171,16 @@ accumulation edge. Most-significant rows are accumulated first, using fixed
 16-bit shifts. Operand capture and reset cancellation follow the existing
 job interface. Arithmetic also uses bulk normalisation and packing, and
 division skips the known-zero quotient prefix before processing several
-restoring steps per clock.
+restoring steps per clock. Each step uses the borrow from its subtraction to
+select the quotient bit and the new remainder. For an arithmetic result
+normalised by a right shift, the position of its lowest set bit determines
+the sticky bit. That comparison runs alongside the shift.
 
 The processor shares one registered converter between memory-sourced integer
-loads and FP-register conversion. Preparation captures the significand,
+loads and FP-register conversion. Integer loads use a dedicated word input.
+Floating-point preparation selects the visible register or its hidden
+extended value directly from the source precision and extension tags.
+Preparation captures the significand,
 exponent, sign, destination precision, rounding mode and direct-result/error
 metadata at dispatch. The following combinational stage normalises, quantises,
 rounds and packs from that captured job. The existing outstanding-job interlock
@@ -201,6 +207,20 @@ recorded functional scope; the current arithmetic and square-root/remainder
 sequence implementation still has outstanding INMOS cycle-budget gaps.
 See [timing implementation and qualification](../verification/fpu.md#timing-implementation-and-qualification)
 for the measured resources, functional coverage and remaining regression blocker.
+
+#### Division and square-root storage
+
+Restoring division captures the low bit of the dividend significand and
+supplies zeros after consuming that bit. The quotient register holds the
+56 digits of the longest sequence. The quotient-generation phase of
+remainder operations uses the same divider.
+
+Square root consumes a 54-bit radicand prefix two bits at a time and
+supplies zero pairs after the prefix. For a partial root `q`, its remainder
+is at most `2*q`. The synthesized datapath therefore stores a 57-bit
+remainder and uses a 59-bit trial after bringing in the next pair. Four-state
+simulation retains the 114-bit remainder and trial so an unknown operand
+can still affect the sticky bit used for rounding.
 
 #### Configuration scope
 

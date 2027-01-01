@@ -2914,7 +2914,7 @@ module t425_core #(
                 .op_i(fp_numeric_convert_op),
                 .a_i(fp_fa),
                 .integer_data_i(body_rdata),
-                .extended_i(!fp_numeric_intload && fp_extended[0]),
+                .extended_i(fp_extended[0]),
                 .extended_data_i(fp_fa_extended),
                 .source_double_i(fp_double[0]), .target_double_i(fp_numeric_target_double),
                 .unsigned_i(fp_numeric_opcode == SEC_FPB32TOR64), .round_i(fp_round_r),
