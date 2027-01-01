@@ -225,6 +225,20 @@ overrides. StFetch and speculative capture/adoption retain the original live
 data view, including unusual direct-core boot-control combinations. This
 separates data routing without adding a pipeline or memory-handshake cycle.
 
+A direct scheduler restore read selects the bank when reset is inactive and
+the memory sequencer is idle. Restore reads `SaveBase` and at most nine
+following words. Every value of the four-bit save counter also addresses this
+bank. Save writes still wait for an armed routed write to drain and a pending
+link command to complete.
+
+`StSnp` passes the normal instruction step gate before entering restore.
+That edge clears the routed write flag, or retains it if a prefetch is active
+and the flag is already clear. A completing link command clears its pending
+flag on the same edge. The restore states arm no writes and issue no commands,
+so both flags stay clear through any stall. Simulation checks these
+invariants and the bank addresses. The selectors use the original decode
+and arbitration for unknown simulation inputs.
+
 The fixed core-register window accepts every byte address from
 `0x80000020` through `0x8000006f`, including unaligned accesses. Its binary
 decoder checks the fixed high address prefix and the low window bits rather

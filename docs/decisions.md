@@ -305,6 +305,38 @@ routing input. The decision preserves cycle and retirement behaviour. The
 show a seed-dependent Cyclone V T425 clock effect and higher accurate T805
 clocks on both FPGA targets. The T805 Virtex-6 fit uses more slices.
 
+## Scheduler restore and MOVE2D row eligibility
+
+The scheduler accesses fixed slots in the core register bank. A dedicated
+restore grant uses reset, memory sequencer occupancy and the two restore
+states. The instruction step gate still controls state advancement. The
+earlier shared restore grant allowed link-command completion to feed the bank
+address and instruction fetch selector on a Cyclone V critical path. The
+dedicated grant removes that dependency because restore cannot enter with
+an armed write or outstanding link command. Save retains its existing ownership
+rules. MOVE2D records word eligibility when the row cursor is installed and
+reconstructs it from the saved cursor after preemption. Both changes retain
+the existing transfer states and reference timing.
+
+Focused comparisons against `75839ec` matched 1,728 scheduler matrix records
+across native and accurate modes, including commit and successor cycles.
+Twenty interrupted timer cases, 24 saved MOVE cases and 36 saved MOVE2D
+cases also matched their baseline checkpoints. The saved MOVE2D cases
+execute with T800 opcode decode disabled. Separate tests exercise MOVE2D
+timing and writes across both global timing and algorithm settings, link
+command stalls, and timer, Event and link wakes.
+
+Quartus II 13.0sp1 fits on 5CGXFC7C7F23C8 show a higher native T425 clock
+with the combined change at source tree
+`5628e083535037c85f57e3927897ffc292deb42a`. The matched profile uses 4 KiB
+of internal RAM, external ticks, test operations enabled, stock arithmetic
+selectors, and T800 opcode decode, the FPU and observation disabled. At
+the slow 85 °C and 0 °C corners, seed 1 improved from 44.95/45.30 MHz to
+47.20/47.74 MHz with 43 additional adaptive logic modules (ALMs). Seed 2
+improved from 43.29/44.21 MHz to 45.29/46.34 MHz with 66 additional ALMs.
+Both candidate fits miss the 20 ns setup constraint. These measurements
+cover the native configuration and its internal clock.
+
 ## Release qualification
 
 An earlier complete T425/ISPY qualification at `d8e3870` also passed locally
