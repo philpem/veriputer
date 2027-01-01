@@ -267,6 +267,17 @@ Both Cyclone V seeds and the Virtex-6 fit improved
 with both changes. See the
 [matched implementation and workload results](verification/fpga-experiments.md#native-call-target-prefetch).
 
+### Native T425 store successor adoption
+
+A native direct `STL` uses its local word address for the successor
+prefetch alias check when the hardware FPU is disabled. The shared
+prefetch invalidation check still covers every store source. Accurate
+T425 and native T805 route more slowly when they also use the local
+comparison. Keeping their shared check reproduces the original fitted
+paths. The
+[matched fits](verification/fpga-experiments.md#native-t425-store-successor-adoption)
+record the native T425 clock gain and Virtex-6 packing trade-off.
+
 ### FPU converter packing and range checks
 
 Simplify the existing converter stages without changing their cycle budget.
