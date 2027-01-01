@@ -27,8 +27,8 @@ module t805_fp_arith #(
     localparam [3:0] Idle = 0, NormalizeA = 1, NormalizeB = 2,
                      Dispatch = 3, Multiply = 4, Divide = 5,
                      Pack = 6, Round = 7, SquareRoot = 8,
-                      Remainder = 9, RemainderFinish = 10, QuotientStart = 11,
-                      MultiplyAccumulate = 12, MultiplyFinish = 13;
+                     Remainder = 9, RemainderFinish = 10, QuotientIntegral = 11,
+                     MultiplyAccumulate = 12, MultiplyFinish = 13, QuotientZero = 14;
     // NOROUND values retain the full binary64 significand behind an SN
     // tag. Source decoding is independent of the target rounding format.
     wire source_double_a = double_i || a_extended_i;
@@ -88,13 +88,18 @@ module t805_fp_arith #(
         (ROOT_REMAINDER_WIDTH < 59) ? 59 : ROOT_REMAINDER_WIDTH;
     reg [ROOT_REMAINDER_WIDTH-1:0] root_remainder_q;
     reg [53:0] rem_value_q, rem_divisor_q;
+    // Holds integer quotient digits during Remainder. The fallback divide
+    // reuses it to stage the packed quotient before rounding to an integer.
     reg [63:0] rem_quotient_q;
     reg [11:0] rem_count_q;
     reg rem_adjust_q, rem_quotient_valid_q;
     reg rem_quotient_pending_q, rem_division_q;
     reg [63:0] rem_result_q;
 
-    function [6:0] leading_bit128;
+`ifndef SYNTHESIS
+    // synthesis translate_off
+    // Keep the procedural-if search for the original X/Z behaviour.
+    function [6:0] leading_bit128_simulation;
         input [127:0] value;
         reg [127:0] stage;
         reg [6:0] position;
@@ -108,7 +113,67 @@ module t805_fp_arith #(
             if (|stage[7:4]) begin stage = stage >> 4; position = position + 4; end
             if (|stage[3:2]) begin stage = stage >> 2; position = position + 2; end
             if (stage[1]) position = position + 1'b1;
-            leading_bit128 = position;
+            leading_bit128_simulation = position;
+        end
+    endfunction
+    // synthesis translate_on
+`endif
+
+    // Encode the highest set bit of a four-bit group. Zero maps to bit zero.
+    function [1:0] leading_bit4;
+        input [3:0] value;
+        begin
+            leading_bit4[1] = |value[3:2];
+            leading_bit4[0] = value[3] || (!value[2] && value[1]);
+        end
+    endfunction
+
+    // Find each nibble's winning bit independently. Each following level
+    // chooses between four nonzero groups and passes the winning index up
+    // the tree. Zero follows the lowest group at every level and returns 0.
+    // Only the indices pass through the multiplexers, rather than the
+    // progressively shifted significand used by the cascaded search.
+    function [6:0] leading_bit128;
+        input [127:0] value;
+        reg [31:0] nibble_nonzero;
+        reg [63:0] nibble_offsets;
+        reg [7:0] group_nonzero;
+        reg [31:0] group_offsets;
+        reg [11:0] half_offsets;
+        reg [3:0] present;
+        reg [7:0] nibble_choices;
+        reg [15:0] group_choices;
+        reg [1:0] selected;
+        integer nibble;
+        integer group;
+        integer half;
+        begin
+            for (nibble = 0; nibble < 32; nibble = nibble + 1) begin
+                nibble_nonzero[nibble] = |value[4*nibble +: 4];
+                nibble_offsets[2*nibble +: 2] = leading_bit4(value[4*nibble +: 4]);
+            end
+            for (group = 0; group < 8; group = group + 1) begin
+                present = nibble_nonzero[4*group +: 4];
+                selected = leading_bit4(present);
+                nibble_choices = nibble_offsets[8*group +: 8];
+                group_nonzero[group] = |present;
+                group_offsets[4*group +: 4] = {selected, nibble_choices[2*selected +: 2]};
+            end
+            for (half = 0; half < 2; half = half + 1) begin
+                selected = leading_bit4(group_nonzero[4*half +: 4]);
+                group_choices = group_offsets[16*half +: 16];
+                half_offsets[6*half +: 6] = {selected, group_choices[4*selected +: 4]};
+            end
+            leading_bit128 = (|group_nonzero[7:4]) ? {1'b1, half_offsets[11:6]} :
+                                                    {1'b0, half_offsets[5:0]};
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            // The old search can skip an unknown-only upper subrange.
+            // Parallel bit/group selection has different X/Z propagation.
+            if ((^value) === 1'bx)
+                leading_bit128 = leading_bit128_simulation(value);
+            // synthesis translate_on
+`endif
         end
     endfunction
     wire [6:0] leading_a = leading_bit128({75'd0, sig_a_q});
@@ -334,7 +399,11 @@ module t805_fp_arith #(
     reg signed [14:0] leading_exp, minimum_exp, maximum_exp;
     reg [10:0] exponent_field;
     reg [63:0] packed_result;
-    wire [63:0] integral_result = integral_nearest(packed_result, double_q);
+    wire [63:0] integral_result = integral_nearest(rem_quotient_q, double_q);
+    wire work_zero = !(|work_q);
+    wire [63:0] signed_zero = double_q ? {sign_q, 63'd0} : {32'd0, sign_q, 31'd0};
+    wire start_quotient_divide = rem_quotient_pending_q &&
+        ((state_q == Pack && work_zero) || state_q == Round);
     integer round_shift;
     reg [ROOT_TRIAL_WIDTH-1:0] root_trial_remainder, root_trial_divisor;
     reg [55:0] next_root;
@@ -641,29 +710,18 @@ module t805_fp_arith #(
                     rem_quotient_pending_q <= !rem_quotient_valid_q;
                     state_q <= Pack;
                 end
-                QuotientStart: begin
-                    dividend_bit_q <= sig_b_q[0];
-                    quotient_q <= 0;
-                    remainder_q <= {1'b0, sig_b_q[52:1]};
-                    count_q <= 56;
-                    exp_q <= exp_b_q - exp_a_q - 15'sd55;
-                    sign_q <= sign_a_q ^ sign_b_q;
-                    round_q <= 0;
-                    state_q <= Divide;
-                end
                 Pack: begin
-                    if (!(|work_q)) begin
-                        result_o <= double_q ? {sign_q, 63'd0} : {32'd0, sign_q, 31'd0};
+                    if (work_zero) begin
                         if (rem_quotient_pending_q) begin
-                            rem_result_q <= double_q ? {sign_q, 63'd0} : {32'd0, sign_q, 31'd0};
-                            rem_quotient_pending_q <= 1'b0;
-                            rem_division_q <= 1'b1;
-                            state_q <= QuotientStart;
+                            result_o <= signed_zero;
+                            rem_result_q <= signed_zero;
+                            state_q <= Divide;
+                        end else if (rem_division_q) begin
+                            // Zero exits Pack directly. Give it the same
+                            // completion edge as a quotient that reaches Round.
+                            state_q <= QuotientZero;
                         end else begin
-                            if (rem_division_q) begin
-                                quotient_o <= double_q ? {sign_q, 63'd0} : {32'd0, sign_q, 31'd0};
-                                result_o <= rem_result_q;
-                            end
+                            result_o <= signed_zero;
                             busy_o <= 1'b0;
                             done_o <= 1'b1;
                             state_q <= Idle;
@@ -683,20 +741,44 @@ module t805_fp_arith #(
                 Round: begin
                     if (rem_quotient_pending_q) begin
                         rem_result_q <= packed_result;
-                        rem_quotient_pending_q <= 1'b0;
-                        rem_division_q <= 1'b1;
-                        state_q <= QuotientStart;
+                        state_q <= Divide;
+                    end else if (rem_division_q) begin
+                        rem_quotient_q <= packed_result;
+                        state_q <= QuotientIntegral;
                     end else begin
-                        result_o <= rem_division_q ? rem_result_q : packed_result;
-                        if (rem_division_q) quotient_o <= integral_result;
-                        overflow_o <= !rem_division_q && leading_exp > maximum_exp;
+                        result_o <= packed_result;
+                        overflow_o <= leading_exp > maximum_exp;
                         busy_o <= 1'b0;
                         done_o <= 1'b1;
                         state_q <= Idle;
                     end
                 end
+                QuotientIntegral, QuotientZero: begin
+                    result_o <= rem_result_q;
+                    // Keep the zero path's original sign/precision merge.
+                    // It needs no integral rounding, even in four-state simulation.
+                    quotient_o <= (state_q == QuotientZero) ? signed_zero : integral_result;
+                    overflow_o <= 1'b0;
+                    busy_o <= 1'b0;
+                    done_o <= 1'b1;
+                    state_q <= Idle;
+                end
                 default: state_q <= Idle;
             endcase
+            // Seed the fallback divide on the edge that saves the remainder.
+            // Its completion edge above pays back the saved setup clock,
+            // keeping busy, done and the published results on their old edges.
+            if (start_quotient_divide) begin
+                dividend_bit_q <= sig_b_q[0];
+                quotient_q <= 0;
+                remainder_q <= {1'b0, sig_b_q[52:1]};
+                count_q <= 56;
+                exp_q <= exp_b_q - exp_a_q - 15'sd55;
+                sign_q <= sign_a_q ^ sign_b_q;
+                round_q <= 0;
+                rem_quotient_pending_q <= 1'b0;
+                rem_division_q <= 1'b1;
+            end
         end
     end
 endmodule

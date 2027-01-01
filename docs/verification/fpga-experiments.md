@@ -758,3 +758,36 @@ The lowest measured Cyclone V clock rose from 32.21 to 33.02 MHz in
 native mode and from 30.02 to 32.45 MHz in accurate mode. Both Virtex-6
 profiles meet 20 ns. The fit uses fewer slice registers in both modes
 and fewer occupied slices in native mode.
+
+## T805 remainder completion and leading-bit selection
+
+The three changes improve the remainder quotient capture, arithmetic Pack
+feedback and converter Stage 2. The primary arithmetic and converter helpers
+select the leading bit in groups of four. The remainder fallback uses a
+dedicated quotient completion edge and preserves the published result cycles.
+The accurate CPU comparison against `910725f` matched 192 program traces
+with 8,226 retirement events and all 202 timing records across DSP and
+logic-tile builds. The arithmetic engine comparison also matched busy,
+done, result, overflow and quotient cycle by cycle across 557 jobs in each
+of four DSP and synthesis configurations.
+
+The matched fits use `910725f`, 4 KiB internal RAM, external ticks, stock
+arithmetic selectors, observation disabled and four DSP blocks. Stock
+Quartus II 13.0sp1 uses the 231-pin physical fixture on 5CGXFC7C7F23C8.
+ISE 14.7 targets XC6VLX365T-1FF1156. Both recipes constrain the internal
+clock to 20 ns. Cyclone V clock pairs give the slow 85 °C and 0 °C corners.
+
+| Profile and fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| Native Cyclone V seed 1 | 33.24/32.78 → 34.90/35.68 MHz | 22,620 → 22,635 ALMs |
+| Native Cyclone V seed 2 | 33.58/32.82 → 36.90/37.50 MHz | 22,624 → 22,551 ALMs |
+| Native Virtex-6 | 50.254 → 50.130 MHz | 35,073 → 35,907 LUTs and 11,140 → 11,103 occupied slices |
+| Accurate Cyclone V seed 1 | 33.70/33.21 → 36.41/36.93 MHz | 23,635 → 23,430 ALMs |
+| Accurate Cyclone V seed 2 | 33.06/33.19 → 36.26/37.12 MHz | 23,637 → 23,487 ALMs |
+| Accurate Virtex-6 | 50.038 → 50.073 MHz | 37,920 → 38,249 LUTs and 11,729 → 12,006 occupied slices |
+
+The lowest measured Cyclone V Fmax rises by 9.68% in accurate mode and 6.47% in native mode.
+Both Virtex-6 profiles pass setup, hold and switching checks. The Cyclone
+V fits miss the 20 ns setup constraint. These are internal clock
+measurements. The new limiting paths include instruction fetch and core FP
+quotient capture.

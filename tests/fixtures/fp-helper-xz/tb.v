@@ -36,6 +36,8 @@ module fp_helper_four_state;
     reg [127:0] value;
     reg signed [14:0] amount;
     integer range_count=0, jam_count=0, range_negative=0, jam_negative=0;
+    integer leading_count = 0;
+    integer leading128_negative = 0, leading64_negative = 0;
     integer w,n,s,e,b,z,v,a;
     reg [63:0] sig_cases[0:10];
     reg signed [31:0] exp_cases[0:26];
@@ -67,6 +69,31 @@ module fp_helper_four_state;
             end
             if (old_result !== jam_no_guard.shift_jam(value,amount)) jam_negative=jam_negative+1;
             jam_count=jam_count+1;
+        end
+    endtask
+    task check_leading;
+        input require_negative_mismatch;
+        reg [6:0] old128, new128;
+        reg [5:0] old64, new64;
+        reg mismatch128, mismatch64;
+        begin
+            old128 = reference_leading128(value);
+            new128 = jam_dut.leading_bit128(value);
+            old64 = reference_leading64(value[63:0]);
+            new64 = range_dut.datapath.leading_bit(value[63:0]);
+            if (old128 !== new128)
+                $fatal(1, "LEADING128 MISMATCH value=%h old=%h new=%h", value, old128, new128);
+            if (old64 !== new64)
+                $fatal(1, "LEADING64 MISMATCH value=%h old=%h new=%h", value[63:0], old64, new64);
+            mismatch128 = old128 !== jam_no_guard.leading_bit128(value);
+            mismatch64 = old64 !== range_no_guard.datapath.leading_bit(value[63:0]);
+            if (require_negative_mismatch && !mismatch128)
+                $fatal(1, "LEADING128 negative control did not distinguish value=%h", value);
+            if (require_negative_mismatch && !mismatch64)
+                $fatal(1, "LEADING64 negative control did not distinguish value=%h", value[63:0]);
+            if (mismatch128) leading128_negative = leading128_negative + 1;
+            if (mismatch64) leading64_negative = leading64_negative + 1;
+            leading_count = leading_count + 1;
         end
     endtask
     initial begin
@@ -172,7 +199,40 @@ module fp_helper_four_state;
         end
         value=128'bx; amount=15'bz; check_jam();
         value=128'bz; amount=15'bx; check_jam();
+        // The references select bit zero when the only higher bits are
+        // unknown. These two witnesses must distinguish both unguarded trees.
+        value = 128'd1;
+        value[127] = 1'bx;
+        value[63] = 1'bz;
+        check_leading(1'b1);
+        value[127] = 1'bz;
+        value[63] = 1'bx;
+        check_leading(1'b1);
+
+        for (b = 0; b < 128; b = b + 1) begin
+            value = 128'd1 << b;
+            check_leading(1'b0);
+        end
+        for (v = 0; v < 6; v = v + 1) begin
+            value = value_cases[v];
+            check_leading(1'b0);
+            for (b = 0; b < 128; b = b + 1) begin
+                for (z = 0; z < 2; z = z + 1) begin
+                    value = value_cases[v];
+                    value[b] = z ? 1'bz : 1'bx;
+                    check_leading(1'b0);
+                end
+            end
+        end
+        value = {128{1'bx}};
+        check_leading(1'b0);
+        value = {128{1'bz}};
+        check_leading(1'b0);
         if(range_negative==0 || jam_negative==0) $fatal(1,"negative controls were vacuous");
+        $display("four-state leading128 PASS vectors=%0d unguarded_mismatches=%0d",
+                 leading_count, leading128_negative);
+        $display("four-state leading64 PASS vectors=%0d unguarded_mismatches=%0d",
+                 leading_count, leading64_negative);
         $display("four-state range PASS vectors=%0d unguarded_mismatches=%0d",range_count,range_negative);
         $display("four-state jam PASS vectors=%0d unguarded_mismatches=%0d",jam_count,jam_negative);
         $finish;

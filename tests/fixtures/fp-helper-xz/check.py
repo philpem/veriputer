@@ -70,7 +70,7 @@ def main():
                                 capture_output=True, text=True, timeout=args.timeout)
         if result.returncode:
             raise RuntimeError('four-state fixture failed:\n' + result.stdout + result.stderr)
-        for helper in ('range', 'jam'):
+        for helper in ('range', 'jam', 'leading128', 'leading64'):
             match = re.search(r'four-state ' + helper +
                               r' PASS vectors=(\d+) unguarded_mismatches=(\d+)', result.stdout)
             if not match or not all(int(value) > 0 for value in match.groups()):

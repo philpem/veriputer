@@ -254,48 +254,55 @@ module t805_fp_convert_datapath #(
         end
     endfunction
 
-    // Balanced six-level leading-bit selection. Zero maps to zero, as in the
-    // original ascending loop; zero significands are handled by the packer.
+    // Index the highest set bit in a four-bit value, with zero mapping to zero.
+    function [1:0] leading_bit4;
+        input [3:0] value;
+        begin
+            leading_bit4[1] = |value[3:2];
+            leading_bit4[0] = value[3] || (value[1] && !value[2]);
+        end
+    endfunction
+
+    // Encode the nibbles in parallel and select the winner within each group
+    // of four. Selecting the highest nonzero group then supplies the upper
+    // two result bits and its local index. An all-zero input returns zero.
     function [5:0] leading_bit;
         input [63:0] value;
-        reg [63:0] remaining;
+        reg [3:0] group_nonzero;
+        reg [15:0] group_positions;
+        reg [3:0] nibble_nonzero;
+        reg [7:0] nibble_positions;
+        reg [3:0] nibble;
+        reg [1:0] nibble_index, group_index;
         reg [5:0] position;
+        integer group, slot;
 `ifndef SYNTHESIS
         // synthesis translate_off
         integer bit_index;
         // synthesis translate_on
 `endif
         begin
-            remaining = value;
-            position = 6'd0;
-            if (|remaining[63:32]) begin
-                position[5] = 1'b1;
-                remaining = remaining >> 32;
+            for (group = 0; group < 4; group = group + 1) begin
+                for (slot = 0; slot < 4; slot = slot + 1) begin
+                    nibble = value[16*group + 4*slot +: 4];
+                    nibble_nonzero[slot] = |nibble;
+                    nibble_positions[2*slot +: 2] = leading_bit4(nibble);
+                end
+                group_nonzero[group] = |nibble_nonzero;
+                nibble_index = leading_bit4(nibble_nonzero);
+                group_positions[4*group +: 4] = {
+                    nibble_index, nibble_positions[2*nibble_index +: 2]
+                };
             end
-            if (|remaining[31:16]) begin
-                position[4] = 1'b1;
-                remaining = remaining >> 16;
-            end
-            if (|remaining[15:8]) begin
-                position[3] = 1'b1;
-                remaining = remaining >> 8;
-            end
-            if (|remaining[7:4]) begin
-                position[2] = 1'b1;
-                remaining = remaining >> 4;
-            end
-            if (|remaining[3:2]) begin
-                position[1] = 1'b1;
-                remaining = remaining >> 2;
-            end
-            position[0] = remaining[1];
+            group_index = leading_bit4(group_nonzero);
+            position = {group_index, group_positions[4*group_index +: 4]};
 `ifndef SYNTHESIS
             // synthesis translate_off
             // Match the original procedural-if policy for unknown bits.
             if ((^value) === 1'bx) begin
                 position = 6'd0;
                 for (bit_index = 0; bit_index < 64; bit_index = bit_index + 1)
-                    if (value[bit_index]) position = bit_index;
+                    if (value[bit_index]) position = bit_index[5:0];
             end
             // synthesis translate_on
 `endif

@@ -104,6 +104,33 @@ class TestFpArith(unittest.TestCase):
                                   int(quotient, 16)), expected(*vector))
                 self.assertLessEqual(int(cycles), ceiling)
 
+    def test_remainder_quotient_fallback_completion(self):
+        # A wide exponent gap takes the fallback divide in both precisions.
+        # A zero dividend and smallest subnormal divisor bypass Round.
+        # Nonzero quotients pass through Round. Both must publish
+        # their result and quotient on the original engine completion edge.
+        cases = (
+            (32, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 46),
+            (32, 0x00000001, 0x80000000, 0x80000000, 0x80000000, 46),
+            (64, 0x0000000000000001, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 75),
+            (64, 0x0000000000000001, 0x8000000000000000, 0x8000000000000000, 0x8000000000000000, 75),
+            (32, 0x40400000, 0x4B800000, 0x3F800000, 0x4AAAAAAC, 49),
+            (64, 0x4008000000000000, 0x41F0000000100000, 0xBFF0000000000000, 0x41D5555555800000, 57),
+        )
+        inputs = ''.join(f'6 {precision} 0 0 {a:x} {b:x} 0 0\n'
+                         for precision, a, b, *_ in cases)
+        run = subprocess.run([str(self.exe)], input=inputs, capture_output=True,
+                             text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.splitlines()
+        self.assertEqual(len(lines), len(cases), run.stdout)
+        for case, line in zip(cases, lines, strict=True):
+            precision, a, b, remainder, quotient, clocks = case
+            result, overflow, result_quotient, engine_clocks = line.split()
+            with self.subTest(precision=precision, a=hex(a), b=hex(b), use_dsp=self.use_dsp):
+                self.assertEqual((int(result, 16), int(overflow, 16), int(result_quotient, 16),
+                                  int(engine_clocks)), (remainder, 0, quotient, clocks))
+
     def test_exact_finite_vectors_and_transaction_contract(self):
         rng = random.Random(0x805)
         vectors = []

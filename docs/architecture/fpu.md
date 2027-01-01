@@ -196,9 +196,11 @@ interface remains combinational. Its internal `PIPELINED` elaboration setting
 is not exposed as a processor option.
 
 Ordinary integral rounding operates directly on the IEEE encoding; hidden
-extended operands retain the full-significand path. Balanced leading-bit
-selection, bounded signed exponent intermediates and cancellation of redundant
-exponent arithmetic shorten the remaining packing network.
+extended operands retain the full-significand path. The arithmetic packer and
+converter encode the highest set bit of each four-bit group in parallel and
+select the winning group at each level. Four-state simulation retains the
+original search behaviour for each width. Bounded signed exponent intermediates
+and cancellation of redundant exponent arithmetic also shorten converter packing.
 
 The DSP-default implementation passes the complete source-bound TVS1 and TVS2
 matrix, including all numerical FP cases. Both resource modes also pass the
@@ -213,7 +215,12 @@ for the measured resources, functional coverage and remaining regression blocker
 Restoring division captures the low bit of the dividend significand and
 supplies zeros after consuming that bit. The quotient register holds the
 56 digits of the longest sequence. The quotient-generation phase of
-remainder operations uses the same divider.
+remainder operations uses the same divider. When it needs a fallback
+divide, the engine initialises that divide on the edge that saves the
+packed remainder. It then completes the quotient on a dedicated edge.
+This edge rounds the packed divide result to an integer or publishes
+signed zero after a direct Pack exit. Moving the setup clock to
+completion preserves the engine's result and completion cycles.
 
 Square root consumes a 54-bit radicand prefix two bits at a time and
 supplies zero pairs after the prefix. For a partial root `q`, its remainder
