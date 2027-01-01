@@ -719,10 +719,11 @@ to detect discarded bits. All 202 focused floating-point timing records
 match baseline `75839ec`, including result, operation cycles, dependency
 wait and retirement cycles.
 
-These matched accurate T805 fits use 4 KiB internal RAM, external ticks,
-stock arithmetic selectors and four DSP blocks. Test operations and
-observation are disabled. Both designs use ISE 14.7 on XC6VLX365T-1FF1156
-and Quartus II 13.0sp1 on 5CGXFC7C7F23C8 with a 20 ns clock constraint.
+The intermediate source tree `8d346c8` was measured before the recurrence
+storage change. The matched accurate T805 fits use 4 KiB internal RAM,
+external ticks, stock arithmetic selectors and four DSP blocks. Test
+operations and observation are disabled. Both designs use ISE 14.7 on
+XC6VLX365T-1FF1156 and Quartus II 13.0sp1 on 5CGXFC7C7F23C8 with a 20 ns clock constraint.
 Cyclone V clock pairs show the slow 85 °C and 0 °C corners in that order.
 
 | Fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
@@ -734,3 +735,26 @@ Cyclone V clock pairs show the slow 85 °C and 0 °C corners in that order.
 The Virtex-6 fit closes 20 ns with a higher slice count. The Cyclone V
 fits use fewer ALMs and improve the lowest frequency across the measured
 seeds and slow corners. Seed 1 at 0 °C loses 0.09 MHz.
+
+## T805 recurrence storage widths
+
+The final tree `321fdd0` combines divider borrow sharing, direct converter
+source selection, pack sticky detection and narrower recurrence storage.
+The matched profiles use the configuration and device recipes above. Native
+timing uses `ACCURATE_INSTRUCTION_TIMING=0`. Accurate timing uses
+`ACCURATE_INSTRUCTION_TIMING=1`. The baseline for these results is `75839ec`.
+
+| Profile and fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| Native Cyclone V seed 1 | 32.61/32.26 → 34.06/33.91 MHz | 23,391 → 22,798 ALMs |
+| Native Cyclone V seed 2 | 32.86/32.29 → 33.91/33.31 MHz | 23,436 → 22,748 ALMs |
+| Native Cyclone V seed 3 | 32.72/32.21 → 33.10/33.02 MHz | 23,393 → 22,791 ALMs |
+| Native Virtex-6 | 50.050 → 50.043 MHz | 35,571 → 35,315 LUTs and 11,629 → 11,248 occupied slices |
+| Accurate Cyclone V seed 1 | 32.64/32.74 → 33.40/33.00 MHz | 24,527 → 23,684 ALMs |
+| Accurate Cyclone V seed 2 | 30.02/30.25 → 33.22/32.45 MHz | 24,555 → 23,707 ALMs |
+| Accurate Virtex-6 | 50.020 → 50.143 MHz | 37,869 → 38,282 LUTs and 11,400 → 11,498 occupied slices |
+
+The lowest measured Cyclone V clock rose from 32.21 to 33.02 MHz in
+native mode and from 30.02 to 32.45 MHz in accurate mode. Both Virtex-6
+profiles meet 20 ns. The fit uses fewer slice registers in both modes
+and fewer occupied slices in native mode.
