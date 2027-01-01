@@ -131,6 +131,37 @@ C5 still misses 50 MHz and has +0.159 ns worst hold slack. These results
 demonstrate why LUT counts alone and a single vendor are insufficient gates.
 They do not establish a performance ceiling or board I/O timing closure.
 
+## Native T425 store successor adoption
+
+A direct `STL` at the last byte of the current word compares the word-aligned
+local address with the prefetched successor. Native builds with the FPU
+disabled use this comparison. The broader trial reduced routed clock speed
+in accurate T425 and native T805, so those profiles keep the original shared
+comparison. Source-bound equivalence and the booted TN27 comparison preserve
+the same accepted stores, retirement traces and cycles.
+
+The matched fits compare with `910725f` and use 4 KiB internal RAM,
+external ticks, stock arithmetic selectors and observation disabled. Native
+T425 enables test operations and disables optional T800 instructions.
+Cyclone V uses the 231-pin physical fixture and stock Quartus II 13.0sp1
+on 5CGXFC7C7F23C8 at 20 ns. ISE 14.7 targets XC6VLX365T-1FF1156 at 16 ns.
+Cyclone V clock pairs give the slow 85 °C and 0 °C corners.
+
+| Matched fit | Fmax baseline → candidate | Fitted logic baseline → candidate |
+| --- | ---: | --- |
+| Native T425 Cyclone V seed 1 | 46.02/46.70 → 47.45/47.70 MHz | 13,625 → 13,647 ALMs |
+| Native T425 Cyclone V seed 2 | 44.89/45.84 → 47.08/47.53 MHz | 13,625 → 13,691 ALMs |
+| Native T425 Virtex-6 | 62.606 → 62.570 MHz | 23,161 → 23,265 LUTs, 7,693 → 8,230 occupied slices |
+| Accurate T425 Cyclone V seed 1 | 43.86/44.61 → 43.86/44.61 MHz | 14,501 → 14,501 ALMs |
+| Native T805 Cyclone V seed 1 | 33.24/32.78 → 33.24/32.78 MHz | 22,620 → 22,620 ALMs |
+
+Native T425 improves by 4.88% at the lowest tested Cyclone V clock. Its
+Virtex-6 fit still meets 16 ns with 18 ps setup margin and uses 537 more
+occupied slices. Dedicated memory and DSP use match each control. The
+Cyclone V fits miss the 20 ns constraint. The measured clocks cover the
+internal routed paths.
+
+
 ## Scheduler B-register restore-source screening — parked
 
 A third independent probe on main `4c35fc31`, core SHA-256

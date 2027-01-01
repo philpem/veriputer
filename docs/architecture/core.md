@@ -100,6 +100,13 @@ follow the project's per-byte fetch model (`BuildNextInstruction` in
 without specifying this interlock; model parity does not establish a measured
 silicon self-modifying-code guarantee.
 
+In native builds with the hardware FPU disabled, a direct `STL` on the last
+byte of an instruction word checks the word-aligned local store address before
+adopting a buffered successor. The direct-store decode already identifies the
+store source. The shared same-word check still invalidates prefetch on every
+store source. Accurate timing and FPU builds also use that shared check for
+successor adoption.
+
 Normal code loading should target an inactive buffer. Wait for the receiving
 operation to complete before transferring control to its entry point. Do not
 rely on concurrent DMA modification of instructions already executing: its

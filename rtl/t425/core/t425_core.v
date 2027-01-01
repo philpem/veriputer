@@ -3411,13 +3411,29 @@ module t425_core #(
     wire        wr_hits_pf   = (wr_act || dec_fast_we || stop_fast_write ||
                                  mv_word_write || control_fast_write || endp_count_write) &&
                                  (st_word_addr == pf_addr);
-    // F54/S5: a fast store that reaches its word's last byte adopts the
-    // prefetched successor word (skipping StFetch) exactly like a register op,
-    // *provided* it does not target that very word (self-modifying code:
-    // !wr_hits_pf). A sequencer-path store is handled by dec_mem_seq at
-    // StWrite instead.
-    wire        store_bd_adopt = (state == StDecode) && dec_fast_we &&
-                                 (dfn == 4'hD) && (ibyte == 2'd3) && !wr_hits_pf;
+    // F54/S5: a direct STL on the last byte may adopt the prefetched
+    // successor unless it writes that word. Decode excludes all other store
+    // sources here, so compare the local address without the store mux.
+    // The general invalidation check still covers every store source.
+    wire store_bd_eligible = (state == StDecode) && dec_fast_we &&
+                             (dfn == 4'hD) && (ibyte == 2'd3);
+    wire store_bd_target_clear =
+        // synthesis translate_off
+`ifndef SYNTHESIS
+        // If the decode is ambiguous, keep the original store mux's
+        // four-state result, including whether it resolves to false.
+        (store_bd_eligible === 1'bx) ? !wr_hits_pf :
+`endif
+        // synthesis translate_on
+        ((a_local & 32'hFFFFFFFC) != pf_addr);
+    // The local comparison improved the native T425 fit. Keep the
+    // shared comparison in accurate timing and FPU builds, where the
+    // added decode cone reduced the routed clock.
+    wire store_bd_adopt = ((ACCURATE_INSTRUCTION_TIMING != 0) ||
+                          (INCLUDE_T805_FPU != 0)) ?
+        ((state == StDecode) && dec_fast_we &&
+         (dfn == 4'hD) && (ibyte == 2'd3) && !wr_hits_pf) :
+        (store_bd_eligible && store_bd_target_clear);
 
     // external memif: only addresses outside the internal user-RAM window
     assign mem_req_o   = x_req && !x_low && !x_int;
