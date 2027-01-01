@@ -278,6 +278,35 @@ The [matched implementation results](verification/fpu.md#converter-packing-and-r
 show higher Fmax and lower LUT and ALM use on both FPGA targets in native
 mode. Keep the established remainder and recurrence implementations.
 
+### T805 divider, converter and pack timing
+
+The restoring divider derives both the quotient digit and the candidate
+remainder from one subtraction. The arithmetic packer evaluates whether
+the right shift discards a set bit in parallel with the shift. The
+dedicated integer-load input also lets floating-point preparation select
+its visible or hidden extended source independently of the integer-load
+decode. The existing dispatch, iteration, pack and completion edges
+preserve the measured cycle and result contract. The
+[matched accurate T805 fits](verification/fpga-experiments.md#t805-divider-converter-and-pack-timing)
+record the clock and resource effects on both FPGA families.
+
+### T805 recurrence storage widths
+
+The width retry applies to the combined T805 divider, converter and pack
+source. It bounds the storage for quotient generation and square root
+while preserving the existing iteration and completion schedule. The
+accurate-mode comparison with `75839ec` matched 8,226 trace events from
+192 programs and all 202 timing records across DSP and logic tile builds.
+The [architecture](architecture/fpu.md#division-and-square-root-storage)
+describes the width bounds and four-state simulation behaviour.
+
+The [matched final fits](verification/fpga-experiments.md#t805-recurrence-storage-widths)
+show lower logic use and higher clock frequencies at every measured
+Cyclone V corner against main. Both Virtex-6 profiles meet 20 ns. The
+native profile uses fewer occupied slices and the accurate profile
+uses 98 more. The width change also recovers a native Cyclone V clock
+loss in the intermediate divider, converter and pack trial.
+
 ### FPU multiplier resource choice
 
 The FPU timing investigation retains one multiplier resource switch:

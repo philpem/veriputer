@@ -59,12 +59,34 @@ module t805_fp_arith #(
         (clk_i, tile_a_q[63:48], tile_b_q[47:32], tile_product2);
     t805_fp_multiply_tile #(.USE_DSP(FPU_USE_DSP)) tile3
         (clk_i, tile_a_q[63:48], tile_b_q[63:48], tile_product3);
-    reg [108:0] dividend_q, quotient_q;
+    // Division consumes one low significand bit followed by zeros. The
+    // quotient contains at most the 56 generated binary64 result bits.
+    reg dividend_bit_q;
+    reg [55:0] quotient_q;
     reg [52:0] remainder_q;
     reg [6:0] count_q;
-    reg [111:0] root_input_q;
+    // Square root consumes a 54-bit radicand prefix, then 29 zero pairs.
+    // Keeping only that prefix avoids storing its 58-bit zero tail.
+    reg [53:0] root_input_q;
     reg [55:0] root_q;
-    reg [113:0] root_remainder_q;
+    // After each digit, the square-root remainder is at most twice the
+    // partial root: processed_prefix - root**2 < 2*root + 1. A 56-bit root
+    // therefore bounds the 57-bit stored remainder below 2**57. The next
+    // two-bit trial remains 59 bits because this combinational view is also
+    // evaluated while the final 56-bit root is held outside SquareRoot.
+    // An unknown operand can prevent subtraction in simulation, so a
+    // simulated remainder may exceed the bound for binary operands. Retain
+    // the original width there to preserve the resulting sticky bit.
+    localparam integer ROOT_REMAINDER_WIDTH = 57
+        // synthesis translate_off
+`ifndef SYNTHESIS
+        + 57
+`endif
+        // synthesis translate_on
+        ;
+    localparam integer ROOT_TRIAL_WIDTH =
+        (ROOT_REMAINDER_WIDTH < 59) ? 59 : ROOT_REMAINDER_WIDTH;
+    reg [ROOT_REMAINDER_WIDTH-1:0] root_remainder_q;
     reg [53:0] rem_value_q, rem_divisor_q;
     reg [63:0] rem_quotient_q;
     reg [11:0] rem_count_q;
@@ -92,6 +114,7 @@ module t805_fp_arith #(
     wire [6:0] leading_a = leading_bit128({75'd0, sig_a_q});
     wire [6:0] leading_b = leading_bit128({75'd0, sig_b_q});
     wire [6:0] leading_work = leading_bit128(work_q);
+    wire [6:0] pack_right_shift = leading_work - 7'd55;
 
     // The architecturally useful quotient range fits exactly in either
     // format. Outside the guaranteed exponent-difference range the TVS
@@ -212,6 +235,32 @@ module t805_fp_arith #(
         end
     endfunction
 
+    // For Pack's right normalisation, compute sticky in parallel with the
+    // leading-bit search. A set bit was discarded exactly when its lowest
+    // position is below the shift amount. For zero input the encoder returns
+    // zero and its complemented index is 127, so the strict comparison keeps
+    // sticky clear for every 7-bit shift.
+    function [127:0] pack_shift_jam;
+        input [127:0] value;
+        input [6:0] amount;
+        reg [127:0] reversed;
+        reg [6:0] lowest_one;
+        integer bit_index;
+        begin
+            for (bit_index = 0; bit_index < 128; bit_index = bit_index + 1)
+                reversed[bit_index] = value[127-bit_index];
+            lowest_one = ~leading_bit128(reversed);
+            pack_shift_jam = value >> amount;
+            pack_shift_jam[0] = pack_shift_jam[0] | (lowest_one < amount);
+`ifndef SYNTHESIS
+            // synthesis translate_off
+            if ((^{value, amount}) === 1'bx)
+                pack_shift_jam = shift_jam_simulation(value, $signed({8'd0, amount}));
+            // synthesis translate_on
+`endif
+        end
+    endfunction
+
     // Select one same-edge magnitude operation before the arithmetic result.
     // Keep procedural guard order identical to Dispatch, including X/Z
     // fall-through. Captured sign_a_q already includes subtraction's sign flip.
@@ -279,19 +328,20 @@ module t805_fp_arith #(
 
     reg [127:0] aligned_a, aligned_b, rounded_sig;
     reg [53:0] trial_remainder;
-    reg [108:0] next_quotient;
+    reg [54:0] division_difference;
+    reg [55:0] next_quotient;
     reg increment;
     reg signed [14:0] leading_exp, minimum_exp, maximum_exp;
     reg [10:0] exponent_field;
     reg [63:0] packed_result;
     wire [63:0] integral_result = integral_nearest(packed_result, double_q);
     integer round_shift;
-    reg [113:0] root_trial_remainder, root_trial_divisor;
+    reg [ROOT_TRIAL_WIDTH-1:0] root_trial_remainder, root_trial_divisor;
     reg [55:0] next_root;
     reg [53:0] rem_trial;
     reg [63:0] rem_trial_quotient, rem_nearest_quotient;
     reg rem_negative;
-    reg [108:0] next_dividend;
+    reg next_dividend_bit;
     reg [52:0] division_remainder;
     reg [2:0] division_steps;
     integer division_step;
@@ -318,26 +368,32 @@ module t805_fp_arith #(
         // The normalized B prefix is strictly less than normalized A.
         // Dispatch preloads it as the remainder, skipping 53 leading zero
         // quotient bits. Generate four DB or three SN quotient bits/edge.
-        next_dividend = dividend_q;
+        next_dividend_bit = dividend_bit_q;
         next_quotient = quotient_q;
         division_remainder = remainder_q;
         trial_remainder = {1'b0, remainder_q};
+        division_difference = 55'd0;
         division_steps = (multiply_single_q && !rem_division_q) ? 3'd3 : 3'd4;
         if (count_q < {4'd0, division_steps}) division_steps = count_q[2:0];
         for (division_step = 0; division_step < 4; division_step = division_step + 1) begin
             if (division_step < division_steps) begin
-                trial_remainder = {division_remainder, next_dividend[108]};
-                next_dividend = next_dividend << 1;
+                trial_remainder = {division_remainder, next_dividend_bit};
+                next_dividend_bit = 1'b0;
                 next_quotient = next_quotient << 1;
-                if (trial_remainder >= {1'b0, sig_a_q}) begin
-                    trial_remainder = trial_remainder - {1'b0, sig_a_q};
+                // The extra bit is the unsigned borrow. Reuse the lower
+                // bits as the reduced remainder when this digit is one.
+                division_difference = {1'b0, trial_remainder} - {2'b00, sig_a_q};
+                if (!division_difference[54]) begin
+                    trial_remainder = division_difference[53:0];
                     next_quotient[0] = 1'b1;
                 end
                 division_remainder = trial_remainder[52:0];
             end
         end
-        root_trial_remainder = (root_remainder_q << 2) | {112'd0, root_input_q[111:110]};
-        root_trial_divisor = {56'd0, root_q, 2'b01};
+        root_trial_remainder =
+            ({{(ROOT_TRIAL_WIDTH-ROOT_REMAINDER_WIDTH){1'b0}}, root_remainder_q} << 2) |
+            {{(ROOT_TRIAL_WIDTH-2){1'b0}}, root_input_q[53:52]};
+        root_trial_divisor = {{(ROOT_TRIAL_WIDTH-58){1'b0}}, root_q, 2'b01};
         next_root = root_q << 1;
         if (root_trial_remainder >= root_trial_divisor) begin
             root_trial_remainder = root_trial_remainder - root_trial_divisor;
@@ -479,7 +535,7 @@ module t805_fp_arith #(
                             // Restoring integer division of B * 2**55 by A.
                             // The final nonzero remainder is jammed into bit
                             // zero so pack retains the exact rounding side.
-                            dividend_q <= {sig_b_q[0], 108'd0};
+                            dividend_bit_q <= sig_b_q[0];
                             quotient_q <= 0;
                             remainder_q <= {1'b0, sig_b_q[52:1]};
                             count_q <= multiply_single_q ? 27 : 56;
@@ -492,8 +548,8 @@ module t805_fp_arith #(
                             // Integer square root of sig * 2**(58 + e%2).
                             // Taking floor(e/2) is an arithmetic shift, also
                             // for negative odd exponents of subnormals.
-                            root_input_q <= exp_a_q[0] ? {sig_a_q, 59'd0} :
-                                                                   {1'b0, sig_a_q, 58'd0};
+                            root_input_q <= exp_a_q[0] ? {sig_a_q, 1'b0} :
+                                                                   {1'b0, sig_a_q};
                             root_q <= 0;
                             root_remainder_q <= 0;
                             count_q <= 56;
@@ -550,17 +606,17 @@ module t805_fp_arith #(
                 end
                 Divide: begin
                     remainder_q <= trial_remainder[52:0];
-                    dividend_q <= next_dividend;
+                    dividend_bit_q <= next_dividend_bit;
                     quotient_q <= next_quotient;
                     count_q <= count_q - {4'd0, division_steps};
                     if (count_q <= {4'd0, division_steps}) begin
-                        work_q <= {19'd0, next_quotient} | {127'd0, |trial_remainder};
+                        work_q <= {72'd0, next_quotient} | {127'd0, |trial_remainder};
                         state_q <= Pack;
                     end
                 end
                 SquareRoot: begin
                     root_input_q <= root_input_q << 2;
-                    root_remainder_q <= root_trial_remainder;
+                    root_remainder_q <= root_trial_remainder[ROOT_REMAINDER_WIDTH-1:0];
                     root_q <= next_root;
                     count_q <= count_q - 1'b1;
                     if (count_q == 1) begin
@@ -586,7 +642,7 @@ module t805_fp_arith #(
                     state_q <= Pack;
                 end
                 QuotientStart: begin
-                    dividend_q <= {sig_b_q[0], 108'd0};
+                    dividend_bit_q <= sig_b_q[0];
                     quotient_q <= 0;
                     remainder_q <= {1'b0, sig_b_q[52:1]};
                     count_q <= 56;
@@ -613,8 +669,8 @@ module t805_fp_arith #(
                             state_q <= Idle;
                         end
                     end else if (|work_q[127:56]) begin
-                        work_q <= shift_jam(work_q, $signed({8'd0, leading_work - 7'd55}));
-                        exp_q <= exp_q + $signed({8'd0, leading_work - 7'd55});
+                        work_q <= pack_shift_jam(work_q, pack_right_shift);
+                        exp_q <= exp_q + $signed({8'd0, pack_right_shift});
                     end else if (!work_q[55]) begin
                         work_q <= work_q << (7'd55 - leading_work);
                         exp_q <= exp_q - $signed({8'd0, 7'd55 - leading_work});
