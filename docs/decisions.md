@@ -307,6 +307,20 @@ native profile uses fewer occupied slices and the accurate profile
 uses 98 more. The width change also recovers a native Cyclone V clock
 loss in the intermediate divider, converter and pack trial.
 
+### T805 remainder completion and leading-bit selection
+
+Remainder operations that need a fallback divide spend the saved setup
+clock at quotient completion. That edge isolates integral rounding from
+the main packing datapath. Separate completion states cover packed
+results and the signed-zero Pack exit. The arithmetic and converter
+encode four-bit groups in parallel and preserve their respective
+four-state searches in simulation.
+
+Trial the three changes together. Each standalone fit shortens its
+targeted path and lowers accurate T805 Cyclone V Fmax in seed 1. The
+[combined fits](verification/fpga-experiments.md#t805-remainder-completion-and-leading-bit-selection)
+improve the clock in both modes. They also record the Virtex-6 packing cost.
+
 ### FPU multiplier resource choice
 
 The FPU timing investigation retains one multiplier resource switch:
